@@ -26,9 +26,10 @@ end
 -- A cloud person's name from the presence list, when the entry point gave none.
 local function named(ctx)
     local c = copy(ctx)
-    if c.name == nil and type(c.actor) == "string" and c.actor:sub(1, 6) == "cloud:"
-        and Cloud and Cloud._name then
-        c.name = Cloud._name(c.actor)
+    if c.name == nil and type(c.actor) == "string" and Cloud and Cloud._name then
+        -- cloud:<id>, or a cloud app acting for one: app:<id>@cloud:<id>
+        local person = c.actor:match("^cloud:.+") or c.actor:match("^app:[^@]*@(cloud:.+)$")
+        if person then c.name = Cloud._name(person) end
     end
     return c
 end

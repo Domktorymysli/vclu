@@ -54,7 +54,7 @@ func (s *Server) executeAs(c *gin.Context, fallbackActor, script string) (string
 		origin, actor := s.requestActor(c, fallbackActor)
 		cause := lua.StateCause{Origin: origin, Actor: actor}
 		if s.local != nil {
-			cause.Name = s.local.ActorName(actor) // as the calendar widget and history name them
+			cause.Name = s.local.PersonName(actor) // the member's name, as the calendar widget shows it
 		}
 		return ce.ExecuteWith(cause, script)
 	}

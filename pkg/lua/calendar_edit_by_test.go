@@ -28,10 +28,11 @@ func TestCalendarEditBy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run("remote", "cloud:12") // shares presence
-	run("remote", "cloud:99") // does not share it: nil, never the id
-	run("remote", "cloud:5")  // shares it without a name
-	run("web", "user:admin")  // the web panel
+	run("remote", "cloud:12")       // shares presence
+	run("remote", "app:3@cloud:12") // a cloud app acting for them: their name, not the app's
+	run("remote", "cloud:99")       // does not share it: nil, never the id
+	run("remote", "cloud:5")        // shares it without a name
+	run("web", "user:admin")        // the web panel
 	run("web", "dashboard:kuchnia")
 	run("web", "dashboard:bez") // a dashboard without :name() gives its id
 	mustExec(t, engine, add)    // the module's own change
@@ -47,6 +48,7 @@ func TestCalendarEditBy(t *testing.T) {
 
 	want := []string{
 		"Anna remote cloud:12",
+		"Anna remote app:3@cloud:12",
 		"nil remote cloud:99",
 		"nil remote cloud:5",
 		"panel web user:admin",
