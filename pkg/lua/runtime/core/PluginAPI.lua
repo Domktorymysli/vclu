@@ -399,15 +399,17 @@ function Plugin:mqttConnected()
     return MQTT ~= nil and MQTT:isConnected() == true
 end
 
---- Set the callback for changes of the MQTT connection (a later call replaces it)
--- @param callback function Called with true when the client connects, false when it loses the broker
+--- Set the callback for changes of the MQTT connection (a later call replaces it). Called only
+-- on a change, not for the state at registration: read that with plugin:mqttConnected().
+-- @param callback function Called with true once the client is connected and has sent its
+--   subscriptions again (the broker may still be confirming them), false when it loses the broker
 -- @return Plugin self for chaining
 -- @usage plugin:onMqttConnection(function(connected) state.online = connected end)
 function Plugin:onMqttConnection(callback)
     if self._sandbox and self._sandbox.api then
         self._sandbox.api.onMqttConnection(callback)
     elseif MQTT then
-        MQTT:onConnect(function() callback(true) end)
+        MQTT:_on("resubscribed", function() callback(true) end)
         MQTT:onDisconnect(function() callback(false) end)
     end
     return self

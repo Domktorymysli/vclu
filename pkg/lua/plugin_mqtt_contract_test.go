@@ -132,7 +132,7 @@ func TestContract_PluginMqttAPI1SubscribeReplaces(t *testing.T) {
 }
 
 // plugin:mqttConnected() gives the shared client's state; onMqttConnection is called once per
-// change and no more after the plugin stops.
+// change, not at registration, and no more after the plugin stops.
 func TestContract_PluginMqttConnection(t *testing.T) {
 	engine := sandboxEngine(t, "@t/a", `{api = 2, mqtt = true}`)
 	if _, err := engine.Execute(`__link = { up = false }; __go_mqtt_is_connected = function() return __link.up end`); err != nil {
@@ -149,12 +149,12 @@ func TestContract_PluginMqttConnection(t *testing.T) {
 	}
 	if _, err := engine.Execute(`
 		__link.up = true
-		MQTT:_emit("connect")
-		MQTT:_emit("connect")
+		MQTT:_emit("resubscribed")
+		MQTT:_emit("resubscribed")
 		__link.up = false
 		MQTT:_emit("disconnect")
 		__link.up = true
-		MQTT:_emit("connect")
+		MQTT:_emit("resubscribed")
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -172,16 +172,17 @@ func TestContract_PluginMqttConnection(t *testing.T) {
 	}
 	if _, err := engine.Execute(`
 		MQTT:_emit("disconnect")
-		MQTT:_emit("connect")
-		__before = #MQTT._eventHandlers.connect
+		MQTT:_emit("resubscribed")
+		__before = #MQTT._eventHandlers.resubscribed
 		__changes = PluginSandbox.sandboxes["@t/a"].environment.changes
 		PluginSandbox:cleanup("@t/a")
 		MQTT:_emit("disconnect")
+		MQTT:_emit("resubscribed")
 	`); err != nil {
 		t.Fatal(err)
 	}
 	mustLua(t, engine, `table.concat(__changes, ",")`, "true,false,true,new false,new true")
-	mustLua(t, engine, `__before - #MQTT._eventHandlers.connect`, "1")
+	mustLua(t, engine, `__before - #MQTT._eventHandlers.resubscribed`, "1")
 }
 
 // Without the mqtt permission the connection calls are refused like the other MQTT calls.
@@ -199,5 +200,76 @@ func TestContract_PluginMqttConnectionNeedsPermission(t *testing.T) {
 		if !strings.Contains(e, "permissions") {
 			t.Errorf("%s: error should name the permission: %s", what, e)
 		}
+	}
+}
+
+// true reaches the plugin after the client has sent its subscriptions again on a reconnect.
+func TestContract_PluginMqttConnectionAfterResubscribe(t *testing.T) {
+	engine := sandboxEngine(t, "@t/a", `{api = 2, mqtt = true}`)
+	if _, err := engine.Execute(`
+		__link = { up = false, sent = 0, events = {} }
+		__go_mqtt_is_connected = function() return __link.up end
+		__go_mqtt_subscribe = function() __link.sent = __link.sent + 1; return true end
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := runPlugin(t, engine, "@t/a", `
+		p = Plugin:new("a", {})
+		seen = {}
+		p:mqttSubscribe("dev/#", function() end)
+		p:onMqttConnection(function(up) table.insert(seen, tostring(up) .. "@" .. tostring(__sent())) end)
+	`); e != "nil" {
+		t.Fatal(e)
+	}
+	if _, err := engine.Execute(`
+		PluginSandbox.sandboxes["@t/a"].environment.__sent = function() return __link.sent end
+		__link.sent = 0
+		__link.up = true
+		__link.events = { "connect_result" }
+		__go_mqtt_poll_event = function()
+			if #__link.events == 0 then return nil end
+			return table.remove(__link.events, 1), "MQTT", "", ""
+		end
+		MQTT.pollEvents()
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `table.concat(PluginSandbox.sandboxes["@t/a"].environment.seen, ",")`, "true@1")
+}
+
+// Every callback's topic is checked against the grant: a filter inside an allowed one works,
+// a topic outside it is refused also for a second callback.
+func TestContract_PluginMqttSubscribeGrantPerCallback(t *testing.T) {
+	engine := sandboxEngine(t, "@t/a", `{api = 2, mqtt = true, limits = {mqttSubscribe = {"a/#"}, mqttPublish = {}}}`)
+	r, e := runPlugin(t, engine, "@t/a", `
+		p = Plugin:new("a", {})
+		got = { n = 0 }
+		p:mqttSubscribe("a/+", function() got.n = got.n + 1 end)
+		p:mqttSubscribe("a/+", function() got.n = got.n + 10 end)
+		local first = pcall(p.mqttSubscribe, p, "b/x", function() end)
+		local second, err = pcall(p.mqttSubscribe, p, "b/x", function() end)
+		return tostring(first) .. " " .. tostring(second) .. " " .. tostring(err)
+	`)
+	if e != "nil" || !strings.HasPrefix(r, "false false ") || !strings.Contains(r, "not among the topics allowed") {
+		t.Fatalf("r=%s e=%s", r, e)
+	}
+	if _, err := engine.Execute(`MQTT:_dispatchMessage("a/1", "x")`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `PluginSandbox.sandboxes["@t/a"].environment.got.n`, "11")
+}
+
+// Another plugin's topic stays refused, as before several callbacks per topic.
+func TestContract_PluginMqttTopicOfAnotherPlugin(t *testing.T) {
+	engine := sandboxEngine(t, "@t/a", `{api = 2, mqtt = true}`)
+	if _, err := engine.Execute(`PluginSandbox:create("@t/b", {api = 2, mqtt = true})`); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := runPlugin(t, engine, "@t/a", `p = Plugin:new("a", {}); p:mqttSubscribe("shared/t", function() end)`); e != "nil" {
+		t.Fatal(e)
+	}
+	_, e := runPlugin(t, engine, "@t/b", `p = Plugin:new("b", {}); p:mqttSubscribe("shared/t", function() end)`)
+	if !strings.Contains(e, "subscribed already") {
+		t.Errorf("another plugin's topic: %s", e)
 	}
 }

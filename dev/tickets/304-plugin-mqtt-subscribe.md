@@ -34,7 +34,9 @@ knows whether vclu's MQTT client is connected to the broker.
   the client, only while the client still holds the plugin's dispatcher. After cleanup it does nothing.
 - API 1's `MQTT:subscribe` and `MQTT:unsubscribe` keep their meaning (replace, remove all).
 - `plugin:mqttConnected()` returns the shared client's state; `plugin:onMqttConnection(fn)`
-  (chainable, a later call replaces the callback) is called with `true`/`false` once per change.
+  (chainable, a later call replaces the callback) is called with `true`/`false` once per change;
+  `true` comes after the client has sent its subscriptions again (an internal `resubscribed`
+  event after `connect`, so modules' `onConnect` keeps its order), no call at registration.
   Both need the `mqtt` permission and fail like the other MQTT calls without it. Cleanup removes
   the hooks from the client.
 

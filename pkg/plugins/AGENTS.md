@@ -96,8 +96,10 @@ change to the sandbox keeps them failing.
 dispatcher) with any number of the plugin's callbacks behind it; it returns a function that
 unsubscribes one callback, and the last one releases the topic. API 1's `MQTT:subscribe` still
 replaces the topic's callbacks. `plugin:mqttConnected()` and `plugin:onMqttConnection(fn)` (one
-callback, `true`/`false` on a change) follow the shared client's connect and disconnect events;
-cleanup removes the hooks. Tests: `pkg/lua/plugin_mqtt_contract_test.go`.
+callback, `true`/`false` on a change, no call for the state at registration) follow the shared
+client: `true` comes with its internal `resubscribed` event, emitted after `connect` once the
+stored subscriptions are sent again (modules' `onConnect` keeps its place), `false` with
+`disconnect`; cleanup removes the hooks. Tests: `pkg/lua/plugin_mqtt_contract_test.go`.
 
 ## What a module gets of a plugin (API 2)
 `PluginSandbox.moduleFacade` (PluginSandbox.lua): `Plugin.getPlugin(id)` and `_:get("@ns/id")` give a

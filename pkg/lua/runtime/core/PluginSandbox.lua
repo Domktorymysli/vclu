@@ -1513,11 +1513,12 @@ function PluginSandbox:buildAPI(sandbox)
         return MQTT ~= nil and MQTT.isConnected ~= nil and MQTT:isConnected() == true
     end
 
-    -- One callback per plugin, called with true/false when the shared client's state changes
+    -- One callback per plugin, called with true/false when the shared client's state changes;
+    -- no call for the state at registration (api.mqttConnected gives it)
     api.onMqttConnection = function(callback)
         requireMqtt()
         sandbox.mqttConnection = callback
-        if sandbox.mqttConnectionHooks or not (MQTT and MQTT.onConnect and MQTT.onDisconnect) then return end
+        if sandbox.mqttConnectionHooks or not (MQTT and MQTT._on and MQTT.onDisconnect) then return end
         -- in a table: gopher-lua's pcall may detach a changed upvalue
         local state = { up = api.mqttConnected() }
         local function changed(up)
@@ -1530,11 +1531,12 @@ function PluginSandbox:buildAPI(sandbox)
                 log:error("[" .. pluginId .. "] MQTT connection callback error: " .. tostring(err))
             end
         end
+        -- true once the client has sent its subscriptions again, not at "connect"
         sandbox.mqttConnectionHooks = {
-            connect = function() changed(true) end,
+            resubscribed = function() changed(true) end,
             disconnect = function() changed(false) end,
         }
-        MQTT:onConnect(sandbox.mqttConnectionHooks.connect)
+        MQTT:_on("resubscribed", sandbox.mqttConnectionHooks.resubscribed)
         MQTT:onDisconnect(sandbox.mqttConnectionHooks.disconnect)
     end
 
