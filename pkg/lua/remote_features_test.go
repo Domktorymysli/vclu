@@ -2,50 +2,77 @@ package lua
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/Domktorymysli/vclu/pkg/history"
 	lua "github.com/yuin/gopher-lua"
 )
 
-// featureHarness runs async and fire-and-forget sends through the blocking sender (the
-// fake CLU) at once, and keeps timeouts and intervals in tables: round() is one poll with
-// every request of it answered.
+// featureHarness is a CLU in Lua that answers clientRegister as a real one: an entry
+// {OBJ, idx} or "name" gets its value from VALUES (numbers bare, texts quoted with %q,
+// true/false, nil for a name it does not have), the answer ends with \n\r as DOM1's does.
+// setVar scripts sent without a reply write VALUES. Every script is in SENT. report(sid)
+// pushes the session's current values as the CLU does on a change.
 const featureHarness = `
-__go_send_command_async = function(ip, script, id)
-	local result, err = __go_send_command(ip, script)
-	__vclu_command_reply(id, result or "", err)
-	return true
+SENT = {}
+VALUES = {}
+SESSIONS = {}
+DESTROY_ANSWERS = { on = false }
+local function encode(v)
+	if type(v) == "string" then return string.format("%q", v) end
+	return tostring(v)
+end
+function reportOf(sid)
+	local out = {}
+	for i, key in ipairs(SESSIONS[sid]) do out[i] = encode(VALUES[key]) end
+	return "{" .. table.concat(out, ",") .. "}\n\r"
+end
+local function register(script)
+	local sid, list = script:match("clientRegister%('.-', %d+, (%d+), (.*)%)$")
+	if not sid then return nil end
+	local keys, pos = {}, 2
+	while pos <= #list do
+		local s, e, name = list:find('^"([%w_]+)"', pos)
+		if s then
+			keys[#keys + 1] = name
+		else
+			local obj, idx
+			s, e, obj, idx = list:find("^{([%w_]+), (%d+)}", pos)
+			if not s then break end
+			keys[#keys + 1] = obj .. ":" .. idx
+		end
+		pos = e + 1
+		local sep = list:find("^, ", pos)
+		if sep then pos = pos + 2 else break end
+	end
+	SESSIONS[sid] = keys
+	return "clientReport:" .. sid .. ":" .. reportOf(sid)
+end
+__go_send_command = function(ip, script)
+	SENT[#SENT + 1] = script
+	local answer = register(script)
+	if answer then return answer, nil end
+	return nil, "timeout"
 end
 __go_send_command_noreply = function(ip, script)
-	__go_send_command(ip, script)
+	SENT[#SENT + 1] = script
+	if script:match("^SYSTEM:clientDestroy") then
+		-- DOM1 does not answer a clientDestroy at all
+		return false, "timeout"
+	end
+	if script:match("^setVar") then
+		local f = loadstring(script)
+		setfenv(f, { setVar = function(n, v) VALUES[n] = v end })
+		f()
+		return true
+	end
+	register(script)
 	return true
 end
-_timeouts, DELAYS = {}, {}
-EventBus:getShared().setTimeout = function(self, fn, ms)
-	table.insert(_timeouts, fn)
-	DELAYS[#DELAYS + 1] = ms
-	return #_timeouts
-end
-NOW = { t = 1000000 }
-RemoteFeatures.now = function() return NOW.t end
--- past every CLU's backoff
-function later() NOW.t = NOW.t + 301 end
-INTERVALS = { n = 0 }
-EventBus:getShared().setInterval = function(self, fn, ms)
-	INTERVALS.n = INTERVALS.n + 1
-	return INTERVALS.n
-end
-EventBus:getShared().clearInterval = function(self, id) end
-function round()
-	RemoteFeatures.poll()
-	while #_timeouts > 0 do table.remove(_timeouts, 1)() end
-end
+__vclu_ip = "192.168.0.100"
 WARN = {}
 local logger = Logger:getShared()
 local warn = logger.warn
@@ -54,153 +81,123 @@ logger.warn = function(self, fmt, ...)
 	WARN[#WARN + 1] = ok and line or tostring(fmt)
 	return warn(self, fmt, ...)
 end
-CLU221000290 = CLU_REMOTE:new(221000290, 0xC0A80003, EventBus:getShared())
+EventBus:getShared().setTimeout = function(self, fn, ms) return 1 end
+EventBus:getShared().setInterval = function(self, fn, ms) return 1 end
+EventBus:getShared().clearInterval = function(self, id) end
+CLU221000290 = CLU_REMOTE:new(221000290, "192.168.0.3", EventBus:getShared())
+registerObject("CLU221000290.DOU0001", RemoteSwitch:new(CLU221000290, "DOU0001", "lamp"))
+VALUES["DOU0001:0"] = 1
+function sessionOf(path)
+	local name = path:match("%.(.+)$")
+	for key, sub in pairs(RemoteSubscription.activeSubscriptions) do
+		for i, o in ipairs(sub.objects) do
+			if o.objId == name then return sub.sessionID end
+		end
+	end
+end
+function featureValuesOthers()
+	return tostring(_:get("CLU221000290.temp"):getValue()) .. " " .. tostring(_:get("CLU221000290.alarm"):getValue())
+end
+function push(path) local sid = sessionOf(path) RemoteSubscription.handleReport("192.168.0.3", sid, reportOf(tostring(sid))) end
 `
 
-// cluSender wraps a fake CLU: names in poison make it stop answering (as a CLU that
-// resets), and sent keeps every script.
-type cluSender struct {
-	mu     sync.Mutex
-	clu    *fakeCLU
-	poison []string
-	sent   []string
-}
-
-func (s *cluSender) send(ip, script string) (string, error) {
-	s.mu.Lock()
-	s.sent = append(s.sent, script)
-	poison := append([]string(nil), s.poison...)
-	s.mu.Unlock()
-	for _, p := range poison {
-		if strings.Contains(script, `"`+p+`"`) {
-			return "", errors.New("i/o timeout")
-		}
-	}
-	return s.clu.send(ip, script)
-}
-
-func (s *cluSender) take() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := s.sent
-	s.sent = nil
-	return out
-}
-
-func newFeaturePollEngine(t *testing.T, values string) (*LuaEngine, *cluSender, *history.Store) {
+func newFeatureEngine(t *testing.T, values string) (*LuaEngine, *history.Store) {
 	t.Helper()
 	engine, store, _ := newHistoryEngine(t)
-	clu := newFakeCLU(t)
-	if err := clu.L.DoString(values); err != nil {
-		t.Fatal(err)
-	}
-	s := &cluSender{clu: clu}
-	engine.SetCommandSender(s.send)
 	mustExec(t, engine, featureHarness)
-	return engine, s, store
+	mustExec(t, engine, values)
+	return engine, store
 }
 
-// readsOf gives, per script sent, the names it reads (getVar list) or "" for another script.
-func readsOf(sent []string) []string {
-	var out []string
-	for _, s := range sent {
-		i := strings.Index(s, "ipairs({")
-		if i < 0 {
-			out = append(out, "")
-			continue
-		}
-		rest := s[i+len("ipairs({"):]
-		out = append(out, strings.ReplaceAll(rest[:strings.Index(rest, "})")], `"`, ""))
-	}
-	return out
-}
-
-const threeFeatures = `LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50, objects = {},
+const threeFeatures = `LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50,
+	objects = { "CLU221000290.DOU0001" },
 	features = {
 		{ clu = "CLU221000290", name = "temp", type = "number" },
 		{ clu = "CLU221000290", name = "status", type = "string" },
 		{ clu = "CLU221000290", name = "alarm", type = "boolean" },
-	} })`
+	} })
+RemoteSubscription.autoSubscribe()`
 
-// A picked feature is an object CLU<serial>.<name> with its typed value: read alone once,
-// then with the CLU's other features in one request, never starting with return.
-func TestFeaturesPolledTogetherAfterAloneRead(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "21" alarm = false`)
-	mustExec(t, engine, threeFeatures)
-
-	mustExec(t, engine, `round()`)
-	first := readsOf(s.take())
-	if strings.Join(first, " ") != "alarm status temp" {
-		t.Errorf("first round reads %q, want each feature alone", first)
-	}
+func registers(t *testing.T, engine *LuaEngine) []string {
+	t.Helper()
 	got := mustExec(t, engine, `
+local out = {}
+for i, s in ipairs(SENT) do if s:match("clientRegister") then out[#out + 1] = s end end
+return table.concat(out, "\n")`)
+	if got == "" {
+		return nil
+	}
+	return strings.Split(got, "\n")
+}
+
+func featureValues(t *testing.T, engine *LuaEngine) string {
+	t.Helper()
+	return mustExec(t, engine, `
 local out = {}
 for i, n in ipairs({"temp", "status", "alarm"}) do
 	local o = _:get("CLU221000290." .. n)
-	out[#out + 1] = n .. "=" .. type(o:getValue()) .. ":" .. tostring(o:getValue())
+	out[i] = n .. "=" .. type(o:getValue()) .. ":" .. tostring(o:getValue())
 end
 return table.concat(out, " ")`)
-	if got != "temp=number:21.5 status=string:21 alarm=boolean:false" {
+}
+
+// A user feature is subscribed like an object, by its quoted name, in the same session as the
+// CLU's objects; the answer gives each its typed value.
+func TestFeatureSubscribedWithObjects(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "21" VALUES.alarm = true`)
+	mustExec(t, engine, threeFeatures)
+	regs := registers(t, engine)
+	if len(regs) != 1 || !strings.Contains(regs[0], `{{DOU0001, 0}, "alarm", "status", "temp"}`) {
+		t.Fatalf("clientRegister: %q", regs)
+	}
+	if got := featureValues(t, engine); got != "temp=number:21.5 status=string:21 alarm=boolean:true" {
 		t.Errorf("values: %s", got)
 	}
-
-	mustExec(t, engine, `round()`)
-	sent := s.take()
-	if r := readsOf(sent); len(r) != 1 || r[0] != "alarm,status,temp" {
-		t.Errorf("second round reads %q, want one request with all three", r)
-	}
-	for _, script := range sent {
-		if strings.HasPrefix(strings.TrimSpace(script), "return") {
-			t.Errorf("script starts with return, the CLU adds it: %s", script)
-		}
+	if got := mustExec(t, engine, `return tostring(_:get("CLU221000290.DOU0001"):getValue())`); got != "1" {
+		t.Errorf("the object in the same session: %s", got)
 	}
 }
 
-// A change on the CLU fires onChange with the old value and is recorded with origin grenton;
-// the first reading is no change.
-func TestFeatureChangeEventAndHistory(t *testing.T) {
-	engine, s, store := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
+// A change the CLU pushes fires onChange with the old value and is recorded with origin
+// grenton; the first report is no change.
+func TestFeaturePushedChange(t *testing.T) {
+	engine, store := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "ok" VALUES.alarm = false`)
 	mustExec(t, engine, threeFeatures)
-	mustExec(t, engine, `
+	got := mustExec(t, engine, `
 CHANGES = {}
 _:get("CLU221000290.temp"):onChange(function(v, old) CHANGES[#CHANGES + 1] = tostring(old) .. ">" .. tostring(v) end)
-round()`)
-	if err := s.clu.L.DoString(`temp = 22`); err != nil {
-		t.Fatal(err)
-	}
-	if got := mustExec(t, engine, `round() round() return table.concat(CHANGES, ",")`); got != "21.5>22" {
+VALUES.temp = 22
+push("CLU221000290.temp")
+return table.concat(CHANGES, ",")`)
+	if got != "21.5>22" {
 		t.Errorf("onChange: %q", got)
 	}
 	all := store.Query(history.Query{Path: "CLU221000290.temp"})
-	if len(all) != 1 || all[0].Origin != "grenton" || all[0].Actor != "device:221000290" {
+	if len(all) != 1 || all[0].Origin != "grenton" || all[0].Actor != "device:CLU221000290" {
 		t.Fatalf("history: %+v", all)
 	}
 }
 
-// A text that looks like a number stays text.
-func TestFeatureStringStaysString(t *testing.T) {
-	engine, _, _ := newFeaturePollEngine(t, `temp = 1 status = "21.5" alarm = true`)
+// Texts come quoted: a comma, a brace, a quote, a backslash or a newline inside keep their
+// place and their bytes; a text that looks like a number stays text.
+func TestFeatureReportTexts(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = -2.5 VALUES.alarm = false VALUES.status = "start"`)
 	mustExec(t, engine, threeFeatures)
-	if got := mustExec(t, engine, `round() local v = _:get("CLU221000290.status"):getValue() return type(v) .. ":" .. v`); got != "string:21.5" {
-		t.Errorf("status = %s", got)
+	for _, v := range []string{`a,b}`, `"quoted", {x}`, `back\slash`, "line1\nline2", "21", "", "zażółć"} {
+		engine.SetGlobal("V", lua.LString(v))
+		mustExec(t, engine, `VALUES.status = V push("CLU221000290.status")`)
+		got := mustExec(t, engine, `local s = _:get("CLU221000290.status"):getValue() return tostring(s == V) .. "|" .. featureValuesOthers()`)
+		if got != "true|-2.5 false" {
+			t.Errorf("text %q: %s (%s)", v, got, featureValues(t, engine))
+		}
 	}
 }
 
-// A feature the CLU does not have (nil) is read alone and then paused: not read in the next
-// rounds, read alone again after RETRY_SECONDS or on Sync now.
-func TestFeatureMissingPausedThenRetried(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 alarm = false`)
+// nil in a report is a feature the CLU does not have: shown missing with no value, the
+// session goes on for the others, and a later report with a value brings it back.
+func TestFeatureNilIsMissing(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.alarm = true`)
 	mustExec(t, engine, threeFeatures)
-	mustExec(t, engine, `round()`)
-	s.take()
-	for i := 0; i < 3; i++ {
-		mustExec(t, engine, `NOW.t = NOW.t + 5 round()`)
-	}
-	for _, r := range readsOf(s.take()) {
-		if strings.Contains(r, "status") {
-			t.Errorf("a missing feature read again at once: %q", r)
-		}
-	}
 	var status []struct{ Name, State string }
 	if err := json.Unmarshal([]byte(mustExec(t, engine, `return RemoteFeatures.status()`)), &status); err != nil {
 		t.Fatal(err)
@@ -208,182 +205,74 @@ func TestFeatureMissingPausedThenRetried(t *testing.T) {
 	if len(status) != 3 || status[1].Name != "status" || status[1].State != "missing" || status[0].State != "ok" {
 		t.Errorf("status: %+v", status)
 	}
-
-	// it appears on the CLU: read again after the retry time, alone
-	if err := s.clu.L.DoString(`status = "ok"`); err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, engine, `NOW.t = NOW.t + RemoteFeatures.RETRY_SECONDS round()`)
-	if r := readsOf(s.take()); strings.Join(r, " ") != "alarm,temp status" {
-		t.Errorf("after the retry time: %q", r)
-	}
-	if got := mustExec(t, engine, `return _:get("CLU221000290.status"):getValue()`); got != "ok" {
-		t.Errorf("status = %s", got)
-	}
-
-	// Sync now resumes a paused feature at once
-	if err := s.clu.L.DoString(`status = nil`); err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, engine, `round()`)
-	if err := s.clu.L.DoString(`status = "back"`); err != nil {
-		t.Fatal(err)
-	}
-	if got := mustExec(t, engine, `LuaAPI.autoSubscribe() round() return _:get("CLU221000290.status"):getValue()`); got != "back" {
-		t.Errorf("after Sync now: %s", got)
-	}
-}
-
-// A name whose read stops the CLU is never sent with other names. No answer alone only backs
-// the CLU off; the name is paused only after SUSPECT_ROUNDS rounds in which the CLU answered
-// the others, and is read alone again after RETRY_SECONDS. The others go on together.
-func TestFeatureThatStopsTheCLUIsPaused(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
-	s.poison = []string{"alarm"}
-	mustExec(t, engine, threeFeatures)
-	for i := 0; i < 6; i++ {
-		mustExec(t, engine, `round() NOW.t = NOW.t + 11`)
-	}
-	reads := readsOf(s.take())
-	alarm := 0
-	for _, r := range reads {
-		if strings.Contains(r, "alarm") {
-			alarm++
-			if r != "alarm" {
-				t.Errorf("a feature not read alone yet was sent with others: %q", r)
-			}
-		}
-	}
-	// round 1: alarm first alone, no answer (CLU down); then three rounds with the others before it
-	if alarm != 1+RemoteFeaturesSuspectRounds {
-		t.Errorf("alarm read %d times, want %d: %q", alarm, 1+RemoteFeaturesSuspectRounds, reads)
-	}
-	if reads[len(reads)-1] != "status,temp" {
-		t.Errorf("the other features are not read together at the end: %q", reads)
-	}
-	if got := mustExec(t, engine, `return tostring(_:get("CLU221000290.temp"):getValue()) .. tostring(_:get("CLU221000290.alarm")._pausedWhy)`); got != "21.5no_answer_alone" {
-		t.Errorf("after the rounds: %s", got)
-	}
-	mustExec(t, engine, `NOW.t = NOW.t + RemoteFeatures.RETRY_SECONDS round()`)
-	if r := readsOf(s.take()); strings.Join(r, " ") != "status,temp alarm" {
-		t.Errorf("after the retry time: %q", r)
-	}
-}
-
-// RemoteFeaturesSuspectRounds is RemoteFeatures.SUSPECT_ROUNDS.
-const RemoteFeaturesSuspectRounds = 3
-
-// A CLU offline for many rounds (or restarting) is only backed off: when it answers again,
-// every feature is read again without a reload.
-func TestFeatureCLUOfflineComesBack(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
-	mustExec(t, engine, threeFeatures)
-	mustExec(t, engine, `round() round()`)
-	s.clu.down = true
-	for i := 0; i < 12; i++ {
-		mustExec(t, engine, `round() later()`)
-	}
-	s.take()
-	s.clu.down = false
-	if err := s.clu.L.DoString(`temp = 23 status = "po restarcie" alarm = true`); err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, engine, `round() round()`)
-	if r := readsOf(s.take()); strings.Join(r, " ") != "alarm status temp alarm,status,temp" {
-		t.Errorf("after the CLU is back: %q", r)
-	}
 	got := mustExec(t, engine, `
-local out = {}
-for i, n in ipairs({"temp", "status", "alarm"}) do out[i] = tostring(_:get("CLU221000290." .. n):getValue()) end
-return table.concat(out, "|")`)
-	if got != "23|po restarcie|true" {
+local st = _:get("CLU221000290.status")
+local before = tostring(st:getValue()) .. ":" .. tostring(st._missing)
+VALUES.temp = 23
+push("CLU221000290.temp")
+local t = tostring(_:get("CLU221000290.temp"):getValue())
+VALUES.status = "jest"
+push("CLU221000290.status")
+return before .. "|" .. t .. "|" .. tostring(st:getValue()) .. ":" .. tostring(st._missing)`)
+	if got != "nil:true|23|jest:false" {
+		t.Errorf("missing: %s", got)
+	}
+}
+
+// A clientDestroy the CLU does not answer is no error: the next autoSubscribe goes on and
+// the features stay subscribed.
+func TestFeatureDestroyWithoutAnswer(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "ok" VALUES.alarm = false`)
+	mustExec(t, engine, threeFeatures)
+	got := mustExec(t, engine, `
+VALUES.temp = 30
+RemoteSubscription.autoSubscribe()
+local destroys, n = 0, 0
+for i, s in ipairs(SENT) do if s:match("clientDestroy") then destroys = destroys + 1 end end
+for k in pairs(RemoteSubscription.activeSubscriptions) do n = n + 1 end
+return destroys .. "|" .. n .. "|" .. tostring(_:get("CLU221000290.temp"):getValue())`)
+	if got != "1|1|30" {
+		t.Errorf("destroy without an answer: %s", got)
+	}
+}
+
+// Many entries go in sessions of batchSize, features and objects alike.
+func TestFeatureBatches(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 1`)
+	var list strings.Builder
+	for i := 0; i < 9; i++ {
+		name := "cecha_" + string(rune('a'+i))
+		mustExec(t, engine, `VALUES.`+name+` = `+string(rune('1'+i)))
+		list.WriteString(`{ clu = "CLU221000290", name = "` + name + `", type = "number" },`)
+	}
+	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50,
+	objects = { "CLU221000290.DOU0001" }, features = {`+list.String()+`} }) RemoteSubscription.autoSubscribe()`)
+	regs := registers(t, engine)
+	if len(regs) != 3 {
+		t.Fatalf("%d sessions for 10 entries in batches of 4: %q", len(regs), regs)
+	}
+	if got := mustExec(t, engine, `return tostring(_:get("CLU221000290.cecha_i"):getValue())`); got != "9" {
+		t.Errorf("last feature: %s", got)
+	}
+}
+
+// A report of the wrong type for the feature is not applied, with one warning.
+func TestFeatureWrongTypeNotApplied(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = "dwadziescia" VALUES.status = 5 VALUES.alarm = 1`)
+	mustExec(t, engine, threeFeatures)
+	if got := featureValues(t, engine); got != "temp=nil:nil status=nil:nil alarm=nil:nil" {
 		t.Errorf("values: %s", got)
 	}
-}
-
-// One lost answer to a read alone, while the CLU answers the others, pauses nothing.
-func TestFeatureLostAnswerPausesNothing(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
-	mustExec(t, engine, threeFeatures)
-	mustExec(t, engine, `round() round()`)
-	// temp goes back to a read alone (as after a request without an answer) and its answer is lost once
-	mustExec(t, engine, `_:get("CLU221000290.temp")._checked = false`)
-	s.poison = []string{"temp"}
-	mustExec(t, engine, `round() later()`)
-	s.poison = nil
-	if err := s.clu.L.DoString(`temp = 22`); err != nil {
-		t.Fatal(err)
-	}
-	if got := mustExec(t, engine, `round() round() return tostring(_:get("CLU221000290.temp"):getValue()) .. tostring(_:get("CLU221000290.temp")._pausedUntil)`); got != "22nil" {
-		t.Errorf("after one lost answer: %s", got)
+	if got := mustExec(t, engine, `push("CLU221000290.temp") local n = 0 for i, w in ipairs(WARN) do if w:find("not a", 1, true) then n = n + 1 end end return n`); got != "3" {
+		t.Errorf("warnings: %s", got)
 	}
 }
 
-// Two requests to one CLU are ALONE_SPACING_MS apart (the CLU drops series).
-func TestFeatureReadsAloneSpaced(t *testing.T) {
-	engine, _, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
-	mustExec(t, engine, threeFeatures)
-	if got := mustExec(t, engine, `round() return table.concat(DELAYS, ",")`); got != "300,300,50" {
-		t.Errorf("delays: %s", got)
-	}
-}
-
-// A renew of the subscriptions waits for the features' chain and runs when it ends.
-func TestFeatureChainHoldsRenew(t *testing.T) {
-	engine, _, _ := newFeaturePollEngine(t, `temp = 21.5`)
-	got := mustExec(t, engine, `
-LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50, objects = {},
-	features = {{ clu = "CLU221000290", name = "temp", type = "number" }} })
-PENDING = {}
-__go_send_command_async = function(ip, script, id)
-	local result, err = __go_send_command(ip, script)
-	PENDING[#PENDING + 1] = function() __vclu_command_reply(id, result or "", err) end
-	return true
-end
-RemoteFeatures.poll()
-RemoteSubscription.refreshAll()
-local waiting = RemoteSubscription._renewAfterPoll
-local calls = { n = 0 }
-RemoteSubscription.refreshAll = function() calls.n = calls.n + 1 end
-PENDING[1]()
-while #_timeouts > 0 do table.remove(_timeouts, 1)() end
-return tostring(waiting) .. "|" .. calls.n .. "|" .. tostring(RemoteSubscription._renewAfterPoll)`)
-	if got != "true|1|false" {
-		t.Errorf("renew during the chain: %s", got)
-	}
-}
-
-// A request without an answer backs off and sends its features back to reads one by one.
-func TestFeatureTimeoutBacksOffAndReadsAlone(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
-	mustExec(t, engine, threeFeatures)
-	mustExec(t, engine, `round() round()`)
-	s.take()
-	s.clu.down = true
-	mustExec(t, engine, `round()`)
-	if r := readsOf(s.take()); len(r) != 1 || r[0] != "alarm,status,temp" {
-		t.Fatalf("reads while down: %q", r)
-	}
-	mustExec(t, engine, `round()`)
-	if r := s.take(); len(r) != 0 {
-		t.Errorf("asked during the backoff: %q", r)
-	}
-	s.clu.down = false
-	mustExec(t, engine, `for _, d in pairs(RemoteFeatures._down) do d.untilTime = 0 end round()`)
-	if r := readsOf(s.take()); strings.Join(r, " ") != "alarm status temp" {
-		t.Errorf("after the timeout: %q, want each alone", r)
-	}
-	if got := mustExec(t, engine, `return #WARN > 0 and WARN[1] or ""`); !strings.Contains(got, "did not answer") {
-		t.Errorf("warning: %q", got)
-	}
-}
-
-// setValue writes with setVar (quoted as CLU:set does), keeps the value at once, and a
-// read answered with the value from before the write does not bring it back.
+// setValue writes with setVar (quoted as CLU:set does), keeps the value at once; it takes
+// only the feature's type.
 func TestFeatureSetValue(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "ok" VALUES.alarm = false`)
 	mustExec(t, engine, threeFeatures)
-	mustExec(t, engine, `round()`)
 	got := mustExec(t, engine, `
 local st = _:get("CLU221000290.status")
 st:setValue('a"b')
@@ -392,153 +281,90 @@ local ok1 = pcall(st.setValue, st, 5)
 local t = _:get("CLU221000290.temp")
 local ok2 = pcall(t.setValue, t, "5")
 local ok3 = pcall(t.setValue, t, 0/0)
-return now .. "|" .. tostring(ok1) .. tostring(ok2) .. tostring(ok3)`)
-	if got != `a"b|falsefalsefalse` {
+t:setValue(19)
+return now .. "|" .. VALUES.status .. "|" .. tostring(ok1) .. tostring(ok2) .. tostring(ok3) .. "|" .. VALUES.temp`)
+	if got != `a"b|a"b|falsefalsefalse|19` {
 		t.Errorf("setValue: %s", got)
-	}
-	if v := s.clu.global("status"); v.String() != `a"b` {
-		t.Errorf("status on the CLU = %v", v)
-	}
-
-	// an answer to a read sent before a write is older than the write
-	got = mustExec(t, engine, `
-PENDING = {}
-__go_send_command_async = function(ip, script, id)
-	local result, err = __go_send_command(ip, script)
-	PENDING[#PENDING + 1] = function() __vclu_command_reply(id, result or "", err) end
-	return true
-end
-local t = _:get("CLU221000290.temp")
-RemoteFeatures.poll()
-t:setValue(30)
-PENDING[1]()
-return tostring(t:getValue())`)
-	if got != "30" {
-		t.Errorf("an older answer replaced the write: %s", got)
 	}
 }
 
-// check reads one feature alone and says its type, or why it cannot be added.
-func TestFeatureCheck(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" fn = print`)
-	for call, want := range map[string]string{
-		`LuaAPI.checkCluFeature("CLU221000290", "temp")`:   `{"type":"number","value":21.5}`,
-		`LuaAPI.checkCluFeature("CLU221000290", "status")`: `{"type":"string","value":"ok"}`,
-		`LuaAPI.checkCluFeature("CLU221000290", "nie_ma")`: `no user feature nie_ma`,
-		`LuaAPI.checkCluFeature("CLU221000290", "fn")`:     `not a number, string or boolean`,
-		`LuaAPI.checkCluFeature("CLU999", "temp")`:         `no CLU CLU999`,
+// setValue of a text: any bytes up to MAX_VALUE reach the CLU as they are and are reported
+// back the same; a longer one is refused before anything is sent or kept.
+func TestFeatureSetValueText(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 1 VALUES.status = "ok" VALUES.alarm = false`)
+	mustExec(t, engine, threeFeatures)
+	for _, v := range []string{
+		"line1\nline2", `back\slash`, `a]]b`, "nul\x00byte", `"); setVar("x", 1) --`,
+		"zażółć gęślą jaźń", strings.Repeat("ż", 100), strings.Repeat("a", 200), strings.Repeat("\x01", 200),
 	} {
-		if got := mustExec(t, engine, "return "+call); !strings.Contains(got, want) {
-			t.Errorf("%s = %s, want %s", call, got, want)
+		engine.SetGlobal("V", lua.LString(v))
+		got := mustExec(t, engine, `
+local st = _:get("CLU221000290.status")
+local ok, err = pcall(st.setValue, st, V)
+if not ok then return "error: " .. tostring(err) end
+local same = VALUES.status == V
+st._lastState = nil
+push("CLU221000290.status")
+return tostring(same) .. tostring(st:getValue() == V) .. tostring(VALUES.x)`)
+		if got != "truetruenil" {
+			t.Errorf("setValue(%q): %s", v, got)
 		}
 	}
-	s.take()
-	for _, call := range []string{
-		`LuaAPI.checkCluFeature("CLU221000290", 'x") os.exit() --')`,
-		`LuaAPI.checkCluFeature("CLU221000290", "a.b")`,
-		`LuaAPI.checkCluFeature("CLU221000290", "")`,
-	} {
-		if got := mustExec(t, engine, "return "+call); !strings.Contains(got, "Lua identifier") {
-			t.Errorf("%s = %s", call, got)
+	for _, v := range []string{strings.Repeat("a", 201), strings.Repeat("ż", 101)} {
+		engine.SetGlobal("V", lua.LString(v))
+		got := mustExec(t, engine, `
+local st = _:get("CLU221000290.status")
+local before, sent = st:getValue(), #SENT
+local ok, err = pcall(st.setValue, st, V)
+return tostring(ok) .. "|" .. tostring(st:getValue() == before) .. "|" .. tostring(#SENT == sent) .. "|" .. tostring(err)`)
+		if !strings.HasPrefix(got, "false|true|true|") || !strings.Contains(got, "at most 200 bytes") {
+			t.Errorf("setValue of %d bytes: %s", len(v), got)
 		}
-	}
-	if sent := s.take(); len(sent) != 0 {
-		t.Errorf("a bad name was sent: %q", sent)
-	}
-	s.clu.down = true
-	if got := mustExec(t, engine, `return LuaAPI.checkCluFeature("CLU221000290", "temp")`); !strings.Contains(got, "did not answer") {
-		t.Errorf("down: %s", got)
 	}
 }
 
 // Unticking a feature removes its object; a bad entry in the config is skipped.
 func TestFeatureConfigChanges(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "ok" VALUES.alarm = false`)
 	mustExec(t, engine, threeFeatures)
 	got := mustExec(t, engine, `
+SENT = {}
 LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50, objects = {},
 	features = {
 		{ clu = "CLU221000290", name = "temp", type = "number" },
 		{ clu = "CLU221000290", name = 'x") os.exit() --', type = "number" },
 		{ clu = "CLU221000290", name = "y", type = "table" },
 	} })
+RemoteSubscription.autoSubscribe()
 local n = 0
 for path in pairs(_registry) do if type(path) == "string" and path:match("^CLU221000290%.") then n = n + 1 end end
 return n .. "|" .. tostring(_:get("CLU221000290.status")) .. "|" .. tostring(_:get("CLU221000290.temp") ~= nil)`)
-	if got != "1|nil|true" {
+	if got != "2|nil|true" {
 		t.Errorf("after untick: %s", got)
 	}
-	mustExec(t, engine, `round()`)
-	for _, r := range readsOf(s.take()) {
-		if r != "temp" {
-			t.Errorf("read %q", r)
-		}
+	regs := registers(t, engine)
+	if len(regs) != 1 || !strings.HasSuffix(regs[0], `{"temp"})`) {
+		t.Errorf("subscribed after untick: %q", regs)
 	}
 }
 
-// With Sync off nothing is read.
-func TestFeatureNotReadWithSyncOff(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5`)
+// With Sync off nothing is subscribed; the object is there.
+func TestFeatureNotSubscribedWithSyncOff(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5`)
 	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = false, objects = {},
-	features = {{ clu = "CLU221000290", name = "temp", type = "number" }} }) round()`)
-	if sent := s.take(); len(sent) != 0 {
-		t.Errorf("sent with Sync off: %q", sent)
+	features = {{ clu = "CLU221000290", name = "temp", type = "number" }} }) RemoteSubscription.autoSubscribe()`)
+	if regs := registers(t, engine); len(regs) != 0 {
+		t.Errorf("subscribed with Sync off: %q", regs)
 	}
 	if got := mustExec(t, engine, `return tostring(_:get("CLU221000290.temp") ~= nil)`); got != "true" {
 		t.Errorf("object with Sync off: %s", got)
 	}
 }
 
-// Many features of one CLU go in requests within the CLU's limits.
-func TestFeatureRequestsWithinLimits(t *testing.T) {
-	var values, list strings.Builder
-	for i := 0; i < 30; i++ {
-		name := "cecha_o_bardzo_dlugiej_nazwie_ktora_zajmuje_duzo_miejsca_" + string(rune('a'+i%26)) + string(rune('a'+i/26))
-		values.WriteString(name + " = '" + strings.Repeat("x", 300) + "'\n")
-		list.WriteString(`{ clu = "CLU221000290", name = "` + name + `", type = "string" },`)
-	}
-	engine, s, _ := newFeaturePollEngine(t, values.String())
-	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, objects = {}, features = {`+list.String()+`} }) round()`)
-	s.take()
-	mustExec(t, engine, `round()`)
-	sent := s.take()
-	total := 0
-	for _, script := range sent {
-		n := strings.Count(readsOf([]string{script})[0], ",") + 1
-		total += n
-		if len(script) > 1200 || n > 8 {
-			t.Errorf("request of %d bytes, %d features", len(script), n)
-		}
-		answer, _ := s.clu.send("", script)
-		if len(answer) > 2047 {
-			t.Errorf("answer of %d characters", len(answer))
-		}
-	}
-	if total != 30 || len(sent) >= 30 {
-		t.Errorf("%d features in %d requests", total, len(sent))
-	}
-	if got := mustExec(t, engine, `return #_:get("CLU221000290.cecha_o_bardzo_dlugiej_nazwie_ktora_zajmuje_duzo_miejsca_aa"):getValue()`); got != "200" {
-		t.Errorf("a long value is cut to %s", got)
-	}
-}
-
-// A feature on the Sync list of objects is not subscribed.
-func TestFeatureNotSubscribed(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5`)
-	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50,
-	objects = { "CLU221000290.temp" }, features = {{ clu = "CLU221000290", name = "temp", type = "number" }} })
-	RemoteSubscription.autoSubscribe()`)
-	for _, script := range s.take() {
-		if strings.Contains(script, "clientRegister") {
-			t.Errorf("a feature subscribed: %s", script)
-		}
-	}
-}
-
 // Exposed read-only: a number is a Home Assistant sensor, a string a text shown as a
 // sensor, a boolean a binary sensor; none takes a command; an access profile hides it.
 func TestFeatureExposedInHomeAssistant(t *testing.T) {
-	engine, _, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = true`)
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "ok" VALUES.alarm = true`)
 	mustExec(t, engine, `
 _pub = {}
 HAStatePublisher.setup({
@@ -547,11 +373,10 @@ HAStatePublisher.setup({
 })
 AccessControl.loadProfiles({ ha = { default = "full", objects = { ["CLU221000290.alarm"] = "hidden" } } }, { mqtt = { "ha" } })
 `+threeFeatures+`
-round()
 exposeRegistry()`)
 	got := mustExec(t, engine, `
 local out = {}
-for _, n in ipairs({"temp", "status", "alarm"}) do
+for i, n in ipairs({"temp", "status", "alarm"}) do
 	local h = ExposedObjects:get("CLU221000290." .. n)
 	out[#out + 1] = n .. "=" .. (h and (h.type .. ":" .. tostring(h.options.readonly) .. ":" .. tostring(h.options.mqtt)) or "none")
 end
@@ -561,7 +386,7 @@ return table.concat(out, " ")`)
 	}
 	configs := mustExec(t, engine, `
 local out = {}
-for _, p in ipairs(_pub) do
+for i, p in ipairs(_pub) do
 	if p.topic:find("/config", 1, true) and p.payload ~= "" then out[#out + 1] = p.topic .. " " .. p.payload end
 end
 return table.concat(out, "\n")`)
@@ -570,8 +395,31 @@ return table.concat(out, "\n")`)
 			t.Errorf("discovery lacks %q:\n%s", want, configs)
 		}
 	}
-	if strings.Contains(configs, "command_topic") || strings.Contains(configs, "alarm") {
-		t.Errorf("a command topic or the hidden feature in discovery:\n%s", configs)
+	if strings.Contains(configs, "clu221000290_alarm") || strings.Contains(configs, "clu221000290_temp/config {\"command_topic") {
+		t.Errorf("the hidden feature in discovery:\n%s", configs)
+	}
+	for _, line := range strings.Split(configs, "\n") {
+		if !strings.Contains(line, "_dou0001") && strings.Contains(line, "clu221000290_") && strings.Contains(line, "command_topic") {
+			t.Errorf("a feature takes commands: %s", line)
+		}
+	}
+}
+
+// unquote reads the escapes Lua's %q writes and refuses what is not one quoted text.
+func TestFeatureUnquote(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	got := mustExec(t, engine, `
+local out = {}
+for i, v in ipairs({ 'a,b}', '"x"', 'back\\slash', 'l1\nl2', '\0', 'tab\there', 'żółw' }) do
+	out[#out + 1] = tostring(RemoteFeature.unquote(string.format("%q", v)) == v)
+end
+for i, raw in ipairs({ 'abc', '"a"b"', '"\\q"', '"\\300"' }) do
+	out[#out + 1] = tostring(RemoteFeature.unquote(raw))
+end
+return table.concat(out, " ")`)
+	if got != "true true true true true true true nil nil nil nil" {
+		t.Errorf("unquote: %s", got)
 	}
 }
 
@@ -595,56 +443,5 @@ func TestFeatureObjectsAfterProxyFiles(t *testing.T) {
 	}
 	if got := mustExec(t, engine, `return _:get("CLU221000290.temp")._type`); got != "CLU_FEATURE_NUMBER" {
 		t.Errorf("object after the proxy files: %s", got)
-	}
-}
-
-// setValue of a text: any bytes up to MAX_VALUE reach the CLU as they are and read back the
-// same; a longer one is refused before anything is sent or kept.
-func TestFeatureSetValueText(t *testing.T) {
-	engine, s, _ := newFeaturePollEngine(t, `status = "ok"`)
-	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, objects = {},
-	features = {{ clu = "CLU221000290", name = "status", type = "string" }} }) round()`)
-	for _, v := range []string{
-		"line1\nline2", `back\slash`, `a]]b`, "nul\x00byte", `"); setVar("x", 1) --`,
-		"zażółć gęślą jaźń", strings.Repeat("ż", 100), strings.Repeat("a", 200), strings.Repeat("\x01", 200),
-	} {
-		engine.SetGlobal("V", lua.LString(v))
-		got := mustExec(t, engine, `
-local st = _:get("CLU221000290.status")
-local ok, err = pcall(st.setValue, st, V)
-if not ok then return "error: " .. tostring(err) end
-round()
-return tostring(st:getValue() == V)`)
-		if got != "true" {
-			t.Errorf("setValue(%q): %s", v, got)
-		}
-		if back := s.clu.global("status"); back.String() != v {
-			t.Errorf("setValue(%q): the CLU has %q", v, back.String())
-		}
-	}
-	s.take()
-	for _, v := range []string{strings.Repeat("a", 201), strings.Repeat("ż", 101)} {
-		engine.SetGlobal("V", lua.LString(v))
-		got := mustExec(t, engine, `
-local st = _:get("CLU221000290.status")
-local before = st:getValue()
-local ok, err = pcall(st.setValue, st, V)
-return tostring(ok) .. "|" .. tostring(st:getValue() == before) .. "|" .. tostring(err)`)
-		if !strings.HasPrefix(got, "false|true|") || !strings.Contains(got, "at most 200 bytes") {
-			t.Errorf("setValue of %d bytes: %s", len(v), got)
-		}
-	}
-	if sent := s.take(); len(sent) != 0 {
-		t.Errorf("sent for a refused text: %q", sent)
-	}
-}
-
-// A value longer than MAX_VALUE is cut before a character, never inside one.
-func TestFeatureLongValueCutAtCharacter(t *testing.T) {
-	engine, _, _ := newFeaturePollEngine(t, `status = string.rep("a", 199) .. string.rep("ż", 10)`)
-	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, objects = {},
-	features = {{ clu = "CLU221000290", name = "status", type = "string" }} }) round()`)
-	if got := mustExec(t, engine, `return #_:get("CLU221000290.status"):getValue()`); got != "199" {
-		t.Errorf("cut to %s bytes, want 199", got)
 	}
 }

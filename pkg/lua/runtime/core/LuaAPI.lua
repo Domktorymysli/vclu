@@ -11,8 +11,6 @@ LuaAPI = {}
 -- Called from Go handler: handleAPIRegistrySubscribe
 -- @return string "OK" on success, or error message if RemoteSubscription is not available
 function LuaAPI.autoSubscribe()
-    -- Sync now also reads paused user features again
-    if RemoteFeatures then RemoteFeatures.resume() end
     if RemoteSubscription and RemoteSubscription.autoSubscribe then
         RemoteSubscription.autoSubscribe()
         return "OK"
@@ -59,7 +57,7 @@ function LuaAPI.syncRemoteConfig(config)
     end
     RemoteSubscription.config.whitelist = wl
     RemoteSubscription.syncPolled()
-    if RemoteFeatures then RemoteFeatures.configure(config.features, config.enabled) end
+    if RemoteFeatures then RemoteFeatures.configure(config.features) end
     -- Manage renew timer
     if config.enabled then
         RemoteSubscription.startRenewTimer()
@@ -78,14 +76,6 @@ function LuaAPI.getSyncStatus()
         return RemoteSubscription.getStatus()
     end
     return '{"subscriptions":0,"objects":0}'
-end
-
---- Read a CLU's user feature once, before the page saves it (RemoteFeatures.check).
--- @param cluId string e.g. "CLU221000290"
--- @param name string Feature name
--- @return string JSON {type, value} or {error}
-function LuaAPI.checkCluFeature(cluId, name)
-    return RemoteFeatures.check(cluId, name)
 end
 
 --- The picked user features with their values (RemoteFeatures.status).

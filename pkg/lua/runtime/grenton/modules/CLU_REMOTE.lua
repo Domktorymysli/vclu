@@ -169,12 +169,6 @@ local function featureScript(name)
     return '(function() local v = getVar("' .. name .. '") return type(v) .. ":" .. tostring(v) end)()'
 end
 
--- A number as the CLU prints it; gopher-lua reads "1e+15" (Lua 5.1 prints big and small
--- numbers so) only with a point
-function CLU_REMOTE._number(text)
-    return tonumber(text) or tonumber((text:gsub("^([+-]?%d+)([eE])", "%1.0%2")))
-end
-
 -- A feature's value from the CLU's answer to featureScript
 local function featureValue(result)
     -- A CLU answers at most 2047 characters; with a longer value it answers nothing
@@ -183,7 +177,8 @@ local function featureValue(result)
     if t == "nil" then return nil end
     if t == "string" then return text end
     if t == "boolean" then return text == "true" end
-    local n = t == "number" and CLU_REMOTE._number(text)
+    -- gopher-lua reads "1e+15" (Lua 5.1 prints big and small numbers so) only with a point
+    local n = t == "number" and (tonumber(text) or tonumber((text:gsub("^([+-]?%d+)([eE])", "%1.0%2"))))
     if n then return n end
     return nil, "unexpected answer: " .. result
 end

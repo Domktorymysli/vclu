@@ -268,22 +268,19 @@ writes only the value of a switch or number; `StripGateSettings` keeps these obj
 
 ### User features (#281)
 A user feature picked on the Grenton page is a `RemoteFeature` (`runtime/objects/`) at
-`CLU<serial>.<name>`, read by `runtime/grenton/protocol/RemoteFeatures.lua` with `getVar` every
-5 s, several names in one script (no `return`: the CLU adds it). A CLU can reset when asked for
-something it does not have, so a name goes into a script with others only after a read of it
-alone answered with its value (the page's check, and again after every load); a request
-without an answer sends its names back to reads alone. No answer is never a reason to stop
-reading (a datagram is lost, a CLU restarts): it only backs the CLU off. A feature is paused,
-for `RETRY_SECONDS`, only on a nil or error answer or when its read alone goes unanswered in
-`SUSPECT_ROUNDS` rounds in a row while the CLU answers the others; Sync now and a saved config
-resume it. Two requests to one CLU are `ALONE_SPACING_MS` apart. Keep a request under 1472 bytes
-and an answer under 2047 characters (`MAX_SCRIPT`, `MAX_PER_REQUEST`, `MAX_VALUE`, which is also
-the longest text `setValue` takes).
-The feature chain and the subscription's renew and poll chains wait for each other
-(`refreshAll` treats `RemoteFeatures._run` like its poll chain). A module's own `CLU:get`/`CLU:set`
-or `execute` is not queued with them: it can land between two messages of a chain. The objects are
-made after the proxy files (`LoadProxyFiles` calls `RemoteFeatures.attach()`), as the Sync
-config arrives before the CLUs exist. Contract: `remote_features_test.go`.
+`CLU<serial>.<name>`, made by `runtime/grenton/protocol/RemoteFeatures.lua`. It is subscribed with
+the CLU's objects: in `SYSTEM:clientRegister` its entry is the quoted name (`{{DOU0001, 0},
+"ha_test"}`), as Object Manager sends it, in the same sessions, renewals and batches.
+Measured on 2026-11-28 on two CLUs (5.15 and CLU220000592): the answer and pushes carry numbers
+bare, booleans as `true`/`false`, texts quoted, and a name the CLU does not have as `nil`, with
+no reset and the session going on for its other entries; a change is pushed about 1 s later.
+CLU220000592 ends a report with `\n\r` and does not answer `clientDestroy` (destroy is
+fire-and-forget). So a report's parsers (`parseValues` here, `parseClientReportValues` in
+`pkg/server`) skip commas inside quotes and keep a text quoted and `nil` as the word, so every
+entry keeps its place; `RemoteFeature:fromFeature` unquotes. The objects are made after the
+proxy files (`LoadProxyFiles` calls `RemoteFeatures.attach()`), as the Sync config arrives
+before the CLUs exist. `setValue` writes with `setVar`, at most `MAX_VALUE` bytes of text.
+Contract: `remote_features_test.go`.
 
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and

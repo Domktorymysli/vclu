@@ -1,5 +1,6 @@
 --- A user feature of a CLU (a variable defined in Object Manager) kept as an object
--- CLU<serial>.<name>. The Grenton page adds it; RemoteFeatures reads its value.
+-- CLU<serial>.<name>. The Grenton page adds it; RemoteSubscription subscribes it (an entry
+-- "name" in clientRegister) and the CLU reports its changes.
 -- Events OnChange. Exposed read-only: a number as a number (Home Assistant shows a
 -- sensor), a string as text, a boolean as a sensor.
 -- @module objects.RemoteFeature
@@ -19,11 +20,53 @@ RemoteFeature.TYPES = {
 
 local EXPOSE = { number = "number", string = "text", boolean = "sensor" }
 
--- Writes and reads share one counter, so an answer to a read sent before a write is known
-RemoteFeature._seq = 0
-function RemoteFeature.nextSeq()
-    RemoteFeature._seq = RemoteFeature._seq + 1
-    return RemoteFeature._seq
+--- The longest text setValue writes, and the longest write script; the CLU drops a request
+-- over 1472 bytes after encryption
+RemoteFeature.MAX_VALUE = 200
+RemoteFeature.MAX_SCRIPT = 1200
+
+local ESCAPES = { n = "\n", r = "\r", t = "\t", a = "\a", b = "\b", f = "\f", v = "\v",
+    ["\\"] = "\\", ['"'] = '"', ["'"] = "'", ["\n"] = "\n" }
+
+--- A text as the CLU reports it ("off", with Lua escapes) as the text itself, or nil when it
+-- is not one quoted string.
+-- @param raw string The reported value with its quotes
+-- @return string|nil
+function RemoteFeature.unquote(raw)
+    local body = type(raw) == "string" and raw:match('^"(.*)"$')
+    if not body then return nil end
+    local out, i, n = {}, 1, #body
+    while i <= n do
+        local c = body:sub(i, i)
+        if c == '"' then return nil end
+        if c ~= "\\" then
+            out[#out + 1] = c
+            i = i + 1
+        else
+            local e = body:sub(i + 1, i + 1)
+            local digits = body:match("^%d%d?%d?", i + 1)
+            local hex = body:match("^x(%x%x)", i + 1)
+            if hex then
+                out[#out + 1] = string.char(tonumber(hex, 16))
+                i = i + 4
+            elseif digits then
+                local code = tonumber(digits)
+                if code > 255 then return nil end
+                out[#out + 1] = string.char(code)
+                i = i + 1 + #digits
+            elseif ESCAPES[e] then
+                out[#out + 1] = ESCAPES[e]
+                i = i + 2
+            else
+                return nil
+            end
+        end
+    end
+    return table.concat(out)
+end
+
+local function label(self)
+    return tostring(self._clu and self._clu.id or "CLU") .. "." .. tostring(self._objId)
 end
 
 --- Creates a feature object.
@@ -45,11 +88,43 @@ function RemoteFeature:new(clu, name, valueType)
     return obj
 end
 
-local function label(self)
-    return tostring(self._clu and self._clu.id or "CLU") .. "." .. tostring(self._objId)
+--- A reported value as the feature's value: a number, a quoted text, true/false. nil means
+-- the CLU has no such feature: the object is missing (no value) until a report brings one.
+-- @param index any Unused (a feature has one entry)
+-- @param raw any The value as the report parser gives it
+-- @return number|string|boolean|nil
+function RemoteFeature:fromFeature(index, raw)
+    if raw == "nil" then
+        if not self._missing then
+            Logger:getShared():warn("[Features] %s: the CLU has no such user feature", label(self))
+        end
+        self._missing = true
+        return nil
+    end
+    local v
+    if self._valueType == "number" then
+        v = type(raw) == "number" and raw or nil
+    elseif self._valueType == "string" then
+        v = RemoteFeature.unquote(raw)
+    elseif raw == "true" or raw == true then
+        v = true
+    elseif raw == "false" or raw == false then
+        v = false
+    end
+    if v == nil then
+        if not self._typeWarned then
+            self._typeWarned = true
+            Logger:getShared():warn("[Features] %s: the CLU reports %s, not a %s; add it again with its type",
+                label(self), tostring(raw), self._valueType)
+        end
+        return nil
+    end
+    self._missing = false
+    return v
 end
 
---- The value last read from the CLU (or written by setValue); nil before the first read.
+
+--- The value last reported by the CLU (or written by setValue); nil before the first report.
 -- @api public
 -- @return number|string|boolean|nil
 function RemoteFeature:getValue()
@@ -57,7 +132,7 @@ function RemoteFeature:getValue()
 end
 
 --- Writes the feature on the CLU (setVar, without waiting for the answer); the value is
--- kept at once and the next read confirms it.
+-- kept at once and the CLU's report confirms it.
 -- @api public
 -- @param value number|string|boolean A value of the feature's type
 function RemoteFeature:setValue(value)
@@ -66,17 +141,14 @@ function RemoteFeature:setValue(value)
         error(label(self) .. ": setValue takes a " .. self._valueType .. ", got " .. tostring(value), 2)
     end
     -- longer than a read gives back, the value would never be read as written
-    local maxValue = RemoteFeatures and RemoteFeatures.MAX_VALUE or 200
-    if t == "string" and #value > maxValue then
-        error(label(self) .. ": a text of at most " .. maxValue .. " bytes, got " .. #value, 2)
+    if t == "string" and #value > RemoteFeature.MAX_VALUE then
+        error(label(self) .. ": a text of at most " .. RemoteFeature.MAX_VALUE .. " bytes, got " .. #value, 2)
     end
     local script = CLU_REMOTE._setScript(self._objId, value)
-    local maxScript = RemoteFeatures and RemoteFeatures.MAX_SCRIPT or 1200
-    if #script > maxScript then
-        error(label(self) .. ": the write is " .. #script .. " bytes, the CLU takes at most " .. maxScript, 2)
+    if #script > RemoteFeature.MAX_SCRIPT then
+        error(label(self) .. ": the write is " .. #script .. " bytes, the CLU takes at most " .. RemoteFeature.MAX_SCRIPT, 2)
     end
     if StateChange then StateChange.forgetExpected(self) end
-    self._setSeq = RemoteFeature.nextSeq()
     self._clu:executeNoReply(0, script)
     self:updateState(value)
 end
