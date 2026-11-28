@@ -3,6 +3,8 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,21 +13,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// A CLU in Lua that answers a read of temp (21.5) or status ("ok") and nothing else; every
-// script sent is in SENT.
+// A CLU in Lua; every script sent is in SENT, a clientRegister is answered with nil values.
 const featuresCLU = `
 SENT = {}
 CLU221000290 = CLU_REMOTE:new(221000290, "192.168.0.3", EventBus:getShared())
-local values = { temp = "number:4:21.5", status = "string:2:ok" }
 __go_send_command = function(ip, script)
 	SENT[#SENT + 1] = script
-	local name = script:match('ipairs%({"([%w_]+)"}%)')
-	if name and values[name] then return values[name], nil end
-	if name then return "nil:3:nil", nil end
-	return "", nil
+	local sid = script:match("clientRegister%('.-', %d+, (%d+),")
+	if sid then return "clientReport:" .. sid .. ":{nil}", nil end
+	return nil, "timeout"
 end
+__go_send_command_noreply = function(ip, script) SENT[#SENT + 1] = script return true end
 `
 
+// newFeaturesServer has an imported om.lua of CLU221000290 that declares temp (number) and
+// status (string).
 func newFeaturesServer(t *testing.T) (*Server, *lua.LuaEngine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -34,7 +36,19 @@ func newFeaturesServer(t *testing.T) (*Server, *lua.LuaEngine) {
 	if _, err := engine.Execute(featuresCLU); err != nil {
 		t.Fatal(err)
 	}
-	return &Server{serverDir: t.TempDir(), luaExecutor: engine}, engine
+	s := &Server{serverDir: t.TempDir(), luaExecutor: engine}
+	dir := config.GetOMFilesDir(s.serverDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	om := "temp = 0 -- number\n_type[\"temp\"] = \"number\"\nstatus = \"off\" -- string\n_type[\"status\"] = \"string\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "om_221000290.lua"), []byte(om), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.AddOMFile(s.serverDir, config.OMFileConfig{Filename: "om_221000290.lua", Serial: 221000290}); err != nil {
+		t.Fatal(err)
+	}
+	return s, engine
 }
 
 func featureLua(t *testing.T, engine *lua.LuaEngine, script string) string {
@@ -46,20 +60,38 @@ func featureLua(t *testing.T, engine *lua.LuaEngine, script string) string {
 	return got
 }
 
-// Adding a feature reads it once from the CLU and saves it with the type the CLU answered;
-// the object is there at once. Removing it takes the object away.
+func getJSON(h gin.HandlerFunc) string {
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	h(c)
+	return rec.Body.String()
+}
+
+// Adding a feature of the imported project takes its type from om.lua and saves it; with
+// Sync on it is subscribed at once by its name. Removing it takes the object away.
 func TestGrentonFeatureAddAndRemove(t *testing.T) {
 	s, engine := newFeaturesServer(t)
-	w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"status"}`)
+	if known := getJSON(s.handleAPIGrentonFeaturesKnown); !strings.Contains(known, `"CLU221000290":[{"name":"temp","type":"number"},{"name":"status","type":"string"}]`) {
+		t.Errorf("known: %s", known)
+	}
+	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{"enabled":true,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]}`); w.Code != http.StatusOK {
+		t.Fatalf("sync save: %d %s", w.Code, w.Body.String())
+	}
+	// the type in the request gives way to the project's
+	w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"status","type":"number"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"type":"string"`) {
 		t.Fatalf("add: %d %s", w.Code, w.Body.String())
 	}
 	cfg, _ := config.ReadMasterConfig(s.serverDir)
 	if cfg == nil || cfg.Sync == nil || len(cfg.Sync.Features) != 1 || cfg.Sync.Features[0] != (config.CLUFeature{CLU: "CLU221000290", Name: "status", Type: "string"}) {
-		t.Fatalf("saved: %+v", cfg)
+		t.Fatalf("saved: %+v", cfg.Sync)
 	}
-	if got := featureLua(t, engine, `return tostring(_:get("CLU221000290.status") ~= nil)`); got != "true" {
-		t.Errorf("object after add: %s", got)
+	if got := featureLua(t, engine, `for i, s in ipairs(SENT) do if s:match("clientRegister") then return s end end return ""`); !strings.HasSuffix(got, `{"status"})`) {
+		t.Errorf("subscribed: %q", got)
+	}
+	if got := getJSON(s.handleAPIGrentonFeatures); !strings.Contains(got, `"state":"missing"`) {
+		t.Errorf("a name the CLU reports nil for: %s", got)
 	}
 
 	// the Sync save of the objects list keeps the features
@@ -69,14 +101,6 @@ func TestGrentonFeatureAddAndRemove(t *testing.T) {
 	cfg, _ = config.ReadMasterConfig(s.serverDir)
 	if len(cfg.Sync.Features) != 1 {
 		t.Errorf("features after a Sync save: %+v", cfg.Sync.Features)
-	}
-
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-	s.handleAPIGrentonFeatures(c)
-	if !strings.Contains(rec.Body.String(), `"path":"CLU221000290.status"`) {
-		t.Errorf("list: %s", rec.Body.String())
 	}
 
 	if w := postJSON(t, s.handleAPIGrentonFeatureRemove, `{"clu":"CLU221000290","name":"status"}`); w.Code != http.StatusOK {
@@ -91,33 +115,30 @@ func TestGrentonFeatureAddAndRemove(t *testing.T) {
 	}
 }
 
-// A name that is not a Lua identifier is refused before anything reaches the CLU; a name
-// the CLU does not have is refused after one read of it alone, and nothing is saved.
+// A feature not in the imported project needs a type; a name that is not a Lua identifier is
+// refused; nothing reaches the CLU or the config.
 func TestGrentonFeatureAddRefused(t *testing.T) {
 	s, engine := newFeaturesServer(t)
 	for _, body := range []string{
-		`{"clu":"CLU221000290","name":"x\") os.exit() --"}`,
-		`{"clu":"CLU221000290","name":"a.b"}`,
-		`{"clu":"CLU221000290","name":""}`,
-		`{"clu":"221000290","name":"temp"}`,
+		`{"clu":"CLU221000290","name":"x\") os.exit() --","type":"number"}`,
+		`{"clu":"CLU221000290","name":"a.b","type":"number"}`,
+		`{"clu":"CLU221000290","name":"","type":"number"}`,
+		`{"clu":"221000290","name":"temp","type":"number"}`,
+		`{"clu":"CLU221000290","name":"nowa"}`,
+		`{"clu":"CLU221000290","name":"nowa","type":"table"}`,
 	} {
 		if w := postJSON(t, s.handleAPIGrentonFeatureAdd, body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", body, w.Code, w.Body.String())
 		}
 	}
 	if got := featureLua(t, engine, `return #SENT`); got != "0" {
-		t.Errorf("sent to the CLU for a bad name: %s", got)
-	}
-
-	w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"nie_ma"}`)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "no user feature nie_ma") {
-		t.Errorf("missing feature: %d %s", w.Code, w.Body.String())
-	}
-	if got := featureLua(t, engine, `return #SENT`); got != "1" {
-		t.Errorf("reads of a missing name: %s", got)
+		t.Errorf("sent to the CLU: %s", got)
 	}
 	if cfg, _ := config.ReadMasterConfig(s.serverDir); cfg != nil && cfg.Sync != nil && len(cfg.Sync.Features) != 0 {
 		t.Errorf("saved: %+v", cfg.Sync.Features)
+	}
+	if w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"nowa","type":"boolean"}`); w.Code != http.StatusOK {
+		t.Errorf("with a type: %d %s", w.Code, w.Body.String())
 	}
 }
 

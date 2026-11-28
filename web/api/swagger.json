@@ -1222,7 +1222,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "The user features picked on the Grenton page (objects CLU\u003cserial\u003e.\u003cname\u003e), each with its type, last value and state (ok, waiting, missing, no_answer, no_clu).",
+                "description": "The user features picked on the Grenton page (objects CLU\u003cserial\u003e.\u003cname\u003e), each with its type, last value and state (ok, waiting for a report, missing: the CLU reported nil, no_clu).",
                 "produces": [
                     "application/json"
                 ],
@@ -1255,7 +1255,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Checks the name (a Lua identifier), reads the feature alone from the CLU and, when the CLU answers with a number, string or boolean, saves it to .vclu.json with that type and makes the object CLU\u003cserial\u003e.\u003cname\u003e.",
+                "description": "Checks the name (a Lua identifier), takes its type from the CLU's imported om.lua (or from the request when it is not there), saves it to .vclu.json and makes the object CLU\u003cserial\u003e.\u003cname\u003e; with Sync on it is subscribed at once. A name the CLU does not have shows as missing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1268,7 +1268,7 @@
                 "summary": "Add a user feature of a CLU",
                 "parameters": [
                     {
-                        "description": "CLU and feature name",
+                        "description": "CLU, feature name, type when not imported",
                         "name": "feature",
                         "in": "body",
                         "required": true,
@@ -1279,7 +1279,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "success, feature, value",
+                        "description": "success, feature",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -1296,11 +1296,36 @@
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
                         }
-                    },
-                    "503": {
-                        "description": "Service Unavailable",
+                    }
+                }
+            }
+        },
+        "/api/grenton/features/known": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The user features each imported om.lua declares (name and type), by CLU, as hints for the Grenton page.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "grenton"
+                ],
+                "summary": "User features in the imported projects",
+                "responses": {
+                    "200": {
+                        "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/web.APIError"
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/omparser.UserFeature"
+                                }
+                            }
                         }
                     }
                 }
@@ -1313,7 +1338,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Removes the feature from .vclu.json; its object goes at once (its history stays).",
+                "description": "Removes the feature from .vclu.json; its object goes at once (its history stays) and, with Sync on, the subscriptions are made again without it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4319,6 +4344,17 @@
                 }
             }
         },
+        "omparser.UserFeature": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "proto.CmdResult": {
             "type": "object",
             "properties": {
@@ -4873,8 +4909,6 @@
                 1000000000,
                 60000000000,
                 3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4891,8 +4925,6 @@
                 "Second",
                 "Minute",
                 "Hour",
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5288,6 +5320,9 @@
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "type": {
                     "type": "string"
                 }
             }

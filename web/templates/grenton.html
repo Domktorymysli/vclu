@@ -426,15 +426,23 @@
                             <div class="card mb-3">
                                 <div class="card-header"><i class="bi bi-input-cursor-text"></i> User features</div>
                                 <div class="card-body">
-                                    <p class="text-muted small mb-2">A user feature defined in Object Manager becomes an object <code>CLU&lt;serial&gt;.&lt;name&gt;</code>, read from its CLU every few seconds while sync is on. The CLU is asked for the name once before it is added.</p>
+                                    <p class="text-muted small mb-2">A user feature defined in Object Manager becomes an object <code>CLU&lt;serial&gt;.&lt;name&gt;</code>; while sync is on the CLU reports its changes like an object's. The names of the imported project are suggested.</p>
                                     <div class="row g-2 mb-2">
                                         <div class="col-md-4">
                                             <select class="form-select form-select-sm" id="featureClu"></select>
                                         </div>
-                                        <div class="col-md-5">
-                                            <input type="text" class="form-control form-control-sm" id="featureName" maxlength="64" placeholder="Feature name, e.g. temperatura_sypialnia">
+                                        <div class="col-md-4">
+                                            <input type="text" class="form-control form-control-sm" id="featureName" maxlength="64" list="featureKnown" placeholder="Feature name, e.g. temperatura_sypialnia">
+                                            <datalist id="featureKnown"></datalist>
                                         </div>
-                                        <div class="col-md-3">
+                                        <div class="col-md-2">
+                                            <select class="form-select form-select-sm" id="featureType">
+                                                <option value="number">number</option>
+                                                <option value="string">string</option>
+                                                <option value="boolean">boolean</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-2">
                                             <button class="btn btn-sm btn-primary" id="featureAddBtn"><i class="bi bi-plus-lg"></i> Add</button>
                                         </div>
                                     </div>
@@ -698,6 +706,7 @@
             }).then(function() {
                 loadStatus();
                 loadFeatures();
+                loadKnownFeatures();
                 bindEvents();
                 startRefresh();
             });
@@ -885,9 +894,32 @@
 
         // ---- User features ----
         var FEATURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-        var FEATURE_STATES = { ok: 'read', waiting: 'not read yet', missing: 'not on the CLU, asked again in 10 min or on Sync now',
-            no_answer_alone: 'CLU answers others but not this one, asked again in 10 min or on Sync now',
-            no_answer: 'CLU not answering', no_clu: 'CLU not in the project' };
+        var FEATURE_STATES = { ok: 'reported', waiting: 'no report yet (is sync on?)',
+            missing: 'not on the CLU (it reports nil)', no_clu: 'CLU not in the project' };
+        var knownFeatures = {};
+
+        function loadKnownFeatures() {
+            return fetch('/api/grenton/features/known').then(function(r) { return r.json(); }).then(function(known) {
+                knownFeatures = known || {};
+                fillKnown();
+            }).catch(function() {});
+        }
+
+        function fillKnown() {
+            var list = knownFeatures[document.getElementById('featureClu').value] || [];
+            document.getElementById('featureKnown').innerHTML = list.map(function(f) {
+                return '<option value="' + escapeHtml(f.name) + '">' + escapeHtml(f.type) + '</option>';
+            }).join('');
+        }
+
+        function knownType() {
+            var name = document.getElementById('featureName').value.trim();
+            var list = knownFeatures[document.getElementById('featureClu').value] || [];
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].name === name) return list[i].type;
+            }
+            return '';
+        }
 
         function fillFeatureClus() {
             var sel = document.getElementById('featureClu');
@@ -934,15 +966,15 @@
             }
             var btn = document.getElementById('featureAddBtn');
             btn.disabled = true;
-            featureMessage('Asking ' + clu + ' for ' + name + '...');
+            featureMessage('Adding ' + clu + '.' + name + '...');
             fetch('/api/grenton/features', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
-                body: JSON.stringify({ clu: clu, name: name })
+                body: JSON.stringify({ clu: clu, name: name, type: document.getElementById('featureType').value })
             }).then(function(r) { return r.json(); }).then(function(data) {
                 btn.disabled = false;
                 if (data.success) {
-                    featureMessage('Added ' + data.feature.clu + '.' + data.feature.name + ' (' + data.feature.type + '), value ' + String(data.value), 'text-success');
+                    featureMessage('Added ' + data.feature.clu + '.' + data.feature.name + ' (' + data.feature.type + ')', 'text-success');
                     document.getElementById('featureName').value = '';
                     loadFeatures();
                 } else {
@@ -1073,6 +1105,14 @@
             document.getElementById('featureName').addEventListener('keydown', function(e) {
                 if (e.key === 'Enter') addFeature();
             });
+            // the imported project's type, when the name is there
+            document.getElementById('featureName').addEventListener('input', function() {
+                var t = knownType();
+                var sel = document.getElementById('featureType');
+                if (t) sel.value = t;
+                sel.disabled = t !== '';
+            });
+            document.getElementById('featureClu').addEventListener('change', fillKnown);
             document.getElementById('featuresBody').addEventListener('change', function(e) {
                 if (e.target.classList.contains('feature-cb') && !e.target.checked) {
                     removeFeature(e.target.getAttribute('data-clu'), e.target.getAttribute('data-name'));

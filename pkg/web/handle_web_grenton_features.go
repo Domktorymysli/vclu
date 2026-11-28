@@ -1,25 +1,69 @@
 package web
 
 import (
-	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
-	"github.com/Domktorymysli/vclu/pkg/luastr"
+	"github.com/Domktorymysli/vclu/pkg/omparser"
 	"github.com/gin-gonic/gin"
 )
 
-// cluFeatureRequest names a user feature of a CLU.
+// cluFeatureRequest names a user feature of a CLU; Type is needed only when the CLU's
+// imported om.lua does not declare the feature.
 type cluFeatureRequest struct {
 	CLU  string `json:"clu"`
 	Name string `json:"name"`
+	Type string `json:"type,omitempty"`
+}
+
+// importedFeatures are the user features each imported om.lua declares, by CLU ("CLU<serial>").
+func (s *Server) importedFeatures() map[string][]omparser.UserFeature {
+	out := map[string][]omparser.UserFeature{}
+	dir := config.GetOMFilesDir(s.serverDir)
+	for _, f := range config.GetOMFiles(s.serverDir) {
+		data, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("om_%d.lua", f.Serial)))
+		if err != nil {
+			continue
+		}
+		if list := omparser.ParseUserFeatures(string(data)); len(list) > 0 {
+			out[fmt.Sprintf("CLU%d", f.Serial)] = list
+		}
+	}
+	return out
+}
+
+// resubscribe subscribes again when Sync is on, so a feature added or removed joins or
+// leaves the CLU's sessions at once.
+func (s *Server) resubscribe(cfg *config.VCLUSyncConfig) {
+	if s.luaExecutor == nil || cfg == nil || !cfg.Enabled {
+		return
+	}
+	if _, err := s.luaExecutor.Execute("LuaAPI.autoSubscribe()"); err != nil {
+		log.Printf("[Grenton] subscribe after a user feature change: %v", err)
+	}
+}
+
+// handleAPIGrentonFeaturesKnown lists the user features of the imported projects
+//
+//	@Summary		User features in the imported projects
+//	@Description	The user features each imported om.lua declares (name and type), by CLU, as hints for the Grenton page.
+//	@Tags			grenton
+//	@Produce		json
+//	@Success		200	{object}	map[string][]omparser.UserFeature
+//	@Security		ApiKeyAuth
+//	@Router			/api/grenton/features/known [get]
+func (s *Server) handleAPIGrentonFeaturesKnown(c *gin.Context) {
+	c.JSON(http.StatusOK, s.importedFeatures())
 }
 
 // handleAPIGrentonFeatures lists the picked user features with their values
 //
 //	@Summary		User features of the CLUs
-//	@Description	The user features picked on the Grenton page (objects CLU<serial>.<name>), each with its type, last value and state (ok, waiting, missing, no_answer, no_clu).
+//	@Description	The user features picked on the Grenton page (objects CLU<serial>.<name>), each with its type, last value and state (ok, waiting for a report, missing: the CLU reported nil, no_clu).
 //	@Tags			grenton
 //	@Produce		json
 //	@Success		200	{array}		map[string]interface{}
@@ -49,18 +93,17 @@ func (s *Server) handleAPIGrentonFeatures(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// handleAPIGrentonFeatureAdd reads a user feature once and keeps it
+// handleAPIGrentonFeatureAdd keeps a user feature as an object
 //
 //	@Summary		Add a user feature of a CLU
-//	@Description	Checks the name (a Lua identifier), reads the feature alone from the CLU and, when the CLU answers with a number, string or boolean, saves it to .vclu.json with that type and makes the object CLU<serial>.<name>.
+//	@Description	Checks the name (a Lua identifier), takes its type from the CLU's imported om.lua (or from the request when it is not there), saves it to .vclu.json and makes the object CLU<serial>.<name>; with Sync on it is subscribed at once. A name the CLU does not have shows as missing.
 //	@Tags			grenton
 //	@Accept			json
 //	@Produce		json
-//	@Param			feature	body		cluFeatureRequest	true	"CLU and feature name"
-//	@Success		200		{object}	map[string]interface{}	"success, feature, value"
+//	@Param			feature	body		cluFeatureRequest	true	"CLU, feature name, type when not imported"
+//	@Success		200		{object}	map[string]interface{}	"success, feature"
 //	@Failure		400		{object}	web.APIError
 //	@Failure		500		{object}	web.APIError
-//	@Failure		503		{object}	web.APIError
 //	@Security		ApiKeyAuth
 //	@Router			/api/grenton/features [post]
 func (s *Server) handleAPIGrentonFeatureAdd(c *gin.Context) {
@@ -69,35 +112,16 @@ func (s *Server) handleAPIGrentonFeatureAdd(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 		return
 	}
-	// the type is not known yet; any valid one checks the CLU and the name
-	if err := (config.CLUFeature{CLU: req.CLU, Name: req.Name, Type: "number"}).Check(); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	if s.luaExecutor == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Lua executor not available"})
-		return
-	}
-	// Read alone once: a name the CLU does not have never reaches the regular reads
-	result, err := s.luaExecutor.Execute(fmt.Sprintf("LuaAPI.checkCluFeature(%s, %s)", luastr.Quote(req.CLU), luastr.Quote(req.Name)))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	var check struct {
-		Type  string `json:"type"`
-		Value any    `json:"value"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(result), &check); err != nil || check.Error != "" || check.Type == "" {
-		msg := check.Error
-		if msg == "" {
-			msg = "unexpected answer: " + result
+	feature := config.CLUFeature{CLU: req.CLU, Name: req.Name, Type: req.Type}
+	for _, f := range s.importedFeatures()[req.CLU] {
+		if f.Name == req.Name {
+			feature.Type = f.Type
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+	}
+	if feature.Type == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": req.Name + " is not in the imported project of " + req.CLU + ": choose its type (number, string or boolean)"})
 		return
 	}
-	feature := config.CLUFeature{CLU: req.CLU, Name: req.Name, Type: check.Type}
 	if err := feature.Check(); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -123,14 +147,15 @@ func (s *Server) handleAPIGrentonFeatureAdd(c *gin.Context) {
 		return
 	}
 	s.syncRemoteConfigToLua(saved)
+	s.resubscribe(saved)
 
-	c.JSON(http.StatusOK, gin.H{"success": true, "feature": feature, "value": check.Value})
+	c.JSON(http.StatusOK, gin.H{"success": true, "feature": feature})
 }
 
 // handleAPIGrentonFeatureRemove takes a user feature off
 //
 //	@Summary		Remove a user feature of a CLU
-//	@Description	Removes the feature from .vclu.json; its object goes at once (its history stays).
+//	@Description	Removes the feature from .vclu.json; its object goes at once (its history stays) and, with Sync on, the subscriptions are made again without it.
 //	@Tags			grenton
 //	@Accept			json
 //	@Produce		json
@@ -166,5 +191,6 @@ func (s *Server) handleAPIGrentonFeatureRemove(c *gin.Context) {
 		return
 	}
 	s.syncRemoteConfigToLua(saved)
+	s.resubscribe(saved)
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
