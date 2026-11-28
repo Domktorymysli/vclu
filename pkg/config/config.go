@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -250,6 +251,55 @@ type VCLUSyncConfig struct {
 	BatchSize  int      `json:"batchSize"`  // Entries per subscription request (default: 4, min: 2, max: 28)
 	BatchDelay int      `json:"batchDelay"` // Milliseconds delay between batches (default: 50, min: 30, max: 100)
 	Objects    []string `json:"objects"`    // Whitelist of object paths to sync
+	// User features of the CLUs read as objects CLU<serial>.<name> (#281)
+	Features []CLUFeature `json:"features,omitempty"`
+}
+
+// CLUFeature is a user feature (a variable defined in Object Manager) of one CLU, kept as
+// an object. Type is what the CLU answered when it was added: number, string or boolean.
+type CLUFeature struct {
+	CLU  string `json:"clu"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+var (
+	cluIDPattern       = regexp.MustCompile(`^CLU[0-9]+$`)
+	featureNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+// MaxFeatureNameLength keeps several names in one request to the CLU.
+const MaxFeatureNameLength = 64
+
+// Check says why the feature cannot be kept: a CLU that is not CLU<serial>, a name that is
+// not a Lua identifier (it goes into a script run on the CLU), an unknown type.
+func (f CLUFeature) Check() error {
+	if !cluIDPattern.MatchString(f.CLU) {
+		return fmt.Errorf("CLU must be CLU<serial>, got %q", f.CLU)
+	}
+	if !featureNamePattern.MatchString(f.Name) || len(f.Name) > MaxFeatureNameLength {
+		return fmt.Errorf("feature name must be a Lua identifier of at most %d characters, got %q", MaxFeatureNameLength, f.Name)
+	}
+	switch f.Type {
+	case "number", "string", "boolean":
+		return nil
+	}
+	return fmt.Errorf("feature type must be number, string or boolean, got %q", f.Type)
+}
+
+// ValidFeatures are the features that pass Check, each CLU and name once.
+func (c *VCLUSyncConfig) ValidFeatures() []CLUFeature {
+	var out []CLUFeature
+	seen := map[string]bool{}
+	for _, f := range c.Features {
+		key := f.CLU + "." + f.Name
+		if f.Check() != nil || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, f)
+	}
+	return out
 }
 
 // Limits of VCLUSyncConfig. Object Manager itself registers 28 entries in one clientRegister.
@@ -1440,6 +1490,16 @@ func DeleteOMFileAndCleanSync(cluDir string, serial uint64) error {
 			}
 		}
 		masterConfig.Sync.Objects = cleaned
+	}
+	if masterConfig.Sync != nil && len(masterConfig.Sync.Features) > 0 {
+		clu := fmt.Sprintf("CLU%d", serial)
+		var kept []CLUFeature
+		for _, f := range masterConfig.Sync.Features {
+			if f.CLU != clu {
+				kept = append(kept, f)
+			}
+		}
+		masterConfig.Sync.Features = kept
 	}
 
 	return writeMasterConfig(cluDir, masterConfig)
