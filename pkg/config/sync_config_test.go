@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestVCLUSyncConfigClamp(t *testing.T) {
 	cases := []struct {
@@ -66,8 +69,12 @@ func TestValidFeatures(t *testing.T) {
 		{CLU: "CLU1", Name: "a", Type: "string"},
 		{CLU: "CLU2", Name: "a", Type: "string"},
 	}}
-	got := c.ValidFeatures()
+	got, dropped := c.ValidFeatures()
 	if len(got) != 2 || got[0].CLU != "CLU1" || got[0].Type != "number" || got[1].CLU != "CLU2" {
 		t.Errorf("ValidFeatures = %+v", got)
+	}
+	if len(dropped) != 2 || !strings.Contains(dropped[0], `"CLU1.a b"`) || !strings.Contains(dropped[0], "Lua identifier") ||
+		!strings.Contains(dropped[1], "listed twice") {
+		t.Errorf("dropped = %q", dropped)
 	}
 }

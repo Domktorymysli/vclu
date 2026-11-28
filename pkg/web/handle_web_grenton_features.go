@@ -41,7 +41,8 @@ func (s *Server) handleAPIGrentonFeatures(c *gin.Context) {
 	}
 	out := []gin.H{}
 	if mc != nil && mc.Sync != nil {
-		for _, f := range mc.Sync.ValidFeatures() {
+		valid, _ := mc.Sync.ValidFeatures()
+		for _, f := range valid {
 			out = append(out, gin.H{"path": f.CLU + "." + f.Name, "clu": f.CLU, "name": f.Name, "type": f.Type, "state": "waiting"})
 		}
 	}

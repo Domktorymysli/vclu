@@ -287,19 +287,24 @@ func (f CLUFeature) Check() error {
 	return fmt.Errorf("feature type must be number, string or boolean, got %q", f.Type)
 }
 
-// ValidFeatures are the features that pass Check, each CLU and name once.
-func (c *VCLUSyncConfig) ValidFeatures() []CLUFeature {
-	var out []CLUFeature
+// ValidFeatures are the features that pass Check, each CLU and name once; dropped says why
+// each other entry is left out.
+func (c *VCLUSyncConfig) ValidFeatures() (valid []CLUFeature, dropped []string) {
 	seen := map[string]bool{}
 	for _, f := range c.Features {
 		key := f.CLU + "." + f.Name
-		if f.Check() != nil || seen[key] {
+		if err := f.Check(); err != nil {
+			dropped = append(dropped, fmt.Sprintf("%q: %v", key, err))
+			continue
+		}
+		if seen[key] {
+			dropped = append(dropped, fmt.Sprintf("%q: listed twice", key))
 			continue
 		}
 		seen[key] = true
-		out = append(out, f)
+		valid = append(valid, f)
 	}
-	return out
+	return valid, dropped
 }
 
 // Limits of VCLUSyncConfig. Object Manager itself registers 28 entries in one clientRegister.

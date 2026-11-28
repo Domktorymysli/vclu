@@ -374,7 +374,10 @@ func (s *Server) syncRemoteConfigToLua(syncCfg *config.VCLUSyncConfig) {
 		enabledStr = "true"
 	}
 
-	features := syncCfg.ValidFeatures()
+	features, dropped := syncCfg.ValidFeatures()
+	for _, why := range dropped {
+		log.Printf("[Grenton] user feature from .vclu.json left out: %s", why)
+	}
 	featureParts := make([]string, len(features))
 	for i, f := range features {
 		featureParts[i] = fmt.Sprintf("{clu = %s, name = %s, type = %s}", luastr.Quote(f.CLU), luastr.Quote(f.Name), luastr.Quote(f.Type))
