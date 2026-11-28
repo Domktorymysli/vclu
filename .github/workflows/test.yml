@@ -60,7 +60,7 @@ jobs:
         run: go test -race ./... -timeout 20m
 
   # Official plugins from main of vclu-plugins on this core; a plugin needing a vclu newer
-  # than the latest tag is skipped and named in the log
+  # than the latest tag is skipped and named in the log, none left to check fails
   official-plugins:
     runs-on: ubuntu-latest
     permissions:
@@ -69,6 +69,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/checkout@v4
         with:
@@ -84,14 +85,15 @@ jobs:
       - name: Smoke test of the official plugins
         run: |
           export VCLU_VERSION=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+          [ -n "$VCLU_VERSION" ] || { echo "no release tag found: nothing to check the plugins against"; exit 1; }
           echo "vclu-plugins $(git -C vclu-plugins rev-parse --short HEAD), checked as vclu $VCLU_VERSION"
           set -o pipefail
           VCLU_PLUGINS_DIR="$PWD/vclu-plugins/plugins" go test ./pkg/lua -run '^TestOfficialPluginsSmoke$' -count=1 -v -timeout 5m | tee smoke.log
           if grep -q -- '--- SKIP: TestOfficialPluginsSmoke ' smoke.log; then echo "the test was skipped"; exit 1; fi
-          if ! grep -q -- '--- PASS: TestOfficialPluginsSmoke/new-manifests' smoke.log; then
-            echo "::warning::every official plugin needs a vclu newer than $VCLU_VERSION"
-          fi
           grep 'SKIP @' smoke.log | sed 's/^ *//' || true
+          if ! grep -q -- '--- PASS: TestOfficialPluginsSmoke/new-manifests' smoke.log; then
+            echo "no official plugin matches vclu $VCLU_VERSION: nothing was checked"; exit 1
+          fi
 
   lint:
     runs-on: ubuntu-latest

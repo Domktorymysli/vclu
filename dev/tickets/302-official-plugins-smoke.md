@@ -27,7 +27,7 @@ and named in the log, and the loader checks the same version.
 
 ## Acceptance criteria
 - [ ] The `official-plugins` job checks out `main` of vclu-plugins and runs the test; it fails
-      when the test is skipped.
+      when the test is skipped, no release tag is found or no plugin was left to check.
 - [ ] `VCLU_VERSION=1.12.0` skips every plugin of `>=1.13.0` with its name in the log.
 - [ ] The job has `contents: read` only.
 - [ ] `go test ./...` and `go test -race ./...` pass.
