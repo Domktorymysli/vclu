@@ -127,53 +127,61 @@ end
 local function serializeSubscriptions(subs)
     local parts = {}
     for _, sub in ipairs(subs) do
-        table.insert(parts, string.format("{%s, %d}", sub.objId, sub.featureIndex))
+        if sub.userFeature then
+            -- a user feature by its name, as Object Manager sends it (a Lua identifier, checked)
+            table.insert(parts, '"' .. sub.objId .. '"')
+        else
+            table.insert(parts, string.format("{%s, %d}", sub.objId, sub.featureIndex))
+        end
     end
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
 --- Parse values string from clientReport
--- Handles both simple values like {1,0,0.5,23.4} and nested structures like {0,0,{0,0,0,0},5}
+-- Handles simple values like {1,0,0.5,23.4}, nested structures like {0,0,{0,0,0,0},5} and
+-- quoted texts ("off", "a,b}"), which stay quoted; nil stays the word nil, so every entry
+-- keeps its place. Mirrors parseClientReportValues in pkg/server.
 -- @param valuesStr string Raw values string from clientReport with outer braces
--- @return table Array of parsed values (numbers or strings for nested structures)
+-- @return table Array of parsed values (numbers, or strings as reported)
 local function parseValues(valuesStr)
     local values = {}
-    -- Remove outer braces if present; the CLU's answer can end with a newline
-    local clean = valuesStr:match("^%s*(.-)%s*$"):gsub("^{", ""):gsub("}$", "")
+    -- Remove outer braces if present; the CLU's answer can end with a newline (\n\r)
+    local clean = valuesStr:match("^%s*(.-)%s*$")
+    if clean:sub(1, 1) == "{" and clean:sub(-1) == "}" then clean = clean:sub(2, -2) end
 
     Logger:getShared():debug("[parseValues] input: '%s' -> clean: '%s'", valuesStr, clean)
 
-    -- Parse respecting nested braces (using table.concat to avoid O(N^2) string allocs)
-    local buf = {}
-    local depth = 0
-
-    for i = 1, #clean do
-        local char = clean:sub(i, i)
-        if char == "{" then
-            depth = depth + 1
-            buf[#buf + 1] = char
-        elseif char == "}" then
-            depth = depth - 1
-            buf[#buf + 1] = char
-        elseif char == "," and depth == 0 then
-            -- End of value at top level
-            local trimmed = table.concat(buf):match("^%s*(.-)%s*$")
-            if trimmed and trimmed ~= "" then
-                local num = tonumber(trimmed)
-                table.insert(values, num or trimmed)
-            end
-            buf = {}
-        else
-            buf[#buf + 1] = char
+    local function add(token)
+        local trimmed = token:match("^%s*(.-)%s*$")
+        if trimmed ~= "" then
+            values[#values + 1] = tonumber(trimmed) or trimmed
         end
     end
 
-    -- Don't forget the last value
-    local trimmed = table.concat(buf):match("^%s*(.-)%s*$")
-    if trimmed and trimmed ~= "" then
-        local num = tonumber(trimmed)
-        table.insert(values, num or trimmed)
+    -- index of each top-level comma, outside braces and quotes
+    local depth, quoted, start = 0, false, 1
+    local i, n = 1, #clean
+    while i <= n do
+        local char = clean:sub(i, i)
+        if quoted then
+            if char == "\\" then
+                i = i + 1
+            elseif char == '"' then
+                quoted = false
+            end
+        elseif char == '"' then
+            quoted = true
+        elseif char == "{" then
+            depth = depth + 1
+        elseif char == "}" then
+            depth = depth - 1
+        elseif char == "," and depth == 0 then
+            add(clean:sub(start, i - 1))
+            start = i + 1
+        end
+        i = i + 1
     end
+    add(clean:sub(start))
 
     return values
 end
@@ -384,7 +392,7 @@ local function applyValue(registryKey, objInfo, newValue, ctx)
     local oldValue = obj._lastState
 
     -- Dead-band for analog sensors: skip noise < 0.1
-    if type(newValue) == "number" and type(oldValue) == "number"
+    if type(newValue) == "number" and type(oldValue) == "number" and not objInfo.userFeature
        and objInfo.objId:sub(1, 3) == "ANA"
        and math.abs(newValue - oldValue) < 0.1 then
         return
@@ -522,8 +530,11 @@ autoSubscribe = function()
         return
     end
 
-    local wl = RemoteSubscription.config.whitelist
-    if not wl or not next(wl) then
+    -- the Sync list and the user features picked on the Grenton page
+    local wl = {}
+    for path in pairs(RemoteSubscription.config.whitelist or {}) do wl[path] = true end
+    for path in pairs(RemoteFeatures and RemoteFeatures.objects or {}) do wl[path] = true end
+    if not next(wl) then
         Logger:getShared():info("[RemoteSub] No objects in whitelist, skipping")
         return
     end
@@ -558,8 +569,7 @@ autoSubscribe = function()
         local cluId = path:match("^(.-)%.(.+)$")
         local obj = _registry and _registry[path]
 
-        -- a user feature is read by RemoteFeatures, never subscribed
-        if obj and obj._clu and obj._clu.address and not obj._isFeature then
+        if obj and obj._clu and obj._clu.address then
             local cluIP = numericIPToString(obj._clu.address)
 
             if not cluObjects[cluIP] then
@@ -586,7 +596,12 @@ autoSubscribe = function()
             end
 
             local features = obj.subscribeFeatures and obj:subscribeFeatures() or {0}
-            if follow == "poll" then
+            if obj._isFeature then
+                -- a user feature is one entry, its name
+                if RemoteFeatures and RemoteFeatures.objects[path] == obj then
+                    table.insert(cluObjects[cluIP].objects, { objId = obj._objId, userFeature = true })
+                end
+            elseif follow == "poll" then
                 polled[path] = { obj = obj, clu = obj._clu, cluSerial = cluId, features = features }
             else
                 for _, featureIndex in ipairs(features) do
@@ -723,8 +738,8 @@ function RemoteSubscription.refreshAll()
         Logger:getShared():warn("[RemoteSub] Previous renew never finished, starting a new one")
     end
 
-    -- A running poll chain (or the user features' chain) sends to the same CLUs: renew when it ends
-    local polling = RemoteSubscription._pollRun or (RemoteFeatures and RemoteFeatures._run)
+    -- A running poll chain sends to the same CLUs: renew when it ends
+    local polling = RemoteSubscription._pollRun
     local waited = polling and os.time() - polling.startedAt
     if waited and waited < RemoteSubscription.RENEW_WAIT_SECONDS then
         -- or when the wait runs out: a long or lost poll chain must not hold it to the next tick
