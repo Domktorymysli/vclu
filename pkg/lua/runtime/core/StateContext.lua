@@ -10,7 +10,8 @@
 --           api, mcp, lua, physical, system, unknown
 --   actor   stable id of the initiator: user:<login>, agent:<bot>,
 --           automation:<id>, service:home-assistant, device:<id>, system:vclu
---   name    the person's name when vclu knows it (cloud:<id> sharing presence), or nil
+--   name    the person's name when vclu knows it: from the entry point (the cloud's
+--           members list), else for cloud:<id> from the presence list; or nil
 --
 -- @module core.StateContext
 
@@ -22,7 +23,7 @@ local function copy(ctx)
     return { origin = ctx.origin, actor = ctx.actor, correlationId = ctx.correlationId, name = ctx.name }
 end
 
--- A cloud person's name from the presence list, when the entry point did not give one.
+-- A cloud person's name from the presence list, when the entry point gave none.
 local function named(ctx)
     local c = copy(ctx)
     if c.name == nil and type(c.actor) == "string" and c.actor:sub(1, 6) == "cloud:"

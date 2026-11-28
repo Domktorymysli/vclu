@@ -40,6 +40,10 @@ func TestCalendarEditBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, engine, `later()`)
+	// a name the entry point gives (the members list) wins over presence
+	if _, err := engine.ExecuteWith(StateCause{Origin: "remote", Actor: "cloud:12", Name: "Ania"}, add); err != nil {
+		t.Fatal(err)
+	}
 
 	want := []string{
 		"Anna remote cloud:12",
@@ -50,6 +54,7 @@ func TestCalendarEditBy(t *testing.T) {
 		"bez web dashboard:bez",
 		"nil lua nil",
 		"Anna remote cloud:12",
+		"Ania remote cloud:12",
 	}
 	for i, w := range want {
 		got := mustExec(t, engine, `return edits[`+strconv.Itoa(i+1)+`] or 'none'`)
