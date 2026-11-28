@@ -885,7 +885,8 @@
 
         // ---- User features ----
         var FEATURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-        var FEATURE_STATES = { ok: 'read', waiting: 'not read yet', missing: 'not on the CLU, not read',
+        var FEATURE_STATES = { ok: 'read', waiting: 'not read yet', missing: 'not on the CLU, asked again in 10 min or on Sync now',
+            no_answer_alone: 'CLU answers others but not this one, asked again in 10 min or on Sync now',
             no_answer: 'CLU not answering', no_clu: 'CLU not in the project' };
 
         function fillFeatureClus() {

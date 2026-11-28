@@ -65,7 +65,16 @@ function RemoteFeature:setValue(value)
     if t ~= self._valueType or (t == "number" and value - value ~= 0) then
         error(label(self) .. ": setValue takes a " .. self._valueType .. ", got " .. tostring(value), 2)
     end
+    -- longer than a read gives back, the value would never be read as written
+    local maxValue = RemoteFeatures and RemoteFeatures.MAX_VALUE or 200
+    if t == "string" and #value > maxValue then
+        error(label(self) .. ": a text of at most " .. maxValue .. " bytes, got " .. #value, 2)
+    end
     local script = CLU_REMOTE._setScript(self._objId, value)
+    local maxScript = RemoteFeatures and RemoteFeatures.MAX_SCRIPT or 1200
+    if #script > maxScript then
+        error(label(self) .. ": the write is " .. #script .. " bytes, the CLU takes at most " .. maxScript, 2)
+    end
     if StateChange then StateChange.forgetExpected(self) end
     self._setSeq = RemoteFeature.nextSeq()
     self._clu:executeNoReply(0, script)

@@ -4,11 +4,12 @@
 --
 -- Reading a feature a CLU does not have may reset it, so a name reaches a request with
 -- others only after a read of it alone answered with its value: the page reads it once
--- (check) before it is saved, and after a load each feature is read alone first. A
--- feature that answers nil or an error is not read again until it is added again or vclu
--- reloads; a request without an answer sends its features back to reads one by one, and a
--- feature read alone without an answer, after the CLU answered in the same round or
--- MAX_ALONE_FAILS times in a row, is not read again either.
+-- (check) before it is saved, and after a load each feature is read alone first, reads
+-- alone ALONE_SPACING_MS apart. No answer is only a backoff of the CLU (a lost datagram, a
+-- CLU offline or restarting), and the request's features are read alone again. A feature is
+-- paused for RETRY_SECONDS when it answers nil or an error, or when its read alone gets no
+-- answer in SUSPECT_ROUNDS rounds in a row while the CLU answers the others; Sync now or a
+-- saved config resumes it at once.
 -- @module RemoteFeatures
 
 RemoteFeatures = {}
@@ -21,8 +22,12 @@ RemoteFeatures.MAX_VALUE = 200
 RemoteFeatures.MAX_SCRIPT = 1200
 --- A CLU that did not answer is asked again after 10 s, doubling up to BACKOFF_MAX
 RemoteFeatures.BACKOFF_MAX = 300
---- A feature read alone without an answer this many times in a row is not read again
-RemoteFeatures.MAX_ALONE_FAILS = 5
+--- Rounds in a row the CLU answers others but not a feature read alone before it is paused
+RemoteFeatures.SUSPECT_ROUNDS = 3
+--- A paused feature is read alone again after this long (s)
+RemoteFeatures.RETRY_SECONDS = 600
+--- Spacing (ms) of two requests to one CLU: it drops series of messages
+RemoteFeatures.ALONE_SPACING_MS = 300
 --- A poll chain running longer than this (s) is treated as lost
 RemoteFeatures.STALE_SECONDS = 60
 
@@ -32,6 +37,9 @@ RemoteFeatures.objects = {}  -- path -> RemoteFeature made here
 RemoteFeatures._down = {}    -- CLU_REMOTE -> {untilTime, backoff}
 RemoteFeatures._timer = nil
 RemoteFeatures._run = nil
+
+--- Time in seconds (a seam for tests)
+RemoteFeatures.now = os.time
 
 local function warn(fmt, ...) Logger:getShared():warn("[Features] " .. fmt, ...) end
 local function info(fmt, ...) Logger:getShared():info("[Features] " .. fmt, ...) end
@@ -46,8 +54,10 @@ function RemoteFeatures.readScript(names)
     return '(function() local r = {} for _, n in ipairs({' .. table.concat(quoted, ",") .. '}) do '
         .. 'local ok, v = pcall(getVar, n) local t, s = "error", "" '
         .. 'if ok then t = type(v) s = tostring(v) end '
-        .. 'if string.len(s) > ' .. RemoteFeatures.MAX_VALUE .. ' then s = string.sub(s, 1, '
-        .. RemoteFeatures.MAX_VALUE .. ') t = t .. "+" end '
+        .. 'if string.len(s) > ' .. RemoteFeatures.MAX_VALUE .. ' then local k = ' .. RemoteFeatures.MAX_VALUE .. ' '
+        -- cut before a character, not inside one (a UTF-8 continuation byte is 128-191)
+        .. 'while k > 0 and string.byte(s, k + 1) >= 128 and string.byte(s, k + 1) < 192 do k = k - 1 end '
+        .. 's = string.sub(s, 1, k) t = t .. "+" end '
         .. 'r[#r + 1] = t .. ":" .. string.len(s) .. ":" .. s end return table.concat(r) end)()'
 end
 
@@ -134,6 +144,7 @@ function RemoteFeatures.configure(features, enabled)
     RemoteFeatures.list = list
     RemoteFeatures.enabled = enabled == true
     RemoteFeatures.attach()
+    RemoteFeatures.resume()
     if RemoteFeatures.enabled and #list > 0 then
         RemoteFeatures.startTimer()
     else
@@ -184,6 +195,16 @@ function RemoteFeatures.attach()
     end
 end
 
+--- Reads the paused features again (Sync now, a saved config), each alone first.
+function RemoteFeatures.resume()
+    for _, obj in pairs(RemoteFeatures.objects) do
+        obj._pausedUntil = nil
+        obj._suspect = 0
+        obj._checked = false
+    end
+    RemoteFeatures._down = {}
+end
+
 function RemoteFeatures.startTimer()
     if RemoteFeatures._timer then return end
     RemoteFeatures._timer = EventBus:getShared():setInterval(RemoteFeatures.poll, RemoteFeatures.POLL_SECONDS * 1000)
@@ -218,14 +239,20 @@ local function requestsOf(clu, objs, out)
             end
         end
     end
-    for _, req in ipairs(alone) do out[#out + 1] = req end
+    -- one that got no answer alone last time goes last, so the others show whether the CLU is up
+    for _, req in ipairs(alone) do
+        if not req.items[1].obj._failedAlone then out[#out + 1] = req end
+    end
+    for _, req in ipairs(alone) do
+        if req.items[1].obj._failedAlone then out[#out + 1] = req end
+    end
 end
 
 local function cluDown(clu, err)
     local d = RemoteFeatures._down[clu]
     local backoff = math.min(RemoteFeatures.BACKOFF_MAX, d and d.backoff * 2 or 10)
     if not d then warn("%s did not answer (%s); asked again in %d s", tostring(clu.id), tostring(err), backoff) end
-    RemoteFeatures._down[clu] = { untilTime = os.time() + backoff, backoff = backoff }
+    RemoteFeatures._down[clu] = { untilTime = RemoteFeatures.now() + backoff, backoff = backoff }
 end
 
 -- Applies the answer to one request
@@ -239,11 +266,14 @@ local function apply(req, result)
     for i, item in ipairs(req.items) do
         local obj, e = item.obj, entries[i]
         if RemoteFeatures.objects[item.path] == obj then
-            obj._aloneFails = 0
+            obj._suspect = 0
+            obj._failedAlone = false
             if e.type == "nil" or e.type == "error" then
-                obj._missing = true
-                warn("%s: the CLU has no such user feature (%s); not read until it is added again or vclu reloads",
-                    item.path, e.type)
+                obj._checked = false
+                obj._pausedUntil = RemoteFeatures.now() + RemoteFeatures.RETRY_SECONDS
+                obj._pausedWhy = "missing"
+                warn("%s: the CLU has no such user feature (%s); read again in %d s or on Sync now",
+                    item.path, e.type, RemoteFeatures.RETRY_SECONDS)
             elseif e.type ~= obj._valueType then
                 obj._checked = true
                 if not obj._typeWarned then
@@ -279,13 +309,14 @@ function RemoteFeatures.poll()
     local rs = RemoteSubscription
     if rs and (rs._renewRun or rs._pollRun) then return end
 
+    local now = RemoteFeatures.now()
     local paths = {}
     for path, obj in pairs(RemoteFeatures.objects) do
-        if not obj._missing then paths[#paths + 1] = path end
+        if obj._pausedUntil and now >= obj._pausedUntil then obj._pausedUntil = nil end
+        if not obj._pausedUntil then paths[#paths + 1] = path end
     end
     table.sort(paths)
     local byClu, cluOrder = {}, {}
-    local now = os.time()
     for _, path in ipairs(paths) do
         local obj = RemoteFeatures.objects[path]
         local d = RemoteFeatures._down[obj._clu]
@@ -302,17 +333,24 @@ function RemoteFeatures.poll()
     if #requests == 0 then return end
 
     local delay = math.max(30, math.min(100, rs and rs.config.batchDelay or 50))
-    local run = { startedAt = now, failed = {}, answered = {} }
+    local run = { startedAt = os.time(), failed = {}, answered = {} }
     RemoteFeatures._run = run
+
+    local function finish()
+        if RemoteFeatures._run ~= run then return end
+        RemoteFeatures._run = nil
+        -- a renew waited for this chain (RemoteSubscription.refreshAll)
+        if rs and rs._renewAfterPoll then
+            rs._renewAfterPoll = false
+            EventBus:getShared():setTimeout(rs.refreshAll, delay)
+        end
+    end
 
     -- run.step, not a local: a caught error can split a closure's shared local (AGENTS.md)
     run.step = function(i)
         if RemoteFeatures._run ~= run then return end
         local req = requests[i]
-        if not req then
-            RemoteFeatures._run = nil
-            return
-        end
+        if not req then return finish() end
         if run.failed[req.clu] then return run.step(i + 1) end
         local names = {}
         for k, item in ipairs(req.items) do names[k] = item.obj._objId end
@@ -321,17 +359,21 @@ function RemoteFeatures.poll()
             if err or result == nil then
                 run.failed[req.clu] = true
                 local obj = req.items[1].obj
-                if req.alone then
-                    -- the CLU answered before it in this round, or it never answers: the name
-                    -- may be what stops the CLU
-                    obj._aloneFails = (obj._aloneFails or 0) + 1
-                    if run.answered[req.clu] or obj._aloneFails >= RemoteFeatures.MAX_ALONE_FAILS then
-                        obj._missing = true
-                        warn("%s: no answer to a read of it alone; not read until it is added again or vclu reloads",
-                            req.items[1].path)
+                if req.alone then obj._failedAlone = true end
+                if req.alone and run.answered[req.clu] then
+                    -- the CLU answers the others but not this name, round after round: it may be
+                    -- what stops the CLU
+                    obj._suspect = (obj._suspect or 0) + 1
+                    if obj._suspect >= RemoteFeatures.SUSPECT_ROUNDS then
+                        obj._suspect = 0
+                        obj._pausedUntil = RemoteFeatures.now() + RemoteFeatures.RETRY_SECONDS
+                        obj._pausedWhy = "no_answer_alone"
+                        warn("%s: no answer to a read of it alone in %d rounds while the CLU answers others; read again in %d s or on Sync now",
+                            req.items[1].path, RemoteFeatures.SUSPECT_ROUNDS, RemoteFeatures.RETRY_SECONDS)
                     end
+                else
+                    cluDown(req.clu, err or "no answer")
                 end
-                cluDown(req.clu, err or "no answer")
                 -- which feature it was is not known: read them alone next time
                 for _, item in ipairs(req.items) do item.obj._checked = false end
             else
@@ -343,8 +385,10 @@ function RemoteFeatures.poll()
                 local ok, e = pcall(apply, req, result)
                 if not ok then warn("%s: %s", tostring(req.clu.id), tostring(e)) end
             end
-            local timerId = EventBus:getShared():setTimeout(function() run.step(i + 1) end, delay)
-            if not timerId or timerId < 0 then RemoteFeatures._run = nil end
+            local nextReq = requests[i + 1]
+            local wait = nextReq and nextReq.clu == req.clu and math.max(delay, RemoteFeatures.ALONE_SPACING_MS) or delay
+            local timerId = EventBus:getShared():setTimeout(function() run.step(i + 1) end, wait)
+            if not timerId or timerId < 0 then finish() end
         end)
     end
     run.step(1)
@@ -360,8 +404,8 @@ function RemoteFeatures.status()
         local state = "waiting"
         if not obj then
             state = "no_clu"
-        elseif obj._missing then
-            state = "missing"
+        elseif obj._pausedUntil then
+            state = obj._pausedWhy or "missing"
         elseif RemoteFeatures._down[obj._clu] then
             state = "no_answer"
         elseif obj._lastState ~= nil then

@@ -272,8 +272,16 @@ A user feature picked on the Grenton page is a `RemoteFeature` (`runtime/objects
 5 s, several names in one script (no `return`: the CLU adds it). A CLU can reset when asked for
 something it does not have, so a name goes into a script with others only after a read of it
 alone answered with its value (the page's check, and again after every load); a request
-without an answer sends its names back to reads alone. Keep a request under 1472 bytes and an
-answer under 2047 characters (`MAX_SCRIPT`, `MAX_PER_REQUEST`, `MAX_VALUE`). The objects are
+without an answer sends its names back to reads alone. No answer is never a reason to stop
+reading (a datagram is lost, a CLU restarts): it only backs the CLU off. A feature is paused,
+for `RETRY_SECONDS`, only on a nil or error answer or when its read alone goes unanswered in
+`SUSPECT_ROUNDS` rounds in a row while the CLU answers the others; Sync now and a saved config
+resume it. Two requests to one CLU are `ALONE_SPACING_MS` apart. Keep a request under 1472 bytes
+and an answer under 2047 characters (`MAX_SCRIPT`, `MAX_PER_REQUEST`, `MAX_VALUE`, which is also
+the longest text `setValue` takes).
+The feature chain and the subscription's renew and poll chains wait for each other
+(`refreshAll` treats `RemoteFeatures._run` like its poll chain). A module's own `CLU:get`/`CLU:set`
+or `execute` is not queued with them: it can land between two messages of a chain. The objects are
 made after the proxy files (`LoadProxyFiles` calls `RemoteFeatures.attach()`), as the Sync
 config arrives before the CLUs exist. Contract: `remote_features_test.go`.
 

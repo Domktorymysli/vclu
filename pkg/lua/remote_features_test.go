@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Domktorymysli/vclu/pkg/history"
+	lua "github.com/yuin/gopher-lua"
 )
 
 // featureHarness runs async and fire-and-forget sends through the blocking sender (the
@@ -25,11 +26,16 @@ __go_send_command_noreply = function(ip, script)
 	__go_send_command(ip, script)
 	return true
 end
-_timeouts = {}
+_timeouts, DELAYS = {}, {}
 EventBus:getShared().setTimeout = function(self, fn, ms)
 	table.insert(_timeouts, fn)
+	DELAYS[#DELAYS + 1] = ms
 	return #_timeouts
 end
+NOW = { t = 1000000 }
+RemoteFeatures.now = function() return NOW.t end
+-- past every CLU's backoff
+function later() NOW.t = NOW.t + 301 end
 INTERVALS = { n = 0 }
 EventBus:getShared().setInterval = function(self, fn, ms)
 	INTERVALS.n = INTERVALS.n + 1
@@ -180,19 +186,19 @@ func TestFeatureStringStaysString(t *testing.T) {
 	}
 }
 
-// A feature the CLU does not have (nil) is read once alone and never again, also not with
-// the others.
-func TestFeatureMissingNotReadAgain(t *testing.T) {
+// A feature the CLU does not have (nil) is read alone and then paused: not read in the next
+// rounds, read alone again after RETRY_SECONDS or on Sync now.
+func TestFeatureMissingPausedThenRetried(t *testing.T) {
 	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 alarm = false`)
 	mustExec(t, engine, threeFeatures)
 	mustExec(t, engine, `round()`)
 	s.take()
 	for i := 0; i < 3; i++ {
-		mustExec(t, engine, `round()`)
+		mustExec(t, engine, `NOW.t = NOW.t + 5 round()`)
 	}
 	for _, r := range readsOf(s.take()) {
 		if strings.Contains(r, "status") {
-			t.Errorf("a missing feature read again: %q", r)
+			t.Errorf("a missing feature read again at once: %q", r)
 		}
 	}
 	var status []struct{ Name, State string }
@@ -202,38 +208,150 @@ func TestFeatureMissingNotReadAgain(t *testing.T) {
 	if len(status) != 3 || status[1].Name != "status" || status[1].State != "missing" || status[0].State != "ok" {
 		t.Errorf("status: %+v", status)
 	}
+
+	// it appears on the CLU: read again after the retry time, alone
+	if err := s.clu.L.DoString(`status = "ok"`); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, engine, `NOW.t = NOW.t + RemoteFeatures.RETRY_SECONDS round()`)
+	if r := readsOf(s.take()); strings.Join(r, " ") != "alarm,temp status" {
+		t.Errorf("after the retry time: %q", r)
+	}
+	if got := mustExec(t, engine, `return _:get("CLU221000290.status"):getValue()`); got != "ok" {
+		t.Errorf("status = %s", got)
+	}
+
+	// Sync now resumes a paused feature at once
+	if err := s.clu.L.DoString(`status = nil`); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, engine, `round()`)
+	if err := s.clu.L.DoString(`status = "back"`); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustExec(t, engine, `LuaAPI.autoSubscribe() round() return _:get("CLU221000290.status"):getValue()`); got != "back" {
+		t.Errorf("after Sync now: %s", got)
+	}
 }
 
-// A name whose read stops the CLU is never sent with other names: it is read alone, and once
-// the CLU answered before it in the same round, it is not read again. The others go on.
-func TestFeatureThatStopsTheCLUIsDropped(t *testing.T) {
+// A name whose read stops the CLU is never sent with other names. No answer alone only backs
+// the CLU off; the name is paused only after SUSPECT_ROUNDS rounds in which the CLU answered
+// the others, and is read alone again after RETRY_SECONDS. The others go on together.
+func TestFeatureThatStopsTheCLUIsPaused(t *testing.T) {
 	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
-	s.poison = []string{"status"}
+	s.poison = []string{"alarm"}
 	mustExec(t, engine, threeFeatures)
-	for i := 0; i < 20; i++ {
-		// the CLU's backoff after the stop
-		mustExec(t, engine, `round() for _, d in pairs(RemoteFeatures._down) do d.untilTime = 0 end`)
+	for i := 0; i < 6; i++ {
+		mustExec(t, engine, `round() NOW.t = NOW.t + 11`)
 	}
 	reads := readsOf(s.take())
-	statusReads := 0
+	alarm := 0
 	for _, r := range reads {
-		if strings.Contains(r, "status") {
-			statusReads++
-			if r != "status" {
+		if strings.Contains(r, "alarm") {
+			alarm++
+			if r != "alarm" {
 				t.Errorf("a feature not read alone yet was sent with others: %q", r)
 			}
 		}
 	}
-	if statusReads == 0 || statusReads > RemoteFeaturesMaxAloneFails {
-		t.Errorf("status read %d times, want 1..%d: %q", statusReads, RemoteFeaturesMaxAloneFails, reads)
+	// round 1: alarm first alone, no answer (CLU down); then three rounds with the others before it
+	if alarm != 1+RemoteFeaturesSuspectRounds {
+		t.Errorf("alarm read %d times, want %d: %q", alarm, 1+RemoteFeaturesSuspectRounds, reads)
 	}
-	if reads[len(reads)-1] != "alarm,temp" {
+	if reads[len(reads)-1] != "status,temp" {
 		t.Errorf("the other features are not read together at the end: %q", reads)
+	}
+	if got := mustExec(t, engine, `return tostring(_:get("CLU221000290.temp"):getValue()) .. tostring(_:get("CLU221000290.alarm")._pausedWhy)`); got != "21.5no_answer_alone" {
+		t.Errorf("after the rounds: %s", got)
+	}
+	mustExec(t, engine, `NOW.t = NOW.t + RemoteFeatures.RETRY_SECONDS round()`)
+	if r := readsOf(s.take()); strings.Join(r, " ") != "status,temp alarm" {
+		t.Errorf("after the retry time: %q", r)
 	}
 }
 
-// RemoteFeaturesMaxAloneFails is RemoteFeatures.MAX_ALONE_FAILS.
-const RemoteFeaturesMaxAloneFails = 5
+// RemoteFeaturesSuspectRounds is RemoteFeatures.SUSPECT_ROUNDS.
+const RemoteFeaturesSuspectRounds = 3
+
+// A CLU offline for many rounds (or restarting) is only backed off: when it answers again,
+// every feature is read again without a reload.
+func TestFeatureCLUOfflineComesBack(t *testing.T) {
+	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
+	mustExec(t, engine, threeFeatures)
+	mustExec(t, engine, `round() round()`)
+	s.clu.down = true
+	for i := 0; i < 12; i++ {
+		mustExec(t, engine, `round() later()`)
+	}
+	s.take()
+	s.clu.down = false
+	if err := s.clu.L.DoString(`temp = 23 status = "po restarcie" alarm = true`); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, engine, `round() round()`)
+	if r := readsOf(s.take()); strings.Join(r, " ") != "alarm status temp alarm,status,temp" {
+		t.Errorf("after the CLU is back: %q", r)
+	}
+	got := mustExec(t, engine, `
+local out = {}
+for i, n in ipairs({"temp", "status", "alarm"}) do out[i] = tostring(_:get("CLU221000290." .. n):getValue()) end
+return table.concat(out, "|")`)
+	if got != "23|po restarcie|true" {
+		t.Errorf("values: %s", got)
+	}
+}
+
+// One lost answer to a read alone, while the CLU answers the others, pauses nothing.
+func TestFeatureLostAnswerPausesNothing(t *testing.T) {
+	engine, s, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
+	mustExec(t, engine, threeFeatures)
+	mustExec(t, engine, `round() round()`)
+	// temp goes back to a read alone (as after a request without an answer) and its answer is lost once
+	mustExec(t, engine, `_:get("CLU221000290.temp")._checked = false`)
+	s.poison = []string{"temp"}
+	mustExec(t, engine, `round() later()`)
+	s.poison = nil
+	if err := s.clu.L.DoString(`temp = 22`); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustExec(t, engine, `round() round() return tostring(_:get("CLU221000290.temp"):getValue()) .. tostring(_:get("CLU221000290.temp")._pausedUntil)`); got != "22nil" {
+		t.Errorf("after one lost answer: %s", got)
+	}
+}
+
+// Two requests to one CLU are ALONE_SPACING_MS apart (the CLU drops series).
+func TestFeatureReadsAloneSpaced(t *testing.T) {
+	engine, _, _ := newFeaturePollEngine(t, `temp = 21.5 status = "ok" alarm = false`)
+	mustExec(t, engine, threeFeatures)
+	if got := mustExec(t, engine, `round() return table.concat(DELAYS, ",")`); got != "300,300,50" {
+		t.Errorf("delays: %s", got)
+	}
+}
+
+// A renew of the subscriptions waits for the features' chain and runs when it ends.
+func TestFeatureChainHoldsRenew(t *testing.T) {
+	engine, _, _ := newFeaturePollEngine(t, `temp = 21.5`)
+	got := mustExec(t, engine, `
+LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50, objects = {},
+	features = {{ clu = "CLU221000290", name = "temp", type = "number" }} })
+PENDING = {}
+__go_send_command_async = function(ip, script, id)
+	local result, err = __go_send_command(ip, script)
+	PENDING[#PENDING + 1] = function() __vclu_command_reply(id, result or "", err) end
+	return true
+end
+RemoteFeatures.poll()
+RemoteSubscription.refreshAll()
+local waiting = RemoteSubscription._renewAfterPoll
+local calls = { n = 0 }
+RemoteSubscription.refreshAll = function() calls.n = calls.n + 1 end
+PENDING[1]()
+while #_timeouts > 0 do table.remove(_timeouts, 1)() end
+return tostring(waiting) .. "|" .. calls.n .. "|" .. tostring(RemoteSubscription._renewAfterPoll)`)
+	if got != "true|1|false" {
+		t.Errorf("renew during the chain: %s", got)
+	}
+}
 
 // A request without an answer backs off and sends its features back to reads one by one.
 func TestFeatureTimeoutBacksOffAndReadsAlone(t *testing.T) {
@@ -477,5 +595,56 @@ func TestFeatureObjectsAfterProxyFiles(t *testing.T) {
 	}
 	if got := mustExec(t, engine, `return _:get("CLU221000290.temp")._type`); got != "CLU_FEATURE_NUMBER" {
 		t.Errorf("object after the proxy files: %s", got)
+	}
+}
+
+// setValue of a text: any bytes up to MAX_VALUE reach the CLU as they are and read back the
+// same; a longer one is refused before anything is sent or kept.
+func TestFeatureSetValueText(t *testing.T) {
+	engine, s, _ := newFeaturePollEngine(t, `status = "ok"`)
+	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, objects = {},
+	features = {{ clu = "CLU221000290", name = "status", type = "string" }} }) round()`)
+	for _, v := range []string{
+		"line1\nline2", `back\slash`, `a]]b`, "nul\x00byte", `"); setVar("x", 1) --`,
+		"zażółć gęślą jaźń", strings.Repeat("ż", 100), strings.Repeat("a", 200), strings.Repeat("\x01", 200),
+	} {
+		engine.SetGlobal("V", lua.LString(v))
+		got := mustExec(t, engine, `
+local st = _:get("CLU221000290.status")
+local ok, err = pcall(st.setValue, st, V)
+if not ok then return "error: " .. tostring(err) end
+round()
+return tostring(st:getValue() == V)`)
+		if got != "true" {
+			t.Errorf("setValue(%q): %s", v, got)
+		}
+		if back := s.clu.global("status"); back.String() != v {
+			t.Errorf("setValue(%q): the CLU has %q", v, back.String())
+		}
+	}
+	s.take()
+	for _, v := range []string{strings.Repeat("a", 201), strings.Repeat("ż", 101)} {
+		engine.SetGlobal("V", lua.LString(v))
+		got := mustExec(t, engine, `
+local st = _:get("CLU221000290.status")
+local before = st:getValue()
+local ok, err = pcall(st.setValue, st, V)
+return tostring(ok) .. "|" .. tostring(st:getValue() == before) .. "|" .. tostring(err)`)
+		if !strings.HasPrefix(got, "false|true|") || !strings.Contains(got, "at most 200 bytes") {
+			t.Errorf("setValue of %d bytes: %s", len(v), got)
+		}
+	}
+	if sent := s.take(); len(sent) != 0 {
+		t.Errorf("sent for a refused text: %q", sent)
+	}
+}
+
+// A value longer than MAX_VALUE is cut before a character, never inside one.
+func TestFeatureLongValueCutAtCharacter(t *testing.T) {
+	engine, _, _ := newFeaturePollEngine(t, `status = string.rep("a", 199) .. string.rep("ż", 10)`)
+	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, objects = {},
+	features = {{ clu = "CLU221000290", name = "status", type = "string" }} }) round()`)
+	if got := mustExec(t, engine, `return #_:get("CLU221000290.status"):getValue()`); got != "199" {
+		t.Errorf("cut to %s bytes, want 199", got)
 	}
 }

@@ -723,8 +723,8 @@ function RemoteSubscription.refreshAll()
         Logger:getShared():warn("[RemoteSub] Previous renew never finished, starting a new one")
     end
 
-    -- A running poll chain sends to the same CLUs: renew when it ends
-    local polling = RemoteSubscription._pollRun
+    -- A running poll chain (or the user features' chain) sends to the same CLUs: renew when it ends
+    local polling = RemoteSubscription._pollRun or (RemoteFeatures and RemoteFeatures._run)
     local waited = polling and os.time() - polling.startedAt
     if waited and waited < RemoteSubscription.RENEW_WAIT_SECONDS then
         -- or when the wait runs out: a long or lost poll chain must not hold it to the next tick

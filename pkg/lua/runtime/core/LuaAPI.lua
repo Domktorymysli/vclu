@@ -11,6 +11,8 @@ LuaAPI = {}
 -- Called from Go handler: handleAPIRegistrySubscribe
 -- @return string "OK" on success, or error message if RemoteSubscription is not available
 function LuaAPI.autoSubscribe()
+    -- Sync now also reads paused user features again
+    if RemoteFeatures then RemoteFeatures.resume() end
     if RemoteSubscription and RemoteSubscription.autoSubscribe then
         RemoteSubscription.autoSubscribe()
         return "OK"
