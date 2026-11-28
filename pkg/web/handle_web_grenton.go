@@ -267,8 +267,11 @@ func (s *Server) handleAPIGrentonSyncSave(c *gin.Context) {
 		req.Objects = []string{}
 	}
 
-	// Save to .vclu.json
+	// Save to .vclu.json; the user features are saved by their own endpoints
 	if err := config.UpdateMasterConfig(s.serverDir, func(mc *config.VCLUConfig) error {
+		if mc.Sync != nil {
+			req.Features = mc.Sync.Features
+		}
 		mc.Sync = &req
 		return nil
 	}); err != nil {
@@ -371,9 +374,15 @@ func (s *Server) syncRemoteConfigToLua(syncCfg *config.VCLUSyncConfig) {
 		enabledStr = "true"
 	}
 
+	features := syncCfg.ValidFeatures()
+	featureParts := make([]string, len(features))
+	for i, f := range features {
+		featureParts[i] = fmt.Sprintf("{clu = %s, name = %s, type = %s}", luastr.Quote(f.CLU), luastr.Quote(f.Name), luastr.Quote(f.Type))
+	}
+
 	script := fmt.Sprintf(
-		`LuaAPI.syncRemoteConfig({enabled = %s, ttl = %d, batchSize = %d, batchDelay = %d, objects = %s})`,
-		enabledStr, syncCfg.TTL, syncCfg.BatchSize, syncCfg.BatchDelay, objectsLua,
+		`LuaAPI.syncRemoteConfig({enabled = %s, ttl = %d, batchSize = %d, batchDelay = %d, objects = %s, features = {%s}})`,
+		enabledStr, syncCfg.TTL, syncCfg.BatchSize, syncCfg.BatchDelay, objectsLua, strings.Join(featureParts, ", "),
 	)
 
 	if _, err := s.luaExecutor.Execute(script); err != nil {

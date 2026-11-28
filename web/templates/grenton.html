@@ -422,6 +422,40 @@
                                 </div>
                             </div>
 
+                            <!-- User features of the CLUs (#281) -->
+                            <div class="card mb-3">
+                                <div class="card-header"><i class="bi bi-input-cursor-text"></i> User features</div>
+                                <div class="card-body">
+                                    <p class="text-muted small mb-2">A user feature defined in Object Manager becomes an object <code>CLU&lt;serial&gt;.&lt;name&gt;</code>, read from its CLU every few seconds while sync is on. The CLU is asked for the name once before it is added.</p>
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-md-4">
+                                            <select class="form-select form-select-sm" id="featureClu"></select>
+                                        </div>
+                                        <div class="col-md-5">
+                                            <input type="text" class="form-control form-control-sm" id="featureName" maxlength="64" placeholder="Feature name, e.g. temperatura_sypialnia">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button class="btn btn-sm btn-primary" id="featureAddBtn"><i class="bi bi-plus-lg"></i> Add</button>
+                                        </div>
+                                    </div>
+                                    <div id="featureMessage" class="small mb-2"></div>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm">
+                                            <thead>
+                                                <tr>
+                                                    <th style="width:30px;"></th>
+                                                    <th>Feature</th>
+                                                    <th>Type</th>
+                                                    <th class="text-center">Value</th>
+                                                    <th class="text-end">State</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="featuresBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- Sync Status -->
                             <div class="card mb-3">
                                 <div class="card-header"><i class="bi bi-activity"></i> Sync Status</div>
@@ -663,6 +697,7 @@
                 return loadObjects();
             }).then(function() {
                 loadStatus();
+                loadFeatures();
                 bindEvents();
                 startRefresh();
             });
@@ -675,6 +710,7 @@
                 var pane = document.getElementById('pane-sync');
                 if (pane && pane.classList.contains('active')) {
                     pollStatus();
+                    loadFeatures();
                 }
             }, REFRESH_INTERVAL);
         }
@@ -737,10 +773,12 @@
 
             return fetch('/api/registry/list').then(function(r) { return r.json(); }).then(function(data) {
                 loading.style.display = 'none';
-                // Filter to remote objects only (path contains CLU serial prefix)
+                // Filter to remote objects only (path contains CLU serial prefix); user
+                // features are read, not subscribed, and have their own card
                 allObjects = (data || []).filter(function(obj) {
-                    return obj.path && obj.path.match(/^CLU\d+\./);
+                    return obj.path && obj.path.match(/^CLU\d+\./) && (obj.type || '').indexOf('CLU_FEATURE') !== 0;
                 });
+                fillFeatureClus();
                 if (allObjects.length === 0) {
                     empty.style.display = '';
                     return;
@@ -843,6 +881,85 @@
             });
 
             tbody.innerHTML = html;
+        }
+
+        // ---- User features ----
+        var FEATURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+        var FEATURE_STATES = { ok: 'read', waiting: 'not read yet', missing: 'not on the CLU, not read',
+            no_answer: 'CLU not answering', no_clu: 'CLU not in the project' };
+
+        function fillFeatureClus() {
+            var sel = document.getElementById('featureClu');
+            if (!sel) return;
+            var seen = {}, html = '';
+            allObjects.forEach(function(o) {
+                var clu = o.path.split('.')[0];
+                if (!seen[clu]) { seen[clu] = true; html += '<option value="' + escapeHtml(clu) + '">' + escapeHtml(clu) + '</option>'; }
+            });
+            sel.innerHTML = html;
+            document.getElementById('featureAddBtn').disabled = html === '';
+        }
+
+        function featureMessage(text, cls) {
+            var el = document.getElementById('featureMessage');
+            el.className = 'small mb-2 ' + (cls || 'text-muted');
+            el.textContent = text;
+        }
+
+        function loadFeatures() {
+            return fetch('/api/grenton/features').then(function(r) { return r.json(); }).then(function(list) {
+                var html = '';
+                (list || []).forEach(function(f) {
+                    var value = f.value === undefined || f.value === null ? '—' : String(f.value);
+                    html += '<tr>';
+                    html += '<td><input type="checkbox" class="form-check-input feature-cb" checked data-clu="' + escapeHtml(f.clu) + '" data-name="' + escapeHtml(f.name) + '"></td>';
+                    html += '<td>' + escapeHtml(f.name) + '<br><code class="small text-muted">' + escapeHtml(f.path) + '</code></td>';
+                    html += '<td><small>' + escapeHtml(f.type) + '</small></td>';
+                    html += '<td class="text-center">' + escapeHtml(value) + '</td>';
+                    html += '<td class="text-end small ' + (f.state === 'ok' ? 'text-success' : 'text-warning') + '">' + escapeHtml(FEATURE_STATES[f.state] || f.state) + '</td>';
+                    html += '</tr>';
+                });
+                document.getElementById('featuresBody').innerHTML = html ||
+                    '<tr><td colspan="5" class="text-muted small">No user features yet.</td></tr>';
+            }).catch(function() {});
+        }
+
+        function addFeature() {
+            var clu = document.getElementById('featureClu').value;
+            var name = document.getElementById('featureName').value.trim();
+            if (!FEATURE_NAME.test(name) || name.length > 64) {
+                featureMessage('The name must be a Lua name: letters, digits and _, not starting with a digit.', 'text-danger');
+                return;
+            }
+            var btn = document.getElementById('featureAddBtn');
+            btn.disabled = true;
+            featureMessage('Asking ' + clu + ' for ' + name + '...');
+            fetch('/api/grenton/features', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+                body: JSON.stringify({ clu: clu, name: name })
+            }).then(function(r) { return r.json(); }).then(function(data) {
+                btn.disabled = false;
+                if (data.success) {
+                    featureMessage('Added ' + data.feature.clu + '.' + data.feature.name + ' (' + data.feature.type + '), value ' + String(data.value), 'text-success');
+                    document.getElementById('featureName').value = '';
+                    loadFeatures();
+                } else {
+                    featureMessage('Not added: ' + (data.error || 'unknown error'), 'text-danger');
+                }
+            }).catch(function(err) {
+                btn.disabled = false;
+                featureMessage('Not added: ' + err.message, 'text-danger');
+            });
+        }
+
+        function removeFeature(clu, name) {
+            fetch('/api/grenton/features/remove', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+                body: JSON.stringify({ clu: clu, name: name })
+            }).then(function() { featureMessage('Removed ' + clu + '.' + name); loadFeatures(); })
+              .catch(function(err) { featureMessage('Not removed: ' + err.message, 'text-danger'); });
         }
 
         function populateTypeFilter() {
@@ -949,6 +1066,17 @@
 
             // Sync Now
             document.getElementById('syncNowBtn').addEventListener('click', syncNow);
+
+            // User features: add, untick removes
+            document.getElementById('featureAddBtn').addEventListener('click', addFeature);
+            document.getElementById('featureName').addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') addFeature();
+            });
+            document.getElementById('featuresBody').addEventListener('change', function(e) {
+                if (e.target.classList.contains('feature-cb') && !e.target.checked) {
+                    removeFeature(e.target.getAttribute('data-clu'), e.target.getAttribute('data-name'));
+                }
+            });
         }
 
         function save() {

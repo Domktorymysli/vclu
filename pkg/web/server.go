@@ -908,6 +908,9 @@ func (s *Server) setupRoutes() {
 		api.POST("/grenton/sync", s.handleAPIGrentonSyncSave)
 		api.POST("/grenton/sync/now", s.handleAPIGrentonSyncNow)
 		api.GET("/grenton/sync/status", s.handleAPIGrentonSyncStatus)
+		api.GET("/grenton/features", s.handleAPIGrentonFeatures)
+		api.POST("/grenton/features", s.handleAPIGrentonFeatureAdd)
+		api.POST("/grenton/features/remove", s.handleAPIGrentonFeatureRemove)
 
 		// HomeKit endpoints
 		api.GET("/homekit/status", s.handleAPIHomeKitStatus)
