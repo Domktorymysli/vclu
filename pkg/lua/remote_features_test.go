@@ -445,3 +445,67 @@ func TestFeatureObjectsAfterProxyFiles(t *testing.T) {
 		t.Errorf("object after the proxy files: %s", got)
 	}
 }
+
+// 28 user features of 64 characters do not fit one request: the sessions are cut so each
+// clientRegister stays within MAX_SCRIPT, and every feature is subscribed.
+func TestFeatureBatchesWithinScriptLimit(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 1`)
+	var list strings.Builder
+	for i := 0; i < 28; i++ {
+		name := strings.Repeat("c", 62) + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		mustExec(t, engine, `VALUES.`+name+` = 1`)
+		list.WriteString(`{ clu = "CLU221000290", name = "` + name + `", type = "number" },`)
+	}
+	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 28, batchDelay = 50,
+	objects = {}, features = {`+list.String()+`} }) RemoteSubscription.autoSubscribe()`)
+	regs := registers(t, engine)
+	entries := 0
+	for _, r := range regs {
+		if len(r) > 1100 {
+			t.Errorf("clientRegister of %d bytes", len(r))
+		}
+		entries += strings.Count(r, `"c`)
+	}
+	if len(regs) < 2 || entries != 28 {
+		t.Errorf("%d features in %d sessions", entries, len(regs))
+	}
+	if got := mustExec(t, engine, `local n = 0 for path, o in pairs(RemoteFeatures.objects) do if o:getValue() == 1 then n = n + 1 end end return n`); got != "28" {
+		t.Errorf("features with a value: %s", got)
+	}
+}
+
+// A number in exponent form (as Lua 5.1 prints it) is a number.
+func TestFeatureNumberExponent(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 1 VALUES.status = "ok" VALUES.alarm = false`)
+	mustExec(t, engine, threeFeatures)
+	got := mustExec(t, engine, `
+local t = _:get("CLU221000290.temp")
+local out = {}
+for i, raw in ipairs({ "1e-05", "1e+20", "-2.5E+3", 7 }) do
+	local sid = sessionOf("CLU221000290.temp")
+	RemoteSubscription.handleReport("192.168.0.3", sid, "{1,false,\"ok\"," .. tostring(raw) .. "}")
+	out[i] = tostring(t:getValue())
+end
+return table.concat(out, " ")`)
+	if got != "1e-05 1e+20 -2500 7" {
+		t.Errorf("numbers: %s", got)
+	}
+}
+
+// A cut report keeps the old brace stripping: "{5" and "5}" are 5.
+func TestFeatureParseCutReport(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 1`)
+	mustExec(t, engine, `LuaAPI.syncRemoteConfig({ enabled = true, ttl = 60, batchSize = 4, batchDelay = 50,
+	objects = {}, features = {{ clu = "CLU221000290", name = "temp", type = "number" }} }) RemoteSubscription.autoSubscribe()`)
+	got := mustExec(t, engine, `
+local sid = sessionOf("CLU221000290.temp")
+local out = {}
+for i, r in ipairs({ "{5", "6}", "{7}\n\r" }) do
+	RemoteSubscription.handleReport("192.168.0.3", sid, r)
+	out[i] = tostring(_:get("CLU221000290.temp"):getValue())
+end
+return table.concat(out, " ")`)
+	if got != "5 6 7" {
+		t.Errorf("cut reports: %s", got)
+	}
+}

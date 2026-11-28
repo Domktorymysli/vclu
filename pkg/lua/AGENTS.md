@@ -280,6 +280,9 @@ fire-and-forget). So a report's parsers (`parseValues` here, `parseClientReportV
 entry keeps its place; `RemoteFeature:fromFeature` unquotes. The objects are made after the
 proxy files (`LoadProxyFiles` calls `RemoteFeatures.attach()`), as the Sync config arrives
 before the CLUs exist. `setValue` writes with `setVar`, at most `MAX_VALUE` bytes of text.
+A session's clientRegister is cut at `RemoteSubscription.MAX_SCRIPT` bytes as well as at
+`batchSize`; its answer, though, must fit the CLU's 2047 characters, which many long text
+features in one session can pass (untested: a longer answer comes empty).
 Contract: `remote_features_test.go`.
 
 ### Untested on hardware

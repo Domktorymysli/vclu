@@ -146,8 +146,7 @@ end
 local function parseValues(valuesStr)
     local values = {}
     -- Remove outer braces if present; the CLU's answer can end with a newline (\n\r)
-    local clean = valuesStr:match("^%s*(.-)%s*$")
-    if clean:sub(1, 1) == "{" and clean:sub(-1) == "}" then clean = clean:sub(2, -2) end
+    local clean = valuesStr:match("^%s*(.-)%s*$"):gsub("^{", ""):gsub("}$", "")
 
     Logger:getShared():debug("[parseValues] input: '%s' -> clean: '%s'", valuesStr, clean)
 
@@ -486,17 +485,35 @@ local function logPlan(cluSerial, obj)
     end
 end
 
+--- Longest clientRegister script (bytes): the CLU drops a request over 1472 bytes after
+-- encryption, and 28 user feature names of 64 characters pass it
+RemoteSubscription.MAX_SCRIPT = 1100
+
+--- Entries in sessions of at most config.batchSize, each script within MAX_SCRIPT.
+-- @param objects table Entries {objId, featureIndex} or {objId, userFeature}
+-- @return table Array of batches
+function RemoteSubscription.batches(objects)
+    local batchSize = RemoteSubscription.batchSize()
+    local prefix = #string.format("SYSTEM:clientRegister('%s', %d, %d, )", __vclu_ip or "255.255.255.255", 4344, 999999)
+    local out, batch = {}, {}
+    for _, entry in ipairs(objects) do
+        batch[#batch + 1] = entry
+        if #batch > 1 and (#batch > batchSize or prefix + #serializeSubscriptions(batch) > RemoteSubscription.MAX_SCRIPT) then
+            batch[#batch] = nil
+            out[#out + 1] = batch
+            batch = { entry }
+        end
+    end
+    if #batch > 0 then out[#out + 1] = batch end
+    return out
+end
+
 --- Subscribes objects of one CLU in batches of config.batchSize; stops at the first failure
 -- and forgets the CLU's firmware (it may come back with another).
 -- @return number sessions, number entries subscribed, boolean all subscribed
 local function subscribeBatches(cluIP, cluSerial, clu, objects)
-    local batchSize = RemoteSubscription.batchSize()
     local sessions, entries = 0, 0
-    for i = 1, #objects, batchSize do
-        local batch = {}
-        for j = i, math.min(i + batchSize - 1, #objects) do
-            table.insert(batch, objects[j])
-        end
+    for _, batch in ipairs(RemoteSubscription.batches(objects)) do
 
         local sessionID, err = RemoteSubscription.subscribe(cluIP, batch, cluSerial)
         if sessionID then
@@ -625,7 +642,7 @@ autoSubscribe = function()
     -- Each batch is a blocking round-trip plus batchDelay, so the budget grows with the work
     local totalBatches = 0
     for _, cluData in pairs(cluObjects) do
-        totalBatches = totalBatches + math.ceil(#cluData.objects / batchSize)
+        totalBatches = totalBatches + #RemoteSubscription.batches(cluData.objects)
     end
     local maxTotalSeconds = math.max(30, math.ceil(totalBatches * RemoteSubscription.SECONDS_PER_BATCH))
 

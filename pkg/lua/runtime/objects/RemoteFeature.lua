@@ -104,6 +104,10 @@ function RemoteFeature:fromFeature(index, raw)
     local v
     if self._valueType == "number" then
         v = type(raw) == "number" and raw or nil
+        -- gopher-lua reads "1e+20" (Lua 5.1 prints big and small numbers so) only with a point
+        if type(raw) == "string" and raw:match("^[+-]?%d+%.?%d*[eE][+-]?%d+$") then
+            v = tonumber(raw) or tonumber((raw:gsub("^([+-]?%d+)([eE])", "%1.0%2")))
+        end
     elseif self._valueType == "string" then
         v = RemoteFeature.unquote(raw)
     elseif raw == "true" or raw == true then
