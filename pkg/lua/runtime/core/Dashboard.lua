@@ -4000,8 +4000,15 @@ function DashboardAPI.barsSpec(id, widgetId, role)
                 return nil, where .. ': sample ' .. i .. ' must be {t = unix seconds, v = number}'
             end
             if t > 1e11 then return nil, where .. ': sample ' .. i .. ': t is unix seconds, not milliseconds' end
+            if t < 0 then return nil, where .. ': sample ' .. i .. ': t is unix seconds, not below 0' end
             if i > 10000 then return nil, where .. ': more than 10000 samples' end
             out[i] = { t = t, v = v }
+        end
+        -- a hole or a key past the list would be left out without a word
+        local n = 0
+        for _ in pairs(list) do
+            n = n + 1
+            if n > #out then return nil, where .. ': the function must return a list of {t, v}, without holes or keys' end
         end
         table.sort(out, function(a, b) return a.t < b.t end)
         return out

@@ -394,6 +394,11 @@ func TestDashboardBarsFromAFunction(t *testing.T) {
 			:bars('blad', 'Błąd', function() error('nie ma odczytów') end, { range = '7d' })
 			:bars('pusty', 'Pusty', function() return nil end, { range = '7d' })
 			:bars('ms', 'Ms', function() return { { t = 1700000000000, v = 1 } } end, { range = '7d' })
+			:bars('ujemny', 'Ujemny', function() return { { t = -1e300, v = 1 } } end, { range = '7d' })
+			:bars('dziura', 'Dziura', function() return { { t = d0, v = 1 }, nil, { t = d0, v = 3 } } end, { range = '7d' })
+			:bars('mapa', 'Mapa', function() return { gaz = { t = d0, v = 1 } } end, { range = '7d' })
+			:bars('inf', 'Inf', function() return { { t = d0 + 60, v = 1e308 }, { t = d0 + 120, v = 1e308 } } end,
+				{ range = '7d', bucket = '1d', agg = 'sum' })
 			:build()
 	`, day.Unix()))
 	get := func(widget string) (int, string) {
@@ -425,12 +430,16 @@ func TestDashboardBarsFromAFunction(t *testing.T) {
 		}
 	}
 	for widget, msg := range map[string]string{"zly": "sample 1 must be {t = unix seconds", "blad": "nie ma odczytów",
-		"ms": "not milliseconds"} {
+		"ms": "not milliseconds", "ujemny": "not below 0", "dziura": "without holes or keys", "mapa": "without holes or keys"} {
 		if code, body := get(widget); code != 500 || !strings.Contains(body, msg) {
 			t.Errorf("%s: %d %s", widget, code, body)
 		}
 	}
 	if code, body := get("pusty"); code != 200 || !strings.Contains(body, `"v":null`) {
 		t.Errorf("pusty: %d %s", code, body)
+	}
+	// a sum past the float range is no bar, not an empty 200 kept in the cache
+	if code, body := get("inf"); code != 200 || !strings.Contains(body, `"buckets"`) {
+		t.Errorf("inf: %d %q", code, body)
 	}
 }

@@ -116,7 +116,11 @@ var barsLoad = func(s *Server, id, widget, role, key string) (int, []byte) {
 		log.Printf("[DASHBOARD] %s bars %s: %v", id, widget, err)
 		return fail(http.StatusInternalServerError, "bars unavailable")
 	}
-	data, _ := json.Marshal(res)
+	data, err := json.Marshal(res)
+	if err != nil {
+		log.Printf("[DASHBOARD] %s bars %s: %v", id, widget, err)
+		return fail(http.StatusInternalServerError, "bars unavailable")
+	}
 	dashCache.setBars(key, string(data))
 	return http.StatusOK, data
 }
@@ -238,9 +242,10 @@ func barsValue(agg string) func(p [5]float64, step int) float64 {
 	}
 }
 
-// round6 drops the float noise of summed steps (10.40099999999984 -> 10.401).
+// round6 drops the float noise of summed steps (10.40099999999984 -> 10.401); a sum past the
+// float range is no bar, as JSON has no Inf.
 func round6(v *float64) *float64 {
-	if v == nil {
+	if v == nil || math.IsInf(*v, 0) || math.IsNaN(*v) {
 		return nil
 	}
 	r := math.Round(*v*1e6) / 1e6
