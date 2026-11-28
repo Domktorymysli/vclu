@@ -1218,7 +1218,7 @@ function PluginSandbox:create(pluginId, permissions)
         pluginPrefix = "plugins." .. pluginKey,
         timers = {},              -- timerId -> true (for cleanup)
         eventSubscriptions = {},  -- {name, callback} pairs
-        mqttSubscriptions = {},   -- {topic, callback} pairs
+        mqttSubscriptions = {},   -- {topic, callback, listeners}: one per topic
         registryObjects = {},     -- path -> true (for cleanup)
         dataObjects = {},         -- shortPath -> data (plugin-local state, not in global _registry)
         environment = nil,        -- will be set by buildEnvironment
@@ -1439,31 +1439,103 @@ function PluginSandbox:buildAPI(sandbox)
         end
     end
 
-    -- Wrapped MQTT subscribe with tracking
-    api.mqttSubscribe = function(topic, callback)
+    -- The plugin's entry for topic: the shared client holds its dispatcher
+    local function mqttEntry(topic)
+        local held = mqttHolder(topic)
+        if not held then return nil end
+        for _, sub in ipairs(sandbox.mqttSubscriptions) do
+            if sub.callback == held then return sub end
+        end
+    end
+
+    -- Wrapped MQTT subscribe with tracking: several callbacks per topic, one subscription on
+    -- the client; replace (API 1's MQTT:subscribe) drops the topic's other callbacks
+    api.mqttSubscribe = function(topic, callback, replace)
         requireMqtt()
         requireTopic(sandbox.limits.mqttSubscribe, topic, "subscription to")
-        local wrappedCallback = function(t, payload)
-            local ok, err = pcall(callback, t, payload)
+        if not (MQTT and MQTT.subscribe) then return function() return false end end
+
+        -- a module's (or another plugin's) topic is not replaced
+        local held = mqttHolder(topic)
+        if held and not ownsMqtt(sandbox, held) then
+            error("MQTT " .. tostring(topic) .. " is subscribed already by a module or another plugin", 2)
+        end
+        local entry = mqttEntry(topic)
+        if not entry then
+            entry = { topic = topic, listeners = {} }
+            entry.callback = function(t, payload)
+                -- a copy: a callback may unsubscribe itself or another one
+                local list = {}
+                for i, l in ipairs(entry.listeners) do list[i] = l end
+                for _, l in ipairs(list) do
+                    if l.active then
+                        local ok, err = pcall(l.fn, t, payload)
+                        if not ok then
+                            log:error("[" .. pluginId .. "] MQTT '" .. topic .. "' error: " .. tostring(err))
+                        end
+                    end
+                end
+            end
+            MQTT:subscribe(topic, entry.callback)
+            table.insert(sandbox.mqttSubscriptions, entry)
+        end
+        if replace then
+            for _, l in ipairs(entry.listeners) do l.active = false end
+            entry.listeners = {}
+        end
+        for _, l in ipairs(entry.listeners) do
+            if l.fn == callback then return l.off end
+        end
+
+        local listener = { fn = callback, active = true }
+        -- the last callback out releases the subscription, if the topic is still the plugin's
+        listener.off = function()
+            if not listener.active or sandbox.dead then return false end
+            listener.active = false
+            for i, l in ipairs(entry.listeners) do
+                if l == listener then table.remove(entry.listeners, i) break end
+            end
+            if #entry.listeners > 0 then return true end
+            for i, sub in ipairs(sandbox.mqttSubscriptions) do
+                if sub == entry then table.remove(sandbox.mqttSubscriptions, i) break end
+            end
+            if MQTT and MQTT.unsubscribe and mqttHolder(entry.topic) == entry.callback then
+                MQTT:unsubscribe(entry.topic)
+            end
+            return true
+        end
+        table.insert(entry.listeners, listener)
+        return listener.off
+    end
+
+    api.mqttConnected = function()
+        requireMqtt()
+        return MQTT ~= nil and MQTT.isConnected ~= nil and MQTT:isConnected() == true
+    end
+
+    -- One callback per plugin, called with true/false when the shared client's state changes
+    api.onMqttConnection = function(callback)
+        requireMqtt()
+        sandbox.mqttConnection = callback
+        if sandbox.mqttConnectionHooks or not (MQTT and MQTT.onConnect and MQTT.onDisconnect) then return end
+        -- in a table: gopher-lua's pcall may detach a changed upvalue
+        local state = { up = api.mqttConnected() }
+        local function changed(up)
+            if sandbox.dead or up == state.up then return end
+            state.up = up
+            local cb = sandbox.mqttConnection
+            if type(cb) ~= "function" then return end
+            local ok, err = pcall(cb, up)
             if not ok then
-                log:error("[" .. pluginId .. "] MQTT '" .. topic .. "' error: " .. tostring(err))
+                log:error("[" .. pluginId .. "] MQTT connection callback error: " .. tostring(err))
             end
         end
-
-        if MQTT and MQTT.subscribe then
-            -- one callback per topic: a module's (or another plugin's) is not replaced
-            local held = mqttHolder(topic)
-            if held and not ownsMqtt(sandbox, held) then
-                error("MQTT " .. tostring(topic) .. " is subscribed already by a module or another plugin", 2)
-            end
-            MQTT:subscribe(topic, wrappedCallback)
-            table.insert(sandbox.mqttSubscriptions, {
-                topic = topic,
-                callback = wrappedCallback
-            })
-        end
-
-        return wrappedCallback
+        sandbox.mqttConnectionHooks = {
+            connect = function() changed(true) end,
+            disconnect = function() changed(false) end,
+        }
+        MQTT:onConnect(sandbox.mqttConnectionHooks.connect)
+        MQTT:onDisconnect(sandbox.mqttConnectionHooks.disconnect)
     end
 
     -- Wrapped MQTT publish (no tracking needed)
@@ -1953,13 +2025,17 @@ function PluginSandbox:buildEnvironment(sandbox)
         end
         if sandbox.permissions.mqtt and limits.mqttSubscribe == nil and limits.mqttPublish == nil and MQTT then
             legacyMQTT = legacyClass("MQTT", {
-                subscribe = api.mqttSubscribe,
+                subscribe = function(topic, callback) return api.mqttSubscribe(topic, callback, true) end,
                 publish = function(topic, payload, qos, retain) return api.mqttPublish(topic, payload, retain, qos) end,
                 unsubscribe = function(topic)
                     local held = mqttHolder(topic)
                     if not held or not ownsMqtt(sandbox, held) then return false end
                     for i = #sandbox.mqttSubscriptions, 1, -1 do
-                        if sandbox.mqttSubscriptions[i].callback == held then table.remove(sandbox.mqttSubscriptions, i) end
+                        local sub = sandbox.mqttSubscriptions[i]
+                        if sub.callback == held then
+                            for _, l in ipairs(sub.listeners) do l.active = false end
+                            table.remove(sandbox.mqttSubscriptions, i)
+                        end
                     end
                     return MQTT:unsubscribe(topic)
                 end,
@@ -2519,6 +2595,16 @@ function PluginSandbox:cleanup(pluginId)
     end
     if mqttCount > 0 then
         Logger:debug("[SANDBOX] Removed " .. mqttCount .. " MQTT subscriptions")
+    end
+    local hooks = sandbox.mqttConnectionHooks
+    local handlers = hooks and MQTT and MQTT._eventHandlers
+    if handlers then
+        for event, fn in pairs(hooks) do
+            local list = handlers[event] or {}
+            for i = #list, 1, -1 do
+                if list[i] == fn then table.remove(list, i) end
+            end
+        end
     end
 
     -- 4. Remove legacy registry objects + clear data objects
