@@ -558,7 +558,8 @@ autoSubscribe = function()
         local cluId = path:match("^(.-)%.(.+)$")
         local obj = _registry and _registry[path]
 
-        if obj and obj._clu and obj._clu.address then
+        -- a user feature is read by RemoteFeatures, never subscribed
+        if obj and obj._clu and obj._clu.address and not obj._isFeature then
             local cluIP = numericIPToString(obj._clu.address)
 
             if not cluObjects[cluIP] then

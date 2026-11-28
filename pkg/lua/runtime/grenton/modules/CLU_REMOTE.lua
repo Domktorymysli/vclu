@@ -169,6 +169,12 @@ local function featureScript(name)
     return '(function() local v = getVar("' .. name .. '") return type(v) .. ":" .. tostring(v) end)()'
 end
 
+-- A number as the CLU prints it; gopher-lua reads "1e+15" (Lua 5.1 prints big and small
+-- numbers so) only with a point
+function CLU_REMOTE._number(text)
+    return tonumber(text) or tonumber((text:gsub("^([+-]?%d+)([eE])", "%1.0%2")))
+end
+
 -- A feature's value from the CLU's answer to featureScript
 local function featureValue(result)
     -- A CLU answers at most 2047 characters; with a longer value it answers nothing
@@ -177,8 +183,7 @@ local function featureValue(result)
     if t == "nil" then return nil end
     if t == "string" then return text end
     if t == "boolean" then return text == "true" end
-    -- gopher-lua reads "1e+15" (Lua 5.1 prints big and small numbers so) only with a point
-    local n = t == "number" and (tonumber(text) or tonumber((text:gsub("^([+-]?%d+)([eE])", "%1.0%2"))))
+    local n = t == "number" and CLU_REMOTE._number(text)
     if n then return n end
     return nil, "unexpected answer: " .. result
 end
@@ -219,6 +224,12 @@ function CLU_REMOTE:set(name, value)
     local _, err = self:_ask("set(" .. name .. ")", 'setVar("' .. name .. '", ' .. literal(value) .. ')')
     if err then return nil, err end
     return true
+end
+
+-- The script set sends, for a write that does not wait for the answer (RemoteFeature)
+function CLU_REMOTE._setScript(name, value)
+    featureName(name)
+    return 'setVar("' .. name .. '", ' .. literal(value) .. ')'
 end
 
 --- The firmware the CLU reported for get(17), e.g. "04.08.05" or "05.15.12-2607".

@@ -266,9 +266,20 @@ The value feature differs between classes, so the class is the last argument of 
 reads only the value and error features (a CLU resets when asked for a feature it has not) and
 writes only the value of a switch or number; `StripGateSettings` keeps these objects' settings.
 
+### User features (#281)
+A user feature picked on the Grenton page is a `RemoteFeature` (`runtime/objects/`) at
+`CLU<serial>.<name>`, read by `runtime/grenton/protocol/RemoteFeatures.lua` with `getVar` every
+5 s, several names in one script (no `return`: the CLU adds it). A CLU can reset when asked for
+something it does not have, so a name goes into a script with others only after a read of it
+alone answered with its value (the page's check, and again after every load); a request
+without an answer sends its names back to reads alone. Keep a request under 1472 bytes and an
+answer under 2047 characters (`MAX_SCRIPT`, `MAX_PER_REQUEST`, `MAX_VALUE`). The objects are
+made after the proxy files (`LoadProxyFiles` calls `RemoteFeatures.attach()`), as the Sync
+config arrives before the CLUs exist. Contract: `remote_features_test.go`.
+
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and
-`RemoteGateAlarm` (GATE Alarm) and `RemoteGateModbus` (GATE MODBUS) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
+`RemoteGateAlarm` (GATE Alarm), `RemoteGateModbus` (GATE MODBUS) and `RemoteFeature` (user features) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
 
 ## runtime/integrations: Home Assistant, MQTT, HTTP
 
