@@ -5,8 +5,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/lua"
@@ -36,7 +38,22 @@ func newFeaturesServer(t *testing.T) (*Server, *lua.LuaEngine) {
 	if _, err := engine.Execute(featuresCLU); err != nil {
 		t.Fatal(err)
 	}
+	saved := resubscribeDelay
+	resubscribeDelay = 30 * time.Millisecond
+	t.Cleanup(func() { resubscribeDelay = saved })
+	if _, err := engine.Execute(`SUBS = { n = 0 }
+local auto = LuaAPI.autoSubscribe
+LuaAPI.autoSubscribe = function() SUBS.n = SUBS.n + 1 return auto() end`); err != nil {
+		t.Fatal(err)
+	}
 	s := &Server{serverDir: t.TempDir(), luaExecutor: engine}
+	t.Cleanup(func() {
+		s.resubscribe.mu.Lock()
+		defer s.resubscribe.mu.Unlock()
+		if s.resubscribe.timer != nil {
+			s.resubscribe.timer.Stop()
+		}
+	})
 	dir := config.GetOMFilesDir(s.serverDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -58,6 +75,19 @@ func featureLua(t *testing.T, engine *lua.LuaEngine, script string) string {
 		t.Fatal(err)
 	}
 	return got
+}
+
+// waitSubs waits until autoSubscribe ran n times (it runs in the background).
+func waitSubs(t *testing.T, engine *lua.LuaEngine, n int) {
+	t.Helper()
+	want := strconv.Itoa(n)
+	for i := 0; i < 200; i++ {
+		if featureLua(t, engine, `return SUBS.n`) == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("autoSubscribe ran %s times, want %d", featureLua(t, engine, `return SUBS.n`), n)
 }
 
 func getJSON(h gin.HandlerFunc) string {
@@ -87,6 +117,7 @@ func TestGrentonFeatureAddAndRemove(t *testing.T) {
 	if cfg == nil || cfg.Sync == nil || len(cfg.Sync.Features) != 1 || cfg.Sync.Features[0] != (config.CLUFeature{CLU: "CLU221000290", Name: "status", Type: "string"}) {
 		t.Fatalf("saved: %+v", cfg.Sync)
 	}
+	waitSubs(t, engine, 1)
 	if got := featureLua(t, engine, `for i, s in ipairs(SENT) do if s:match("clientRegister") then return s end end return ""`); !strings.HasSuffix(got, `{"status"})`) {
 		t.Errorf("subscribed: %q", got)
 	}
@@ -139,6 +170,41 @@ func TestGrentonFeatureAddRefused(t *testing.T) {
 	}
 	if w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"nowa","type":"boolean"}`); w.Code != http.StatusOK {
 		t.Errorf("with a type: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A series of changes answers at once and ends in one subscription, in the background; with
+// Sync off there is none.
+func TestGrentonFeatureChangesOneResubscribe(t *testing.T) {
+	s, engine := newFeaturesServer(t)
+	for i, body := range []string{
+		`{"clu":"CLU221000290","name":"temp"}`,
+		`{"clu":"CLU221000290","name":"status"}`,
+		`{"clu":"CLU221000290","name":"nowa","type":"number"}`,
+	} {
+		if w := postJSON(t, s.handleAPIGrentonFeatureAdd, body); w.Code != http.StatusOK {
+			t.Fatalf("add %d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := featureLua(t, engine, `return SUBS.n`); got != "0" {
+		t.Errorf("subscribed with Sync off: %s", got)
+	}
+	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{"enabled":true,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]}`); w.Code != http.StatusOK {
+		t.Fatalf("sync save: %d", w.Code)
+	}
+	for _, body := range []string{`{"clu":"CLU221000290","name":"nowa"}`, `{"clu":"CLU221000290","name":"temp"}`} {
+		if w := postJSON(t, s.handleAPIGrentonFeatureRemove, body); w.Code != http.StatusOK {
+			t.Fatalf("remove: %d", w.Code)
+		}
+	}
+	if w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"temp"}`); w.Code != http.StatusOK {
+		t.Fatalf("add: %d", w.Code)
+	}
+	waitSubs(t, engine, 1)
+	time.Sleep(100 * time.Millisecond)
+	if got := featureLua(t, engine, `return SUBS.n`); got != "1" {
+		t.Errorf("autoSubscribe after a series: %s times", got)
 	}
 }
 

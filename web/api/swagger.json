@@ -1255,7 +1255,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Checks the name (a Lua identifier), takes its type from the CLU's imported om.lua (or from the request when it is not there), saves it to .vclu.json and makes the object CLU\u003cserial\u003e.\u003cname\u003e; with Sync on it is subscribed at once. A name the CLU does not have shows as missing.",
+                "description": "Checks the name (a Lua identifier), takes its type from the CLU's imported om.lua (or from the request when it is not there), saves it to .vclu.json and makes the object CLU\u003cserial\u003e.\u003cname\u003e; with Sync on it is subscribed a few seconds after the last change. A name the CLU does not have shows as missing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1338,7 +1338,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Removes the feature from .vclu.json; its object goes at once (its history stays) and, with Sync on, the subscriptions are made again without it.",
+                "description": "Removes the feature from .vclu.json; its object goes at once (its history stays) and, with Sync on, the subscriptions are made again without it a few seconds after the last change.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4901,8 +4901,6 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4917,8 +4915,6 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

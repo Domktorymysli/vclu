@@ -171,6 +171,7 @@ type Server struct {
 	webDir           string
 	luaExecutor      LuaExecutor
 	luaReloader      LuaReloader
+	resubscribe      resubscriber // one subscription after a series of user feature changes
 	cluCommander     CLUCommander
 	brokerController BrokerController
 	pluginController PluginController

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/omparser"
@@ -36,15 +38,37 @@ func (s *Server) importedFeatures() map[string][]omparser.UserFeature {
 	return out
 }
 
-// resubscribe subscribes again when Sync is on, so a feature added or removed joins or
-// leaves the CLU's sessions at once.
-func (s *Server) resubscribe(cfg *config.VCLUSyncConfig) {
-	if s.luaExecutor == nil || cfg == nil || !cfg.Enabled {
+// resubscribeDelay lets a series of user feature changes end in one subscription: every
+// autoSubscribe leaves the old sessions to a clientDestroy some CLUs never answer.
+var resubscribeDelay = 3 * time.Second
+
+// resubscriber runs autoSubscribe once, resubscribeDelay after the last change.
+type resubscriber struct {
+	mu    sync.Mutex
+	timer *time.Timer
+}
+
+// scheduleResubscribe subscribes again in the background when Sync is on, so features added
+// or removed join or leave the CLU's sessions.
+func (s *Server) scheduleResubscribe() {
+	if s.luaExecutor == nil {
 		return
 	}
-	if _, err := s.luaExecutor.Execute("LuaAPI.autoSubscribe()"); err != nil {
-		log.Printf("[Grenton] subscribe after a user feature change: %v", err)
+	r := &s.resubscribe
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.timer != nil {
+		r.timer.Stop()
 	}
+	r.timer = time.AfterFunc(resubscribeDelay, func() {
+		mc, err := config.ReadMasterConfig(s.serverDir)
+		if err != nil || mc == nil || mc.Sync == nil || !mc.Sync.Enabled {
+			return
+		}
+		if _, err := s.luaExecutor.Execute("LuaAPI.autoSubscribe()"); err != nil {
+			log.Printf("[Grenton] subscribe after a user feature change: %v", err)
+		}
+	})
 }
 
 // handleAPIGrentonFeaturesKnown lists the user features of the imported projects
@@ -96,7 +120,7 @@ func (s *Server) handleAPIGrentonFeatures(c *gin.Context) {
 // handleAPIGrentonFeatureAdd keeps a user feature as an object
 //
 //	@Summary		Add a user feature of a CLU
-//	@Description	Checks the name (a Lua identifier), takes its type from the CLU's imported om.lua (or from the request when it is not there), saves it to .vclu.json and makes the object CLU<serial>.<name>; with Sync on it is subscribed at once. A name the CLU does not have shows as missing.
+//	@Description	Checks the name (a Lua identifier), takes its type from the CLU's imported om.lua (or from the request when it is not there), saves it to .vclu.json and makes the object CLU<serial>.<name>; with Sync on it is subscribed a few seconds after the last change. A name the CLU does not have shows as missing.
 //	@Tags			grenton
 //	@Accept			json
 //	@Produce		json
@@ -147,7 +171,7 @@ func (s *Server) handleAPIGrentonFeatureAdd(c *gin.Context) {
 		return
 	}
 	s.syncRemoteConfigToLua(saved)
-	s.resubscribe(saved)
+	s.scheduleResubscribe()
 
 	c.JSON(http.StatusOK, gin.H{"success": true, "feature": feature})
 }
@@ -155,7 +179,7 @@ func (s *Server) handleAPIGrentonFeatureAdd(c *gin.Context) {
 // handleAPIGrentonFeatureRemove takes a user feature off
 //
 //	@Summary		Remove a user feature of a CLU
-//	@Description	Removes the feature from .vclu.json; its object goes at once (its history stays) and, with Sync on, the subscriptions are made again without it.
+//	@Description	Removes the feature from .vclu.json; its object goes at once (its history stays) and, with Sync on, the subscriptions are made again without it a few seconds after the last change.
 //	@Tags			grenton
 //	@Accept			json
 //	@Produce		json
@@ -191,6 +215,6 @@ func (s *Server) handleAPIGrentonFeatureRemove(c *gin.Context) {
 		return
 	}
 	s.syncRemoteConfigToLua(saved)
-	s.resubscribe(saved)
+	s.scheduleResubscribe()
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
