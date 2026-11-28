@@ -185,6 +185,13 @@ function Cloud.presence()
     return out
 end
 
+-- The name of who shares their presence ("cloud:<id>"), nil when the cloud gave none (StateContext).
+function Cloud._name(user)
+    local p = presence.people[user]
+    if p and p.name ~= user and p.name ~= '' then return p.name end
+    return nil
+end
+
 --- Whether someone is at home, by their name or cloud id.
 -- @param who string A name as in the cloud ("Anna") or "cloud:<id>"
 -- @return boolean|nil true or false, nil when they do not share their presence

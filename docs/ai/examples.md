@@ -156,7 +156,7 @@ local dom = Calendar.new('dom'):holidays('pl')
 
 -- who changed what, as a push to the phones
 dom:on('edit', 'komfort', function(e)
-    Cloud.notify({ title = 'Ogrzewanie', body = 'Harmonogram zmieniony (' .. tostring(e.actor) .. ')' })
+    Cloud.notify({ title = 'Ogrzewanie', body = 'Harmonogram zmieniony' .. (e.by and ' (' .. e.by .. ')' or '') })
 end)
 
 -- File: modules/dashboards/dom.lua
@@ -171,7 +171,7 @@ Dashboard.new('dom'):remote()
 - `every = 'workday'` is refused in an editable schedule (a week has no holidays): use the weekdays and a fixed `{ every = 'holiday', ... }` window after them.
 - With `roles`, a person through the cloud edits with one of those home roles (the owner and admins always); in the house without a token only on a dashboard with `:auth('pin')` or `'session'`; a device API client never.
 - `dom:week('komfort')`, `dom:setWeek('komfort', week, { version = n })` and `dom:resetWeek('komfort')` do the same from code; a week saved by someone survives a restart until reset.
-- `edit` fires for events too (`add`, `update`, `remove`, `skip`, `unskip`, `pause`, `resume`), with `e.origin` and `e.actor` of who did it.
+- `edit` fires for events too (`add`, `update`, `remove`, `skip`, `unskip`, `pause`, `resume`), with `e.origin` and `e.actor` of who did it, and `e.by` for a message: the person's name as the calendar widget shows it, `'panel'` for the web panel, the dashboard's name for a PIN page, `nil` for a module's own change and for a person whose name vclu does not know.
 
 The calendar's own events the same way: `Calendar.new('dom'):editable():roles('rodzice')`, right
 after `new()`, lets those people add their own events on the calendar widget (day view), change and
