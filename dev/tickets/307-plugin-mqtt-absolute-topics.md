@@ -37,39 +37,54 @@ those topics when allowing the permission.
   (`pkg/plugins/permissions.go`), recorded as `MQTTGrant` in `.vclu.json`, shown in the install
   dialog (`Seen.MQTTSubscribe`/`MQTTPublish` in `pkg/plugins/internet.go`) and on the plugins page.
 
+## Assumptions
+- One shared MQTT client (the built-in `MQTT`) serves all plugins; its prefix is the only one.
+- Builds on #304 (PR #306): the sandbox keeps one entry per topic (`mqttEntry`) with several
+  callbacks; the entry gets a field saying the topic is absolute.
+
 ## Proposal (to review)
-1. **Declaration.** A new optional key in the plugin's MQTT permission:
-   `"mqtt": {"subscribe": [...], "publish": [...], "prefix": false}`. `false` means the plugin's
-   topics are used as written; missing or `true` keeps today's behaviour. API 2 only; on API 1
-   the key is ignored (with a log line), since API 1 plugins have the `MQTT` global anyway.
-   Alternative to decide in review: per-list marking (`"absolute": ["zigbee2mqtt/#"]`) instead of
-   one switch. One switch is simpler and matches the integrations seen so far.
+1. **Declaration.** One switch in the plugin's MQTT permission:
+   `"mqtt": {"subscribe": [...], "publish": [...], "prefix": false}`. `false`: the plugin's topics
+   are used as written; missing or `true`: today's behaviour. API 2 only; on API 1 the key is
+   ignored with a log line. One switch is enough for the integrations seen so far; per-topic
+   marking is left out.
 2. **What the permission shows.** With `"prefix": false` the install dialog and the plugins page
-   show the filters as full topics, with a note that they ignore the client's prefix (for
-   example "subscribe zigbee2mqtt/# (full topic, without the MQTT prefix)"). With the prefix
-   in use the page may show the effective topic (`grenton/zigbee2mqtt/#`) so the user sees what
-   the plugin reaches today.
-3. **What changes in the grant.** A plugin that declares `"prefix": false` asks for a different
-   thing than the same filters with the prefix: `allowedBy`/`pinGrant` treat a change of the key
-   like a widened request, so an update that adds or flips it waits for the user, as a new topic
-   does today. The grant records the key next to the lists (`MQTTGrant`), so a later change of the
-   client's prefix does not change what was allowed.
-4. **Runtime.** The sandbox passes such topics to the client without the prefix: a client call
-   that skips `_applyPrefix` (for example an internal `subscribe`/`publish` variant), not a
-   public option on `MQTT:subscribe`. The ownership check (`mqttHolder`) compares full topics,
-   so a plugin's absolute topic and a module's prefixed one never collide by accident.
-5. **Existing plugins.** Nothing changes for a plugin without the key: its topics keep the
-   prefix and its grant stays valid. A plugin that wants the new behaviour declares it and goes
-   through the permission prompt on update.
-6. **Prefix visible to the plugin (optional).** `plugin:mqttTopicPrefix()` for plugins with
-   `mqtt`, so a plugin that keeps relative topics can say in its wizard's `discover` why it
-   receives nothing. Decide in review whether it is still needed once point 1 exists.
+   show the filters as full topics, marked as such (for example "subscribe zigbee2mqtt/# (full
+   topic, without the MQTT prefix)"). Without the key and with a prefix set, the page shows the
+   effective topic (`grenton/zigbee2mqtt/#`).
+3. **Grant.** The grant records the key next to the lists (`MQTTGrant`), so a later change of the
+   client's prefix does not change what was allowed. A missing key in an existing grant means
+   "with the prefix". Adding the key or setting it to `false` in an update widens the request and
+   waits for the user, like a new topic. Removing it (back to the prefix) narrows the request and
+   applies without waiting.
+4. **Runtime.** The sandbox hands absolute topics to the client without the prefix, through an
+   internal client call that skips `_applyPrefix`, not a public option on `MQTT:subscribe`.
+5. **Ownership of full topics.** Ownership (`mqttHolder`) is decided on the full topic. A
+   plugin's absolute topic and a module's prefixed one that end up as the same full topic are the
+   same subscription: the existing rule applies and the second one is refused ("subscribed
+   already"), as for two relative topics today.
+6. **Prefix boundary.** `_applyPrefix` today checks the prefix as a plain string start, so with
+   prefix `grenton` a topic `grentonic/x` counts as already prefixed. Decision: fix it to match
+   only `grenton` itself or `grenton/...` (a level boundary), in this ticket, before the plugins
+   page shows effective topics. Modules relying on the old match are unlikely; the changelog
+   mentions it.
+7. **Topics under the client's prefix.** Publishing under the client's prefix (where vclu
+   publishes the objects it exposes and their commands) stays outside what a plugin with
+   `"prefix": false` may publish, whatever its filters say (`#` included); a later, separate and
+   explicit permission may allow it. Subscribing there follows the plugin's filters as today.
+8. **Home Assistant discovery of vclu.** The discovery topics vclu publishes for its own exposed
+   objects (`homeassistant/<component>/<vclu node>/...`) are not publishable by a plugin, and a
+   plugin's retained message cannot replace them. Reading other devices' announcements stays
+   possible within the plugin's filters.
+9. **Own messages.** A plugin subscribed to a filter that covers what it publishes (`#`) gets its
+   own messages and retained ones back, as any MQTT client does; the sandbox does not filter them.
+10. **Existing plugins.** Nothing changes for a plugin without the key: its topics keep the
+    prefix and its grant stays valid.
 
 ## Questions for the review
-- Is one switch enough, or do plugins need relative and absolute topics at once?
-- Should a plugin with `"prefix": false` be allowed to publish under the client's prefix
-  (where vclu publishes its own exposed objects)? A filter `#` with `"prefix": false` covers
-  every topic on the broker, also vclu's own; today such a filter covers only the prefix's subtree.
+- Is the level-boundary fix of `_applyPrefix` (point 6) safe for modules, or should it be opt-in?
+- Exactly which topics count as "under the client's prefix" and "vclu's discovery" for points 7
+  and 8 when the prefix is empty (the rule then reduces to vclu's discovery topics and state topics).
 - Does the plugins page need a warning when a plugin asks for broad full topics (`#`, `+/#`)?
 
 ## Files
@@ -84,8 +99,16 @@ those topics when allowing the permission.
       a message on `zigbee2mqtt/lamp` and publishes `zigbee2mqtt/lamp/set` as written (test with
       the Lua client and a fake broker).
 - [ ] The same plugin without the key behaves as today (contract test).
-- [ ] An update that adds or flips the key waits for the user like a new topic.
-- [ ] The install dialog and the plugins page show full topics as such.
+- [ ] A plugin's absolute topic equal to a module's prefixed full topic is refused as
+      "subscribed already" (test).
+- [ ] With prefix `grenton`, `grentonic/x` gets the prefix and `grenton/x` does not (test).
+- [ ] A plugin with `"prefix": false` and publish filter `#` cannot publish under the client's
+      prefix nor on vclu's discovery topics; publishing elsewhere works (test).
+- [ ] Grants: an existing grant without the key means the prefix; an update adding the key or
+      setting `false` waits for the user; an update removing it applies without waiting (tests in
+      `pkg/plugins`).
+- [ ] The install dialog and the plugins page show full topics as such, and effective topics
+      with a prefix.
 - [ ] `go test ./...` and `go test -race ./...` pass.
 - [ ] A changelog entry in `changelog.d/307-plugin-mqtt-absolute-topics.md`.
 
