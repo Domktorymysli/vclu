@@ -176,6 +176,13 @@ Hardware test on CLU220000592 (04.08.05), 2026-10-24 (#67): no reset from each f
 fresh session, from one session with all five (or eight, batch 8), nor from a full `autoSubscribe`
 with both thermostats subscribed and renewed for two minutes. The 2026-10-19 resets did not come
 back, so their trigger is still unknown and 4.x stays polled.
+Reads follow the version too (a read of a feature an object lacks can reset the CLU: 27
+BusVoltage on CLU220000592, 4.08, 2026-11-25). `RemoteObject.refusal` asks `obj:_lacksFeature(index)`,
+so `get`/`set` and Wire refuse CurrentTemp on a v1 thermostat before anything is sent. The CLU
+object's own features are `CLU_REMOTE.FEATURES` (last index by firmware API version, from the
+`clu_*.xml` of Object Manager's device-interfaces: 4.08 ends at 23, 5.15 at 35; 4 and 14 are no
+feature on any); `Wire.feature("CLU…", n)` past `FEATURES_ALL` (17) asks get(17) first when
+om.lua has no firmware. User features (`"name"` entries, #309) are names, not versioned.
 Feature 0 is Source (the sensor binding), so a thermostat must never be exposed as a switch:
 TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climate calls
 `setSetpoint`, never `set(0)`.

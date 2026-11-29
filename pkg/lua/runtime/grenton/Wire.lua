@@ -235,12 +235,20 @@ local function feature(fn, path, index)
             gone(path, "is not in the registry")
             return done(nil, "not imported")
         end
-        local refused = RemoteObject.refusal(obj, "get", index)
-        if refused then
-            gone(path .. "[" .. index .. "]", refused)
-            return done(nil, refused)
+        local function ask()
+            local refused = RemoteObject.refusal(obj, "get", index)
+            if not object and c._lacksFeature then refused = c:_lacksFeature(index) end
+            if refused then
+                gone(path .. "[" .. index .. "]", refused)
+                return done(nil, refused)
+            end
+            c:executeAsync(script, done)
         end
-        c:executeAsync(script, done)
+        -- a feature of the CLU not every firmware has waits for the firmware
+        if not object and c._firmwareApi and not c:_firmwareApi() and index > CLU_REMOTE.FEATURES_ALL then
+            return c:_checkFirmwareAsync(ask)
+        end
+        ask()
     end)
     if not object then return ask end
     -- what the registry follows comes from it; off the Sync list or not reported yet, it is asked

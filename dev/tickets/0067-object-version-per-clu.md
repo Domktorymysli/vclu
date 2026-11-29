@@ -58,6 +58,9 @@ registers only features that version has, so a subscription never resets a CLU.
    CLU; a class may say "poll" instead (values read with `get` at an interval, `RemoteThermostat`
    on 4.x if no feature set turns out safe).
 4. A log line names the CLU, its firmware and the version chosen, once per CLU.
+5. Reads follow the version too: a feature the object's version (or the CLU object's firmware)
+   lacks is refused before anything is sent. 2026-11-25: reading feature 27 (BusVoltage) on
+   CLU220000592 (4.08) reset it on every read; the CLU object of 4.08 ends at feature 23.
 
 ## Hardware test (with the maintainer)
 On CLU220000592, outside hours anyone needs the house: one session with one feature of
@@ -87,6 +90,9 @@ The 2026-10-19 resets could not be reproduced, so what triggered them is still u
 - [x] A remote object can tell its CLU's firmware; a test with a fake CLU answering `get(17)`.
 - [x] Subscribing a thermostat on a CLU marked unsafe for a feature leaves that feature out (or polls); a test checks the registered script.
 - [x] The hardware test is done and its result recorded; on the maintainer's CLU a reload and "Sync now" with the thermostats on the Sync list do not reset it (uptime checked).
+- [ ] A read of a feature the CLU's firmware lacks is not sent: a test with a fake CLU on 4.x and 5.x
+  (`Wire.feature("CLU…", 27)`, `get(14)` on a v1 thermostat); on the maintainer's CLU220000592 a
+  dashboard reading feature 27 sends nothing and does not reset it.
 - [x] `go test ./...` and `go test -race ./...` pass.
 - [x] CHANGELOG entry.
 

@@ -249,6 +249,48 @@ function CLU_REMOTE:_firmwareMajor()
     return self._firmware and tonumber(self._firmware:match("^(%d+)%.")) or nil
 end
 
+-- Last feature of the CLU object by firmware, from Object Manager's device-interfaces
+-- (clu_*.xml): from is the API version (FwVersion in om.lua, 0x198 = 408; major * 100 + minor
+-- of get(17)). Within a major the row with the highest from not above the CLU's wins; below
+-- the first row, an unknown major or firmware: FEATURES_ALL. 4 and 14 are no feature on any.
+CLU_REMOTE.FEATURES = {
+    {from = 407, last = 17}, {from = 408, last = 23}, {from = 410, last = 26},
+    {from = 501, last = 17}, {from = 502, last = 19}, {from = 504, last = 23},
+    {from = 506, last = 24}, {from = 507, last = 30}, {from = 510, last = 32},
+    {from = 513, last = 33}, {from = 514, last = 34}, {from = 515, last = 35},
+}
+CLU_REMOTE.FEATURES_ALL = 17
+CLU_REMOTE.NO_FEATURE = {[4] = true, [14] = true}
+
+-- API version of the firmware (408 for "04.08.05" or FwVersion 198): reported first, then om.lua
+function CLU_REMOTE:_firmwareApi()
+    local major, minor = (self._firmware or ""):match("^(%d+)%.(%d+)%.")
+    if major then return tonumber(major) * 100 + tonumber(minor) end
+    local om = self._omFirmware and tonumber(tostring(self._omFirmware.version), 16)
+    if om and om >= 100 and om < 1000 then return om end
+    return nil
+end
+
+-- Why the CLU would not have feature index (a read of one it lacks resets it); nil when it has
+function CLU_REMOTE:_lacksFeature(index)
+    if CLU_REMOTE.NO_FEATURE[index] then return "the CLU object has no feature " .. tostring(index) end
+    local api = self:_firmwareApi()
+    local last = CLU_REMOTE.FEATURES_ALL
+    if api then
+        local best
+        for _, row in ipairs(CLU_REMOTE.FEATURES) do
+            if math.floor(row.from / 100) == math.floor(api / 100) and row.from <= api
+               and (not best or row.from > best.from) then
+                best = row
+            end
+        end
+        if best then last = best.last end
+    end
+    if index <= last then return nil end
+    local fw = self._firmware or (api and string.format("om.lua %x", api)) or "unknown"
+    return string.format("CLU %s (firmware %s) has no feature %d", tostring(self.id), fw, index)
+end
+
 function CLU_REMOTE:_firmwareScript()
     local name = tostring(self.id)
     if not name:match("^CLU") then name = "CLU" .. name end
