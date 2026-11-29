@@ -78,7 +78,9 @@ func TestMetricsSentFromTheCursor(t *testing.T) {
 
 	f := newFakeCloud(t)
 	f.metrics = &proto.MetricsLimits{Series: 1, BucketS: 60, MaxAgeS: 7 * 86400}
-	var ahead atomic.Int64 // the test's clock runs ahead of the wall clock
+	// The test's clock starts mid-minute, so the wall clock passing a minute cannot close min0.
+	var ahead atomic.Int64
+	ahead.Store(int64(time.Until(min0.Add(30 * time.Second))))
 	c, conn := connectWith(t, f, func(c *Client) {
 		c.clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 		c.opts.Metrics = src
