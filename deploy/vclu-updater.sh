@@ -141,21 +141,31 @@ no_links() {
   return 0
 }
 
-# The archive unpacks only inside its target: no absolute names, no "..", and links only to
-# relative targets without ".."
+# The members of the archive named by the arguments after it unpack only inside their target:
+# no absolute names, no "..", and links only to relative targets without ".."
 archive_safe() {
-  local line target
-  tar -tzf "$1" >"$TMP/names" || return 1
-  grep -qE '^/|(^|/)\.\.(/|$)' "$TMP/names" && return 1
-  tar -tvzf "$1" | grep -E '^[lh]' >"$TMP/links"
-  while IFS= read -r line; do
+  local archive=$1 line target name m ok
+  shift
+  tar -tzf "$archive" >"$TMP/names" || return 1
+  tar -tvzf "$archive" >"$TMP/list" || return 1
+  # one line per member in both listings, in the same order
+  while IFS= read -r name && IFS= read -r line <&3; do
+    ok=0
+    for m in "$@"; do
+      case $name in "$m" | "$m"/*) ok=1 ;; esac
+    done
+    [ "$ok" = 1 ] || continue
+    case $name in /* | .. | ../* | */.. | */../*) return 1 ;; esac
     case $line in
-      *" -> "*) target=${line##* -> } ;;
-      *" link to "*) target=${line##* link to } ;;
-      *) return 1 ;;
+      l* | h*)
+        case $line in
+          *" $name -> "*) target=${line#*" $name -> "} ;;
+          *" $name link to "*) target=${line#*" $name link to "} ;;
+          *) return 1 ;;
+        esac
+        case $target in /* | .. | ../* | */.. | */../*) return 1 ;; esac ;;
     esac
-    case $target in /* | .. | ../* | */.. | */../*) return 1 ;; esac
-  done <"$TMP/links"
+  done <"$TMP/names" 3<"$TMP/list"
   return 0
 }
 
@@ -166,7 +176,7 @@ restore_data() {
   local parent name new old rel p
   parent=$(dirname "$DATA_DIR")
   name=$(basename "$DATA_DIR")
-  archive_safe "$BACKUP" || return 1
+  archive_safe "$BACKUP" "$name" || return 1
   new=$(mktemp -d "$parent/.vclu-restore.XXXXXX") || return 1
   if ! "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$new" "$name" || [ -L "$new/$name" ] || [ ! -d "$new/$name" ]; then
     rm -rf "$new"
@@ -209,12 +219,13 @@ prune_kept() {
 
 rollback_installsh() {
   local items=(vclu) d
-  systemctl stop vclu
   for d in web runtime; do
-    if tar -tzf "$BACKUP" | grep -q "^$d/"; then
-      rm -rf "${INSTALL_DIR:?}/$d"
-      items+=("$d")
-    fi
+    tar -tzf "$BACKUP" | grep -q "^$d/" && items+=("$d")
+  done
+  archive_safe "$BACKUP" "${items[@]}" "$(basename "$SERVICE_FILE")" || return 1
+  systemctl stop vclu
+  for d in "${items[@]:1}"; do
+    rm -rf "${INSTALL_DIR:?}/$d"
   done
   "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$INSTALL_DIR" "${items[@]}" || return 1
   "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$(dirname "$SERVICE_FILE")" "$(basename "$SERVICE_FILE")" || return 1
@@ -304,6 +315,8 @@ main() {
     echo "Usage: $0 <data dir>" >&2
     exit 1
   fi
+  # The request goes before every exit, also before update/ is entered: else the path unit loops
+  trap 'if [ -d "$UPDATE_DIR" ] && [ ! -L "$UPDATE_DIR" ]; then rm -rf -- "$UPDATE_DIR/request"; fi' EXIT
   # update/ must be a directory: a link there is removed (so the path unit stops), not followed
   if [ -L "$UPDATE_DIR" ]; then
     rm -f "$UPDATE_DIR"

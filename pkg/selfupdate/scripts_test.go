@@ -514,3 +514,39 @@ func TestUpdateShChecksBeforeChanging(t *testing.T) {
 		t.Fatal("not updated with a good checksum")
 	}
 }
+
+// The program members of a backup are checked before the first one is unpacked.
+func TestUpdaterRollBackChecksTheProgramFirst(t *testing.T) {
+	f := newFakeSystem(t, false)
+	f.release("v1.13.0", false)
+	write(t, filepath.Join(f.broken, "1.13.0"), "", 0o644)
+	if err := os.Symlink(f.outside, filepath.Join(f.inst, "web/out")); err != nil {
+		t.Fatal(err)
+	}
+	st := f.update(`{"version":"v1.13.0"}`)
+	if st.State != StateFailed || !strings.Contains(st.Error, "could not be restored") {
+		t.Fatalf("status = %+v", st)
+	}
+	if strings.TrimSpace(f.file("web/index.html")) != "new web" || f.file("vclu") != fakeBinary("1.13.0") {
+		t.Fatal("unpacked before the check")
+	}
+	outsideUntouched(t, f)
+}
+
+// An exit before update/ is entered removes the request too, so the path unit does not loop.
+func TestUpdaterRemovesTheRequestOnAnEarlyExit(t *testing.T) {
+	f := newFakeSystem(t, false)
+	write(t, filepath.Join(f.data, "update/request"), `{"version":"v1.13.0"}`, 0o600)
+	write(t, filepath.Join(f.outside, "request"), "keep", 0o644)
+	// cd lands outside update/
+	f.env = append(f.env, `BASH_FUNC_cd%%=() { builtin cd "$FAKE_OUTSIDE"; }`)
+	if out, err := f.run(filepath.Join(deployDir(t), "vclu-updater.sh"), f.data); err == nil {
+		t.Fatalf("went on outside update/:\n%s", out)
+	}
+	if _, err := os.Lstat(filepath.Join(f.data, "update/request")); err == nil {
+		t.Fatal("request left behind")
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.outside, "request")); string(b) != "keep" {
+		t.Fatal("a file outside update/ was removed")
+	}
+}
