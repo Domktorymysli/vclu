@@ -212,6 +212,8 @@
         var start = Date.now();
         var at = 0;
         var wentDown = false;
+        var boot = null; // /api/health's id of the running process: another one is the restarted vclu
+        getJSON('/api/health').then(function(h) { if (boot === null) boot = h.boot || ''; }, function() {});
         render(at);
 
         // The new version answers: back to the page with a live session, else to the login
@@ -253,19 +255,14 @@
                 return;
             }
             getJSON('/api/health').then(function(h) {
-                if (bare(h.version) === bare(target)) return up();
-                // the old version answers: still before the restart, or after a roll back
+                // another process answers: the restart is over (the bell tells success or roll back)
+                if (boot === null || (h.boot && h.boot !== boot)) return up();
+                // the same process: still before the restart
                 getJSON('/api/update/status').then(function(st) {
                     if (FINAL[st.state]) return fail(3, st);
                     wentDown = !STATE_STEP.hasOwnProperty(st.state) || st.state === 'restart';
                     setTimeout(tick, 3000);
-                }, function(e) {
-                    if (e.status === 401 || e.status === 403) {
-                        // rolled back, and the session went with the restart: the bell tells the rest
-                        fail(3, { state: 'rolled_back', to: target, from: h.version });
-                        closable(tr('to_login', 'Log in again to continue...'), function() { location.href = '/login'; });
-                    } else setTimeout(tick, 3000);
-                });
+                }, function() { setTimeout(tick, 3000); });
             }, function() { setTimeout(tick, 3000); });
         })();
     }

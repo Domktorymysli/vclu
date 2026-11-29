@@ -1525,27 +1525,6 @@
                 }
             }
         },
-        "/api/health": {
-            "get": {
-                "description": "Liveness probe. Returns {\"status\": \"ok\", \"version\": \"...\"} when the web server is up; the update dialog reads the version to see the new one answer. Public — no authentication required.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "system"
-                ],
-                "summary": "Health check",
-                "responses": {
-                    "200": {
-                        "description": "status: \\\"ok\\",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": true
-                        }
-                    }
-                }
-            }
-        },
         "/api/history": {
             "get": {
                 "description": "Changes of all objects, newest first, from memory and the daily files. Filters: path, origin, actor, q (text), since/until (RFC 3339 or Unix ms). Pass next as cursor for the following page.",
@@ -4828,16 +4807,12 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
                 3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4846,16 +4821,12 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
                 "Hour",
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

@@ -274,13 +274,16 @@ func TestUpdateNoResultWithoutAnUpdater(t *testing.T) {
 	}
 }
 
-// The update dialog sees the new version answer.
-func TestHealthHasTheVersion(t *testing.T) {
+// Health tells a start of the process by a random boot id, never the version.
+func TestHealthHasABootIDNotTheVersion(t *testing.T) {
 	e := newHistoryEnv(t)
 	e.s.SetVersion("1.8.0")
 	w := e.do(t, "GET", "/api/health", "", "")
-	var h struct{ Status, Version string }
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &h) != nil || h.Status != "ok" || strings.TrimPrefix(h.Version, "v") != "1.8.0" {
+	var h map[string]any
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &h) != nil || h["status"] != "ok" || len(h) != 2 {
 		t.Fatalf("health: %d %s", w.Code, w.Body)
+	}
+	if b, _ := h["boot"].(string); len(b) != 16 || strings.Contains(w.Body.String(), "1.8.0") {
+		t.Fatalf("health: %s", w.Body)
 	}
 }
