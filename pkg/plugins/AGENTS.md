@@ -92,6 +92,15 @@ facades (handles, pollers) and proxies refuse a self other than their own; `init
 id or the id's first word (`sun-position` → `sun:`), any other plugin's full id (`@jan/foo:`). `pkg/lua/plugin_sandbox_escape_test.go` holds the attempts to get out; a
 change to the sandbox keeps them failing.
 
+`plugin:mqttSubscribe` holds one subscription per topic on the shared client (the sandbox's
+dispatcher) with any number of the plugin's callbacks behind it; it returns a function that
+unsubscribes one callback, and the last one releases the topic. API 1's `MQTT:subscribe` still
+replaces the topic's callbacks. `plugin:mqttConnected()` and `plugin:onMqttConnection(fn)` (one
+callback, `true`/`false` on a change, no call for the state at registration) follow the shared
+client: `true` comes with its internal `resubscribed` event, emitted after `connect` once the
+stored subscriptions are sent again (modules' `onConnect` keeps its place), `false` with
+`disconnect`; cleanup removes the hooks. Tests: `pkg/lua/plugin_mqtt_contract_test.go`.
+
 ## What a module gets of a plugin (API 2)
 `PluginSandbox.moduleFacade` (PluginSandbox.lua): `Plugin.getPlugin(id)` and `_:get("@ns/id")` give a
 module the plugin's facade, never the instance: the plugin's own methods, the core's `get`, `on`,
