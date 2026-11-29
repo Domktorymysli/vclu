@@ -41,7 +41,7 @@
         chart: 'graph-up', select: 'list-ul', image: 'image', cover: 'arrows-expand', covers: 'window', dimmer: 'lightbulb',
         color: 'palette', calendar: 'calendar3', schedule: 'calendar-week', player: 'music-note-beamed', forecast: 'cloud-sun',
         room: 'door-open', thermostat: 'thermometer-half', table: 'table', gauge: 'speedometer2', gate: 'door-closed', bars: 'bar-chart', colorTemp: 'lightbulb', energy: 'lightning-charge',
-        latency: 'speedometer2'
+        latency: 'speedometer2', input: 'input-cursor-text', list: 'list-check'
     };
 
     // 23.9 -> "23,9" in Polish; with decimals rounded to them (21 -> "21,0"); text as it is
@@ -238,6 +238,13 @@
             if (d.error) return ['unknown', T.unknown];
             var shown = Array.isArray(d.rows) ? d.rows.length : 0;
             return ['value', d.total > shown ? shown + ' ' + T.of + ' ' + d.total : ''];
+        case 'list':
+            // "2 / 5" done of all with checkboxes, else how many
+            if (d.error || !Array.isArray(d.items)) return ['unknown', d.error ? T.unknown : ''];
+            var total = d.total != null ? d.total : d.items.length;
+            if (!(w.capabilities || {}).toggle) return ['value', String(total)];
+            var done = d.items.filter(function(it) { return it.done; }).length;
+            return ['value', done + ' / ' + total];
         case 'energy':
             var sum = energySummary(d);
             return sum == null ? ['unknown', T.unknown] : ['value', sum];
@@ -293,6 +300,7 @@
         if (type === 'player') updatePlayer(el, d);
         if (type === 'forecast') updateForecast(el, w, d);
         if (type === 'table') updateTable(el, w, d);
+        if (type === 'list') updateList(el, w, d);
         if (type === 'energy') updateEnergy(el, w, d);
         if (type === 'room') updateRoom(el, w, d, st[1]);
         if (type === 'thermostat') updateThermostat(el, w, d);
@@ -668,6 +676,10 @@
             renderForecast(el, w);
         } else if (w.type === 'table') {
             renderTable(el, w);
+        } else if (w.type === 'input') {
+            renderInput(el, w);
+        } else if (w.type === 'list') {
+            renderList(el, w);
         } else if (w.type === 'energy') {
             renderEnergy(el, w);
         } else if (w.type === 'room') {
@@ -1089,18 +1101,19 @@
     function renderSchedule(el, w, head) {
         el.style.cursor = 'default';
         if (!w.span) el.style.gridColumn = '1 / -1';
-        var st = { data: null, edit: null, brush: null, seq: 0, busy: false };
-        var SCHED_STEP = w.step || 30; // minutes one tap paints
+        var st = { data: null, edit: null, sel: null, seq: 0, busy: false };
+        var SCHED_STEP = w.step || 15; // minutes a handle or -/+ moves an end
 
         var bar = calEl('div', 'dash-cal-bar dash-sched-bar');
         bar.appendChild(head);
         var tools = calEl('div', 'dash-cal-tools');
         bar.appendChild(tools);
+        var selBox = calEl('div', 'dash-sched-selbox');
         var palette = calEl('div', 'dash-sched-palette');
         var grid = calEl('div', 'dash-sched-grid');
         var foot = calEl('div', 'dash-sched-foot');
         el.appendChild(bar);
-        el.appendChild(palette);
+        el.appendChild(selBox);
         el.appendChild(grid);
         el.appendChild(foot);
 
@@ -1145,31 +1158,8 @@
                 return;
             }
             if (d.edited) tools.appendChild(button('dash-cal-today', T.schedReset, function() { save('reset'); }));
-            tools.appendChild(button('dash-cal-today', T.schedCancel, function() { st.edit = null; draw(); }));
+            tools.appendChild(button('dash-cal-today', T.schedCancel, function() { st.edit = null; st.sel = null; draw(); }));
             tools.appendChild(button('dash-cal-today dash-sched-save', T.schedSave, function() { save('set'); }));
-        }
-
-        function drawPalette() {
-            palette.innerHTML = '';
-            palette.hidden = !st.edit;
-            if (!st.edit) return;
-            var d = st.data;
-            var values = (d.values || []).filter(function(v) { return v !== d.default; });
-            values.push(d.default);
-            values.forEach(function(v) {
-                var b = button('dash-sched-swatch', String(v), function() { st.brush = v; drawPalette(); });
-                var c = colorOf(v);
-                if (c) b.style.setProperty('--seg', c);
-                else b.classList.add('neutral');
-                if (st.brush === v) b.classList.add('active');
-                b.setAttribute('aria-pressed', st.brush === v ? 'true' : 'false');
-                palette.appendChild(b);
-            });
-        }
-
-        function paintAt(day, cell) {
-            var m = st.edit[day], v = st.brush === st.data.default ? undefined : st.brush;
-            for (var i = cell * SCHED_STEP; i < (cell + 1) * SCHED_STEP; i++) m[i] = v;
         }
 
         function drawGrid() {
@@ -1185,7 +1175,9 @@
                 var list = st.edit ? toIntervals(st.edit[day]) : (week[day] || []);
                 list.forEach(function(iv) {
                     var a = hmMin(iv.from), b = hmMin(iv.to);
-                    var seg = calEl('div', 'dash-cal-seg-v', String(iv.value));
+                    // the label hides on a bar too narrow for it (CSS container query)
+                    var seg = calEl('div', 'dash-cal-seg-v');
+                    seg.appendChild(calEl('span', 'dash-sched-seg-t', String(iv.value)));
                     seg.style.left = (a / 1440 * 100) + '%';
                     seg.style.width = ((b - a) / 1440 * 100) + '%';
                     seg.style.setProperty('--seg', colorOf(iv.value));
@@ -1193,6 +1185,7 @@
                     line.appendChild(seg);
                 });
                 if (st.edit) line.classList.add('editing');
+                drawSelOn(line);
                 row.appendChild(line);
                 grid.appendChild(row);
             });
@@ -1208,32 +1201,245 @@
             grid.appendChild(ticks);
         }
 
-        // painting: a tap or a drag over the lines, with a mouse or a finger
-        var painting = false;
-        function cellAt(ev) {
-            var target = document.elementFromPoint(ev.clientX, ev.clientY);
-            var line = target && target.closest && target.closest('.dash-sched-line');
-            if (!line || !grid.contains(line)) return null;
-            var r = line.getBoundingClientRect();
-            var x = Math.min(Math.max(ev.clientX - r.left, 0), r.width - 0.01);
-            return { day: line.dataset.day, cell: Math.floor(x / r.width * (1440 / SCHED_STEP)) };
+        // ---- the selected stretch: tap a stretch to see its hours; while editing, move its ends
+        // with the handles, the -/+ buttons or the time fields, as one selects text ----
+        function dayMinutes(day) {
+            return st.edit ? st.edit[day] : toMinutes((st.data.week || {})[day]);
         }
-        function paintEvent(ev) {
-            var at = cellAt(ev);
-            if (!at) return;
-            paintAt(at.day, at.cell);
+        // the stretch of one value around minute m
+        function runAt(arr, m) {
+            var v = arr[m], a = m, b = m + 1;
+            while (a > 0 && arr[a - 1] === v) a--;
+            while (b < 1440 && arr[b] === v) b++;
+            return { from: a, to: b };
+        }
+        function valueOf(v) { return v === undefined ? st.data.default : v; }
+        function hmEnd(m) { return m === 1440 ? '24:00' : minHm(m); }
+        // moves one end of sel over base: the stretch grows into its neighbour, or gives the
+        // neighbour back what it leaves; the new day and selection
+        function moveEdge(base, sel, edge, m) {
+            var arr = base.slice(), i, v, other;
+            if (edge === 'from') {
+                m = Math.max(0, Math.min(m, sel.to - 1));
+                v = base[sel.from];
+                other = sel.from > 0 ? base[sel.from - 1] : undefined;
+                for (i = Math.min(m, sel.from); i < Math.max(m, sel.from); i++) arr[i] = m < sel.from ? v : other;
+                return { arr: arr, sel: { day: sel.day, from: m, to: sel.to } };
+            }
+            m = Math.min(1440, Math.max(m, sel.from + 1));
+            v = base[sel.to - 1];
+            other = sel.to < 1440 ? base[sel.to] : undefined;
+            for (i = Math.min(m, sel.to); i < Math.max(m, sel.to); i++) arr[i] = m > sel.to ? v : other;
+            return { arr: arr, sel: { day: sel.day, from: sel.from, to: m } };
+        }
+        // moves the whole of sel by delta minutes over base: what it leaves goes to the
+        // neighbour on that side, what it covers takes its value; the new day and selection
+        function moveStretch(base, sel, delta) {
+            var arr = base.slice(), len = sel.to - sel.from, v = base[sel.from], i;
+            var from = Math.max(0, Math.min(sel.from + delta, 1440 - len)), to = from + len;
+            var left = sel.from > 0 ? base[sel.from - 1] : undefined, right = sel.to < 1440 ? base[sel.to] : undefined;
+            for (i = sel.from; i < from; i++) arr[i] = left;
+            for (i = to; i < sel.to; i++) arr[i] = right;
+            for (i = from; i < to; i++) arr[i] = v;
+            return { arr: arr, sel: { day: sel.day, from: from, to: to } };
+        }
+        function applyEdge(edge, m) {
+            var r = moveEdge(st.edit[st.sel.day], st.sel, edge, m);
+            st.edit[st.sel.day] = r.arr;
+            st.sel = r.sel;
             drawGrid();
+            drawSel();
+        }
+        function setValue(v) {
+            var arr = st.edit[st.sel.day], stored = v === st.data.default ? undefined : v;
+            for (var i = st.sel.from; i < st.sel.to; i++) arr[i] = stored;
+            drawGrid();
+            drawSel();
+        }
+        // a new stretch in the middle of the selected one, of the next value
+        function addStretch() {
+            var sel = st.sel, len = sel.to - sel.from, step = SCHED_STEP;
+            if (len < 2 * step) return;
+            var size = Math.max(step, Math.min(60, Math.floor(len / 3 / step) * step));
+            var a = Math.round((sel.from + len / 2 - size / 2) / step) * step;
+            a = Math.max(sel.from, Math.min(a, sel.to - size));
+            var cur = valueOf(st.edit[sel.day][sel.from]), values = st.data.values || [];
+            var next = values[(values.indexOf(cur) + 1) % values.length];
+            st.sel = { day: sel.day, from: a, to: a + size };
+            setValue(next === cur ? values[0] : next);
+        }
+
+        // without a selection the fields are there but off, so a tap does not move the grid
+        function timeField(edge) {
+            var off = !st.sel;
+            var wrap = calEl('div', 'dash-sched-time');
+            wrap.appendChild(calEl('span', 'dash-sched-edge', edge === 'from' ? T.schedFrom : T.schedTo));
+            var less = button('dash-sched-nudge', '−', function() {
+                applyEdge(edge, Math.ceil(st.sel[edge] / SCHED_STEP) * SCHED_STEP - SCHED_STEP);
+            });
+            less.setAttribute('aria-label', T.schedEarlier);
+            var input = calEl('input', 'dash-sched-clock');
+            input.type = 'time';
+            input.step = 60;
+            if (!off) input.value = st.sel[edge] === 1440 ? '00:00' : minHm(st.sel[edge]); // an end at 00:00 is midnight
+            input.setAttribute('aria-label', edge === 'from' ? T.schedFrom : T.schedTo);
+            input.addEventListener('change', function() {
+                if (!input.value) return;
+                var v = hmMin(input.value);
+                applyEdge(edge, edge === 'to' && v === 0 ? 1440 : v);
+            });
+            var more = button('dash-sched-nudge', '+', function() {
+                applyEdge(edge, Math.floor(st.sel[edge] / SCHED_STEP) * SCHED_STEP + SCHED_STEP);
+            });
+            more.setAttribute('aria-label', T.schedLater);
+            less.disabled = input.disabled = more.disabled = off;
+            wrap.appendChild(less);
+            wrap.appendChild(input);
+            wrap.appendChild(more);
+            return wrap;
+        }
+
+        function drawSel() {
+            selBox.innerHTML = '';
+            palette.innerHTML = '';
+            var d = st.data;
+            if (!d) return;
+            var sel = st.sel;
+            var v = sel ? valueOf(dayMinutes(sel.day)[sel.from]) : null;
+            // the line of the selection keeps its height when empty: a tap does not move the grid
+            var head = calEl('div', 'dash-sched-selhead');
+            if (sel) {
+                head.appendChild(calEl('span', 'dash-sched-selday', weekdayName(WEEK_DAYS.indexOf(sel.day))));
+                if (!st.edit) head.appendChild(calEl('span', 'dash-sched-range', minHm(sel.from) + ' – ' + hmEnd(sel.to)));
+                var tag = calEl('span', 'dash-sched-value', String(v));
+                var c = colorOf(v);
+                if (c) tag.style.setProperty('--seg', c); else tag.classList.add('neutral');
+                head.appendChild(tag);
+            } else if (st.edit) {
+                head.appendChild(calEl('span', 'dash-sched-hint', T.schedPick));
+            }
+            selBox.appendChild(head);
+            if (!st.edit) return;
+
+            var times = calEl('div', 'dash-sched-times');
+            times.appendChild(timeField('from'));
+            times.appendChild(timeField('to'));
+            selBox.appendChild(times);
+
+            // the value of the selected stretch
+            var values = (d.values || []).filter(function(x) { return x !== d.default; });
+            values.push(d.default);
+            values.forEach(function(x) {
+                var b = button('dash-sched-swatch', String(x), function() { setValue(x); });
+                var cx = colorOf(x);
+                if (cx) b.style.setProperty('--seg', cx);
+                else b.classList.add('neutral');
+                if (sel && x === v) b.classList.add('active');
+                b.setAttribute('aria-pressed', sel && x === v ? 'true' : 'false');
+                b.disabled = !sel;
+                palette.appendChild(b);
+            });
+            var add = button('dash-sched-swatch dash-sched-add', T.schedAdd, addStretch);
+            add.disabled = !sel || sel.to - sel.from < 2 * SCHED_STEP;
+            palette.appendChild(add);
+            selBox.appendChild(palette);
+        }
+
+        // the selection on its line: the outline, and while editing its two handles
+        function drawSelOn(line) {
+            if (!st.sel || line.dataset.day !== st.sel.day) return;
+            var box = calEl('div', 'dash-sched-sel');
+            box.style.left = (st.sel.from / 1440 * 100) + '%';
+            box.style.width = ((st.sel.to - st.sel.from) / 1440 * 100) + '%';
+            line.appendChild(box);
+            if (!st.edit) return;
+            ['from', 'to'].forEach(function(edge) {
+                var h = calEl('div', 'dash-sched-handle ' + edge);
+                h.style.left = (st.sel[edge] / 1440 * 100) + '%';
+                h.setAttribute('role', 'slider');
+                h.setAttribute('aria-label', edge === 'from' ? T.schedFrom : T.schedTo);
+                h.setAttribute('aria-valuetext', hmEnd(st.sel[edge]));
+                h.dataset.edge = edge;
+                line.appendChild(h);
+            });
+        }
+
+        // dragging a handle moves an end, dragging the selection moves the whole stretch: the
+        // hours show over the finger, in steps; the day is redrawn from where the drag began,
+        // so going back undoes
+        var drag = null, dragged = false, dragEnd = 0; // dragEnd: a click right after a drag is its end, not a tap
+        function minuteAt(line, x) {
+            var r = line.getBoundingClientRect();
+            return Math.min(Math.max(x - r.left, 0), r.width) / r.width * 1440;
         }
         grid.addEventListener('pointerdown', function(ev) {
-            if (!st.edit) return;
-            painting = true;
+            if (!st.edit || !st.sel || !ev.target.closest) return;
+            var h = ev.target.closest('.dash-sched-handle');
+            var body = !h && ev.target.closest('.dash-sched-sel');
+            if (!h && !body) return;
             ev.preventDefault();
-            paintEvent(ev);
+            dragged = false;
+            drag = { edge: h ? h.dataset.edge : null, base: st.edit[st.sel.day].slice(), sel: st.sel, id: ev.pointerId,
+                start: body ? minuteAt(body.parentNode, ev.clientX) : 0 };
+            try { grid.setPointerCapture(ev.pointerId); } catch (e) { /* an older browser: the drag ends at the edge */ }
+            el.classList.add('dragging');
         });
-        grid.addEventListener('pointermove', function(ev) { if (painting && st.edit) paintEvent(ev); });
-        ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(n) {
-            grid.addEventListener(n, function() { painting = false; });
+        grid.addEventListener('pointermove', function(ev) {
+            if (!drag || ev.pointerId !== drag.id) return;
+            var line = grid.querySelector('.dash-sched-line[data-day="' + drag.sel.day + '"]');
+            if (!line) return;
+            var m = minuteAt(line, ev.clientX), moved;
+            if (drag.edge) {
+                moved = moveEdge(drag.base, drag.sel, drag.edge, Math.round(m / SCHED_STEP) * SCHED_STEP);
+            } else {
+                moved = moveStretch(drag.base, drag.sel, Math.round((m - drag.start) / SCHED_STEP) * SCHED_STEP);
+            }
+            if (moved.sel.from !== drag.sel.from || moved.sel.to !== drag.sel.to) dragged = true;
+            st.edit[drag.sel.day] = moved.arr;
+            st.sel = moved.sel;
+            drawGrid();
+            drawSel();
+            line = grid.querySelector('.dash-sched-line[data-day="' + st.sel.day + '"]');
+            var at = drag.edge ? st.sel[drag.edge] : (st.sel.from + st.sel.to) / 2;
+            var tip = calEl('div', 'dash-sched-tip', drag.edge ? hmEnd(at) : minHm(st.sel.from) + '\u2013' + hmEnd(st.sel.to));
+            tip.style.left = (at / 1440 * 100) + '%';
+            line.appendChild(tip);
         });
+        function endDrag(ev) {
+            if (!drag || ev.pointerId !== drag.id) return;
+            if (dragged) dragEnd = Date.now();
+            drag = null;
+            dragged = false;
+            el.classList.remove('dragging');
+            drawGrid();
+        }
+        grid.addEventListener('pointerup', endDrag);
+        grid.addEventListener('pointercancel', endDrag);
+
+        // a tap on a line selects the stretch under it (a click: scrolling the page selects nothing)
+        grid.addEventListener('click', function(ev) {
+            if (Date.now() - dragEnd < 400) return;
+            if (!st.data || drag || (ev.target.closest && ev.target.closest('.dash-sched-handle'))) return;
+            var line = ev.target.closest && ev.target.closest('.dash-sched-line');
+            if (!line || !grid.contains(line)) return;
+            var r = line.getBoundingClientRect();
+            var m = Math.min(1439, Math.max(0, Math.floor((ev.clientX - r.left) / r.width * 1440)));
+            var run = runAt(dayMinutes(line.dataset.day), m);
+            var same = st.sel && st.sel.day === line.dataset.day && st.sel.from === run.from && st.sel.to === run.to;
+            st.sel = same && !st.edit ? null : { day: line.dataset.day, from: run.from, to: run.to };
+            drawGrid();
+            drawSel();
+        });
+
+        // when a window of the module applies besides the week: holidays, dates
+        function fixedWhen(f) {
+            var list = [].concat(f.every || f.date || f.dates || []);
+            return list.map(function(e) {
+                if (e === 'holiday') return T.schedHoliday;
+                var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(e));
+                return m ? +m[3] + '.' + m[2] + '.' + m[1] : String(e);
+            }).join(', ');
+        }
 
         function drawFoot() {
             foot.innerHTML = '';
@@ -1243,9 +1449,13 @@
                 var fx = calEl('div', 'dash-sched-fixed');
                 fx.appendChild(calEl('span', 'dash-sched-fixed-title', T.schedFixed));
                 d.fixed.forEach(function(f) {
-                    var every = Array.isArray(f.every) ? f.every.join(', ') : (f.every || f.date || f.dates || '');
-                    var hours = Array.isArray(f.hours) ? f.hours.join('\u2013') : (f.hours || f.time || '');
-                    fx.appendChild(calEl('span', 'dash-sched-fixed-item', String(every) + (hours ? ' ' + hours : '') + ' \u2192 ' + f.value));
+                    var hours = Array.isArray(f.hours) ? f.hours.join(', ') : (f.hours || f.time || '');
+                    var item = calEl('span', 'dash-sched-fixed-item', fixedWhen(f) + (hours ? ' ' + String(hours).replace('-', '\u2013') : '') + ': ');
+                    var tag = calEl('span', 'dash-sched-value dash-sched-fixed-value', String(f.value));
+                    var c = colorOf(f.value);
+                    if (c) tag.style.setProperty('--seg', c); else tag.classList.add('neutral');
+                    item.appendChild(tag);
+                    fx.appendChild(item);
                 });
                 foot.appendChild(fx);
             }
@@ -1256,7 +1466,7 @@
         function draw() {
             el.classList.toggle('editing', !!st.edit);
             drawTools();
-            drawPalette();
+            drawSel();
             drawGrid();
             drawFoot();
         }
@@ -1266,9 +1476,6 @@
             st.edit = {};
             WEEK_DAYS.forEach(function(day) { st.edit[day] = toMinutes((d.week || {})[day]); });
             st.base = d.version;
-            if (st.brush == null || (d.values || []).indexOf(st.brush) < 0) {
-                st.brush = (d.values || []).filter(function(v) { return v !== d.default; })[0];
-            }
             draw();
         }
 
@@ -1291,6 +1498,7 @@
                 if (r.status === 200 && r.data.success) {
                     VCLU.showToast(T.schedSaved, 'success');
                     st.edit = null;
+                    st.sel = null;
                     load();
                 } else if (r.status === 409) {
                     VCLU.showToast(T.schedConflict, 'warning');
@@ -1327,6 +1535,28 @@
                 if (my === st.seq) el.classList.add('has-error');
             });
         }
+
+        // a click outside the bars and the editor's controls, or Esc, clears the selection
+        function unselect() {
+            if (!st.sel || drag) return;
+            st.sel = null;
+            drawGrid();
+            drawSel();
+        }
+        function onDocClick(ev) {
+            if (!el.isConnected) { document.removeEventListener('click', onDocClick, true); return; }
+            var t = ev.target;
+            if (!t || !t.closest || Date.now() - dragEnd < 400) return;
+            if (t.closest('.dash-sched-line') && grid.contains(t)) return;
+            if (selBox.contains(t) || tools.contains(t)) return;
+            unselect();
+        }
+        function onKey(ev) {
+            if (!el.isConnected) { document.removeEventListener('keydown', onKey); return; }
+            if (ev.key === 'Escape') unselect();
+        }
+        document.addEventListener('click', onDocClick, true);
+        document.addEventListener('keydown', onKey);
 
         schedules[w.id] = {
             refresh: load,
@@ -3107,6 +3337,132 @@
         el.querySelector('.dash-table-empty').hidden = rows.length > 0;
     }
 
+    // ---- Text input and list: text sent on Enter or the button ----
+
+    // A field with its button and the error line; send(text, done) posts it, done(error) answers
+    function textForm(w, cls, placeholder, icon, buttonText, label, send) {
+        var form = calEl('form', 'dash-text-form ' + cls);
+        form.noValidate = true;
+        var row = calEl('div', 'dash-text-row');
+        var input = calEl('input', 'dash-text-input');
+        input.type = 'text';
+        input.maxLength = w.maxLength || 200;
+        input.autocomplete = 'off';
+        input.enterKeyHint = 'send';
+        if (placeholder) input.placeholder = placeholder;
+        input.setAttribute('aria-label', placeholder || w.label || '');
+        var btn = calEl('button', 'dash-text-btn');
+        btn.type = 'submit';
+        btn.setAttribute('aria-label', buttonText || label);
+        if (buttonText) btn.textContent = buttonText;
+        else btn.appendChild(calEl('i', 'bi bi-' + icon));
+        var err = calEl('div', 'dash-text-error');
+        err.setAttribute('role', 'alert');
+        err.hidden = true;
+        row.appendChild(input);
+        row.appendChild(btn);
+        form.appendChild(row);
+        form.appendChild(err);
+        input.addEventListener('input', function() { err.hidden = true; });
+        form.addEventListener('submit', function(e) {
+            e.preventDefault();
+            var text = input.value.trim();
+            if (!text || form.classList.contains('sending')) return;
+            form.classList.add('sending');
+            send(text, function(error) {
+                form.classList.remove('sending');
+                if (error) {
+                    err.textContent = error;
+                    err.hidden = false;
+                    return;
+                }
+                input.value = '';
+                err.hidden = true;
+            });
+        });
+        return form;
+    }
+
+    function renderInput(el, w) {
+        el.style.cursor = 'default';
+        el.appendChild(textForm(w, 'dash-input-form', w.placeholder, 'send', w.button, T.send, function(text, done) {
+            executeAction(w.id, 'submit', text, null, false, false, function(res) {
+                done(res.error || null);
+            });
+        }));
+    }
+
+    function renderList(el, w) {
+        el.style.cursor = 'default';
+        var caps = w.capabilities || {};
+        el.appendChild(calEl('ul', 'dash-list'));
+        el.appendChild(calEl('div', 'dash-list-empty', w.empty || '—'));
+        if (caps.add) {
+            el.appendChild(textForm(w, 'dash-list-add', w.placeholder, 'plus-lg', null, T.addItem, function(text, done) {
+                listAction(el, w, 'add', text, done);
+            }));
+        }
+    }
+
+    // An item's change or a new one; the answer carries the list as it is now. The add field
+    // hears every answer (a toggle sent meanwhile must not leave it sending); items only the latest
+    function listAction(el, w, action, value, done) {
+        executeAction(w.id, action, value, null, false, false, function(res, stale) {
+            if (res.error) {
+                el._listKey = null; // a poll draws the items again, without the change shown early
+                if (done) done(res.error);
+                else VCLU.showToast(res.error, 'danger');
+                return;
+            }
+            if (done) done(null);
+            if (!stale && Array.isArray(res.items)) updateWidget(w.id, { items: res.items, total: res.total }, true);
+        });
+    }
+
+    // Redrawn only when the items changed; after an error the last items stay
+    function updateList(el, w, d) {
+        if (!Array.isArray(d.items)) return;
+        var key = JSON.stringify(d.items);
+        if (el._listKey === key) return;
+        el._listKey = key;
+        var caps = w.capabilities || {};
+        var ul = el.querySelector('.dash-list');
+        ul.textContent = '';
+        d.items.forEach(function(it) {
+            var id = String(it.id);
+            var li = calEl('li', 'dash-list-item' + (it.done ? ' done' : ''));
+            var body = calEl(caps.toggle ? 'label' : 'div', 'dash-list-body');
+            if (caps.toggle) {
+                var box = calEl('input', 'dash-list-check');
+                box.type = 'checkbox';
+                box.checked = !!it.done;
+                box.addEventListener('change', function() {
+                    li.classList.toggle('done', box.checked);
+                    listAction(el, w, 'toggle', { id: id, done: box.checked });
+                });
+                body.appendChild(box);
+            }
+            var text = calEl('span', 'dash-list-text');
+            text.appendChild(calEl('span', 'dash-list-label', it.label));
+            if (it.note) text.appendChild(calEl('span', 'dash-list-note', it.note));
+            body.appendChild(text);
+            li.appendChild(body);
+            if (caps['delete']) {
+                var del = calEl('button', 'dash-list-del');
+                del.type = 'button';
+                del.setAttribute('aria-label', T.deleteItem + ': ' + it.label);
+                del.appendChild(calEl('i', 'bi bi-x-lg'));
+                del.addEventListener('click', function() {
+                    li.classList.add('removing');
+                    listAction(el, w, 'delete', { id: id });
+                });
+                li.appendChild(del);
+            }
+            ul.appendChild(li);
+        });
+        el.querySelector('.dash-list-empty').hidden = d.items.length > 0;
+    }
+
     // ---- Dimmer widget ----
 
     // A slider sends the value it was moved to: after a pause, or at once when let go, so
@@ -4318,6 +4674,12 @@
                 if (!(k in d)) d[k] = null;
             });
         }
+        // a poll is the whole list; after an error the last items stay
+        if (type === 'list' && !force) {
+            ['error'].concat(d.error ? [] : ['items', 'total']).forEach(function(k) {
+                if (!(k in d)) d[k] = null;
+            });
+        }
         // a poll is the whole table; after an error the last rows stay
         if (type === 'table' && !force) {
             ['error'].concat(d.error ? [] : ['rows', 'total']).forEach(function(k) {
@@ -4486,7 +4848,9 @@
     // onFail: called when the action is refused or does not reach the server;
     // held: the press lasted the widget's hold (the server refuses it without)
     // confirmed: the person said yes to the widget's confirm (required through vclu cloud)
-    function executeAction(widgetId, action, value, onFail, held, confirmed) {
+    // onAnswer(answer, stale): every action's answer, {error} when it did not reach the server; stale
+    // when a later action on the widget was sent meanwhile (its answer decides what is shown)
+    function executeAction(widgetId, action, value, onFail, held, confirmed, onAnswer) {
         var body = { widgetId: widgetId, action: action };
         if (value !== undefined) body.value = value;
         if (held) body.held = true;
@@ -4507,11 +4871,15 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
         }).then(function(result) {
+            // a dashboard gone meanwhile ran nothing: the text stays in its field
+            var answer = result && result._notFound ? { error: T.notSent } : (result || {});
             // tapped again meanwhile: a later answer decides, an earlier one would undo it
             if (!latest()) {
+                if (onAnswer) onAnswer(answer, true);
                 if (result && result.message) VCLU.showToast(result.message, 'success');
                 return;
             }
+            if (onAnswer) onAnswer(answer, false);
             if (result && result.error) {
                 revert();
                 return;
@@ -4522,7 +4890,11 @@
             if (result && result.message) {
                 VCLU.showToast(result.message, 'success');
             }
-        }).catch(function() { if (latest()) revert(); });
+        }).catch(function() {
+            if (onAnswer) onAnswer({ error: T.notSent }, !latest());
+            if (!latest()) return;
+            revert();
+        });
 
         function revert() {
             if (onFail) onFail();

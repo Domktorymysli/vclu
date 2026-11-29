@@ -160,8 +160,19 @@ func (le *LuaEngine) SetHistoryStore(store *history.Store) {
 // for its whole duration, in one work item of the Lua loop; changes it makes
 // carry that context. An empty correlationID gets a fresh one.
 func (le *LuaEngine) ExecuteAs(origin, actor, correlationID, script string) (string, error) {
+	return le.ExecuteWith(StateCause{Origin: origin, Actor: actor, CorrelationID: correlationID}, script)
+}
+
+// StateCause is who causes a script's changes; Name is the person's name when the entry point
+// knows it (StateContext's name, a calendar edit's e.by).
+type StateCause struct {
+	Origin, Actor, Name, CorrelationID string
+}
+
+// ExecuteWith is ExecuteAs with the whole cause.
+func (le *LuaEngine) ExecuteWith(c StateCause, script string) (string, error) {
 	return le.executeSlow("ExecuteAs", func(L *lua.LState) (string, error) {
-		defer withStateContext(L, origin, actor, correlationID)()
+		defer withStateCause(L, c)()
 		return executeOnState(L, script)
 	})
 }
@@ -197,6 +208,12 @@ func WithStateContext(L *lua.LState, origin, actor, correlationID string) func()
 // withStateContext pushes the context (built as a table, never interpolated
 // into code) and returns the function restoring the previous stack depth.
 func withStateContext(L *lua.LState, origin, actor, correlationID string) func() {
+	return withStateCause(L, StateCause{Origin: origin, Actor: actor, CorrelationID: correlationID})
+}
+
+// withStateCause is withStateContext with the whole cause.
+func withStateCause(L *lua.LState, c StateCause) func() {
+	origin, actor, correlationID := c.Origin, c.Actor, c.CorrelationID
 	sc, ok := L.GetGlobal("StateContext").(*lua.LTable)
 	if !ok {
 		return func() {}
@@ -218,6 +235,9 @@ func withStateContext(L *lua.LState, origin, actor, correlationID string) func()
 	t.RawSetString("origin", lua.LString(origin))
 	t.RawSetString("actor", lua.LString(actor))
 	t.RawSetString("correlationId", lua.LString(correlationID))
+	if c.Name != "" {
+		t.RawSetString("name", lua.LString(c.Name))
+	}
 	call("push", t)
 	return func() {
 		// a timed-out script leaves a cancelled context; restore needs a live

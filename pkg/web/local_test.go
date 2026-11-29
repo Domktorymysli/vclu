@@ -454,6 +454,18 @@ func TestActorName(t *testing.T) {
 			t.Errorf("%s = %q, want %q", actor, got, want)
 		}
 	}
+	// a calendar edit's e.by (#298): the person only, without the app
+	for actor, want := range map[string]string{
+		"cloud:12":         "Anna",
+		"app:3@cloud:12":   "Anna",
+		"app:3@cloud:99":   "",
+		"agent:x@cloud:12": "",
+		"user:admin":       "",
+	} {
+		if got := la.PersonName(actor); got != want {
+			t.Errorf("PersonName(%s) = %q, want %q", actor, got, want)
+		}
+	}
 	la.NoteApp("3", strings.Repeat("ą", 80))
 	if got := la.ActorName("app:3@cloud:99"); len([]rune(got)) != 60 {
 		t.Errorf("a long name is kept as %d runes", len([]rune(got)))

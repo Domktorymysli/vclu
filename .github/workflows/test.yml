@@ -59,21 +59,66 @@ jobs:
       - name: Test with the race detector
         run: go test -race ./... -timeout 20m
 
-  lint:
+  # Official plugins from main of vclu-plugins on this core; a plugin needing a vclu newer
+  # than the latest tag is skipped and named in the log, none left to check fails
+  official-plugins:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Domktorymysli/vclu-plugins
+          ref: main
+          path: vclu-plugins
+          persist-credentials: false
 
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
 
+      - name: Smoke test of the official plugins
+        run: |
+          export VCLU_VERSION=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+          [ -n "$VCLU_VERSION" ] || { echo "no release tag found: nothing to check the plugins against"; exit 1; }
+          echo "vclu-plugins $(git -C vclu-plugins rev-parse --short HEAD), checked as vclu $VCLU_VERSION"
+          set -o pipefail
+          VCLU_PLUGINS_DIR="$PWD/vclu-plugins/plugins" go test ./pkg/lua -run '^TestOfficialPluginsSmoke$' -count=1 -v -timeout 5m | tee smoke.log
+          if grep -q -- '--- SKIP: TestOfficialPluginsSmoke ' smoke.log; then echo "the test was skipped"; exit 1; fi
+          grep 'SKIP @' smoke.log | sed 's/^ *//' || true
+          if ! grep -q -- '--- PASS: TestOfficialPluginsSmoke/new-manifests' smoke.log; then
+            echo "no official plugin matches vclu $VCLU_VERSION: nothing was checked"; exit 1
+          fi
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      # older code has unchecked errors and dead code; only issues new against the base fail.
+      # Compared in git: GitHub gives no patch of a pull request past 20000 lines.
+      - name: Base to compare with
+        id: base
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD~1); fi
+          echo "rev=$base" >> "$GITHUB_OUTPUT"
+
       - uses: golangci/golangci-lint-action@v8
         with:
           version: latest
-          args: --timeout 3m
-          # older code has unchecked errors and dead code; only new issues fail
-          only-new-issues: true
+          args: --timeout 3m --new-from-rev=${{ steps.base.outputs.rev }}
 
   # Reachable known vulnerabilities fail unless reviewed in .github/govulncheck-accepted.txt
   vulncheck:

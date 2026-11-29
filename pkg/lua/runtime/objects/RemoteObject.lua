@@ -205,8 +205,8 @@ end
 -- secret features), kept here so a script cannot replace or remove one
 local guards = setmetatable({}, {__mode = "k"})
 
---- Gives obj its guard, once: fn(obj, kind, index) returns why a get, set or execute is
--- refused, or nil. A second guard for the same object is an error.
+--- Gives obj its guard, once: fn(obj, kind, index, ...) returns why a get, set or execute
+-- is refused, or nil; a set or execute passes its value or arguments after the index. A second guard for the same object is an error.
 -- @param obj RemoteObject The object
 -- @param fn function The guard
 function RemoteObject._setGuard(obj, fn)
@@ -221,18 +221,28 @@ end
 -- @param obj table The object
 -- @param kind string "get", "set" or "execute"
 -- @param index number The feature or method number
+-- @param ... any The value of a set, the arguments of an execute
 -- @return string|nil
-local function refusal(obj, kind, index)
+local function refusal(obj, kind, index, ...)
     local fn = type(obj) == "table" and guards[obj]
-    return fn and fn(obj, kind, index) or nil
+    return fn and fn(obj, kind, index, ...) or nil
 end
 RemoteObject.refusal = refusal
 
 -- Every command and read of a remote object goes through get, set or execute, so a guard
 -- asked here holds for every way in
-local function guard(self, kind, index)
-    local refused = refusal(self, kind, index)
+local function guard(self, kind, index, ...)
+    local refused = refusal(self, kind, index, ...)
     if refused then error(refused, 3) end
+end
+
+-- The index goes into Lua code run on the CLU: an integer, nothing else
+local function checkIndex(index)
+    local n = tonumber(index)
+    if not n or n ~= math.floor(n) then
+        error("index must be an integer, got " .. tostring(index), 3)
+    end
+    return string.format("%d", n)
 end
 
 --- Gets a value from the remote object by index.
@@ -240,7 +250,8 @@ end
 -- @return any The value from the remote object
 function RemoteObject:get(index)
     guard(self, "get", index)
-    return self._clu:execute(0, self._objId .. ":get(" .. index .. ")")
+    if PluginSandbox then PluginSandbox.checkCluRequest() end
+    return self._clu:execute(0, self._objId .. ":get(" .. checkIndex(index) .. ")")
 end
 
 --- Sets a value on the remote object by index (fire-and-forget).
@@ -248,10 +259,10 @@ end
 -- @param index number The property index to set
 -- @param value any The value to set
 function RemoteObject:set(index, value)
-    guard(self, "set", index)
+    guard(self, "set", index, value)
     -- a new command overrides what an earlier timed one would do
     if StateChange then StateChange.forgetExpected(self) end
-    self._clu:executeNoReply(0, self._objId .. ":set(" .. index .. ", " .. RemoteObject.literal(value) .. ")")
+    self._clu:executeNoReply(0, self._objId .. ":set(" .. checkIndex(index) .. ", " .. RemoteObject.literal(value) .. ")")
     if index == 0 and self.updateState then
         self:updateState(value)
     end
@@ -261,7 +272,7 @@ end
 -- @param index number The method index to execute
 -- @param ... any Arguments to pass to the remote method
 function RemoteObject:execute(index, ...)
-    guard(self, "execute", index)
+    guard(self, "execute", index, ...)
     if StateChange then StateChange.forgetExpected(self) end
     local args = {...}
     local argsStr = ""
@@ -270,9 +281,9 @@ function RemoteObject:execute(index, ...)
         argsStr = argsStr .. RemoteObject.literal(v)
     end
     if argsStr ~= "" then
-        self._clu:executeNoReply(0, self._objId .. ":execute(" .. index .. ", " .. argsStr .. ")")
+        self._clu:executeNoReply(0, self._objId .. ":execute(" .. checkIndex(index) .. ", " .. argsStr .. ")")
     else
-        self._clu:executeNoReply(0, self._objId .. ":execute(" .. index .. ")")
+        self._clu:executeNoReply(0, self._objId .. ":execute(" .. checkIndex(index) .. ")")
     end
 end
 

@@ -57,6 +57,21 @@ every next VM instruction raises, also inside `pcall`, so:
 Cost: a `select` per VM instruction, about 12% on a compute loop (`BenchmarkCallbackLimit`).
 Contract: `callback_limit_test.go`.
 
+Plugin code has a budget inside that limit (`plugin_budget.go`): 2 s of one callback, 10 s while
+the loader runs its init (`__go_plugin_budget_loading`), `plugins.callbackTimeoutMs` in the master
+config. With a plugin registered, `runLimited` (also without a limit) and `withOwnTimeout` put a
+`budgetCtx` on the state: every 4096 instructions its `Done` walks the stack, charges the time since
+the last sample to the plugin whose environment owns the innermost plugin frame (a module's frame
+above it is the module's time; runtime files and `<string>` pass through), and once the plugin is
+over, `Done` is closed only while that plugin has a frame on the stack, so its `pcall`s cannot hold
+it and the module that called it goes on. A Go call runs between two instructions, where the samples
+see nothing (a callback of a few instructions is never sampled): the string library's functions, the
+plugin's copy and the methods of every string (`isolateStringMethods`), are `timedGoFunction`s, and
+each call's time less what the samples charged inside it is the plugin's. Only the Lua goroutine may ask it: Go code passing the
+context on uses `baseContext(L.Context())`. 3 overruns in 10 min suspend the plugin
+(`SetOnPluginSuspend`: the loader unloads it and keeps it off until `/api/plugins/:id/resume`).
+Cost: nothing measurable on a module's loop (`BenchmarkPluginBudget`). Contract: `plugin_budget_test.go`.
+
 ## Test harnesses
 `newPersistEngine` (`persist_test.go`), `newHistoryEngine` with a step clock (`history_test.go`),
 an `httptest` stand-in for httpbin (`fake_httpbin_test.go`). Reuse them.
@@ -241,9 +256,19 @@ in `RemoteObject`'s `get`/`set`/`execute` (a guard given once by `RemoteObject._
 out of reach of scripts with its own copy of the tables), and Wire asks `RemoteObject.refusal` for
 a read it sends past the proxy; a new way to send a script for an object must ask it too.
 
+### GATE MODBUS
+A GATE MODBUS (om.lua FwType 00000001, HwType 00000012) declares its Modbus registers as GATE
+objects (`MOD0001 = GATE:new(203, "MOD0001")`, classes 200, 201, 203, 205; 202, 204, 206 are the
+GATE as a slave or server and are not registered). The parser gives each a kind from its
+settings (register type, access): `RemoteGateModbusSensor`, `...BinarySensor`, `...Switch`,
+`...Number` in `runtime/objects/RemoteGateModbus.lua`, which has the feature numbers per class.
+The value feature differs between classes, so the class is the last argument of `new`. The guard
+reads only the value and error features (a CLU resets when asked for a feature it has not) and
+writes only the value of a switch or number; `StripGateSettings` keeps these objects' settings.
+
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and
-`RemoteGateAlarm` (GATE Alarm) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
+`RemoteGateAlarm` (GATE Alarm) and `RemoteGateModbus` (GATE MODBUS) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
 
 ## runtime/integrations: Home Assistant, MQTT, HTTP
 
