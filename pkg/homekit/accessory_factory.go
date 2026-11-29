@@ -114,7 +114,7 @@ func (s *Server) createExposedAccessory(obj ExposedObject, readonly bool) *Acces
 		}
 		acc, updateFunc, climateFunc = s.createExposedThermostat(info, obj, readonly)
 	default:
-		// number, button, lock, garage_door...: a plain switch would
+		// number, power, energy, button, lock, garage_door...: a plain switch would
 		// let the Home app (and "turn everything off") write 0/1 into them, and
 		// a lock or gate as a switch skips the unlock HomeKit requires.
 		log.Printf("[HomeKit] %s (%s) has no HomeKit accessory, left out", obj.Path, obj.Type)

@@ -74,7 +74,8 @@ How `<base>`, `<id>` and `<component>` come from the object:
   letter or digit becomes `_`: `vclu/exposed/vclu/switch/clu220000592_dou0789/state`.
 - `<component>` is the Home Assistant component of the expose type: `switch` → `switch`,
   `light` and `dimmer` → `light`, `cover` → `cover`, `sensor`, `motion` and `occupancy` →
-  `binary_sensor`, `temperature`, `humidity`, `illuminance` and `text` → `sensor`, `number` →
+  `binary_sensor`, `temperature`, `humidity`, `illuminance`, `power`, `energy`, `voltage`, `current`
+  and `text` → `sensor`, `number` →
   `number`, `scene` → `switch`. The state and command topics keep this component even when the object is
   read-only.
 - `<unique_id>` is `<base>_<id>` in the same form (`demo_kitchen`).
@@ -126,7 +127,11 @@ command on `.../set` with any of `state`, `brightness` (0..100) and `color` (`r`
 **Others:** a scene (`scene`) runs on `ON` sent to its `.../set`; a `number` takes a number;
 `sensor`, `motion` and `occupancy` publish `ON` / `OFF` (`occupancy`, a room presence such as
 `VirtualPresence`, is announced with `"device_class":"occupancy"`); `temperature`, `humidity`,
-`illuminance`, `number` and `text` publish the value as text. Other types (`lock`, `fan`, `climate`, `garage_door`, `button`)
+`illuminance`, `number` and `text` publish the value as text. `power`, `energy`, `voltage` and
+`current` publish the value as text too, unconverted, and their discovery carries `device_class`
+(the type), `unit_of_measurement` (W or kW, kWh, Wh or MWh, V, mV or kV, A or mA) and
+`state_class` (`total_increasing` for energy, `measurement` for the others), which the Home
+Assistant Energy dashboard and long-term statistics need. Other types (`lock`, `fan`, `climate`, `garage_door`, `button`)
 follow their discovery message; an unknown type is announced as `sensor`.
 
 ### Example
