@@ -10,6 +10,8 @@
 --           api, mcp, lua, physical, system, unknown
 --   actor   stable id of the initiator: user:<login>, agent:<bot>,
 --           automation:<id>, service:home-assistant, device:<id>, system:vclu
+--   name    the person's name when vclu knows it: from the entry point (the cloud's
+--           members list), else for cloud:<id> from the presence list; or nil
 --
 -- @module core.StateContext
 
@@ -18,7 +20,18 @@ StateContext = {}
 local stack = {}
 
 local function copy(ctx)
-    return { origin = ctx.origin, actor = ctx.actor, correlationId = ctx.correlationId }
+    return { origin = ctx.origin, actor = ctx.actor, correlationId = ctx.correlationId, name = ctx.name }
+end
+
+-- A cloud person's name from the presence list, when the entry point gave none.
+local function named(ctx)
+    local c = copy(ctx)
+    if c.name == nil and type(c.actor) == "string" and Cloud and Cloud._name then
+        -- cloud:<id>, or a cloud app acting for one: app:<id>@cloud:<id>
+        local person = c.actor:match("^cloud:.+") or c.actor:match("^app:[^@]*@(cloud:.+)$")
+        if person then c.name = Cloud._name(person) end
+    end
+    return c
 end
 
 --- The active context, or nil.
@@ -28,9 +41,9 @@ function StateContext.current()
 end
 
 --- Pushes a context; pair with pop (Go entry points pop in a defer).
--- @param ctx table {origin, actor, correlationId}
+-- @param ctx table {origin, actor, correlationId, name}
 function StateContext.push(ctx)
-    stack[#stack + 1] = copy(ctx)
+    stack[#stack + 1] = named(ctx)
 end
 
 --- Removes the top context.
@@ -64,7 +77,7 @@ function StateContext.truncate(n)
 end
 
 --- Runs fn(...) with ctx on top; the context is removed also when fn fails.
--- @param ctx table {origin, actor, correlationId}
+-- @param ctx table {origin, actor, correlationId, name}
 -- @param fn function
 -- @return any Results of fn
 function StateContext.with(ctx, fn, ...)

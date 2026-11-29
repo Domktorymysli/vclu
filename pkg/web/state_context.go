@@ -4,12 +4,13 @@ import (
 	"strings"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
+	"github.com/Domktorymysli/vclu/pkg/lua"
 	"github.com/gin-gonic/gin"
 )
 
-// contextExecutor runs Lua as a given initiator (pkg/lua.LuaEngine.ExecuteAs).
+// contextExecutor runs Lua as a given initiator (pkg/lua.LuaEngine.ExecuteWith).
 type contextExecutor interface {
-	ExecuteAs(origin, actor, correlationID, script string) (string, error)
+	ExecuteWith(c lua.StateCause, script string) (string, error)
 }
 
 // requestActor tells who makes a state-changing web request, from what the
@@ -51,7 +52,11 @@ func (s *Server) webUsername() string {
 func (s *Server) executeAs(c *gin.Context, fallbackActor, script string) (string, error) {
 	if ce, ok := s.luaExecutor.(contextExecutor); ok {
 		origin, actor := s.requestActor(c, fallbackActor)
-		return ce.ExecuteAs(origin, actor, "", script)
+		cause := lua.StateCause{Origin: origin, Actor: actor}
+		if s.local != nil {
+			cause.Name = s.local.PersonName(actor) // the member's name, as the calendar widget shows it
+		}
+		return ce.ExecuteWith(cause, script)
 	}
 	return s.luaExecutor.Execute(script)
 }

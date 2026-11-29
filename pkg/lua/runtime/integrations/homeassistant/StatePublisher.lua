@@ -33,6 +33,12 @@ local READONLY_REMAP = {
     dimmer = "binary_sensor", fan = "binary_sensor", number = "sensor",
 }
 
+-- Meter types: their HA device_class is the type, their state_class this
+local METER_STATE_CLASS = {
+    power = "measurement", voltage = "measurement", current = "measurement",
+    energy = "total_increasing",
+}
+
 -- HA's device classes of the components that have a fixed list (others take any, as sensors)
 local HA_CLASSES = {
     switch = { outlet = true, switch = true },
@@ -419,6 +425,9 @@ local function publishExposedState(handle)
     if value == nil and coverState == nil then
         return
     end
+    if handle.type == "energy" and not ExposedObjects.hasReading(handle) then
+        return
+    end
 
     local topic = buildExposedTopic(handle.path, handle.type)
     local mode = colorMode(handle)
@@ -646,6 +655,11 @@ local function onObjectExposed(data)
         discoveryPayload.device_class = "illuminance"
     elseif exposedType == "occupancy" then
         discoveryPayload.device_class = "occupancy"
+    elseif METER_STATE_CLASS[exposedType] then
+        -- the Energy dashboard and long-term statistics need both classes
+        discoveryPayload.unit_of_measurement = handle and ExposedObjects.unitOf(handle) or options.unit
+        discoveryPayload.device_class = exposedType
+        discoveryPayload.state_class = METER_STATE_CLASS[exposedType]
     end
 
     -- Add min/max/step for number type (not when remapped to a read-only sensor)
