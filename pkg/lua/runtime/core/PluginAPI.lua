@@ -750,7 +750,8 @@ end
 -- and HomeKit accessories without requiring the plugin to know
 -- about these integrations.
 -- @param obj table Object to expose (must implement get(0) at minimum)
--- @param objType string Type: switch, light, dimmer, sensor, motion, occupancy, temperature, humidity, cover, scene, number, button
+-- @param objType string Type: switch, light, dimmer, sensor, motion, occupancy, temperature, humidity, cover, scene, number,
+--   power, energy, voltage, current (read-only meter readings), button
 -- @param options table Optional settings: name, path, id, readonly, hidden, mqtt, homekit, group
 -- @return ExposedHandle Handle for managing the exposed object; on API 2 its :remote, :roles, :pin and
 --   :confirm are the user's module's (Plugin.getPlugin(id):getExposed()), not the plugin's
