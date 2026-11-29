@@ -27,6 +27,9 @@ RUN apk add --no-cache ca-certificates tzdata su-exec \
  && chown vclu:vclu /data /opt/vclu/data
 
 # Install directory
+# The panel offers the Docker update command, not its own update (#199)
+ENV VCLU_DOCKER=1
+
 WORKDIR /opt/vclu
 
 # Binary

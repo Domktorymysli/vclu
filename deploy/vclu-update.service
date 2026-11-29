@@ -1,0 +1,13 @@
+[Unit]
+Description=Virtual CLU - update from the panel
+# Started by vclu-update.path; restarts vclu itself, so it is not part of vclu.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=@INSTALL_DIR@/vclu-updater.sh @DATA_DIR@
+TimeoutStartSec=30min
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vclu-update

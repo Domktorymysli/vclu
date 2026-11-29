@@ -286,6 +286,8 @@ The behaviour that automations, plugins and integrations depend on is pinned by 
 
 Everything is configured in the web UI. Settings live in `.vclu.json` in the data directory.
 
+An admin can update from the panel: the new-version dialog has "Update to X.Y.Z" on installs made with `install.sh` or the .deb. vclu only writes a request holding the version; the `vclu-update` units (`deploy/vclu-update.path`, `deploy/vclu-update.service`, `deploy/vclu-updater.sh`) download that release from GitHub, check it against `checksums.txt`, back up, restart vclu and restore the previous version when the new one does not start within 2 minutes. Docker gets the `docker compose pull && docker compose up -d` command instead.
+
 The check for new versions sends the instance id (a random UUID in `instance-id` in the data directory), the version, os and arch; turn it off with the switch in Settings or `VCLU_UPDATE_CHECK=off`.
 
 ## Contributing

@@ -55,12 +55,13 @@ type updateStatus struct {
 	UpdateAvailable bool            `json:"update_available"`
 	Latest          *updateRelease  `json:"latest"`
 	Releases        []updateRelease `json:"releases"`
+	Install         *updateInstall  `json:"install"` // what the panel offers to update with
 }
 
 // handleAPIUpdate returns the last good answer of the new-version check
 //
 //	@Summary		New vCLU version
-//	@Description	The last good answer of the check for new vCLU versions: whether one is available, the latest release and every release newer than the running one, newest first. `highlights_html`, `before_update_html` and `notes_html` are the release's summary and notes rendered to safe HTML in the panel's language, else English. `checked_at` and `latest` are null before the first answer. When the check is off only `enabled: false` is returned.
+//	@Description	The last good answer of the check for new vCLU versions: whether one is available, the latest release and every release newer than the running one, newest first. `highlights_html`, `before_update_html` and `notes_html` are the release's summary and notes rendered to safe HTML in the panel's language, else English. `checked_at` and `latest` are null before the first answer. `install` is the install type (install.sh, deb, docker, other), whether the updater units are there and whether this request may update from the panel. When the check is off only `enabled: false` is returned.
 //	@Tags			settings
 //	@Produce		json
 //	@Success		200	{object}	web.updateStatus
@@ -73,7 +74,7 @@ func (s *Server) handleAPIUpdate(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"enabled": false})
 		return
 	}
-	res := updateStatus{Enabled: true, Current: s.updateChecker.Version(), Releases: []updateRelease{}}
+	res := updateStatus{Enabled: true, Current: s.updateChecker.Version(), Releases: []updateRelease{}, Install: s.updateInstallInfo(c)}
 	if a, at := s.updateChecker.Last(); a != nil {
 		at = at.UTC()
 		res.CheckedAt, res.UpdateAvailable = &at, a.UpdateAvailable

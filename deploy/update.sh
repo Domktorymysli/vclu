@@ -11,7 +11,7 @@ set -e
 
 main() {
 REPO="Domktorymysli/vclu"
-SERVICE_FILE="/etc/systemd/system/vclu.service"
+SERVICE_FILE="${VCLU_TEST_ROOT:-}/etc/systemd/system/vclu.service" # the root: tests only
 VERSION=""
 FORCE=0
 
@@ -40,7 +40,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # tar and gzip unpack the release and pack the backup: check before anything changes
-for cmd in curl tar gzip systemctl; do
+for cmd in curl tar gzip sha256sum systemctl; do
   if ! command -v "$cmd" &>/dev/null; then
     echo "Error: $cmd is required but not installed. Nothing was changed."
     if command -v apt-get &>/dev/null; then
@@ -118,6 +118,20 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 echo "Downloading $URL ..."
 if ! curl -fsSL -o "$TMP_DIR/$TARBALL" "$URL"; then
   echo "Error: Download failed. Check version and network."
+  exit 1
+fi
+
+# The archive must be the one the release lists in checksums.txt
+echo "Checking checksum..."
+if ! curl -fsSL -o "$TMP_DIR/checksums.txt" \
+     "https://github.com/${REPO}/releases/download/${VERSION}/checksums.txt"; then
+  echo "Error: checksums.txt of $VERSION could not be downloaded. Nothing was changed."
+  exit 1
+fi
+WANT=$(awk -v f="$TARBALL" '$2 == f || $2 == "*" f {print $1; exit}' "$TMP_DIR/checksums.txt")
+GOT=$(sha256sum "$TMP_DIR/$TARBALL" | awk '{print $1}')
+if [ -z "$WANT" ] || [ "$WANT" != "$GOT" ]; then
+  echo "Error: $TARBALL does not match checksums.txt of $VERSION. Nothing was changed."
   exit 1
 fi
 
