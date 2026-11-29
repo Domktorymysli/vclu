@@ -91,3 +91,44 @@ func TestThermostatV1RefusesCurrentTemp(t *testing.T) {
 		t.Errorf("get(14) on 5.x: %s", got)
 	}
 }
+
+// Reads of several features of a CLU without a known firmware share one get(17); a CLU that
+// did not answer is not asked again for FIRMWARE_RETRY_SECONDS, and the log says why.
+func TestWireCLUFeatureFirmwareAskedOnce(t *testing.T) {
+	engine := newFirmwareEngine(t)
+	got := mustExec(t, engine, `
+		CLU220000592._omFirmware = nil
+		NOW = 1000
+		os.time = function() return NOW end
+		WARN = {}
+		local logger = Logger:getShared()
+		logger.warn = function(self, fmt, ...) WARN[#WARN + 1] = string.format(fmt, ...) end
+		PENDING = {}
+		__go_send_command_async = function(ip, script, id)
+			SENT[#SENT + 1] = script
+			PENDING[#PENDING + 1] = id
+		end
+		local reads = {}
+		for _, i in ipairs({20, 23, 27}) do reads[#reads + 1] = Wire.feature("CLU220000592", i) end
+		local function poll() for _, r in ipairs(reads) do r() end end
+		poll()
+		local asked = sentLike("^CLU220000592:get")
+		-- the CLU stays silent
+		for _, id in ipairs(PENDING) do __vclu_command_reply(id, nil, "timeout") end
+		PENDING = {}
+		NOW = NOW + Wire.refresh
+		poll()
+		local within = sentLike("^CLU220000592:get")
+		NOW = NOW + CLU_REMOTE.FIRMWARE_RETRY_SECONDS
+		poll()
+		local after = sentLike("^CLU220000592:get")
+		local said = 0
+		for _, w in ipairs(WARN) do
+			if w:match("did not report its firmware; feature 27 not read") then said = said + 1 end
+		end
+		return asked .. "|" .. within .. "|" .. after .. "|" .. said`)
+	want := "CLU220000592:get(17)|CLU220000592:get(17)|CLU220000592:get(17),CLU220000592:get(17)|1"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

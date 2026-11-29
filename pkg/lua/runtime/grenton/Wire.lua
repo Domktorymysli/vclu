@@ -245,7 +245,8 @@ local function feature(fn, path, index)
             c:executeAsync(script, done)
         end
         -- a feature of the CLU not every firmware has waits for the firmware
-        if not object and c._firmwareApi and not c:_firmwareApi() and index > CLU_REMOTE.FEATURES_ALL then
+        if not object and c._firmwareApi and not c:_firmwareApi() and index > CLU_REMOTE.FEATURES_ALL
+           and not c:_firmwareSilent() then
             return c:_checkFirmwareAsync(ask)
         end
         ask()

@@ -125,7 +125,9 @@ end
 -- A user feature name goes into the script as is, so only a Lua identifier is accepted
 local function featureName(name)
     if type(name) ~= "string" or not name:match("^[%a_][%w_]*$") then
-        local hint = type(name) == "number" and " (a feature by index: execute(0, \"CLU...:get(n)\"))" or ""
+        local hint = type(name) == "number"
+            and " (a feature by index: Wire.feature or the object's get, checked against the firmware;"
+                .. " a feature the CLU's firmware lacks resets it)" or ""
         error("CLU_REMOTE: feature name must be a Lua identifier, got " .. tostring(name) .. hint, 3)
     end
     return name
@@ -287,7 +289,11 @@ function CLU_REMOTE:_lacksFeature(index)
         if best then last = best.last end
     end
     if index <= last then return nil end
-    local fw = self._firmware or (api and string.format("om.lua %x", api)) or "unknown"
+    if not api then
+        local why = self._firmwareAnswered and "reported no firmware version" or "did not report its firmware"
+        return string.format("CLU %s %s; feature %d not read", tostring(self.id), why, index)
+    end
+    local fw = self._firmware or string.format("om.lua %x", api)
     return string.format("CLU %s (firmware %s) has no feature %d", tostring(self.id), fw, index)
 end
 
@@ -323,13 +329,36 @@ function CLU_REMOTE:_checkFirmware(delayMs)
     return self:_setFirmware(result)
 end
 
+-- Seconds a CLU that did not answer get(17) is not asked again
+CLU_REMOTE.FIRMWARE_RETRY_SECONDS = 60
+
+-- Whether the CLU did not answer get(17) within FIRMWARE_RETRY_SECONDS (a read waits for it)
+function CLU_REMOTE:_firmwareSilent()
+    return self._firmwareSilentAt ~= nil and os.time() - self._firmwareSilentAt < CLU_REMOTE.FIRMWARE_RETRY_SECONDS
+end
+
 -- Asks without blocking; done(firmware, answered) gets nil firmware also when the answer
--- is not a version, answered false when the CLU did not answer
+-- is not a version, answered false when the CLU did not answer. One get(17) in flight per CLU
 function CLU_REMOTE:_checkFirmwareAsync(done)
-    self:executeAsync(self:_firmwareScript(), function(result, err)
+    if self._firmwareWaiting then
+        if done then table.insert(self._firmwareWaiting, done) end
+        return
+    end
+    self._firmwareWaiting = { done }
+    local ok, perr = pcall(self.executeAsync, self, self:_firmwareScript(), function(result, err)
         local fw = self:_setFirmware(not err and result or nil)
-        if done then done(fw, self._firmwareAnswered) end
+        self._firmwareSilentAt = not self._firmwareAnswered and os.time() or nil
+        local waiting = self._firmwareWaiting or {}
+        self._firmwareWaiting = nil
+        for _, fn in ipairs(waiting) do
+            local fok, ferr = pcall(fn, fw, self._firmwareAnswered)
+            if not fok then Logger:getShared():warn("CLU_REMOTE %s: firmware callback: %s", tostring(self.id), tostring(ferr)) end
+        end
     end)
+    if not ok then
+        self._firmwareWaiting = nil
+        error(perr, 0)
+    end
 end
 
 function CLU_REMOTE:add_event(eventName, callback)

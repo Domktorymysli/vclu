@@ -182,7 +182,10 @@ so `get`/`set` and Wire refuse CurrentTemp on a v1 thermostat before anything is
 object's own features are `CLU_REMOTE.FEATURES` (last index by firmware API version, from the
 `clu_*.xml` of Object Manager's device-interfaces: 4.08 ends at 23, 5.15 at 35; 4 and 14 are no
 feature on any); `Wire.feature("CLU…", n)` past `FEATURES_ALL` (17) asks get(17) first when
-om.lua has no firmware. User features (`"name"` entries, #309) are names, not versioned.
+om.lua has no firmware: one get(17) in flight per CLU, and a CLU that did not answer is not asked
+again for `FIRMWARE_RETRY_SECONDS` (its reads are refused meanwhile). A raw script
+(`clu:execute(0, "CLU…:get(n)")`) is outside this check. User features (`"name"` entries, #309)
+are names, not versioned.
 Feature 0 is Source (the sensor binding), so a thermostat must never be exposed as a switch:
 TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climate calls
 `setSetpoint`, never `set(0)`.
