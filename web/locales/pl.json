@@ -635,20 +635,17 @@
     "confirm": "vclu uruchomi się ponownie; światła i automatyki na CLU działają dalej, automatyki vclu zatrzymają się na około minutę.",
     "confirm_go": "Aktualizuj teraz",
     "cancel": "Anuluj",
-    "step_queued": "Czekam na aktualizator",
-    "step_backup": "Kopia zapasowa",
-    "step_download": "Pobieranie",
-    "step_verify": "Suma kontrolna",
-    "step_install": "Instalacja",
-    "step_restart": "Restart i sprawdzenie startu",
-    "restarting": "vclu uruchamia się ponownie...",
     "no_answer": "vclu nie odpowiada od 10 minut. Sprawdź przez ssh: sudo journalctl -u vclu-update -u vclu",
-    "result_done": "Zaktualizowano do {version}",
-    "result_rolled_back": "{to} nie wystartowała; przywrócono {from}",
-    "result_failed": "Aktualizacja do {version} nie powiodła się",
     "details": "Szczegóły",
-    "result_discarded": "Zmiany wprowadzone w czasie aktualizacji zostały odrzucone.",
-    "result_restore_failed": "{to} nie wystartowała; {from} działa ponownie, ale jej konfiguracji nie udało się przywrócić z kopii"
+    "progress_title": "Aktualizacja vclu do {version}",
+    "pstep_fetch": "Pobieranie i sprawdzanie wydania",
+    "pstep_backup": "Kopia zapasowa",
+    "pstep_install": "Instalacja",
+    "pstep_restart": "vclu się restartuje",
+    "pstep_up": "vclu działa - wersja {version}",
+    "progress_keep_open": "Nie zamykaj okna; zamknie się samo.",
+    "to_login": "Zaloguj się ponownie, aby kontynuować...",
+    "result_title_failed": "Aktualizacja się nie zakończyła"
   },
   "storage": {
     "title": "Miejsce na dysku",
@@ -1043,7 +1040,12 @@
     "mute_forever": "Na zawsze",
     "update": {
       "available": "Dostępna nowa wersja vclu {version}",
-      "whats_new": "Zobacz, co nowego"
+      "whats_new": "Zobacz, co nowego",
+      "done": "Zaktualizowano do vclu {version}",
+      "rolled_back": "Aktualizacja do {version} wycofana: przywrócono {from}, zmiany z czasu aktualizacji odrzucone",
+      "restore_failed": "Aktualizacja do {version} wycofana; konfiguracji {from} nie przywrócono",
+      "failed": "Aktualizacja do {version} nie powiodła się",
+      "release_notes": "Opis wydania"
     },
     "plugin": {
       "updates": "Aktualizacje pluginów: {count} ({plugins})",

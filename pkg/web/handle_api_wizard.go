@@ -501,13 +501,14 @@ func (s *Server) handleAPIWizardGenerateOMPreview(c *gin.Context) {
 // handleAPIHealth is a liveness probe.
 //
 //	@Summary		Health check
-//	@Description	Liveness probe. Always returns {"status": "ok"} when the web server is up. Public — no authentication required.
+//	@Description	Liveness probe. Returns {"status": "ok", "version": "..."} when the web server is up; the update dialog reads the version to see the new one answer. Public — no authentication required.
 //	@Tags			system
 //	@Produce		json
 //	@Success		200	{object}	map[string]interface{}	"status: \"ok\""
 //	@Router			/api/health [get]
 func (s *Server) handleAPIHealth(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	// the version tells the update dialog the new one answers
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "version": s.version})
 }
 
 // handleAPIRestart restarts the vCLU process.

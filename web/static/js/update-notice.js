@@ -1,8 +1,8 @@
 /**
  * New-version modal, opened from the notification bell as VCLU.openUpdateModal().
  * Release notes arrive as notes_html, already escaped and rendered by the server.
- * Where the updater is installed an admin can update from here (#199): the progress is read
- * from /api/update/status and the result shown as a banner after the page reloads.
+ * Where the updater is installed an admin can update from here (#199): a progress window
+ * follows /api/update/status, then /api/health while vclu restarts; the result goes to the bell.
  */
 (function() {
     'use strict';
@@ -13,12 +13,17 @@
     try {
         i18n = JSON.parse(document.getElementById('updateI18n').textContent) || {};
     } catch (err) { /* English fallbacks */ }
+    var notifyTexts = {}; // notify.update.* name the results, as the bell does
+    try {
+        notifyTexts = JSON.parse(document.getElementById('notifyI18n').textContent) || {};
+    } catch (err) { /* English fallbacks */ }
     var DOCS_URL = 'https://docs.vclu.pl/docs/getting-started/upgrade/';
     var CMD_SERVICE = 'curl -sSL https://raw.githubusercontent.com/Domktorymysli/vclu/main/deploy/update.sh | sudo bash';
     var CMD_DOCKER = 'docker compose pull && docker compose up -d';
-    var STEPS = ['queued', 'backup', 'download', 'verify', 'install', 'restart'];
+    // steps of the progress window; the updater's states map onto the first three
+    var STEPS = ['fetch', 'backup', 'install', 'restart', 'up'];
+    var STATE_STEP = { idle: 0, queued: 0, download: 0, verify: 0, backup: 1, install: 2, restart: 3 };
     var FINAL = { done: true, rolled_back: true, restore_failed: true, failed: true };
-    var PENDING_KEY = 'vclu-update-pending'; // this tab started an update: show its result
     var GIVE_UP = 10 * 60 * 1000;
     var FULL = 3; // newest releases shown with their summary; older ones as one line each
 
@@ -77,15 +82,6 @@
 
     function bare(v) { return String(v || '').replace(/^v/, ''); }
 
-    function pending(on) {
-        try {
-            if (on === undefined) return sessionStorage.getItem(PENDING_KEY) === '1';
-            if (on) sessionStorage.setItem(PENDING_KEY, '1');
-            else sessionStorage.removeItem(PENDING_KEY);
-        } catch (err) { /* no storage: no banner after the reload */ }
-        return false;
-    }
-
     // http on the LAN has no navigator.clipboard: a selected textarea and execCommand instead
     function copyText(text, btn) {
         function ok() {
@@ -125,65 +121,156 @@
         return box;
     }
 
+    // Resolves to the JSON, or rejects with the HTTP status (0: no answer)
     function getJSON(url) {
         return fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function(r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
+            if (!r.ok) throw { status: r.status };
             return r.json();
+        }, function() { throw { status: 0 }; });
+    }
+
+    function resultText(st) {
+        var key = 'notify.update.' + st.state;
+        var fallback = { done: 'Updated to vclu {version}', rolled_back: 'Update to {version} rolled back',
+            restore_failed: 'Update to {version} rolled back; the configuration of {from} was not restored',
+            failed: 'Update to {version} failed' }[st.state] || 'Update to {version} failed';
+        var text = notifyTexts[key] || fallback;
+        var v = { version: bare(st.to), from: bare(st.from) };
+        return text.replace(/\{(\w+)\}/g, function(m, k) { return k in v ? v[k] : m; });
+    }
+
+    // The progress window: the update modal's content replaced by steps, open until the end.
+    // The updater's status while vclu answers, /api/health while it restarts.
+    function progress(root, target) {
+        var content = root.querySelector('.modal-content');
+        var busy = true;
+        root.addEventListener('hide.bs.modal', function(ev) { if (busy) ev.preventDefault(); });
+        root.addEventListener('hidden.bs.modal', function() {
+            if (!busy) { root.remove(); modal = null; }
         });
-    }
+        content.textContent = '';
+        var header = el('div', 'modal-header');
+        header.appendChild(brandEl('h5', 'modal-title', tr('progress_title', 'Updating vclu to {version}', { version: bare(target) })));
+        content.appendChild(header);
+        var body = el('div', 'modal-body');
+        var list = el('ul', 'update-progress list-unstyled mb-2');
+        var note = el('div', 'small text-muted', tr('progress_keep_open', 'Keep this window open; it closes by itself.'));
+        var extra = el('div');
+        body.appendChild(list);
+        body.appendChild(note);
+        body.appendChild(extra);
+        content.appendChild(body);
+        var footer = el('div', 'modal-footer d-none');
+        content.appendChild(footer);
 
-    // Polls /api/health until vclu answers, then reloads; the banner tells the result
-    function reloadWhenUp(onGiveUp) {
-        var start = Date.now();
-        (function tick() {
-            getJSON('/api/health').then(function() { location.reload(); }).catch(function() {
-                if (Date.now() - start > GIVE_UP) onGiveUp();
-                else setTimeout(tick, 3000);
-            });
-        })();
-    }
-
-    function stepList(state) {
-        var ol = el('ol', 'update-steps small mb-2');
-        var at = STEPS.indexOf(state);
-        STEPS.forEach(function(s, i) {
-            var li = el('li', i < at ? 'text-muted' : (i === at ? 'fw-semibold' : 'text-body-secondary opacity-50'),
-                tr('step_' + s, s));
-            if (i === at) li.insertBefore(el('span', 'spinner-border spinner-border-sm me-2'), li.firstChild);
-            ol.appendChild(li);
-        });
-        return ol;
-    }
-
-    // Follows the updater: steps while it runs, the page reloads once the new vclu answers
-    function follow(box) {
-        var start = Date.now();
-        var noAnswer = function() {
-            box.textContent = '';
-            box.appendChild(el('div', 'alert alert-warning mb-0', tr('no_answer',
-                'vclu has not answered for 10 minutes. Check it over ssh: sudo journalctl -u vclu-update -u vclu')));
+        var labels = {
+            fetch: tr('pstep_fetch', 'Downloading and checking the release'),
+            backup: tr('pstep_backup', 'Backup'),
+            install: tr('pstep_install', 'Installing'),
+            restart: tr('pstep_restart', 'vclu is restarting'),
+            up: tr('pstep_up', 'vclu runs - version {version}', { version: bare(target) })
         };
-        (function tick() {
-            getJSON('/api/update/status').then(function(st) {
-                if (FINAL[st.state]) {
-                    location.reload();
-                    return;
-                }
-                box.textContent = '';
-                box.appendChild(stepList(st.state));
-                if (st.state === 'restart') box.appendChild(el('div', 'small text-muted', tr('restarting', 'vclu is restarting...')));
-                if (Date.now() - start > GIVE_UP) noAnswer();
-                else setTimeout(tick, 2000);
-            }).catch(function() {
-                box.textContent = '';
-                box.appendChild(stepList('restart'));
-                box.appendChild(el('div', 'small text-muted', tr('restarting', 'vclu is restarting...')));
-                reloadWhenUp(noAnswer);
+        function render(at, failed) {
+            list.textContent = '';
+            STEPS.forEach(function(step, i) {
+                var li = el('li', 'd-flex align-items-center gap-2 mb-1');
+                var icon;
+                if (failed && i === at) icon = el('i', 'bi bi-x-circle-fill text-danger');
+                else if (i < at || (i === at && at === STEPS.length - 1 && !failed && !busy)) icon = el('i', 'bi bi-check-circle-fill text-success');
+                else if (i === at) icon = el('span', 'spinner-border spinner-border-sm text-primary');
+                else icon = el('i', 'bi bi-circle text-muted');
+                icon.setAttribute('aria-hidden', 'true');
+                li.appendChild(icon);
+                li.appendChild(brandEl('span', i === at ? 'fw-semibold' : (i > at ? 'text-muted' : ''), labels[step]));
+                list.appendChild(li);
             });
+        }
+        function closable(buttonText, onClick) {
+            busy = false;
+            note.remove();
+            footer.classList.remove('d-none');
+            footer.textContent = '';
+            var b = el('button', 'btn btn-primary', buttonText);
+            b.type = 'button';
+            b.addEventListener('click', onClick || function() { bootstrap.Modal.getOrCreateInstance(root).hide(); });
+            footer.appendChild(b);
+        }
+        function fail(at, st) {
+            busy = false;
+            render(at, true);
+            extra.textContent = '';
+            extra.appendChild(brandEl('div', 'alert alert-danger mb-2', st ? resultText(st) : tr('result_title_failed', 'The update did not finish')));
+            if (st && st.error) extra.appendChild(el('div', 'small mb-2', st.error));
+            if (st && st.log) {
+                var more = el('details');
+                more.appendChild(el('summary', null, tr('details', 'Details')));
+                more.appendChild(el('pre', 'update-log small mb-0', st.log));
+                extra.appendChild(more);
+            }
+            closable(t.close || 'Close');
+        }
+        var start = Date.now();
+        var at = 0;
+        var wentDown = false;
+        render(at);
+
+        // The new version answers: back to the page with a live session, else to the login
+        function up() {
+            busy = false;
+            render(STEPS.length - 1);
+            getJSON('/api/update/status').then(function(st) {
+                if (FINAL[st.state] && st.state !== 'done') fail(STEPS.length - 1, st);
+                else setTimeout(function() { location.reload(); }, 1500);
+            }, function() {
+                extra.appendChild(el('div', 'small text-muted', tr('to_login', 'Log in again to continue...')));
+                setTimeout(function() { location.href = '/login'; }, 1500);
+            });
+        }
+        function giveUp() {
+            fail(at, null);
+            extra.appendChild(el('div', 'alert alert-warning mb-0', tr('no_answer',
+                'vclu has not answered for 10 minutes. Check it over ssh: sudo journalctl -u vclu-update -u vclu')));
+        }
+
+        (function tick() {
+            if (Date.now() - start > GIVE_UP) return giveUp();
+            if (!wentDown) {
+                getJSON('/api/update/status').then(function(st) {
+                    if (FINAL[st.state]) {
+                        if (st.state === 'done') return up();
+                        return fail(Math.max(at, 3), st);
+                    }
+                    at = Math.max(at, STATE_STEP[st.state] || 0);
+                    render(at);
+                    setTimeout(tick, 2000);
+                }, function() {
+                    // no answer or another process without our session: vclu restarts
+                    wentDown = true;
+                    at = Math.max(at, 3);
+                    render(at);
+                    setTimeout(tick, 3000);
+                });
+                return;
+            }
+            getJSON('/api/health').then(function(h) {
+                if (bare(h.version) === bare(target)) return up();
+                // the old version answers: still before the restart, or after a roll back
+                getJSON('/api/update/status').then(function(st) {
+                    if (FINAL[st.state]) return fail(3, st);
+                    wentDown = !STATE_STEP.hasOwnProperty(st.state) || st.state === 'restart';
+                    setTimeout(tick, 3000);
+                }, function(e) {
+                    if (e.status === 401 || e.status === 403) {
+                        // rolled back, and the session went with the restart: the bell tells the rest
+                        fail(3, { state: 'rolled_back', to: target, from: h.version });
+                        closable(tr('to_login', 'Log in again to continue...'), function() { location.href = '/login'; });
+                    } else setTimeout(tick, 3000);
+                });
+            }, function() { setTimeout(tick, 3000); });
         })();
     }
 
-    // "Update to X.Y.Z", its confirmation, then the progress, all in one box of the modal
+    // "Update to X.Y.Z" and its confirmation; the progress window follows
     function installBox(data) {
         var target = 'v' + bare(data.latest.version);
         var box = el('div', 'update-install mb-3');
@@ -213,12 +300,10 @@
                 }).then(function(r) {
                     return r.json().catch(function() { return {}; }).then(function(j) {
                         if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
-                        pending(true);
-                        box.textContent = '';
-                        box.appendChild(stepList('queued'));
-                        follow(box);
+                        progress(box.closest('.modal'), target);
                     });
                 }).catch(function(err) {
+                    go.disabled = cancel.disabled = false;
                     box.appendChild(el('div', 'alert alert-danger mt-2 mb-0', err.message));
                 });
             });
@@ -334,54 +419,6 @@
             })
             .catch(function() { return false; });
     }
-
-    // After the reload: the result of the update this tab started, as a banner under the top bar
-    function banner(st) {
-        var header = document.querySelector('.main-content > .topbar');
-        if (!header) return;
-        var kind = { done: 'alert-success', rolled_back: 'alert-warning', restore_failed: 'alert-danger', failed: 'alert-danger' }[st.state];
-        var v = { version: bare(st.to), to: bare(st.to), from: bare(st.from) };
-        var text = st.state === 'done' ? tr('result_done', 'Updated to {version}', v)
-            : st.state === 'rolled_back' ? tr('result_rolled_back', '{to} did not start; {from} was restored', v) + ' ' +
-                tr('result_discarded', 'Changes made during the update were discarded.', v)
-            : st.state === 'restore_failed' ? tr('result_restore_failed', '{to} did not start; {from} runs again, but its configuration could not be restored from the backup', v)
-            : tr('result_failed', 'Update to {version} failed', v);
-        var box = el('div', 'update-banner alert mb-0 rounded-0 ' + kind);
-        box.setAttribute('role', 'alert');
-        box.appendChild(brandEl('span', null, text));
-        // the updater's own words (English): what failed, or where the set-aside data is
-        if (st.error) box.appendChild(el('div', 'small mt-1', st.error));
-        if (st.log) {
-            var more = el('details', 'mt-1');
-            more.appendChild(el('summary', null, tr('details', 'Details')));
-            more.appendChild(el('pre', 'update-log small mb-0', st.log));
-            box.appendChild(more);
-        }
-        var x = el('button', 'btn-close float-end');
-        x.type = 'button';
-        x.setAttribute('aria-label', t.close || 'Close');
-        x.addEventListener('click', function() { box.remove(); });
-        box.insertBefore(x, box.firstChild);
-        header.insertAdjacentElement('afterend', box);
-    }
-
-    function showResult() {
-        var start = Date.now();
-        (function tick() {
-            getJSON('/api/update/status').then(function(st) {
-                if (FINAL[st.state]) {
-                    pending(false);
-                    banner(st);
-                } else if (st.state !== 'idle' && Date.now() - start < GIVE_UP) {
-                    setTimeout(tick, 3000);
-                } else {
-                    pending(false);
-                }
-            }).catch(function() { reloadWhenUp(function() { pending(false); }); });
-        })();
-    }
-
-    if (pending()) showResult();
 
     window.VCLU = window.VCLU || {};
     VCLU.openUpdateModal = open;

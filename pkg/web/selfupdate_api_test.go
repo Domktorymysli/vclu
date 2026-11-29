@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
+	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
 )
 
@@ -217,5 +219,68 @@ func TestUpdateInstallWithoutPasswordNeedsJSON(t *testing.T) {
 	}
 	if code := post("application/json"); code != http.StatusAccepted {
 		t.Fatalf("json: %d", code)
+	}
+}
+
+// The result of an update goes to the bell once, with the release page; reading the status
+// again or a restart adds nothing.
+func TestUpdateResultInTheBellOnce(t *testing.T) {
+	for _, tc := range []struct {
+		status, msg, level string
+	}{
+		{`{"state":"done","result":"done","from":"v1.6.0","to":"v1.8.0","finished_at":"2026-11-29T12:00:00Z"}`, notify.MsgUpdateDone, notify.LevelInfo},
+		{`{"state":"rolled_back","result":"rolled_back","from":"v1.6.0","to":"v1.8.0","finished_at":"2026-11-29T12:00:00Z","error":"changes made during the update were discarded"}`, notify.MsgUpdateRolledBack, notify.LevelWarning},
+		{`{"state":"restore_failed","result":"restore_failed","from":"v1.6.0","to":"v1.8.0","finished_at":"2026-11-29T12:00:00Z"}`, notify.MsgUpdateRestoreFailed, notify.LevelError},
+	} {
+		t.Run(tc.msg, func(t *testing.T) {
+			e, n := newNotifyEnv(t)
+			data := withSelfUpdater(t, e)
+			if err := os.WriteFile(filepath.Join(data, "update/status.json"), []byte(tc.status), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			e.s.UpdateStarted(context.Background()) // the new process
+			for range 2 {
+				if w := e.do(t, "GET", "/api/update/status", "", "session"); w.Code != 200 {
+					t.Fatalf("status: %d", w.Code)
+				}
+			}
+			e.s.UpdateStarted(context.Background())
+			var got []notify.Entry
+			entries, _, _ := n.List()
+			for _, en := range entries {
+				if en.Source == notify.SourceUpdate && en.Key == "update-result" {
+					got = append(got, en)
+				}
+			}
+			if len(got) != 1 || got[0].Msg != tc.msg || got[0].Level != tc.level || got[0].Count != 1 ||
+				got[0].Params["version"] != "1.8.0" || got[0].Params["from"] != "1.6.0" ||
+				got[0].Params["url"] != "https://github.com/Domktorymysli/vclu/releases/tag/v1.8.0" {
+				t.Fatalf("bell: %+v", got)
+			}
+		})
+	}
+}
+
+// Without an updater (Docker, a dev build) nothing reaches the bell.
+func TestUpdateNoResultWithoutAnUpdater(t *testing.T) {
+	e, n := newNotifyEnv(t)
+	e.s.SetSelfUpdater(selfupdate.New(selfupdate.Options{DataDir: t.TempDir(), Version: "dev", Getenv: func(string) string { return "1" }}))
+	e.s.UpdateStarted(context.Background())
+	if w := e.do(t, "GET", "/api/update/status", "", "session"); w.Code != 200 {
+		t.Fatalf("status: %d", w.Code)
+	}
+	if entries, _, _ := n.List(); len(entries) != 0 {
+		t.Fatalf("bell: %+v", entries)
+	}
+}
+
+// The update dialog sees the new version answer.
+func TestHealthHasTheVersion(t *testing.T) {
+	e := newHistoryEnv(t)
+	e.s.SetVersion("1.8.0")
+	w := e.do(t, "GET", "/api/health", "", "")
+	var h struct{ Status, Version string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &h) != nil || h.Status != "ok" || strings.TrimPrefix(h.Version, "v") != "1.8.0" {
+		t.Fatalf("health: %d %s", w.Code, w.Body)
 	}
 }

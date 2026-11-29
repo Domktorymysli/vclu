@@ -6,13 +6,18 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	mcppkg "github.com/Domktorymysli/vclu/pkg/mcp"
+	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
 	"github.com/gin-gonic/gin"
 )
+
+// releasePage is where a release's notes are; the bell links the result there.
+const releasePage = "https://github.com/Domktorymysli/vclu/releases/tag/"
 
 // SetSelfUpdater wires updating from the panel (#199); call it before Start.
 func (s *Server) SetSelfUpdater(u *selfupdate.Updater) {
@@ -167,6 +172,36 @@ func (s *Server) reportUpdateResult() {
 		details += ": " + st.Error
 	}
 	s.auditUpdate(nil, st.State == selfupdate.StateDone, details)
+	s.updateResultNotice(st)
+}
+
+// updateResultNotice puts the result in the bell, once (TakeResult hands it out once).
+func (s *Server) updateResultNotice(st selfupdate.Status) {
+	if s.notifier == nil {
+		return
+	}
+	msg, level := notify.MsgUpdateFailed, notify.LevelError
+	switch st.State {
+	case selfupdate.StateDone:
+		msg, level = notify.MsgUpdateDone, notify.LevelInfo
+	case selfupdate.StateRolledBack:
+		msg, level = notify.MsgUpdateRolledBack, notify.LevelWarning
+	case selfupdate.StateRestoreFailed:
+		msg = notify.MsgUpdateRestoreFailed
+	}
+	to := strings.TrimPrefix(st.To, "v")
+	e := notify.Entry{
+		Kind: notify.KindEvent, Source: notify.SourceUpdate, Level: level, Key: "update-result",
+		Msg: msg, Params: map[string]string{"version": to, "from": strings.TrimPrefix(st.From, "v")},
+		Link: "#update-result",
+	}
+	if selfupdate.ValidVersion(st.To) {
+		e.Params["url"] = releasePage + st.To
+	}
+	if st.State != selfupdate.StateDone {
+		e.Detail = st.Error
+	}
+	s.notifier.Add(e)
 }
 
 // UpdateStarted tells the updater this version started (call it once the web server answers)

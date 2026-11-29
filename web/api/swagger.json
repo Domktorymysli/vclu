@@ -1527,7 +1527,7 @@
         },
         "/api/health": {
             "get": {
-                "description": "Liveness probe. Always returns {\"status\": \"ok\"} when the web server is up. Public — no authentication required.",
+                "description": "Liveness probe. Returns {\"status\": \"ok\", \"version\": \"...\"} when the web server is up; the update dialog reads the version to see the new one answer. Public — no authentication required.",
                 "produces": [
                     "application/json"
                 ],
@@ -4828,12 +4828,16 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
                 3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4842,12 +4846,16 @@
                 3600000000000
             ],
             "x-enum-varnames": [
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
                 "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

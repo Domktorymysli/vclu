@@ -635,20 +635,17 @@
     "confirm": "vclu will restart; lights and automations keep working on the CLUs, vclu automations stop for about a minute.",
     "confirm_go": "Update now",
     "cancel": "Cancel",
-    "step_queued": "Waiting for the updater",
-    "step_backup": "Backup",
-    "step_download": "Download",
-    "step_verify": "Checksum",
-    "step_install": "Install",
-    "step_restart": "Restart and start check",
-    "restarting": "vclu is restarting...",
     "no_answer": "vclu has not answered for 10 minutes. Check it over ssh: sudo journalctl -u vclu-update -u vclu",
-    "result_done": "Updated to {version}",
-    "result_rolled_back": "{to} did not start; {from} was restored",
-    "result_failed": "Update to {version} failed",
     "details": "Details",
-    "result_discarded": "Changes made during the update were discarded.",
-    "result_restore_failed": "{to} did not start; {from} runs again, but its configuration could not be restored from the backup"
+    "progress_title": "Updating vclu to {version}",
+    "pstep_fetch": "Downloading and checking the release",
+    "pstep_backup": "Backup",
+    "pstep_install": "Installing",
+    "pstep_restart": "vclu is restarting",
+    "pstep_up": "vclu runs - version {version}",
+    "progress_keep_open": "Keep this window open; it closes by itself.",
+    "to_login": "Log in again to continue...",
+    "result_title_failed": "The update did not finish"
   },
   "storage": {
     "title": "Storage",
@@ -1043,7 +1040,12 @@
     "mute_forever": "Forever",
     "update": {
       "available": "vclu {version} is available",
-      "whats_new": "See what is new"
+      "whats_new": "See what is new",
+      "done": "Updated to vclu {version}",
+      "rolled_back": "Update to {version} rolled back: {from} restored, changes made during the update discarded",
+      "restore_failed": "Update to {version} rolled back; the configuration of {from} was not restored",
+      "failed": "Update to {version} failed",
+      "release_notes": "Release notes"
     },
     "plugin": {
       "updates": "Plugin updates: {count} ({plugins})",
