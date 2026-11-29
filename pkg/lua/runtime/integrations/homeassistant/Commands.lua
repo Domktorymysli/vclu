@@ -157,6 +157,15 @@ function HACommands.handleExposedMessage(topic, payload)
         return false, "object is readonly"
     end
 
+    -- a meter (power, energy...) only reports
+    local caps = ExposedObjects:getCapabilities(handle.type) or {}
+    if caps.units then
+        if Logger then
+            Logger:getShared():warn("[HA] Exposed object is readonly: %s", targetPath)
+        end
+        return false, "object is readonly"
+    end
+
     if MqttAccess and MqttAccess.canControl and not MqttAccess.canControl(targetPath) then
         if Logger then
             Logger:getShared():warn("[HA] Command blocked (access denied): %s", targetPath)

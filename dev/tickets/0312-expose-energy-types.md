@@ -27,7 +27,10 @@ Decisions:
   W, kWh, V, A. Only units Home Assistant takes for the class are allowed (W, kW; kWh, Wh, MWh;
   V, mV, kV; A, mA); another raises at `expose()`. The value is not converted: Home Assistant
   converts between its units itself, and the value stays the same in history and dashboards.
-- Read-only: an HA `sensor` with no `command_topic`. HomeKit leaves them out, like `number`.
+- Read-only: an HA `sensor` with no `command_topic`, and a command to its topic is refused.
+  HomeKit leaves them out, like `number`.
+- An `energy` virtual object holding only its default (no `initial`, nothing persisted, never
+  set) is not published: 0 after a restart and then the total would be a meter reset in HA.
 
 ## Files
 - `pkg/lua/runtime/core/ExposedObjects.lua`, `pkg/lua/runtime/utils/TypeMap.lua`
@@ -39,6 +42,8 @@ Decisions:
 ## Acceptance criteria
 - [ ] The HA discovery of each type carries `device_class`, `unit_of_measurement`, `state_class`
   and no `command_topic`, under `homeassistant/sensor/` (`TestHADiscoveryMeterTypes`).
+- [ ] An energy total is published only after its first value, a command is refused
+  (`TestHAEnergyWaitsForReading`, `TestHAMeterRefusesCommand`).
 - [ ] A unit Home Assistant does not take is refused (`TestExposeMeterUnitRefused`).
 - [ ] A `number` publishes the same discovery as before (`TestHADiscoveryNumberUnchanged`,
   `TestHADiscoveryEnergyClasses`).

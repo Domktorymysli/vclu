@@ -32,6 +32,8 @@ end
 function VirtualObject:_setup(opts, default, normalize)
     opts = opts or {}
     local value = opts.initial
+    -- false: the state is only the default, nothing gave it a value yet
+    self._seeded = value ~= nil
     if value == nil then value = default end
     if opts.persist then
         if opts.persist == true and self._name == "Virtual" then
@@ -44,7 +46,10 @@ function VirtualObject:_setup(opts, default, normalize)
         self._persistKey = key
         local saved = persist(PERSIST_NS):get(key)
         -- a value of another type (the object changed kind) is ignored
-        if saved ~= nil and storable(saved) and (value == nil or type(saved) == type(value)) then value = saved end
+        if saved ~= nil and storable(saved) and (value == nil or type(saved) == type(value)) then
+            value = saved
+            self._seeded = true
+        end
     end
     if normalize then value = normalize(self, value) end
     self._state = value
@@ -94,6 +99,7 @@ function VirtualObject:updateState(newValue)
     if old == newValue then return end
     local mark = StateChange and StateChange.mark(self)
     self._state = newValue
+    self._seeded = true
     self._rawChanges = (self._rawChanges or 0) + 1 -- also those the expose filter swallows
     if self._persistKey and storable(newValue) then persist(PERSIST_NS):set(self._persistKey, newValue) end
     if StateChange then

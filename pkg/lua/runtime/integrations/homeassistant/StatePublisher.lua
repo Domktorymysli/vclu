@@ -425,6 +425,9 @@ local function publishExposedState(handle)
     if value == nil and coverState == nil then
         return
     end
+    if handle.type == "energy" and not ExposedObjects.hasReading(handle) then
+        return
+    end
 
     local topic = buildExposedTopic(handle.path, handle.type)
     local mode = colorMode(handle)

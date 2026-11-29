@@ -131,7 +131,9 @@ command on `.../set` with any of `state`, `brightness` (0..100) and `color` (`r`
 `current` publish the value as text too, unconverted, and their discovery carries `device_class`
 (the type), `unit_of_measurement` (W or kW, kWh, Wh or MWh, V, mV or kV, A or mA) and
 `state_class` (`total_increasing` for energy, `measurement` for the others), which the Home
-Assistant Energy dashboard and long-term statistics need. Other types (`lock`, `fan`, `climate`, `garage_door`, `button`)
+Assistant Energy dashboard and long-term statistics need. They take no commands. An `energy`
+value is the meter's running total (a two-way meter: `state_class = "total"` in `expose()`), and
+it is not published before the object's first value. Other types (`lock`, `fan`, `climate`, `garage_door`, `button`)
 follow their discovery message; an unknown type is announced as `sensor`.
 
 ### Example

@@ -260,7 +260,13 @@ read-only Home Assistant sensor with `device_class` and `state_class`, so it sho
 dashboard and keeps long-term statistics. The unit is `unit`, else the object's
 (`VirtualNumber`'s), else W, kWh, V, A; Home Assistant's own are allowed: W, kW; kWh, Wh, MWh;
 V, mV, kV; A, mA (another raises). The value is published as it is, never converted. HomeKit
-has no accessory for them, as for `number`.
+has no accessory for them, as for `number`. They take no commands.
+
+An `energy` value is the meter's running total, never a sum the module counts itself: a total
+that drops looks like a meter reset to Home Assistant. A virtual object without `initial` is
+not published until its first value, so a restart does not send 0. A meter that counts both
+ways takes `state_class = "total"`; `device_class` and `state_class` given to `expose()` win
+over the type's.
 
 ```lua
 expose(meter_power, "power", { name = "Moc", path = "licznik:moc", area = "Kotłownia" })

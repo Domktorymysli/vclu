@@ -287,7 +287,9 @@ method called. Map the command to the method when the object has one.
 Read-only HA sensors whose `device_class` is the type and `state_class` comes from
 `METER_STATE_CLASS` in `StatePublisher.lua` (`total_increasing` for energy); the unit is the
 expose option, else the object's (`VirtualNumber:getMeta`), else W/kWh/V/A, and must be one of
-`units` in the capabilities. The value is never converted. HomeKit leaves them out, like `number`.
+`units` in the capabilities. The value is never converted. HomeKit leaves them out, like `number`. An `energy` object at
+its default (`VirtualObject._seeded == false`) is not published: 0 after a restart is a meter
+reset to HA.
 Contract: `pkg/lua/expose_energy_test.go`.
 
 ### Scales

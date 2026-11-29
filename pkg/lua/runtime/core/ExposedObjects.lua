@@ -1181,6 +1181,15 @@ function ExposedObjects.unitOf(handle)
     return handle.options.unit or objectUnit(handle.object) or caps.unit
 end
 
+--- False while a virtual object holds only its default (no initial, nothing saved, never
+-- set): an energy total of 0 after a restart would be a meter reset to Home Assistant
+-- @param handle ExposedHandle
+-- @return boolean
+function ExposedObjects.hasReading(handle)
+    local o = handle.object
+    return type(o) ~= "table" or o._seeded ~= false
+end
+
 --- True when the handle has a brightness: a dimmer, or a light whose object can dim
 -- @param handle ExposedHandle
 -- @return boolean

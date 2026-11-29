@@ -173,3 +173,40 @@ func TestExposeMeterTypesRegistry(t *testing.T) {
 		t.Errorf("toJSON lacks the energy meter: %s", list)
 	}
 }
+
+// An energy total without a reading (a VirtualNumber at its default after a restart) is not
+// published: 0 and then the meter's total would be a meter reset to Home Assistant.
+func TestHAEnergyWaitsForReading(t *testing.T) {
+	engine := meterSetup(t, `
+		_m = VirtualNumber:new("m")
+		expose(_m, "energy", { path = "t:e" })
+		expose(VirtualNumber:new("i", { initial = 0 }), "energy", { path = "t:i" })
+		expose(VirtualNumber:new("p"), "power", { path = "t:p" })
+	`)
+	states := `(function()
+		local out = {}
+		for _, p in ipairs(_pub) do
+			if p.topic:find("/state$") then table.insert(out, p.topic:match("/sensor/(%w+)/") .. "=" .. p.payload) end
+		end
+		return table.concat(out, " ")
+	end)()`
+	if got := mustExec(t, engine, states); got != "i=0 p=0" {
+		t.Errorf("before a reading: %q, want only the given initial and the power", got)
+	}
+	mustExec(t, engine, `_m:setValue(1234.5)`)
+	if got := mustExec(t, engine, states); got != "i=0 p=0 e=1234.5" {
+		t.Errorf("after the first reading: %q", got)
+	}
+}
+
+// A command to a meter's topic is refused: it only reports.
+func TestHAMeterRefusesCommand(t *testing.T) {
+	engine := meterSetup(t, `
+		_m = VirtualNumber:new("m", { initial = 5 })
+		expose(_m, "power", { path = "t:w" })
+		_ok, _err = HACommands.handleExposedMessage("vclu/exposed/t/sensor/w/set", "100")
+	`)
+	if got := mustExec(t, engine, `tostring(_ok) .. " " .. tostring(_err) .. " " .. _m:getValue()`); got != "false object is readonly 5" {
+		t.Errorf("command to a meter: %s", got)
+	}
+}
