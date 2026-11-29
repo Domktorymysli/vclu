@@ -114,7 +114,7 @@ Aktualizacja do najnowszego wydania. Zachowuje katalogi i port. Przed instalacj�
 curl -sSL https://raw.githubusercontent.com/Domktorymysli/vclu/main/deploy/update.sh | sudo bash
 ```
 
-Albo z panelu: w oknie nowej wersji administrator klika „Aktualizuj do X.Y.Z”. vclu tylko zapisuje żądanie z numerem wersji; usługa `vclu-update` (instalowana przez `install.sh` i pakiet .deb) pobiera wydanie z GitHuba, sprawdza je z `checksums.txt`, robi kopię i restartuje vclu. Jeśli nowa wersja nie wystartuje w ciągu 2 minut, wraca poprzednia, a panel pokazuje log nieudanego startu. W Dockerze panel podaje polecenie `docker compose pull && docker compose up -d`.
+Albo z panelu: w oknie nowej wersji administrator klika „Aktualizuj do X.Y.Z”. vclu tylko zapisuje żądanie z numerem wersji; usługa `vclu-update` (instalowana przez `install.sh` i pakiet .deb) pobiera wydanie z GitHuba, sprawdza je z `checksums.txt`, robi kopię i restartuje vclu. Jeśli nowa wersja nie wystartuje w ciągu 2 minut (do 5, gdy działa i się nie restartuje), wraca poprzednia, zmiany z czasu aktualizacji są odrzucane (katalog danych z nieudanego startu zostaje obok do następnej udanej aktualizacji), a panel pokazuje log nieudanego startu. `checksums.txt` chroni przed uszkodzonym pobraniem, nie jest podpisem. W Dockerze panel podaje polecenie `docker compose pull && docker compose up -d`.
 
 ### Docker
 

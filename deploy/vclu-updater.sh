@@ -5,8 +5,10 @@
 # GitHub release of that version, verified against its checksums.txt.
 #   install.sh setup: the installed update.sh --version (backup, download, checksum, install)
 #   .deb / APT:       the package from the APT pool, checked against checksums.txt, then apt-get
-# The new version must write update/started within 120 s, else the backup is restored and the
-# old version started. Progress and the result go to update/status.json.
+# The new version must write update/started within 120 s (up to 300 s while it runs without
+# restarting), else the backup is restored and the old version started. Progress and the result
+# go to update/status.json. The updater works in update/ by relative paths, moves and unpacks only
+# paths without links, and removes the request before every exit.
 #
 # Usage: vclu-updater.sh <data dir>
 
@@ -16,6 +18,7 @@ export DEBIAN_FRONTEND=noninteractive
 REPO="Domktorymysli/vclu"
 ROOT="${VCLU_TEST_ROOT:-}" # tests only: a fake file system
 START_TIMEOUT="${VCLU_START_TIMEOUT:-120}"
+START_MAX="${VCLU_START_MAX:-300}"
 POLL="${VCLU_POLL:-2}"
 SERVICE_FILE="$ROOT/etc/systemd/system/vclu.service"
 DPKG_LIST="$ROOT/var/lib/dpkg/info/vclu.list"
@@ -25,7 +28,11 @@ DATA_DIR="${1:-}"
 UPDATE_DIR="$DATA_DIR/update"
 
 STATE=queued RESULT="" FROM="" TO="" STARTED_AT="" FINISHED_AT="" ERROR="" LOG=""
-BACKUP="" RESTART_AT="" DOWNGRADE=0
+BACKUP="" RESTART_AT="" DOWNGRADE=0 DATA_KEPT="" RESTORE_FAILED=0 TMP=""
+CURL=(curl -fsSL --proto '=https' --proto-redir '=https')
+TAR_X=(tar -xzf)
+TAR_SAFE=(--no-same-owner)
+tar --version 2>/dev/null | grep -q GNU && TAR_SAFE+=(--no-overwrite-dir)
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -41,14 +48,14 @@ esc() {
 
 clean() { LC_ALL=C tr -d '\000-\010\013-\037'; }
 
-# Written next to the target and renamed over it: a link planted there is replaced, not followed
+# In update/ (the working directory), written beside and renamed over the target
 write_status() {
   local tmp
-  tmp=$(mktemp "$UPDATE_DIR/.status.XXXXXX") || return 0
-  printf '{"state":"%s","result":"%s","from":"%s","to":"%s","started_at":"%s","finished_at":"%s","error":"%s","log":"%s"}\n' \
-    "$STATE" "$RESULT" "$FROM" "$TO" "$STARTED_AT" "$FINISHED_AT" "$(esc "$ERROR")" "$(esc "$LOG")" >"$tmp"
+  tmp=$(mktemp ./.status.XXXXXX) || return 0
+  printf '{"state":"%s","result":"%s","from":"%s","to":"%s","started_at":"%s","finished_at":"%s","error":"%s","log":"%s","data_kept":"%s"}\n' \
+    "$STATE" "$RESULT" "$FROM" "$TO" "$STARTED_AT" "$FINISHED_AT" "$(esc "$ERROR")" "$(esc "$LOG")" "$(esc "$DATA_KEPT")" >"$tmp"
   chmod 644 "$tmp"
-  mv -f "$tmp" "$UPDATE_DIR/status.json"
+  mv -f "$tmp" ./status.json
 }
 
 state() {
@@ -90,17 +97,27 @@ journal_tail() {
   journalctl -u vclu --since "@$1" -n 200 --no-pager 2>&1 | clean
 }
 
-# The version written to update/started by a vclu that loaded its modules and answers on the web
+nrestarts() { systemctl show -p NRestarts --value vclu 2>/dev/null; }
+
+# The version written to update/started by a vclu that loaded its modules and answers on the
+# web. Past START_TIMEOUT only a vclu that runs and has not restarted gets more time: a slow
+# start does not trigger a roll back.
 wait_started() {
-  local want=${1#v} end=$((SECONDS + START_TIMEOUT)) got
-  while [ "$SECONDS" -lt "$end" ]; do
-    if [ -f "$UPDATE_DIR/started" ]; then
-      got=$(head -c 64 "$UPDATE_DIR/started" | tr -d ' \r\n')
+  local want=${1#v} start=$SECONDS got restarts elapsed
+  restarts=$(nrestarts)
+  while :; do
+    if [ -f ./started ] && [ ! -L ./started ]; then
+      got=$(head -c 64 ./started | tr -d ' \r\n')
       [ "${got#v}" = "$want" ] && return 0
+    fi
+    elapsed=$((SECONDS - start))
+    [ "$elapsed" -lt "$START_MAX" ] || return 1
+    if [ "$elapsed" -ge "$START_TIMEOUT" ]; then
+      systemctl is-active --quiet vclu || return 1
+      [ "$(nrestarts)" = "$restarts" ] || return 1
     fi
     sleep "$POLL"
   done
-  return 1
 }
 
 # The backup update.sh or the package's preinst made during this run (names have no spaces)
@@ -124,29 +141,50 @@ no_links() {
   return 0
 }
 
-# Data from the backup into a fresh directory, then swapped in. What the backup leaves out
-# (history, metrics, vclu's own backups) and update/ come along from the current one.
+# The archive unpacks only inside its target: no absolute names, no "..", and links only to
+# relative targets without ".."
+archive_safe() {
+  local line target
+  tar -tzf "$1" >"$TMP/names" || return 1
+  grep -qE '^/|(^|/)\.\.(/|$)' "$TMP/names" && return 1
+  tar -tvzf "$1" | grep -E '^[lh]' >"$TMP/links"
+  while IFS= read -r line; do
+    case $line in
+      *" -> "*) target=${line##* -> } ;;
+      *" link to "*) target=${line##* link to } ;;
+      *) return 1 ;;
+    esac
+    case $target in /* | .. | ../* | */.. | */../*) return 1 ;; esac
+  done <"$TMP/links"
+  return 0
+}
+
+# Data from the backup into a fresh directory, then swapped in; the data directory of the
+# failed start is kept beside it until the next good update. What the backup leaves out
+# (history, metrics, vclu's own backups) and update/ come along when their path has no link.
 restore_data() {
   local parent name new old rel p
   parent=$(dirname "$DATA_DIR")
   name=$(basename "$DATA_DIR")
+  archive_safe "$BACKUP" || return 1
   new=$(mktemp -d "$parent/.vclu-restore.XXXXXX") || return 1
-  if ! tar -xzf "$BACKUP" -C "$new" "$name"; then
+  if ! "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$new" "$name" || [ -L "$new/$name" ] || [ ! -d "$new/$name" ]; then
     rm -rf "$new"
     return 1
   fi
   for p in "$DATA_DIR"/clu/history "$DATA_DIR"/clu/metrics "$DATA_DIR"/clu/backups* \
-           "$DATA_DIR"/clu/workspace/backups "$DATA_DIR"/backup "$DATA_DIR"/backup-* "$UPDATE_DIR"; do
+           "$DATA_DIR"/clu/workspace/backups "$DATA_DIR"/backup "$DATA_DIR"/backup-* "$DATA_DIR/update"; do
     [ -e "$p" ] || [ -L "$p" ] || continue
     rel=${p#"$DATA_DIR"/}
-    no_links "$new/$name" "$(dirname "$rel")" || continue
+    no_links "$DATA_DIR" "$rel" || continue
+    no_links "$new/$name" "$rel" || continue
     mkdir -p "$new/$name/$(dirname "$rel")"
     rm -rf "${new:?}/$name/$rel"
     mv "$p" "$new/$name/$rel"
   done
-  old="$parent/.$name.failed-$$"
+  old="$parent/.$name.failed-$(date +%Y%m%d-%H%M%S)"
   if ! mv "$DATA_DIR" "$old"; then
-    mv "$new/$name/update" "$UPDATE_DIR" 2>/dev/null
+    [ -d "$new/$name/update" ] && mv "$new/$name/update" "$DATA_DIR/update" 2>/dev/null
     rm -rf "$new"
     return 1
   fi
@@ -155,7 +193,18 @@ restore_data() {
     rm -rf "$new"
     return 1
   fi
-  rm -rf "$old" "$new"
+  rm -rf "$new"
+  DATA_KEPT=$old
+}
+
+# After a good update the data directories kept by earlier roll backs go
+prune_kept() {
+  local parent name d
+  parent=$(dirname "$DATA_DIR")
+  name=$(basename "$DATA_DIR")
+  for d in "$parent/.$name".failed-*; do
+    [ -d "$d" ] && [ ! -L "$d" ] && rm -rf "$d"
+  done
 }
 
 rollback_installsh() {
@@ -167,16 +216,16 @@ rollback_installsh() {
       items+=("$d")
     fi
   done
-  tar -xzf "$BACKUP" -C "$INSTALL_DIR" "${items[@]}" || return 1
-  tar -xzf "$BACKUP" -C "$(dirname "$SERVICE_FILE")" "$(basename "$SERVICE_FILE")" || return 1
+  "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$INSTALL_DIR" "${items[@]}" || return 1
+  "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$(dirname "$SERVICE_FILE")" "$(basename "$SERVICE_FILE")" || return 1
   systemctl daemon-reload
-  restore_data || ERROR="the configuration was not restored from $BACKUP"
+  restore_data || RESTORE_FAILED=1
 }
 
 rollback_deb() {
   apt-get install -y --allow-downgrades "vclu=$CURRENT" || return 1
   systemctl stop vclu
-  restore_data || ERROR="the configuration was not restored from $BACKUP"
+  restore_data || RESTORE_FAILED=1
 }
 
 # The new version did not start: the old one back, with the journal of the failed start
@@ -184,7 +233,7 @@ roll_back() {
   local failed_log
   failed_log=$(journal_tail "$RESTART_AT")
   echo "vclu-updater: $TO did not start, restoring $FROM from $BACKUP"
-  rm -f "$UPDATE_DIR/started"
+  rm -f ./started
   if ! "rollback_$KIND"; then
     LOG=$failed_log
     finish failed "$TO did not start and $FROM could not be restored; the backup is $BACKUP"
@@ -194,7 +243,10 @@ roll_back() {
   if ! wait_started "$FROM"; then
     finish failed "$TO did not start and $FROM did not start again; the backup is $BACKUP"
   fi
-  finish rolled_back "$ERROR"
+  if [ "$RESTORE_FAILED" = 1 ]; then
+    finish restore_failed "$FROM runs again, but its configuration was not restored from $BACKUP"
+  fi
+  finish rolled_back "changes made during the update were discarded; the data directory of the failed start is kept in $DATA_KEPT"
 }
 
 update_installsh() {
@@ -252,16 +304,24 @@ main() {
     echo "Usage: $0 <data dir>" >&2
     exit 1
   fi
-  if [ -L "$UPDATE_DIR" ] || [ ! -d "$UPDATE_DIR" ]; then
+  # update/ must be a directory: a link there is removed (so the path unit stops), not followed
+  if [ -L "$UPDATE_DIR" ]; then
+    rm -f "$UPDATE_DIR"
+    echo "vclu-updater: $UPDATE_DIR was a link; removed" >&2
+    exit 1
+  fi
+  if [ ! -d "$UPDATE_DIR" ] || ! cd "$UPDATE_DIR" \
+     || [ "$(pwd -P)" != "$(cd "$DATA_DIR" && pwd -P)/update" ]; then
     echo "vclu-updater: $UPDATE_DIR is not a directory" >&2
     exit 1
   fi
-  local req_file="$UPDATE_DIR/request" req=""
-  [ -e "$req_file" ] || [ -L "$req_file" ] || exit 0
-  if [ -f "$req_file" ] && [ ! -L "$req_file" ]; then
-    req=$(head -c 256 "$req_file" | tr -d ' \t\r\n')
+  trap 'rm -rf -- ./request ${TMP:+"$TMP"}' EXIT
+  local req=""
+  [ -e ./request ] || [ -L ./request ] || exit 0
+  if [ -f ./request ] && [ ! -L ./request ]; then
+    req=$(head -c 256 ./request | tr -d ' \t\r\n')
   fi
-  rm -f "$req_file"
+  rm -rf -- ./request
   STARTED_AT=$(now)
 
   if [ -f "$DPKG_LIST" ]; then
@@ -293,12 +353,11 @@ main() {
   esac
 
   TMP=$(mktemp -d)
-  trap 'rm -rf "$TMP"' EXIT
-  if ! curl -fsSL -o "$TMP/checksums.txt" "https://github.com/${REPO}/releases/download/${TO}/checksums.txt"; then
+  if ! "${CURL[@]}" -o "$TMP/checksums.txt" "https://github.com/${REPO}/releases/download/${TO}/checksums.txt"; then
     finish failed "no release $TO"
   fi
 
-  rm -f "$UPDATE_DIR/started"
+  rm -f ./started
   if ! "update_$KIND"; then
     [ -n "$BACKUP" ] || finish failed "the update failed and no backup was found"
     roll_back
@@ -308,6 +367,7 @@ main() {
     [ -n "$BACKUP" ] || finish failed "$TO did not start and no backup was found"
     roll_back
   fi
+  prune_kept
   finish done
 }
 

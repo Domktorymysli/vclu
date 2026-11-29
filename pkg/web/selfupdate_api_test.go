@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
 )
 
@@ -56,6 +57,25 @@ func TestUpdateInstallAdminOnly(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("no CSRF: %d", w.Code)
 	}
+	// not JSON, or from another site's page
+	for _, h := range []map[string]string{
+		{"Content-Type": "text/plain"},
+		{"Content-Type": "application/x-www-form-urlencoded"},
+		{"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"},
+		{"Content-Type": "application/json", "Origin": "http://evil.example"},
+	} {
+		req := httptest.NewRequest("POST", "/api/update/install", strings.NewReader(body))
+		for k, v := range h {
+			req.Header.Set(k, v)
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: e.session})
+		req.Header.Set("X-CSRF-Token", e.csrf)
+		w := httptest.NewRecorder()
+		e.s.router.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("%v: %d", h, w.Code)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(data, "update/request")); err == nil {
 		t.Fatal("a refused request was written")
 	}
@@ -92,8 +112,9 @@ func TestUpdateInstallValidates(t *testing.T) {
 	data := withSelfUpdater(t, e)
 	for _, body := range []string{
 		`{"version":"1.8.0"}`,
-		`{"version":"v1.9.0"}`, // not in the last check
-		`{"version":"v1.6.0"}`, // running
+		`{"version":"v1.9.0"}`,                  // not in the last check
+		`{"version":"v1.6.0"}`,                  // running
+		`{"version":"v1.5.0","downgrade":true}`, // older: not from the panel
 		`{"version":"latest"}`,
 		`{"version":"https://example.com/vclu.tar.gz"}`,
 		`{"url":"https://example.com/vclu.tar.gz"}`,
@@ -172,3 +193,29 @@ func TestUpdateNoButtonInDockerOrDev(t *testing.T) {
 }
 
 func nowRFC3339() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// A panel without a password still takes only JSON from its own page.
+func TestUpdateInstallWithoutPasswordNeedsJSON(t *testing.T) {
+	e := newHistoryEnv(t)
+	withUpdateChecker(t, e)
+	data := withSelfUpdater(t, e)
+	if err := writeTestConfig(e.dir, &config.VCLUConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(ct string) int {
+		req := httptest.NewRequest("POST", "/api/update/install", strings.NewReader(`{"version":"v1.8.0"}`))
+		req.Header.Set("Content-Type", ct)
+		w := httptest.NewRecorder()
+		e.s.router.ServeHTTP(w, req)
+		return w.Code
+	}
+	if code := post("text/plain"); code != http.StatusForbidden {
+		t.Fatalf("text/plain: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(data, "update/request")); err == nil {
+		t.Fatal("written from text/plain")
+	}
+	if code := post("application/json"); code != http.StatusAccepted {
+		t.Fatalf("json: %d", code)
+	}
+}

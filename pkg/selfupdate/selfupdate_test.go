@@ -100,7 +100,7 @@ func listFiles(t *testing.T, dirs ...string) []string {
 	return out
 }
 
-// The request is the only file vclu writes, inside the data directory, and holds a version.
+// The request is the only file vclu writes, inside the data directory, and holds only a version.
 func TestAskWritesOnlyTheVersion(t *testing.T) {
 	e := newEnv(t)
 	e.installSh(t)
@@ -124,12 +124,16 @@ func TestAskWritesOnlyTheVersion(t *testing.T) {
 		t.Fatalf("second request: %v", err)
 	}
 
-	_ = os.Remove(req)
-	if err := u.Ask(Request{Version: "v1.11.0", Downgrade: true}); err != nil {
+	// a request no updater took for 10 minutes no longer blocks
+	old := e.now.Add(-11 * time.Minute)
+	if err := os.Chtimes(req, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(req); string(b) != "{\"version\":\"v1.11.0\",\"downgrade\":true}\n" {
-		t.Fatalf("downgrade request = %q", b)
+	if u.Busy() || u.Status().State != StateIdle {
+		t.Fatalf("a stale request: busy %v, %+v", u.Busy(), u.Status())
+	}
+	if err := u.Ask(Request{Version: "v1.13.0"}); err != nil {
+		t.Fatalf("over a stale request: %v", err)
 	}
 }
 

@@ -42,11 +42,17 @@ const (
 	StateQueued     = "queued"
 	StateDone       = "done"
 	StateRolledBack = "rolled_back"
-	StateFailed     = "failed"
+	// StateRestoreFailed: the old version is back, its configuration from the backup is not
+	StateRestoreFailed = "restore_failed"
+	StateFailed        = "failed"
 )
 
-// staleAfter: an updater that wrote a running state and nothing since is taken as gone.
-const staleAfter = 30 * time.Minute
+// staleAfter: an updater that wrote a running state and nothing since is taken as gone;
+// requestStale: a request no updater took (no units running) no longer blocks a new one.
+const (
+	staleAfter   = 30 * time.Minute
+	requestStale = 10 * time.Minute
+)
 
 var (
 	// ErrBadVersion: the version is not vX.Y.Z.
@@ -104,17 +110,22 @@ type Status struct {
 	FinishedAt string `json:"finished_at,omitempty"`
 	Error      string `json:"error,omitempty"`
 	Log        string `json:"log,omitempty"`
+	DataKept   string `json:"data_kept,omitempty"` // the data directory a roll back set aside
 }
 
 // Final says the status is a result.
 func (s Status) Final() bool {
-	return s.State == StateDone || s.State == StateRolledBack || s.State == StateFailed
+	switch s.State {
+	case StateDone, StateRolledBack, StateRestoreFailed, StateFailed:
+		return true
+	}
+	return false
 }
 
-// Request is the request file; nothing else is ever written to it.
+// Request is the request file; nothing else is ever written to it. The updater also takes
+// "downgrade": true, which only a request written by hand carries.
 type Request struct {
-	Version   string `json:"version"`
-	Downgrade bool   `json:"downgrade,omitempty"`
+	Version string `json:"version"`
 }
 
 func (u *Updater) dir() string { return filepath.Join(u.opts.DataDir, DirName) }
@@ -215,7 +226,7 @@ func (u *Updater) Ask(r Request) error {
 
 // Busy says a request waits or the updater runs.
 func (u *Updater) Busy() bool {
-	if _, err := os.Stat(filepath.Join(u.dir(), RequestFile)); err == nil {
+	if u.requestWaiting() {
 		return true
 	}
 	st, err := u.readStatus()
@@ -229,17 +240,24 @@ func (u *Updater) Busy() bool {
 // Status reads status.json; a waiting request is "queued", nothing at all "idle".
 func (u *Updater) Status() Status {
 	st, err := u.readStatus()
-	if b, rerr := readSmall(filepath.Join(u.dir(), RequestFile)); rerr == nil {
+	idle := err != nil || st.State == "" || st.Final() || st.State == StateIdle
+	if idle && u.requestWaiting() {
 		var r Request
-		_ = json.Unmarshal(b, &r)
-		if err != nil || st.State == "" || st.Final() || st.State == StateIdle {
-			return Status{State: StateQueued, From: u.Current(), To: r.Version}
+		if b, rerr := readSmall(filepath.Join(u.dir(), RequestFile)); rerr == nil {
+			_ = json.Unmarshal(b, &r)
 		}
+		return Status{State: StateQueued, From: u.Current(), To: r.Version}
 	}
 	if err != nil || st.State == "" {
 		return Status{State: StateIdle}
 	}
 	return st
+}
+
+// requestWaiting: a request file younger than requestStale.
+func (u *Updater) requestWaiting() bool {
+	fi, err := os.Lstat(filepath.Join(u.dir(), RequestFile))
+	return err == nil && u.opts.Now().Sub(fi.ModTime()) < requestStale
 }
 
 func (u *Updater) readStatus() (Status, error) {

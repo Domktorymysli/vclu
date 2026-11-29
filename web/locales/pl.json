@@ -633,7 +633,6 @@
     "copied": "Skopiowano",
     "install_button": "Aktualizuj do {version}",
     "confirm": "vclu uruchomi się ponownie; światła i automatyki na CLU działają dalej, automatyki vclu zatrzymają się na około minutę.",
-    "downgrade_warning": "{version} jest starsza niż działająca wersja.",
     "confirm_go": "Aktualizuj teraz",
     "cancel": "Anuluj",
     "step_queued": "Czekam na aktualizator",
@@ -647,7 +646,9 @@
     "result_done": "Zaktualizowano do {version}",
     "result_rolled_back": "{to} nie wystartowała; przywrócono {from}",
     "result_failed": "Aktualizacja do {version} nie powiodła się",
-    "details": "Szczegóły"
+    "details": "Szczegóły",
+    "result_discarded": "Zmiany wprowadzone w czasie aktualizacji zostały odrzucone.",
+    "result_restore_failed": "{to} nie wystartowała; {from} działa ponownie, ale jej konfiguracji nie udało się przywrócić z kopii"
   },
   "storage": {
     "title": "Miejsce na dysku",

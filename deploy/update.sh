@@ -116,14 +116,14 @@ TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "Downloading $URL ..."
-if ! curl -fsSL -o "$TMP_DIR/$TARBALL" "$URL"; then
+if ! curl -fsSL --proto '=https' --proto-redir '=https' -o "$TMP_DIR/$TARBALL" "$URL"; then
   echo "Error: Download failed. Check version and network."
   exit 1
 fi
 
 # The archive must be the one the release lists in checksums.txt
 echo "Checking checksum..."
-if ! curl -fsSL -o "$TMP_DIR/checksums.txt" \
+if ! curl -fsSL --proto '=https' --proto-redir '=https' -o "$TMP_DIR/checksums.txt" \
      "https://github.com/${REPO}/releases/download/${VERSION}/checksums.txt"; then
   echo "Error: checksums.txt of $VERSION could not be downloaded. Nothing was changed."
   exit 1

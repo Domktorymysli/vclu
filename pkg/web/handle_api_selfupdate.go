@@ -55,11 +55,11 @@ func (s *Server) auditUpdate(c *gin.Context, success bool, details string) {
 // handleAPIUpdateInstall asks the updater for a release
 //
 //	@Summary		Update vCLU from the panel
-//	@Description	Writes a request holding only the version for the updater unit (vclu-update.service), which downloads that release from GitHub, checks it against the release's checksums.txt, restarts vCLU and rolls back when the new version does not start. The version must be one of the releases of the last check; an older one than the running version needs `downgrade: true`. A web session only (or a panel without a password), never an API key. Follow it with GET /api/update/status.
+//	@Description	Writes a request holding only the version for the updater unit (vclu-update.service), which downloads that release from GitHub, checks it against the release's checksums.txt, restarts vCLU and rolls back when the new version does not start. The version must be one of the releases of the last check and newer than the running one. A web session only (or a panel without a password), never an API key; JSON from the panel's own page only. Follow it with GET /api/update/status.
 //	@Tags			settings
 //	@Accept			json
 //	@Produce		json
-//	@Param			body	body		object{version=string,downgrade=bool}	true	"The release, e.g. v1.11.0"
+//	@Param			body	body		object{version=string}	true	"The release, e.g. v1.11.0"
 //	@Success		202		{object}	selfupdate.Status
 //	@Failure		400		{object}	web.APIError
 //	@Failure		403		{object}	web.APIError
@@ -71,9 +71,13 @@ func (s *Server) handleAPIUpdateInstall(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Updating needs a web session"})
 		return
 	}
+	// JSON from this site's page only: a form of another site cannot send it, also without a password
+	if c.ContentType() != "application/json" || crossSite(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "send JSON from the panel"})
+		return
+	}
 	var body struct {
-		Version   string `json:"version"`
-		Downgrade bool   `json:"downgrade"`
+		Version string `json:"version"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil || !selfupdate.ValidVersion(body.Version) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"version": "vX.Y.Z"}`})
@@ -94,11 +98,11 @@ func (s *Server) handleAPIUpdateInstall(c *gin.Context) {
 	case selfupdate.Compare(body.Version, cur) == 0:
 		c.JSON(http.StatusBadRequest, gin.H{"error": body.Version + " is running", "code": "same_version"})
 		return
-	case selfupdate.Compare(body.Version, cur) < 0 && !body.Downgrade:
-		c.JSON(http.StatusBadRequest, gin.H{"error": body.Version + " is older than " + cur, "code": "downgrade"})
+	case selfupdate.Compare(body.Version, cur) < 0:
+		c.JSON(http.StatusBadRequest, gin.H{"error": body.Version + " is older than " + cur, "code": "older"})
 		return
 	}
-	err := s.selfUpdater.Ask(selfupdate.Request{Version: body.Version, Downgrade: body.Downgrade})
+	err := s.selfUpdater.Ask(selfupdate.Request{Version: body.Version})
 	switch {
 	case errors.Is(err, selfupdate.ErrBusy):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "busy"})
@@ -131,7 +135,7 @@ func (s *Server) knownRelease(v string) bool {
 // handleAPIUpdateProgress reads the updater's status
 //
 //	@Summary		Progress of an update from the panel
-//	@Description	The updater's status.json: `state` is idle, queued, backup, download, verify, install, restart, done, rolled_back or failed; `log` holds the last journal lines of a failed start. A web session only.
+//	@Description	The updater's status.json: `state` is idle, queued, backup, download, verify, install, restart, done, rolled_back, restore_failed or failed; `data_kept` names the data directory set aside by a roll back; `log` holds the last journal lines of a failed start. A web session only.
 //	@Tags			settings
 //	@Produce		json
 //	@Success		200	{object}	selfupdate.Status

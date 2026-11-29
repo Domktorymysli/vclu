@@ -1,6 +1,7 @@
 [Unit]
 Description=Virtual CLU - update from the panel
 # Started by vclu-update.path; restarts vclu itself, so it is not part of vclu.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

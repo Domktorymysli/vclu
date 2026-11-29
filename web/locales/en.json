@@ -633,7 +633,6 @@
     "copied": "Copied",
     "install_button": "Update to {version}",
     "confirm": "vclu will restart; lights and automations keep working on the CLUs, vclu automations stop for about a minute.",
-    "downgrade_warning": "{version} is older than the running version.",
     "confirm_go": "Update now",
     "cancel": "Cancel",
     "step_queued": "Waiting for the updater",
@@ -647,7 +646,9 @@
     "result_done": "Updated to {version}",
     "result_rolled_back": "{to} did not start; {from} was restored",
     "result_failed": "Update to {version} failed",
-    "details": "Details"
+    "details": "Details",
+    "result_discarded": "Changes made during the update were discarded.",
+    "result_restore_failed": "{to} did not start; {from} runs again, but its configuration could not be restored from the backup"
   },
   "storage": {
     "title": "Storage",

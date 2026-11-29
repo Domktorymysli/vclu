@@ -71,9 +71,17 @@ func TestUnitsShipped(t *testing.T) {
 	if !strings.Contains(read("vclu-update.path"), "/"+DirName+"/"+RequestFile+"\n") {
 		t.Error("the path unit does not watch update/request")
 	}
+	for _, sh := range []string{"update.sh", "vclu-updater.sh"} {
+		if !strings.Contains(read(sh), "--proto '=https' --proto-redir '=https'") {
+			t.Errorf("%s downloads without --proto =https", sh)
+		}
+	}
+	if !strings.Contains(read("vclu-update.service"), "\nStartLimitIntervalSec=0\n") {
+		t.Error("vclu-update.service without StartLimitIntervalSec=0")
+	}
 	updater := read("vclu-updater.sh")
 	for _, f := range []string{RequestFile, StatusFile, StartedFile} {
-		if !strings.Contains(updater, `"$UPDATE_DIR/`+f) {
+		if !strings.Contains(updater, `./`+f) {
 			t.Errorf("vclu-updater.sh does not use update/%s", f)
 		}
 	}

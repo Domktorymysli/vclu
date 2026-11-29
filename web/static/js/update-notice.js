@@ -17,7 +17,7 @@
     var CMD_SERVICE = 'curl -sSL https://raw.githubusercontent.com/Domktorymysli/vclu/main/deploy/update.sh | sudo bash';
     var CMD_DOCKER = 'docker compose pull && docker compose up -d';
     var STEPS = ['queued', 'backup', 'download', 'verify', 'install', 'restart'];
-    var FINAL = { done: true, rolled_back: true, failed: true };
+    var FINAL = { done: true, rolled_back: true, restore_failed: true, failed: true };
     var PENDING_KEY = 'vclu-update-pending'; // this tab started an update: show its result
     var GIVE_UP = 10 * 60 * 1000;
     var FULL = 3; // newest releases shown with their summary; older ones as one line each
@@ -186,7 +186,6 @@
     // "Update to X.Y.Z", its confirmation, then the progress, all in one box of the modal
     function installBox(data) {
         var target = 'v' + bare(data.latest.version);
-        var older = data.current && cmpVersion(target, 'v' + bare(data.current)) < 0;
         var box = el('div', 'update-install mb-3');
         var btn = el('button', 'btn btn-primary', tr('install_button', 'Update to {version}', { version: bare(target) }));
         btn.type = 'button';
@@ -196,7 +195,6 @@
             var warn = el('div', 'alert alert-warning');
             warn.appendChild(brandEl('div', null, tr('confirm',
                 'vclu will restart; lights and automations keep working on the CLUs, vclu automations stop for about a minute.')));
-            if (older) warn.appendChild(el('div', 'mt-1 fw-semibold', tr('downgrade_warning', '{version} is older than the running version.', { version: bare(target) })));
             box.appendChild(warn);
             var go = el('button', 'btn btn-primary me-2', tr('confirm_go', 'Update now'));
             go.type = 'button';
@@ -211,7 +209,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     credentials: 'same-origin',
-                    body: JSON.stringify({ version: target, downgrade: !!older })
+                    body: JSON.stringify({ version: target })
                 }).then(function(r) {
                     return r.json().catch(function() { return {}; }).then(function(j) {
                         if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
@@ -226,15 +224,6 @@
             });
         });
         return box;
-    }
-
-    function cmpVersion(a, b) {
-        var pa = bare(a).split('.'), pb = bare(b).split('.');
-        for (var i = 0; i < 3; i++) {
-            var x = parseInt(pa[i], 10) || 0, y = parseInt(pb[i], 10) || 0;
-            if (x !== y) return x < y ? -1 : 1;
-        }
-        return 0;
     }
 
     function buildModal(data) {
@@ -350,14 +339,18 @@
     function banner(st) {
         var header = document.querySelector('.main-content > .topbar');
         if (!header) return;
-        var kind = { done: 'alert-success', rolled_back: 'alert-warning', failed: 'alert-danger' }[st.state];
-        var text = st.state === 'done' ? tr('result_done', 'Updated to {version}', { version: bare(st.to) })
-            : st.state === 'rolled_back' ? tr('result_rolled_back', '{to} did not start; {from} was restored', { to: bare(st.to), from: bare(st.from) })
-            : tr('result_failed', 'Update to {version} failed', { version: bare(st.to) });
+        var kind = { done: 'alert-success', rolled_back: 'alert-warning', restore_failed: 'alert-danger', failed: 'alert-danger' }[st.state];
+        var v = { version: bare(st.to), to: bare(st.to), from: bare(st.from) };
+        var text = st.state === 'done' ? tr('result_done', 'Updated to {version}', v)
+            : st.state === 'rolled_back' ? tr('result_rolled_back', '{to} did not start; {from} was restored', v) + ' ' +
+                tr('result_discarded', 'Changes made during the update were discarded.', v)
+            : st.state === 'restore_failed' ? tr('result_restore_failed', '{to} did not start; {from} runs again, but its configuration could not be restored from the backup', v)
+            : tr('result_failed', 'Update to {version} failed', v);
         var box = el('div', 'update-banner alert mb-0 rounded-0 ' + kind);
         box.setAttribute('role', 'alert');
         box.appendChild(brandEl('span', null, text));
-        if (st.error) box.appendChild(el('span', null, ': ' + st.error));
+        // the updater's own words (English): what failed, or where the set-aside data is
+        if (st.error) box.appendChild(el('div', 'small mt-1', st.error));
         if (st.log) {
             var more = el('details', 'mt-1');
             more.appendChild(el('summary', null, tr('details', 'Details')));

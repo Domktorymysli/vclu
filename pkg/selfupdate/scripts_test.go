@@ -27,7 +27,9 @@ type fakeSystem struct {
 	t                          *testing.T
 	root, inst, data, releases string
 	bin, calls, broken, pool   string
+	slow, state, outside       string
 	deb                        bool
+	env                        []string
 }
 
 func deployDir(t *testing.T) string {
@@ -65,10 +67,12 @@ func newFakeSystem(t *testing.T, deb bool) *fakeSystem {
 	base := t.TempDir()
 	f := &fakeSystem{t: t, root: filepath.Join(base, "root"), releases: filepath.Join(base, "releases"),
 		bin: filepath.Join(base, "bin"), calls: filepath.Join(base, "calls"), broken: filepath.Join(base, "broken"),
-		pool: filepath.Join(base, "pool"), deb: deb}
+		pool: filepath.Join(base, "pool"), slow: filepath.Join(base, "slow"), state: filepath.Join(base, "state"),
+		outside: filepath.Join(base, "outside"), deb: deb}
 	f.inst = filepath.Join(f.root, "opt/vclu")
 	f.data = filepath.Join(f.inst, "data")
-	for _, d := range []string{f.broken, f.pool, filepath.Join(f.data, "update")} {
+	write(t, filepath.Join(f.outside, "history/system.txt"), "outside", 0o644)
+	for _, d := range []string{f.broken, f.pool, f.slow, f.state, filepath.Join(f.data, "update")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -99,20 +103,27 @@ func (f *fakeSystem) fakeTools() {
 	tool("id", "echo 0\n")
 	tool("uname", "echo x86_64\n")
 	tool("curl", `out=""; url=""
-while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+while [ $# -gt 0 ]; do case $1 in -o|--proto|--proto-redir) [ "$1" = -o ] && out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
 echo "curl $url" >>"$FAKE_CALLS"
 p=${url#`+repoReleases+`}
 { [ "$p" != "$url" ] && [ -f "$FAKE_RELEASES/$p" ]; } || exit 22
 cp "$FAKE_RELEASES/$p" "$out"
 `)
-	// start writes update/started as a vclu that came up would, unless that version is broken
+	// start writes update/started as a vclu that came up would: at once, after 5 s for a slow
+	// version, never for a broken one (which also never counts as active)
 	tool("systemctl", `echo "systemctl $*" >>"$FAKE_CALLS"
-[ "$1" = --quiet ] && shift
-case "$1 $2" in
+args="$*"
+case "$args" in
   "start vclu"|"restart vclu")
     v=$("$FAKE_BINARY" -version | sed -n 's/.*version \([^ ]*\).*/\1/p')
-    if [ ! -e "$FAKE_BROKEN/$v" ] && [ -d "$FAKE_DATA/update" ]; then echo "$v" >"$FAKE_DATA/update/started"; fi ;;
-  "is-active vclu"|"is-active --quiet") exit 1 ;;
+    [ -e "$FAKE_BROKEN/$v" ] && exit 0
+    touch "$FAKE_STATE/active"
+    if [ -e "$FAKE_SLOW/$v" ]; then
+      ( sleep 5; echo "$v" >"$FAKE_DATA/update/started" ) >/dev/null 2>&1 </dev/null &
+    elif [ -d "$FAKE_DATA/update" ]; then echo "$v" >"$FAKE_DATA/update/started"; fi ;;
+  "stop vclu") rm -f "$FAKE_STATE/active" ;;
+  "is-active --quiet vclu"|"is-active vclu") [ -e "$FAKE_STATE/active" ] || exit 3 ;;
+  "show -p NRestarts --value vclu") echo 0 ;;
 esac
 exit 0
 `)
@@ -160,6 +171,7 @@ systemctl stop vclu
 cp "$d/vclu" "$1/vclu" && chmod 755 "$1/vclu"
 echo "new web" >"$1/web/index.html"
 echo "new config" >"$2/clu/config.json"
+if [ -n "${FAKE_LINK_CLU:-}" ]; then mv "$2/clu" "$2/clu.real"; ln -s "$FAKE_OUTSIDE" "$2/clu"; fi
 systemctl start vclu
 `,
 		})
@@ -197,9 +209,11 @@ func (f *fakeSystem) run(script string, args ...string) (string, error) {
 	cmd := exec.Command("bash", append([]string{script}, args...)...)
 	cmd.Env = append(os.Environ(),
 		"PATH="+f.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"VCLU_TEST_ROOT="+f.root, "VCLU_START_TIMEOUT=3", "VCLU_POLL=1",
+		"VCLU_TEST_ROOT="+f.root, "VCLU_START_TIMEOUT=3", "VCLU_START_MAX=12", "VCLU_POLL=1",
+		"FAKE_SLOW="+f.slow, "FAKE_STATE="+f.state, "FAKE_OUTSIDE="+f.outside,
 		"FAKE_CALLS="+f.calls, "FAKE_RELEASES="+f.releases, "FAKE_BROKEN="+f.broken, "FAKE_POOL="+f.pool,
 		"FAKE_BINARY="+filepath.Join(f.inst, "vclu"), "FAKE_DATA="+f.data, "FAKE_INST="+f.inst)
+	cmd.Env = append(cmd.Env, f.env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -207,12 +221,14 @@ func (f *fakeSystem) run(script string, args ...string) (string, error) {
 // update writes the request as the panel does (or raw) and runs the updater.
 func (f *fakeSystem) update(request string) Status {
 	t := f.t
-	write(t, filepath.Join(f.data, "update/request"), request, 0o600)
+	if request != "" {
+		write(t, filepath.Join(f.data, "update/request"), request, 0o600)
+	}
 	out, err := f.run(filepath.Join(deployDir(t), "vclu-updater.sh"), f.data)
 	if err != nil {
 		t.Fatalf("updater: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(f.data, "update/request")); err == nil {
+	if _, err := os.Lstat(filepath.Join(f.data, "update/request")); err == nil {
 		t.Fatalf("request left behind\n%s", out)
 	}
 	b, err := os.ReadFile(filepath.Join(f.data, "update/status.json"))
@@ -374,8 +390,110 @@ func TestUpdaterRollsBack(t *testing.T) {
 			if s := f.file("data/update/started"); strings.TrimSpace(s) != "1.12.0" {
 				t.Fatalf("started = %q", s)
 			}
+			// the data of the failed start is kept, and the status says so
+			if st.DataKept == "" || !strings.Contains(st.Error, "discarded") {
+				t.Fatalf("kept %q, error %q", st.DataKept, st.Error)
+			}
+			if b, _ := os.ReadFile(filepath.Join(st.DataKept, "clu/config.json")); !strings.HasPrefix(string(b), "new config") {
+				t.Fatalf("kept config = %q", b)
+			}
+			// until the next good update
+			_ = os.Remove(filepath.Join(f.broken, "1.13.0"))
+			if st := f.update(`{"version":"v1.13.0"}`); st.State != StateDone {
+				t.Fatalf("next update: %+v", st)
+			}
+			if _, err := os.Stat(st.DataKept); err == nil {
+				t.Fatal("kept data left after a good update")
+			}
 		})
 	}
+}
+
+// A start slower than 120 s by a vclu that runs and does not restart is waited for.
+func TestUpdaterWaitsForASlowStart(t *testing.T) {
+	f := newFakeSystem(t, false)
+	f.release("v1.13.0", false)
+	write(t, filepath.Join(f.slow, "1.13.0"), "", 0o644)
+	if st := f.update(`{"version":"v1.13.0"}`); st.State != StateDone {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func outsideUntouched(t *testing.T, f *fakeSystem) {
+	t.Helper()
+	if b, err := os.ReadFile(filepath.Join(f.outside, "history/system.txt")); err != nil || string(b) != "outside" {
+		t.Fatalf("outside the data directory: %q %v", b, err)
+	}
+}
+
+// A link in the data directory is never followed: what it points to stays where it is.
+func TestUpdaterRollBackMovesNothingThroughALink(t *testing.T) {
+	f := newFakeSystem(t, false)
+	f.release("v1.13.0", false)
+	write(t, filepath.Join(f.broken, "1.13.0"), "", 0o644)
+	f.env = append(f.env, "FAKE_LINK_CLU=1") // the new version makes clu a link out of the data
+	st := f.update(`{"version":"v1.13.0"}`)
+	if st.State != StateRolledBack {
+		t.Fatalf("status = %+v", st)
+	}
+	outsideUntouched(t, f)
+	if c := f.file("data/clu/config.json"); c != "old config" {
+		t.Fatalf("config = %q", c)
+	}
+}
+
+// A backup with a link out of the data is not unpacked: the old program runs, the status says
+// its configuration was not restored.
+func TestUpdaterRestoreRefusesALinkOut(t *testing.T) {
+	f := newFakeSystem(t, false)
+	f.release("v1.13.0", false)
+	write(t, filepath.Join(f.broken, "1.13.0"), "", 0o644)
+	if err := os.Symlink(f.outside, filepath.Join(f.data, "clu/plugins")); err != nil {
+		t.Fatal(err)
+	}
+	st := f.update(`{"version":"v1.13.0"}`)
+	if st.State != StateRestoreFailed || f.file("vclu") != fakeBinary("1.12.0") {
+		t.Fatalf("status = %+v", st)
+	}
+	outsideUntouched(t, f)
+}
+
+// Whatever the request is, it is gone when the updater exits, so the path unit does not loop.
+func TestUpdaterRemovesAnyRequest(t *testing.T) {
+	f := newFakeSystem(t, false)
+	write(t, filepath.Join(f.data, "update/request/x"), "", 0o644)
+	if st := f.update(""); st.State != StateFailed {
+		t.Fatalf("a directory: %+v", st)
+	}
+	if err := os.Symlink(filepath.Join(f.outside, "history/system.txt"), filepath.Join(f.data, "update/request")); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.update(""); st.State != StateFailed {
+		t.Fatalf("a link: %+v", st)
+	}
+	outsideUntouched(t, f)
+}
+
+// update/ as a link is removed, not followed.
+func TestUpdaterRefusesALinkedUpdateDir(t *testing.T) {
+	f := newFakeSystem(t, false)
+	if err := os.RemoveAll(filepath.Join(f.data, "update")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(f.outside, "request"), `{"version":"v1.13.0"}`, 0o644)
+	if err := os.Symlink(f.outside, filepath.Join(f.data, "update")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run(filepath.Join(deployDir(t), "vclu-updater.sh"), f.data); err == nil {
+		t.Fatal("ran through a linked update/")
+	}
+	if _, err := os.Lstat(filepath.Join(f.data, "update")); err == nil {
+		t.Fatal("the link stayed")
+	}
+	if _, err := os.Stat(filepath.Join(f.outside, "request")); err != nil {
+		t.Fatal("the target was touched")
+	}
+	outsideUntouched(t, f)
 }
 
 // update.sh checks the archive against checksums.txt before it stops or backs up anything.

@@ -3394,7 +3394,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Writes a request holding only the version for the updater unit (vclu-update.service), which downloads that release from GitHub, checks it against the release's checksums.txt, restarts vCLU and rolls back when the new version does not start. The version must be one of the releases of the last check; an older one than the running version needs `downgrade: true`. A web session only (or a panel without a password), never an API key. Follow it with GET /api/update/status.",
+                "description": "Writes a request holding only the version for the updater unit (vclu-update.service), which downloads that release from GitHub, checks it against the release's checksums.txt, restarts vCLU and rolls back when the new version does not start. The version must be one of the releases of the last check and newer than the running one. A web session only (or a panel without a password), never an API key; JSON from the panel's own page only. Follow it with GET /api/update/status.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3414,9 +3414,6 @@
                         "schema": {
                             "type": "object",
                             "properties": {
-                                "downgrade": {
-                                    "type": "boolean"
-                                },
                                 "version": {
                                     "type": "string"
                                 }
@@ -3523,7 +3520,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "The updater's status.json: `state` is idle, queued, backup, download, verify, install, restart, done, rolled_back or failed; `log` holds the last journal lines of a failed start. A web session only.",
+                "description": "The updater's status.json: `state` is idle, queued, backup, download, verify, install, restart, done, rolled_back, restore_failed or failed; `data_kept` names the data directory set aside by a roll back; `log` holds the last journal lines of a failed start. A web session only.",
                 "produces": [
                     "application/json"
                 ],
@@ -4408,6 +4405,10 @@
         "selfupdate.Status": {
             "type": "object",
             "properties": {
+                "data_kept": {
+                    "description": "the data directory a roll back set aside",
+                    "type": "string"
+                },
                 "error": {
                     "type": "string"
                 },
