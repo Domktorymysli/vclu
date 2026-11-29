@@ -347,8 +347,8 @@ end
 function RemoteSubscription.destroy(cluIP, sessionID)
     local targetIP = numericIPToString(cluIP)
     Logger:getShared():info("[RemoteSub] Destroying subscription %s: session=%d", targetIP, sessionID)
-    sendDestroy(targetIP, sessionID)
     RemoteSubscription.activeSubscriptions[targetIP .. ":" .. sessionID] = nil
+    RemoteSubscription.destroyLater({ { cluIP = targetIP, sessionID = sessionID } })
     return true
 end
 
@@ -356,6 +356,19 @@ end
 RemoteSubscription._destroyQueue = {}
 RemoteSubscription._destroyRunning = false
 RemoteSubscription._destroyAt = 0
+RemoteSubscription._destroyGen = 0
+
+--- A renew or poll waiting for the destroy chain to end (they send to the same CLUs)
+RemoteSubscription._renewAfterDestroy = false
+RemoteSubscription._pollAfterDestroy = false
+
+--- A destroy chain whose timer never fired (cleared timers) counts as ended after this (s)
+RemoteSubscription.DESTROY_STALE_SECONDS = 10
+
+local function destroyBusy()
+    return RemoteSubscription._destroyRunning
+        and os.time() - RemoteSubscription._destroyAt < RemoteSubscription.DESTROY_STALE_SECONDS
+end
 
 --- Queues clientDestroy for sessions already dropped locally; sent one per spacing (a CLU
 -- drops packets sent back-to-back). An idle queue sends the first one right away.
@@ -365,10 +378,7 @@ function RemoteSubscription.destroyLater(sessions)
     for _, s in ipairs(sessions) do
         queue[#queue + 1] = { cluIP = numericIPToString(s.cluIP), sessionID = s.sessionID }
     end
-    -- a chain whose timer never fired (cleared timers) does not hold the queue
-    if #queue == 0 or (RemoteSubscription._destroyRunning and os.time() - RemoteSubscription._destroyAt < 10) then
-        return
-    end
+    if #queue == 0 or destroyBusy() then return end
 
     local delay = math.max(RemoteSubscription.RENEW_MIN_SPACING_MS,
         math.min(100, RemoteSubscription.config.batchDelay or 50))
@@ -379,21 +389,36 @@ function RemoteSubscription.destroyLater(sessions)
                 #RemoteSubscription._destroyQueue)
             RemoteSubscription._destroyQueue = {}
             RemoteSubscription._destroyRunning = false
+            RemoteSubscription._afterDestroy()
         end
     end
     -- the chain ends one spacing after its last send, so the next series starts spaced too
+    -- a chain taken over as stale ends at its next timer, so two never run side by side
+    RemoteSubscription._destroyGen = RemoteSubscription._destroyGen + 1
+    local gen = RemoteSubscription._destroyGen
     local function step()
+        if RemoteSubscription._destroyGen ~= gen then return end
         local s = table.remove(RemoteSubscription._destroyQueue, 1)
         if not s then
             RemoteSubscription._destroyRunning = false
-            return
+            return RemoteSubscription._afterDestroy()
         end
         RemoteSubscription._destroyAt = os.time()
         sendDestroy(s.cluIP, s.sessionID)
         schedule(step)
     end
     RemoteSubscription._destroyRunning = true
+    RemoteSubscription._destroyAt = os.time()
     step()
+end
+
+--- Runs the renew and poll that waited for the destroy chain (a renew first; a poll waits for it)
+function RemoteSubscription._afterDestroy()
+    local renew, poll = RemoteSubscription._renewAfterDestroy, RemoteSubscription._pollAfterDestroy
+    RemoteSubscription._renewAfterDestroy = false
+    RemoteSubscription._pollAfterDestroy = false
+    if renew then RemoteSubscription.refreshAll() end
+    if poll then RemoteSubscription.pollAll() end
 end
 
 --- Handle incoming clientReport from Go
@@ -763,6 +788,12 @@ function RemoteSubscription.refreshAll()
         Logger:getShared():warn("[RemoteSub] Previous renew never finished, starting a new one")
     end
 
+    -- So does a destroy chain
+    if destroyBusy() then
+        RemoteSubscription._renewAfterDestroy = true
+        return
+    end
+
     -- A running poll chain sends to the same CLUs: renew when it ends
     local polling = RemoteSubscription._pollRun
     local waited = polling and os.time() - polling.startedAt
@@ -799,9 +830,11 @@ function RemoteSubscription.refreshAll()
         end
         if failed > 0 then
             Logger:getShared():info("[RemoteSub] %d re-registered, %d failed — running full re-subscribe", count, failed)
-            RemoteSubscription.autoSubscribe()
-            -- after the register series (it waits batchDelay after each), not right after a renew
+            -- orphans after the register series (it waits batchDelay after each), not right
+            -- after a renew; pcall so an error there does not lose them
+            local ok, err = pcall(RemoteSubscription.autoSubscribe)
             RemoteSubscription.destroyLater(run.orphans)
+            if not ok then Logger:getShared():error("[RemoteSub] Re-subscribe failed: %s", tostring(err)) end
         elseif count > 0 then
             RemoteSubscription._lastSync = os.time()
             Logger:getShared():debug("[RemoteSub] Re-registered %d subscriptions", count)
@@ -924,6 +957,10 @@ function RemoteSubscription.pollAll()
     local renewing = RemoteSubscription._renewRun
     if renewing and os.time() - renewing.startedAt < RemoteSubscription.RENEW_STALE_SECONDS then
         RemoteSubscription._pollAfterRenew = true
+        return
+    end
+    if destroyBusy() then
+        RemoteSubscription._pollAfterDestroy = true
         return
     end
 

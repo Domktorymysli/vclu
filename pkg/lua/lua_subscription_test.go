@@ -1415,3 +1415,135 @@ func TestSubscribe_FailedRegisterDestroysSession(t *testing.T) {
 		t.Errorf("one noreply clientDestroy for the unanswered register, no session kept; got %s", got)
 	}
 }
+
+// logSends records every send to a CLU and every timer in one sequence, for spacing checks.
+func logSends(t *testing.T, engine *LuaEngine) {
+	t.Helper()
+	stubTimeouts(t, engine)
+	mustExec(t, engine, `
+		LOG = {}
+		local nr, b = __go_send_command_noreply, __go_send_command
+		__go_send_command_noreply = function(ip, script)
+			LOG[#LOG+1] = "N|" .. ip .. "|" .. script
+			return nr(ip, script)
+		end
+		__go_send_command = function(ip, script, delay)
+			LOG[#LOG+1] = "B|" .. ip .. "|" .. script
+			return b(ip, script, delay)
+		end
+		local set = EventBus:getShared().setTimeout
+		EventBus:getShared().setTimeout = function(self, fn, ms) LOG[#LOG+1] = "T" return set(self, fn, ms) end
+		-- a destroy or a poll read sent right after another packet, with no timer between
+		-- (a blocking register waits batchDelay after its answer, so it counts as spaced)
+		function unspaced()
+			local bad = {}
+			for i = 2, #LOG do
+				local cur, prev = LOG[i], LOG[i-1]
+				if (cur:match("clientDestroy") or cur:match("^P|")) and prev ~= "T" and not prev:match("^B|") then
+					bad[#bad+1] = prev .. " -> " .. cur
+				end
+			end
+			return table.concat(bad, "\n")
+		end
+	`)
+}
+
+// A destroy chain taken over as stale (its timer stood still behind a long autoSubscribe) ends
+// at its next timer: one chain sends, never two side by side.
+func TestDestroyLater_StaleChainTakenOverOnce(t *testing.T) {
+	engine, _ := setupSubscriptionEngine(t, 4)
+	defer engine.Close()
+	logSends(t, engine)
+	mustExec(t, engine, `
+		RemoteSubscription.destroyLater({ {cluIP = "192.168.0.5", sessionID = 101}, {cluIP = "192.168.0.5", sessionID = 102} })
+		RemoteSubscription._destroyAt = os.time() - 11
+		RemoteSubscription.destroyLater({ {cluIP = "192.168.0.5", sessionID = 103} })
+	`)
+	runStubTimeouts(t, engine)
+	got := mustExec(t, engine, `
+		local n, sids = 0, {}
+		for i = 2, #LOG do
+			if LOG[i]:match("clientDestroy") and LOG[i-1]:match("clientDestroy") then return "back-to-back" end
+		end
+		for _, c in ipairs(_destroyCalls) do sids[#sids+1] = c.sid end
+		return table.concat(sids, ",") .. "|" .. tostring(RemoteSubscription._destroyRunning)`)
+	// 101 by the first chain, 102 and 103 by the one that took over; the old timer sends nothing
+	if got != "101,102,103|false" {
+		t.Errorf("destroys|running = %s", got)
+	}
+	if bad := mustExec(t, engine, `return unspaced()`); bad != "" {
+		t.Errorf("unspaced sends:\n%s", bad)
+	}
+}
+
+// A failed renew: the fallback re-subscribe, the destroys of the old sessions and of the
+// orphan, and a poll that came due meanwhile never send without a spacing.
+func TestRefreshAll_FailedRenewDestroysAndPollSpaced(t *testing.T) {
+	engine, _ := setupSubscriptionEngine(t, 12)
+	defer engine.Close()
+	mustExec(t, engine, `
+		local obj = _registry["CLU220000592.DOU0012"]
+		obj._plan = function() return 1, "poll" end
+		obj._clu.executeAsync = function(self, script, cb) LOG[#LOG+1] = "P|" .. script cb("1", nil) end
+		RemoteSubscription.config.batchDelay = 50
+		RemoteSubscription.autoSubscribe()
+	`)
+	logSends(t, engine)
+	mustExec(t, engine, `
+		local nr = __go_send_command_noreply
+		__go_send_command_noreply = function(ip, script)
+			if script:match("clientRegister%('.-', %d+, 2,") then return false, "boom" end
+			return nr(ip, script)
+		end
+		RemoteSubscription.refreshAll()
+		RemoteSubscription.pollAll()
+	`)
+	runStubTimeouts(t, engine)
+	got := mustExec(t, engine, `
+		local d, p = 0, 0
+		for _, l in ipairs(LOG) do
+			if l:match("clientDestroy") then d = d + 1 end
+			if l:match("^P|") then p = p + 1 end
+		end
+		return d .. "," .. p`)
+	// the 2 old sessions left by the re-subscribe and the orphan (session 2)
+	if got != "3,1" {
+		t.Errorf("destroys,polls = %s\n%s", got, mustExec(t, engine, `return table.concat(LOG, "\n")`))
+	}
+	if bad := mustExec(t, engine, `return unspaced()`); bad != "" {
+		t.Errorf("unspaced sends:\n%s", bad)
+	}
+}
+
+// A register answered with something else than a clientReport may still have made the
+// session: it is destroyed through the queue.
+func TestSubscribe_InvalidAnswerDestroysSession(t *testing.T) {
+	engine, _ := setupSubscriptionEngine(t, 4)
+	defer engine.Close()
+	stubTimeouts(t, engine)
+	got := mustExec(t, engine, `
+		_destroyCalls = {}
+		__go_send_command = function() return "garbage", nil end
+		local sid, err = RemoteSubscription.subscribe("192.168.0.5", {{objId = "DOU0001", featureIndex = 0}}, "CLU220000592")
+		return tostring(sid) .. "|" .. tostring(err) .. "|" .. #_destroyCalls .. "|" .. tostring(_destroyCalls[1] and _destroyCalls[1].sid)`)
+	if got != "nil|invalid response format|1|1" {
+		t.Errorf("sid|err|destroys|destroyed sid = %s", got)
+	}
+}
+
+// No timer slot for the next destroy: the queue is cleared and the chain ends, so later
+// destroys are not stuck behind it.
+func TestDestroyLater_TimerRejectedClearsQueue(t *testing.T) {
+	engine, _ := setupSubscriptionEngine(t, 4)
+	defer engine.Close()
+	got := mustExec(t, engine, `
+		_destroyCalls = {}
+		EventBus:getShared().setTimeout = function() return -1 end
+		RemoteSubscription.destroyLater({ {cluIP = "192.168.0.5", sessionID = 7}, {cluIP = "192.168.0.5", sessionID = 8}, {cluIP = "192.168.0.5", sessionID = 9} })
+		local first = #_destroyCalls .. "," .. #RemoteSubscription._destroyQueue .. "," .. tostring(RemoteSubscription._destroyRunning)
+		RemoteSubscription.destroyLater({ {cluIP = "192.168.0.5", sessionID = 10} })
+		return first .. "|" .. #_destroyCalls`)
+	if got != "1,0,false|2" {
+		t.Errorf("sent,queued,running|sent after = %s", got)
+	}
+}
