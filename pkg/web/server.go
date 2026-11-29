@@ -32,6 +32,7 @@ import (
 	mcppkg "github.com/Domktorymysli/vclu/pkg/mcp"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
 	"github.com/Domktorymysli/vclu/pkg/notify"
+	"github.com/Domktorymysli/vclu/pkg/selfupdate"
 	"github.com/Domktorymysli/vclu/pkg/server"
 	"github.com/Domktorymysli/vclu/pkg/stats"
 	"github.com/Domktorymysli/vclu/pkg/storage"
@@ -202,6 +203,7 @@ type Server struct {
 	backupState      backupSchedulerState
 	version          string
 	updateChecker    *updatecheck.Checker // nil: GET /api/update says enabled false
+	selfUpdater      *selfupdate.Updater  // nil: no "Update" button
 	storage          *storage.Monitor     // nil: GET /api/storage answers 503
 	notifier         *notify.Store        // the bell; nil adds nothing
 	loginLocks       *lockout             // panel logins per address
@@ -1022,6 +1024,8 @@ func (s *Server) setupRoutes() {
 		api.GET("/update", s.handleAPIUpdate)
 		api.GET("/storage", s.handleAPIStorage)
 		api.PUT("/update/settings", s.handleAPIUpdateSettings)
+		api.POST("/update/install", s.handleAPIUpdateInstall)
+		api.GET("/update/status", s.handleAPIUpdateProgress)
 
 		// OM Files endpoints
 		api.POST("/om/upload", s.handleAPIOMUpload)

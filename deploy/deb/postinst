@@ -39,6 +39,12 @@ if ! command -v systemctl >/dev/null 2>&1 || [ ! -d /run/systemd/system ]; then
 fi
 
 systemctl daemon-reload || true
+# Updating from the panel (#199): the panel reads update/available, written beside and renamed
+# so a link there is replaced, not followed
+if [ "$1" = configure ] && systemctl enable --now vclu-update.path >/dev/null 2>&1 && [ ! -L "$DATA_DIR/update" ]; then
+  mkdir -p "$DATA_DIR/update" && chmod 700 "$DATA_DIR/update"
+  tmp=$(mktemp "$DATA_DIR/update/.available.XXXXXX") && echo deb > "$tmp" && mv -f "$tmp" "$DATA_DIR/update/available" || true
+fi
 if [ "$1" = configure ] && [ -z "$2" ] && [ ! -e "$UNIT" ]; then
   # First install of the package on a machine without vCLU: enable and start
   systemctl enable vclu >/dev/null 2>&1 || true

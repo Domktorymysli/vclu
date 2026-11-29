@@ -35,9 +35,9 @@ The request holds **only a version**, `vX.Y.Z`. The updater rejects anything els
 download it from and how to check it is known only to the updater: GitHub Releases of this repo,
 the asset for this machine's arch, verified against `checksums.txt` of the same release (today
 `update.sh` does not check it; add that for both paths). A taken over panel can therefore at most
-install another official release, never a file or URL of its choosing. A version older than the
-running one is refused unless the request says `"downgrade": true`, which only the confirm dialog
-sets.
+install another official release, never a file or URL of its choosing. The panel offers only newer
+releases and never asks for an older one; the updater refuses an older version unless a request
+written by hand says `"downgrade": true`.
 
 ### Install types
 vCLU tells which one it runs on and the panel offers only what works there:
@@ -73,7 +73,7 @@ must be present (`systemctl` cannot be called from the sandbox: the unit writes
   CLUs, vCLU automations stop for about a minute."
 - `POST /api/update/install` `{ "version": "v1.11.0" }` (admin, CSRF as other POSTs): writes the
   request, `409` when one is in progress, `400` for a version not in the last check's `releases`
-  (or older than ours without `downgrade`).
+  (or not newer than ours).
 - `GET /api/update/status`: `{ "state": "idle|queued|backup|download|verify|install|restart|done|rolled_back|failed", "from", "to", "started_at", "finished_at", "error", "log" }`
   read from `status.json`.
 - While it runs the dialog shows the steps; during the restart it polls `/api/health` and reloads

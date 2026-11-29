@@ -48,6 +48,16 @@ if [ -d "$SCRIPT_DIR/runtime" ]; then
   cp -r "$SCRIPT_DIR/runtime" "$INSTALL_DIR/"
 fi
 
+# update.sh and the panel's updater, run from here (not fetched from main). Renamed into place:
+# an update from the panel runs both while this replaces them.
+for f in update.sh vclu-updater.sh; do
+  if [ -f "$SCRIPT_DIR/$f" ]; then
+    cp "$SCRIPT_DIR/$f" "$INSTALL_DIR/.$f.new"
+    chmod 755 "$INSTALL_DIR/.$f.new"
+    mv -f "$INSTALL_DIR/.$f.new" "$INSTALL_DIR/$f"
+  fi
+done
+
 # AI docs (always overwrite — not user data)
 if [ -d "$SCRIPT_DIR/docs/ai" ]; then
   echo "Installing AI documentation..."
@@ -70,8 +80,25 @@ sed "s|@INSTALL_DIR@|$INSTALL_DIR|g; s|@DATA_DIR@|$DATA_DIR|g; s|@WEB_PORT@|$WEB
   "$SCRIPT_DIR/vclu.service" > /etc/systemd/system/vclu.service
 chmod 644 /etc/systemd/system/vclu.service
 
+# Updating from the panel (#199): vclu only writes a request, these units do the update
+UPDATER=0
+if [ -f "$SCRIPT_DIR/vclu-update.path" ] && [ -f "$SCRIPT_DIR/vclu-update.service" ] && [ -x "$INSTALL_DIR/vclu-updater.sh" ]; then
+  for u in vclu-update.path vclu-update.service; do
+    sed "s|@INSTALL_DIR@|$INSTALL_DIR|g; s|@DATA_DIR@|$DATA_DIR|g" "$SCRIPT_DIR/$u" > "/etc/systemd/system/$u"
+    chmod 644 "/etc/systemd/system/$u"
+  done
+  UPDATER=1
+fi
+
 systemctl daemon-reload
 systemctl enable vclu
+if [ "$UPDATER" = 1 ] && systemctl enable --now vclu-update.path; then
+  # Tells the panel the updater is there; written beside and renamed, so a link there is replaced
+  if [ ! -L "$DATA_DIR/update" ]; then
+    mkdir -p "$DATA_DIR/update" && chmod 700 "$DATA_DIR/update"
+    tmp=$(mktemp "$DATA_DIR/update/.available.XXXXXX") && echo install.sh > "$tmp" && mv -f "$tmp" "$DATA_DIR/update/available"
+  fi
+fi
 systemctl start vclu
 
 sleep 2

@@ -891,6 +891,17 @@ html, body {
     word-break: break-all;
 }
 
+.update-steps {
+    padding-left: 1.2rem;
+}
+
+.update-log {
+    max-height: 320px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
 .code-block {
     background: var(--bg-tertiary);
     color: var(--text-primary);
