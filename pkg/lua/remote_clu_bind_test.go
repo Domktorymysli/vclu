@@ -1,0 +1,259 @@
+package lua
+
+import (
+	"strings"
+	"testing"
+)
+
+// cluBindHarness, on top of featureHarness: timers run by hand, a wrapped write
+// "(function() setVar(...) Script() end)()" is applied as the CLU would (RAN lists the OM
+// scripts run), blocking sends are counted, restart(v) puts a feature back at its OM value.
+const cluBindHarness = `
+TIMEOUTS = {}
+INTERVALS = {}
+EventBus:getShared().setTimeout = function(self, fn, ms) TIMEOUTS[#TIMEOUTS + 1] = fn return #TIMEOUTS end
+EventBus:getShared().setInterval = function(self, fn, ms) INTERVALS[#INTERVALS + 1] = fn return 1000 + #INTERVALS end
+EventBus:getShared().clearInterval = function(self, id) if id and id > 1000 then INTERVALS[id - 1000] = false end end
+function flush()
+	while #TIMEOUTS > 0 do local fn = table.remove(TIMEOUTS, 1) fn() end
+end
+function tick() for i, fn in ipairs(INTERVALS) do if fn then fn() end end flush() end
+RAN = {}
+BLOCKING = { n = 0 }
+local blocking = __go_send_command
+__go_send_command = function(ip, script)
+	BLOCKING.n = BLOCKING.n + 1
+	return blocking(ip, script)
+end
+local noreply = __go_send_command_noreply
+__go_send_command_noreply = function(ip, script)
+	if script:match("^%(function%(%) setVar") then
+		SENT[#SENT + 1] = script
+		local env = setmetatable({ setVar = function(n, v) VALUES[n] = v end }, {
+			__index = function(t, name) return function() RAN[#RAN + 1] = name end end })
+		local f = loadstring("return " .. script)
+		setfenv(f, env)
+		f()
+		return true
+	end
+	return noreply(ip, script)
+end
+function writes()
+	local out = {}
+	for i, s in ipairs(SENT) do if s:find("setVar", 1, true) then out[#out + 1] = s end end
+	return table.concat(out, "\n")
+end
+function source(v)
+	local s = { v = v, cbs = {}, _name = "source" }
+	function s:getValue() return self.v end
+	function s:onChange(cb) self.cbs[#self.cbs + 1] = cb return function() self.cbs = {} end end
+	function s:change(nv) local old = self.v self.v = nv for i, cb in ipairs(self.cbs) do cb(nv, old) end end
+	return s
+end
+SYNC = { enabled = true, ttl = 60, batchSize = 8, batchDelay = 50, objects = { "CLU221000290.DOU0001" }, features = {} }
+function subscribe() LuaAPI.syncRemoteConfig(SYNC) RemoteSubscription.autoSubscribe() end
+-- the CLU after a restart: the feature at its OM value, the next report or renewal answer says so
+function renewAnswer(path)
+	local sid = sessionOf(path)
+	local values = {}
+	for i, k in ipairs(SESSIONS[tostring(sid)]) do values[i] = VALUES[k] end
+	RemoteSubscription.refresh("192.168.0.3", sid)
+	RemoteSubscription.applyRenewAnswer("192.168.0.3", sid, values)
+end
+`
+
+func newCLUBindEngine(t *testing.T, values string) *LuaEngine {
+	t.Helper()
+	engine, _ := newFeatureEngine(t, values)
+	mustExec(t, engine, cluBindHarness)
+	return engine
+}
+
+// bind adds the feature (not saved in the config), writes the value at start and on each
+// change, never the same value twice nor nil, and never waits for the CLU.
+func TestCLUBindWritesChanges(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_temp = 0`)
+	got := mustExec(t, engine, `
+LuaAPI.syncRemoteConfig(SYNC)
+local src = source(21.5)
+CLU221000290:bind("ha_temp", src)
+flush()
+local out = { tostring(VALUES.ha_temp) }
+RemoteSubscription.autoSubscribe()
+local f = _:get("CLU221000290.ha_temp")
+out[#out + 1] = f._type .. " " .. tostring(f:getValue()) .. " " .. #RemoteFeatures.list
+src:change(22) flush()
+src:change(22) flush()
+src:change(nil) flush()
+src:change(22.5) flush()
+out[#out + 1] = tostring(VALUES.ha_temp)
+out[#out + 1] = writes()
+out[#out + 1] = "blocking " .. BLOCKING.n
+return table.concat(out, "\n")`)
+	want := strings.Join([]string{
+		"21.5",
+		"CLU_FEATURE_NUMBER 21.5 0",
+		"22.5",
+		`setVar("ha_temp", 21.5)`,
+		`setVar("ha_temp", 22)`,
+		`setVar("ha_temp", 22.5)`,
+		"blocking 1",
+	}, "\n")
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	// the one blocking send is autoSubscribe's clientRegister
+	if regs := registers(t, engine); len(regs) != 1 || !strings.Contains(regs[0], `"ha_temp"`) {
+		t.Errorf("the feature bind added is not subscribed: %q", regs)
+	}
+}
+
+// script runs on the CLU after a write caused by a change, in the same message; not at start.
+func TestCLUBindScript(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_pralka = 0`)
+	got := mustExec(t, engine, `
+subscribe()
+local src = source(1)
+CLU221000290:bind("ha_pralka", src, { script = "HaZmiana" })
+flush()
+local out = { tostring(VALUES.ha_pralka) .. " ran " .. #RAN }
+src:change(0) flush()
+out[#out + 1] = tostring(VALUES.ha_pralka) .. " ran " .. table.concat(RAN, ",")
+out[#out + 1] = writes()
+return table.concat(out, "\n")`)
+	want := "1 ran 0\n0 ran HaZmiana\nsetVar(\"ha_pralka\", 1)\n(function() setVar(\"ha_pralka\", 0) HaZmiana() end)()"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A CLU back at its OM values (a restart, a configuration sent from OM) is seen in its next
+// report or renewal answer: every bound feature is written again, in one message, without
+// the script; a value the CLU already has is not.
+func TestCLUBindRewriteAfterRestart(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_a = 0 VALUES.ha_b = 0 VALUES.ha_c = 7`)
+	got := mustExec(t, engine, `
+local a, b, c = source(10), source(20), source(7)
+CLU221000290:bind("ha_a", a, { script = "Zmiana" })
+CLU221000290:bind("ha_b", b, { script = "Zmiana" })
+CLU221000290:bind("ha_c", c)
+flush()
+subscribe()
+SENT = {}
+VALUES.ha_a = 0 VALUES.ha_b = 0 VALUES.ha_c = 7
+renewAnswer("CLU221000290.ha_a")
+flush()
+local out = { writes(), VALUES.ha_a .. " " .. VALUES.ha_b .. " " .. VALUES.ha_c .. " ran " .. #RAN }
+SENT = {}
+VALUES.ha_b = 5
+push("CLU221000290.ha_b")
+flush()
+out[#out + 1] = writes() .. " " .. VALUES.ha_b
+return table.concat(out, "\n")`)
+	want := "(function() setVar(\"ha_a\", 10) setVar(\"ha_b\", 20) end)()\n10 20 7 ran 0\nsetVar(\"ha_b\", 20) 20"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A Grenton object bound before its first report (which fires no onChange) is written once
+// the report has come.
+func TestCLUBindWaitsForFirstReport(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_lamp = 0`)
+	got := mustExec(t, engine, `
+LuaAPI.syncRemoteConfig(SYNC)
+CLU221000290:bind("ha_lamp", _:get("CLU221000290.DOU0001"))
+flush()
+local before = writes()
+RemoteSubscription.autoSubscribe()
+tick()
+return "[" .. before .. "] " .. writes() .. " " .. tostring(VALUES.ha_lamp)`)
+	if got != `[] setVar("ha_lamp", 1) 1` {
+		t.Errorf("got %s", got)
+	}
+}
+
+// unbind stops the writes and the rewrites; a second bind of a name replaces the first.
+func TestCLUBindUnbindAndReplace(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_x = 0`)
+	got := mustExec(t, engine, `
+local one, two = source(1), source(2)
+CLU221000290:bind("ha_x", one)
+CLU221000290:bind("ha_x", two)
+flush()
+subscribe()
+one:change(3) flush()
+local out = { tostring(VALUES.ha_x) }
+local unbind = CLU221000290:bind("ha_x", two)
+flush()
+unbind()
+two:change(4) flush()
+VALUES.ha_x = 0
+push("CLU221000290.ha_x")
+flush()
+out[#out + 1] = tostring(VALUES.ha_x)
+return table.concat(out, " ")`)
+	if got != "2 0" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A feature picked on the Grenton page is the one bound, with its type: a boolean goes as
+// 1/0 to a number feature; another type asked for is an error, as are a bad name or script.
+func TestCLUBindPickedFeatureAndErrors(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.temp = 0`)
+	got := mustExec(t, engine, `
+SYNC.features = {{ clu = "CLU221000290", name = "temp", type = "number" }}
+subscribe()
+local before = _:get("CLU221000290.temp")
+local src = source(true)
+CLU221000290:bind("temp", src)
+flush()
+local out = { tostring(before == _:get("CLU221000290.temp")) .. " " .. tostring(VALUES.temp) }
+for i, args in ipairs({
+	{ "temp", source(1), { type = "string" } },
+	{ "bad-name", source(1) },
+	{ "ok", source(1), { script = "Zmiana()" } },
+	{ "ok", {} },
+	{ "ok", source(1), { scirpt = "x" } },
+	{ "DOU0001", source(1) },
+}) do
+	local ok, err = pcall(CLU221000290.bind, CLU221000290, args[1], args[2], args[3])
+	out[#out + 1] = tostring(ok) .. " " .. tostring(err):gsub("^.-CLU_REMOTE", "CLU_REMOTE")
+end
+return table.concat(out, "\n")`)
+	for _, want := range []string{
+		"true 1",
+		"false CLU_REMOTE: bind(temp): CLU221000290.temp is a number feature on the Grenton page",
+		"false CLU_REMOTE: feature name must be a Lua identifier",
+		"false CLU_REMOTE: bind: script must be the name of an OM script",
+		"false CLU_REMOTE: bind needs an object with onChange",
+		"false CLU_REMOTE: bind: unknown option scirpt",
+		"false CLU_REMOTE: bind(DOU0001): CLU221000290.DOU0001 is an object of the project",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+}
+
+// A feature bind added stays when the Sync config changes, and goes with a reload.
+func TestCLUBindFeatureKeptOverConfigChange(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_t = 0`)
+	got := mustExec(t, engine, `
+CLU221000290:bind("ha_t", source("21"))
+flush()
+SYNC.objects = {}
+subscribe()
+local f = _:get("CLU221000290.ha_t")
+return tostring(f ~= nil) .. " " .. f._type .. " " .. VALUES.ha_t`)
+	if got != "true CLU_FEATURE_TEXT 21" {
+		t.Errorf("got %s", got)
+	}
+	if err := engine.Reinitialize("VCLU"); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustExec(t, engine, `return tostring(#RemoteFeatures.declared) .. " " .. tostring(CLU221000290)`); got != "0 nil" {
+		t.Errorf("after a reload: %s", got)
+	}
+}

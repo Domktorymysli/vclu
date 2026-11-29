@@ -354,6 +354,43 @@ MQTT → Client); a client for another broker is `MQTT:new()` with `:setHost(...
 Subscribe callback: `function(topic, payload, qos, retain)`. In `vclu_draft_test`, the step
 `{"mqtt": "stat/tasmota_75088A/POWER", "payload": "ON"}` delivers a message to the module.
 
+### Two objects in step (bind)
+
+`bind(a, b)` keeps two objects equal: a relay over Wi-Fi and a virtual DOUT that Object Manager sees, a Zigbee lamp and a `VirtualDimmer`, a plugin sensor and a `VirtualSensor`. One call instead of two `onChange` callbacks; it does not loop.
+
+```lua
+bind(dout, relay)                                         -- both ways, dout's value first
+bind(sensor, virtualSensor, { oneWay = true })            -- sensor -> virtualSensor only
+bind(lamp, zigbee, {                                      -- 0..1 dimmer, 0..100 device
+    map = function(v) return v * 100 end,
+    unmap = function(v) return v / 100 end,
+})
+bind(cover, shutter, { initial = shutter,                 -- the device's position at start,
+    map = function(v) return 100 - v end,                 -- and its 0 = open
+    unmap = function(v) return 100 - v end })
+local unbind = bind(a, b)  -- unbind() stops it; a reload removes every binding
+```
+
+- Any object with `onChange` and a value: `getValue`/`setValue`, a cover's `getPosition`/`setPosition`, a plugin control's `get`/`set`, a virtual object's `updateState`. Both ways each side must be writable; `oneWay` needs only `b` writable.
+- `true`/`false` go as 1/0 to a side that holds a number; `nil` is never written. A device's reports of what bind wrote (also positions on the way, for up to `Bind.ECHO_SECONDS`) are not copied back.
+- A Grenton object has no value until its first report; bind copies it once it has one.
+- Not in plugins: a plugin's sandbox does not change objects outside it.
+
+A CLU user feature follows an object with `CLU<serial>:bind` (Home Assistant, Satel, Modbus values for OM scripts and myGrenton):
+
+```lua
+CLU221000290:bind("ha_temp_balkon", balkon)                       -- a number feature
+CLU221000290:bind("ha_pralka", pralka, { script = "HaZmiana" })   -- OM script after each change
+CLU221000290:bind("ha_stan", alarm, { type = "string", map = function(v)
+    if v == 1 then return "on" end
+    return "off"
+end })
+```
+
+- Written when the value changes, without waiting for the CLU; written again (without the script) whenever the CLU reports another value: after a restart or a configuration sent from OM. Sync must be on (Grenton page) for the CLU's reports. Anything else writing the feature on the CLU is written over.
+- The feature is the one ticked on the Grenton page (with its type), or one bind adds while the module runs (`type`: `"number"`, `"string"` or `"boolean"`; default the type of the object's value, else a number). It must exist in OM on the CLU.
+- `script` is the name of an OM script without arguments; it runs after a write caused by a change, not at start nor after a write again.
+
 ### Virtual Objects
 
 Virtual objects (`VirtualSwitch`, `VirtualDimmer`, `VirtualCover`, `VirtualSensor`, `VirtualNumber`, `VirtualPresence`)

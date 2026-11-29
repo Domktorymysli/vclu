@@ -7,6 +7,7 @@ RemoteFeatures = {}
 
 RemoteFeatures.list = {}     -- configured features {clu, name, type}, in order
 RemoteFeatures.objects = {}  -- path -> RemoteFeature made here
+RemoteFeatures.declared = {} -- features CLU:bind added, {clu, name, type}; not saved, gone with a reload
 
 local function warn(fmt, ...) Logger:getShared():warn("[Features] " .. fmt, ...) end
 
@@ -52,8 +53,11 @@ end
 -- Runs on configure and after the proxy files load (the CLUs come from them).
 function RemoteFeatures.attach()
     if not _registry then return end
+    local all = {}
+    for i, f in ipairs(RemoteFeatures.list) do all[#all + 1] = f end
+    for i, f in ipairs(RemoteFeatures.declared) do all[#all + 1] = f end
     local wanted = {}
-    for _, f in ipairs(RemoteFeatures.list) do wanted[f.clu .. "." .. f.name] = f end
+    for i = #all, 1, -1 do wanted[all[i].clu .. "." .. all[i].name] = all[i] end
     for path, obj in pairs(RemoteFeatures.objects) do
         local f = wanted[path]
         if not f or RemoteFeature.TYPES[f.type] ~= obj._type or remoteCLU(f.clu) ~= obj._clu then
@@ -61,7 +65,7 @@ function RemoteFeatures.attach()
         end
     end
     local added = false
-    for _, f in ipairs(RemoteFeatures.list) do
+    for _, f in ipairs(all) do
         local path = f.clu .. "." .. f.name
         local clu = remoteCLU(f.clu)
         if clu and not RemoteFeatures.objects[path] then
@@ -82,6 +86,33 @@ function RemoteFeatures.attach()
     if added and ExposedObjects and ExposedObjects._registryOptions then
         ExposedObjects:accessChanged()
     end
+end
+
+--- The feature object of a CLU for CLU:bind: the one picked on the Grenton page, else one
+-- added for this Lua state (not saved in the config).
+-- @param clu CLU_REMOTE The CLU
+-- @param name string Feature name, a Lua identifier
+-- @param valueType string|nil "number", "string" or "boolean"; nil takes the existing one's
+-- @param guess string|nil The type of a new one without valueType (default number)
+-- @return RemoteFeature|nil, string|nil The object, or nil and why not
+function RemoteFeatures.declare(clu, name, valueType, guess)
+    local id = tostring(clu.id)
+    if not id:match("^CLU") then id = "CLU" .. id end
+    if remoteCLU(id) ~= clu then return nil, "the CLU is not the global " .. id end
+    local path = id .. "." .. name
+    local obj = RemoteFeatures.objects[path]
+    if obj then
+        if valueType and RemoteFeature.TYPES[valueType] ~= obj._type then
+            return nil, path .. " is a " .. obj._valueType .. " feature on the Grenton page"
+        end
+        return obj
+    end
+    if _registry and _registry[path] ~= nil then return nil, path .. " is an object of the project" end
+    RemoteFeatures.declared[#RemoteFeatures.declared + 1] = { clu = id, name = name, type = valueType or guess or "number" }
+    RemoteFeatures.attach()
+    obj = RemoteFeatures.objects[path]
+    if not obj then return nil, "no object for " .. path end
+    return obj
 end
 
 --- The features with their values, for the Grenton page.

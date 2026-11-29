@@ -227,6 +227,175 @@ function CLU_REMOTE._setScript(name, value)
     return 'setVar("' .. name .. '", ' .. literal(value) .. ')'
 end
 
+-- Bound features changed together go to the CLU in one message, this long (ms) after the first
+CLU_REMOTE.BIND_FLUSH_MS = 50
+
+-- A value as the feature's type: true/false to 1/0 for a number, a number to a text
+local function asFeature(v, valueType)
+    local t = type(v)
+    if valueType == "number" and t == "boolean" then
+        if v then return 1 end
+        return 0
+    end
+    if valueType == "boolean" and t == "number" then return v ~= 0 end
+    if valueType == "string" and (t == "number" or t == "boolean") then return tostring(v) end
+    return v
+end
+
+-- Keeps the value as the feature's at once and queues its setVar (and script) for the CLU
+function CLU_REMOTE:_writeBound(feature, value, script)
+    local ok, setVar = pcall(feature._writeScript, feature, value, 0)
+    if not ok then
+        Logger:getShared():warn("CLU_REMOTE %s: bind(%s): %s", tostring(self.id), feature._objId, tostring(setVar))
+        return false
+    end
+    local q = self._boundQueue
+    if not q then
+        q = { order = {}, items = {} }
+        self._boundQueue = q
+    end
+    local item = q.items[feature._objId]
+    if not item then
+        item = {}
+        q.items[feature._objId] = item
+        q.order[#q.order + 1] = feature._objId
+    end
+    item.setVar = setVar
+    -- a write again before the send keeps the script of the change
+    item.script = item.script or script
+    if StateChange then StateChange.forgetExpected(feature) end
+    feature:updateState(value)
+    if not q.timer then
+        q.timer = EventBus:getShared():setTimeout(function()
+            q.timer = nil
+            self:_flushBound()
+        end, CLU_REMOTE.BIND_FLUSH_MS)
+    end
+    return true
+end
+
+-- Sends the queued writes, the setVars first and then the scripts of their changes, in
+-- messages of at most RemoteFeature.MAX_SCRIPT bytes; what does not fit goes in the next one
+function CLU_REMOTE:_flushBound()
+    local q = self._boundQueue
+    if not q or #q.order == 0 then return end
+    local wrap = #"(function()  end)()"
+    local sets, calls, seen, size, n = {}, {}, {}, wrap, 0
+    for i, name in ipairs(q.order) do
+        local item = q.items[name]
+        local call
+        if item.script and not seen[item.script] then call = item.script .. "()" end
+        local add = #item.setVar + 1
+        if call then add = add + #call + 1 end
+        if n > 0 and size + add > RemoteFeature.MAX_SCRIPT then break end
+        n = i
+        size = size + add
+        sets[#sets + 1] = item.setVar
+        if call then
+            seen[item.script] = true
+            calls[#calls + 1] = call
+        end
+    end
+    local rest = {}
+    for i = n + 1, #q.order do rest[#rest + 1] = q.order[i] end
+    for i = 1, n do q.items[q.order[i]] = nil end
+    q.order = rest
+    local script
+    if #sets == 1 and #calls == 0 then
+        script = sets[1]
+    else
+        for i, call in ipairs(calls) do sets[#sets + 1] = call end
+        script = "(function() " .. table.concat(sets, " ") .. " end)()"
+    end
+    self:executeNoReply(0, script)
+    if #q.order > 0 and not q.timer then
+        q.timer = EventBus:getShared():setTimeout(function()
+            q.timer = nil
+            self:_flushBound()
+        end, CLU_REMOTE.BIND_FLUSH_MS)
+    end
+end
+
+local BIND_OPTIONS = { script = true, type = true, map = true }
+
+--- Keeps a user feature equal to an object's value (bind one way, object to feature).
+-- Writes it when the value changes, without waiting for the CLU, and again whenever the CLU
+-- reports another value (a restart, a configuration from OM, a script that wrote it). The
+-- feature is the one picked on the Grenton page, or added for this Lua state; Sync must be
+-- on for the CLU's reports. nil is not written.
+-- @api public
+-- @param name string Feature name, e.g. "ha_temp_balkon"
+-- @param obj table Object with onChange and a value (Remote*, Virtual*, a plugin sensor)
+-- @param opts table Optional: {script = "HaZmiana": an OM script run after a write caused by a change; type = "number"|"string"|"boolean" for a feature not on the Grenton page (default: the type of the object's value, else number); map = function(v) as in bind}
+-- @return function Call it to remove the binding
+-- @usage CLU221000290:bind("ha_pralka", pralka, { script = "HaZmiana" })
+function CLU_REMOTE:bind(name, obj, opts)
+    featureName(name)
+    if opts ~= nil and type(opts) ~= "table" then
+        error("CLU_REMOTE: bind options must be a table, got " .. tostring(opts), 2)
+    end
+    opts = opts or {}
+    for k in pairs(opts) do
+        if not BIND_OPTIONS[k] then error("CLU_REMOTE: bind: unknown option " .. tostring(k), 2) end
+    end
+    local script = opts.script
+    if script ~= nil and (type(script) ~= "string" or not script:match("^[%a_][%w_]*$")) then
+        error("CLU_REMOTE: bind: script must be the name of an OM script, got " .. tostring(script), 2)
+    end
+    if opts.type ~= nil and not RemoteFeature.TYPES[opts.type] then
+        error("CLU_REMOTE: bind: type must be number, string or boolean, got " .. tostring(opts.type), 2)
+    end
+    local read = Bind.accessors(obj)
+    if not read or type(obj.onChange) ~= "function" then
+        error("CLU_REMOTE: bind needs an object with onChange and a value, got " .. tostring(obj), 2)
+    end
+    local ok, v = pcall(read)
+    local guess
+    if ok and RemoteFeature.TYPES[type(v)] then guess = type(v) end
+    local feature, why = RemoteFeatures.declare(self, name, opts.type, guess)
+    if not feature then error("CLU_REMOTE: bind(" .. name .. "): " .. tostring(why), 2) end
+
+    self._binds = self._binds or {}
+    if self._binds[name] then self._binds[name]() end
+
+    local st = {}
+    local target = {
+        _name = feature._registryPath or name,
+        -- nothing before the start, so the start is always written (and known)
+        getValue = function()
+            if st.started then return feature:getValue() end
+            return nil
+        end,
+        setValue = function(_, v)
+            v = asFeature(v, feature._valueType)
+            -- the first write is the start, not a change
+            local run
+            if st.started then run = script end
+            st.started = true
+            -- known before the write, which reports it to the drift check below
+            local was = st.want
+            st.want = v
+            if not self:_writeBound(feature, v, run) then st.want = was end
+        end,
+    }
+    local unbind = bind(obj, target, { oneWay = true, map = opts.map })
+    local undrift = feature:onChange(function(v)
+        if st.dead or st.want == nil or v == nil or Bind.same(v, st.want) then return end
+        Logger:getShared():info("CLU_REMOTE %s: %s is %s on the CLU, writing %s again", tostring(self.id),
+            name, tostring(v), tostring(st.want))
+        self:_writeBound(feature, st.want, nil)
+    end)
+    local function remove()
+        if st.dead then return end
+        st.dead = true
+        unbind()
+        undrift()
+        if self._binds[name] == remove then self._binds[name] = nil end
+    end
+    self._binds[name] = remove
+    return remove
+end
+
 --- The firmware the CLU reported for get(17), e.g. "04.08.05" or "05.15.12-2607".
 -- Asked when its objects are subscribed; nil until the CLU answered.
 -- @api public

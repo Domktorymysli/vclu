@@ -1,0 +1,3 @@
+### Grenton
+
+- **An object bound to a CLU user feature** - `CLU221000290:bind("ha_temp", obj [, { script = "HaZmiana" }])` keeps a user feature equal to an object's value: written when the value changes (not the same value again, never `nil`) without waiting for the CLU, and written again whenever the CLU reports another value, as after a restart or a configuration sent from Object Manager (Sync must be on). `script` runs an OM script after a write caused by a change, in the same message. A feature not ticked on the Grenton page is added for as long as the module runs, not saved in the config. Returns a function that removes the binding ([#235](https://github.com/Domktorymysli/vclu/issues/235)).
