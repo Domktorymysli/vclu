@@ -739,7 +739,7 @@
 
                     var val = liveStates[path];
                     if (val !== undefined && val !== null) {
-                        cells[3].innerHTML = '<span class="text-success me-1">&#9679;</span>' + val;
+                        cells[3].innerHTML = '<span class="text-success me-1">&#9679;</span>' + escapeHtml(String(val));
                     }
 
                     var evt = lastEvents[path];
@@ -925,8 +925,8 @@
             // Stale entries first
             staleEntries.forEach(function(path) {
                 var parts = path.split('.');
-                html += '<tr data-path="' + path + '" data-name="" data-type="" data-clu="' + parts[0] + '">';
-                html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + path + '" checked></td>';
+                html += '<tr data-path="' + escapeHtml(path) + '" data-name="" data-type="" data-clu="' + escapeHtml(parts[0]) + '">';
+                html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + escapeHtml(path) + '" checked></td>';
                 html += '<td><i class="bi bi-exclamation-triangle text-warning"></i> ' + escapeHtml(parts[1]);
                 html += '<br><code class="small text-muted">' + escapeHtml(path) + '</code>';
                 html += ' <span class="text-warning small">(stale)</span></td>';
@@ -965,15 +965,15 @@
                         // Prefer live state from status poll, fallback to registry
                         var val = liveStates[obj.path] !== undefined ? liveStates[obj.path] : obj.state;
                         if (val !== undefined && val !== null) {
-                            stateVal = '<span class="text-success me-1">&#9679;</span>' + val;
+                            stateVal = '<span class="text-success me-1">&#9679;</span>' + escapeHtml(String(val));
                         }
                         if (lastEvents[obj.path]) {
                             lastEvt = relativeTime(lastEvents[obj.path]);
                         }
                     }
 
-                    html += '<tr data-path="' + obj.path + '" data-name="' + escapeHtml(displayName).toLowerCase() + '" data-type="' + type + '" data-clu="' + cluId + '">';
-                    html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + obj.path + '"' + checked + '></td>';
+                    html += '<tr data-path="' + escapeHtml(obj.path) + '" data-name="' + escapeHtml(displayName).toLowerCase() + '" data-type="' + escapeHtml(type) + '" data-clu="' + escapeHtml(cluId) + '">';
+                    html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + escapeHtml(obj.path) + '"' + checked + '></td>';
                     html += '<td><i class="bi ' + getTypeIcon(type) + '"></i> ' + escapeHtml(displayName);
                     html += '<br><code class="small text-muted">' + escapeHtml(obj.path) + '</code></td>';
                     html += '<td><small>' + escapeHtml(typeLabel(type)) + '</small></td>';
