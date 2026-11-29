@@ -1360,7 +1360,58 @@ func TestDestroyAll_SpacesClientDestroy(t *testing.T) {
 	if got := mustExec(t, engine, "return tostring(#_destroyCalls)"); got != "3" {
 		t.Errorf("all 3 sessions should be destroyed after the chain drains, got %s", got)
 	}
-	if got := mustExec(t, engine, "return table.concat(_timeoutDelays, ',')"); got != "80,80" {
+	// the last spacing keeps a following series from starting right after the third
+	if got := mustExec(t, engine, "return table.concat(_timeoutDelays, ',')"); got != "80,80,80" {
 		t.Errorf("destroys should be spaced by batchDelay, got delays %q", got)
+	}
+}
+
+// "Sync now" / a changed Sync list re-subscribes: the old sessions are destroyed in a spaced
+// series, never as a burst a CLU drops, and a series queued meanwhile waits its turn.
+func TestAutoSubscribe_OldSessionsDestroyedSpaced(t *testing.T) {
+	engine, _ := setupSubscriptionEngine(t, 12)
+	defer engine.Close()
+
+	mustExec(t, engine, `RemoteSubscription.autoSubscribe()`)
+	stubTimeouts(t, engine)
+	mustExec(t, engine, `_destroyCalls = {} RemoteSubscription.autoSubscribe()`)
+	if got := mustExec(t, engine, "return #_destroyCalls .. '/' .. #_timeouts"); got != "1/1" {
+		t.Fatalf("first old session destroyed at once, the rest chained (sent/pending = 1/1), got %s", got)
+	}
+	// a second re-subscribe while the series runs: its destroys join the same chain
+	mustExec(t, engine, `RemoteSubscription.autoSubscribe()`)
+	if got := mustExec(t, engine, "return #_destroyCalls .. '/' .. #_timeouts"); got != "1/1" {
+		t.Fatalf("a queued series must not send at once, got sent/pending %s", got)
+	}
+	runStubTimeouts(t, engine)
+	if got := mustExec(t, engine, `
+		local seen, dup = {}, false
+		for _, c in ipairs(_destroyCalls) do if seen[c.sid] then dup = true end seen[c.sid] = true end
+		return #_destroyCalls .. "," .. tostring(dup) .. "," .. #_timeoutDelays`); got != "6,false,6" {
+		t.Errorf("6 old sessions destroyed once each, one timer per send; got destroys,dup,timers = %s", got)
+	}
+}
+
+// A register whose answer never came may still have created the session on the CLU: it is
+// destroyed (without waiting for an answer: some CLUs never answer clientDestroy).
+func TestSubscribe_FailedRegisterDestroysSession(t *testing.T) {
+	engine, _ := setupSubscriptionEngine(t, 4)
+	defer engine.Close()
+	stubTimeouts(t, engine)
+	mustExec(t, engine, `
+		_destroyCalls = {}
+		local orig = __go_send_command
+		__go_send_command = function(ip, script, delay)
+			if script:match("clientRegister") then return nil, "timeout" end
+			return orig(ip, script, delay)
+		end
+		RemoteSubscription.autoSubscribe()
+	`)
+	runStubTimeouts(t, engine)
+	if got := mustExec(t, engine, `
+		local n = 0
+		for _, c in ipairs(_noreplyCalls) do if c.script:match("clientDestroy") then n = n + 1 end end
+		return #_destroyCalls .. "," .. n .. "," .. tostring(next(RemoteSubscription.activeSubscriptions) == nil)`); got != "1,1,true" {
+		t.Errorf("one noreply clientDestroy for the unanswered register, no session kept; got %s", got)
 	}
 }
