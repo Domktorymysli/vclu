@@ -334,7 +334,8 @@ end
 --- Updates the object's state and triggers OnChange event if state changed.
 -- @param newState any The new state value
 function RemoteObject:updateState(newState)
-    if type(newState) == "string" then
+    -- a text that looks like a number stays text where the value is text (RemoteFeature)
+    if type(newState) == "string" and not self._keepStrings then
         local num = newState:match("^{?([%d%.%-]+)}?$")
         if num then
             local parsed = tonumber(num)

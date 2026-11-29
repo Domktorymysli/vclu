@@ -382,9 +382,25 @@
                                         <button class="btn btn-sm btn-outline-primary" data-type="DIMM">DIMM</button>
                                         <button class="btn btn-sm btn-outline-primary" data-type="AnalogIN">AnalogIN</button>
                                         <button class="btn btn-sm btn-outline-primary" data-type="ONE_WIRE">Temp</button>
+                                        <button class="btn btn-sm btn-outline-primary" data-type-prefix="GATE_MODBUS">Modbus</button>
+                                        <button class="btn btn-sm btn-outline-primary" data-type="feature">{{index .t "sync.feature_type"}}</button>
                                         <span class="mx-1"></span>
                                         <button class="btn btn-sm btn-outline-secondary" id="syncSelectAll">All</button>
                                         <button class="btn btn-sm btn-outline-secondary" id="syncDeselectAll">None</button>
+                                    </div>
+
+                                    <!-- A user feature not in the imported project (#281) -->
+                                    <div class="d-flex mb-3 gap-1 align-items-center flex-wrap" id="featureAdd">
+                                        <small class="text-muted me-1">{{index .t "sync.add_by_name"}}:</small>
+                                        <select class="form-select form-select-sm w-auto" id="featureClu"></select>
+                                        <input type="text" class="form-control form-control-sm w-auto" id="featureName" maxlength="64" placeholder="{{index .t "sync.feature_name"}}">
+                                        <select class="form-select form-select-sm w-auto" id="featureType">
+                                            <option value="number">number</option>
+                                            <option value="string">string</option>
+                                            <option value="boolean">boolean</option>
+                                        </select>
+                                        <button class="btn btn-sm btn-outline-primary" id="featureAddBtn"><i class="bi bi-plus-lg"></i> {{index .t "sync.add"}}</button>
+                                        <small id="featureMessage" class="text-muted"></small>
                                     </div>
 
                                     <!-- Objects table -->
@@ -540,7 +556,7 @@
     <script src="/static/js/utils.js"></script>
     <script src="/static/js/csrf.js"></script>
     <script src="/static/js/om-files.js"></script>
-    <script>window.MG_T = {{json .mgT}};</script>
+    <script>window.MG_T = {{json .mgT}}; window.SYNC_T = {{json .syncT}};</script>
     <script src="/static/js/grenton-dashboards.js"></script>
     {{if .hasModules}}
     <script>
@@ -637,6 +653,17 @@
         var csrfToken = '';
         var allObjects = [];       // from registry
         var whitelist = {};        // path -> true
+        var features = {};         // path -> {clu, name, type}: user features to sync (#281)
+        var knownFeatures = {};    // CLU -> [{name, type}] from the imported om.lua
+        var featureStatus = {};    // path -> {state, value}
+        var T = window.SYNC_T || {};
+        var FEATURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+        var TYPE_LABELS = { feature: T.feature_type || 'User feature',
+            GATE_MODBUS_SENSOR: T.type_modbus_sensor || 'Modbus sensor',
+            GATE_MODBUS_BINARY_SENSOR: T.type_modbus_binary || 'Modbus binary sensor',
+            GATE_MODBUS_SWITCH: T.type_modbus_switch || 'Modbus switch',
+            GATE_MODBUS_NUMBER: T.type_modbus_number || 'Modbus number' };
+        function typeLabel(t) { return TYPE_LABELS[t] || t; }
         var lastEvents = {};       // path -> unix timestamp
         var liveStates = {};       // path -> value (from status poll)
         var syncConfig = null;
@@ -693,11 +720,17 @@
 
                 lastEvents = data.lastEvents || {};
                 liveStates = data.states || {};
+                loadFeatureStatus();
 
                 // Update state & last event cells in-place
                 var rows = document.querySelectorAll('#syncObjectsBody tr:not(.clu-header)');
                 rows.forEach(function(row) {
                     var path = row.getAttribute('data-path');
+                    if (row.getAttribute('data-feature')) {
+                        var fc = row.querySelectorAll('td');
+                        if (fc.length >= 4) fc[3].innerHTML = featureState(path);
+                        return;
+                    }
                     if (!path || !whitelist[path]) return;
 
                     var cells = row.querySelectorAll('td');
@@ -706,7 +739,7 @@
 
                     var val = liveStates[path];
                     if (val !== undefined && val !== null) {
-                        cells[3].innerHTML = '<span class="text-success me-1">&#9679;</span>' + val;
+                        cells[3].innerHTML = '<span class="text-success me-1">&#9679;</span>' + escapeHtml(String(val));
                     }
 
                     var evt = lastEvents[path];
@@ -724,6 +757,8 @@
                 document.getElementById('syncBatchDelay').value = cfg.batchDelay || 50;
                 whitelist = {};
                 (cfg.objects || []).forEach(function(p) { whitelist[p] = true; });
+                features = {};
+                (cfg.features || []).forEach(function(f) { features[f.clu + '.' + f.name] = f; });
             });
         }
 
@@ -735,12 +770,20 @@
             empty.style.display = 'none';
             table.style.display = 'none';
 
-            return fetch('/api/registry/list').then(function(r) { return r.json(); }).then(function(data) {
+            return Promise.all([
+                fetch('/api/registry/list').then(function(r) { return r.json(); }),
+                fetch('/api/grenton/features/known').then(function(r) { return r.json(); }).catch(function() { return {}; })
+            ]).then(function(res) {
+                var data = res[0];
+                knownFeatures = res[1] || {};
                 loading.style.display = 'none';
-                // Filter to remote objects only (path contains CLU serial prefix)
+                // Filter to remote objects only (path contains CLU serial prefix); user features
+                // come as rows of their own, from the import and the saved list
                 allObjects = (data || []).filter(function(obj) {
-                    return obj.path && obj.path.match(/^CLU\d+\./);
+                    return obj.path && obj.path.match(/^CLU\d+\./) && (obj.type || '').indexOf('CLU_FEATURE') !== 0;
                 });
+                addFeatureRows();
+                fillFeatureClus();
                 if (allObjects.length === 0) {
                     empty.style.display = '';
                     return;
@@ -767,6 +810,92 @@
             return icons[type] || 'bi-circle';
         }
 
+        // ---- User features (#281): rows of type "feature" under their CLU ----
+        function featureRow(clu, name, type) {
+            return { path: clu + '.' + name, name: name, type: 'feature', featureType: type, clu: clu, feature: true };
+        }
+
+        function hasRow(path) {
+            for (var i = 0; i < allObjects.length; i++) { if (allObjects[i].path === path) return true; }
+            return false;
+        }
+
+        function addFeatureRows() {
+            Object.keys(knownFeatures).forEach(function(clu) {
+                (knownFeatures[clu] || []).forEach(function(f) {
+                    if (!hasRow(clu + '.' + f.name)) allObjects.push(featureRow(clu, f.name, f.type));
+                });
+            });
+            Object.keys(features).forEach(function(path) {
+                var f = features[path];
+                if (!hasRow(path)) allObjects.push(featureRow(f.clu, f.name, f.type));
+            });
+        }
+
+        function fillFeatureClus() {
+            var seen = {}, html = '';
+            allObjects.forEach(function(o) {
+                var clu = o.path.split('.')[0];
+                if (!seen[clu]) { seen[clu] = true; html += '<option value="' + escapeHtml(clu) + '">' + escapeHtml(clu) + '</option>'; }
+            });
+            document.getElementById('featureClu').innerHTML = html;
+            document.getElementById('featureAddBtn').disabled = html === '';
+        }
+
+        function loadFeatureStatus() {
+            fetch('/api/grenton/features').then(function(r) { return r.json(); }).then(function(list) {
+                featureStatus = {};
+                (list || []).forEach(function(f) { featureStatus[f.path] = f; });
+            }).catch(function() {});
+        }
+
+        function featureState(path) {
+            var st = featureStatus[path];
+            if (!features[path] || !st) return '—';
+            if (st.state === 'missing') return '<span class="text-warning">' + escapeHtml(T.feature_missing || 'not on the CLU') + '</span>';
+            if (st.value === undefined || st.value === null) return '—';
+            return '<span class="text-success me-1">&#9679;</span>' + escapeHtml(String(st.value));
+        }
+
+        function addFeature() {
+            var msg = document.getElementById('featureMessage');
+            var clu = document.getElementById('featureClu').value;
+            var name = document.getElementById('featureName').value.trim();
+            if (!FEATURE_NAME.test(name) || name.length > 64) {
+                msg.className = 'text-danger';
+                msg.textContent = T.feature_name_invalid || 'A Lua name: letters, digits and _, not starting with a digit.';
+                return;
+            }
+            var path = clu + '.' + name;
+            var type = document.getElementById('featureType').value;
+            (knownFeatures[clu] || []).forEach(function(f) { if (f.name === name) type = f.type; });
+            features[path] = { clu: clu, name: name, type: type };
+            if (!hasRow(path)) allObjects.push(featureRow(clu, name, type));
+            document.getElementById('featureName').value = '';
+            msg.className = 'text-muted';
+            msg.textContent = (T.feature_added || 'Added, press Save') + ': ' + path;
+            renderObjects();
+            populateTypeFilter();
+            applyFilters();
+            updateSelectedCount();
+        }
+
+        function setChecked(cb, on) {
+            cb.checked = on;
+            var path = cb.getAttribute('data-path');
+            if (cb.getAttribute('data-feature')) {
+                if (on) {
+                    features[path] = { clu: cb.getAttribute('data-clu'), name: cb.getAttribute('data-name'), type: cb.getAttribute('data-ftype') };
+                } else {
+                    delete features[path];
+                }
+            } else if (on) {
+                whitelist[path] = true;
+            } else {
+                delete whitelist[path];
+            }
+        }
+
         function renderObjects() {
             var tbody = document.getElementById('syncObjectsBody');
             // Group by CLU
@@ -785,7 +914,7 @@
 
             // Check for stale whitelist entries
             var registryPaths = {};
-            allObjects.forEach(function(o) { registryPaths[o.path] = true; });
+            allObjects.forEach(function(o) { if (!o.feature) registryPaths[o.path] = true; });
             var staleEntries = [];
             Object.keys(whitelist).forEach(function(p) {
                 if (!registryPaths[p]) staleEntries.push(p);
@@ -796,8 +925,8 @@
             // Stale entries first
             staleEntries.forEach(function(path) {
                 var parts = path.split('.');
-                html += '<tr data-path="' + path + '" data-name="" data-type="" data-clu="' + parts[0] + '">';
-                html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + path + '" checked></td>';
+                html += '<tr data-path="' + escapeHtml(path) + '" data-name="" data-type="" data-clu="' + escapeHtml(parts[0]) + '">';
+                html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + escapeHtml(path) + '" checked></td>';
                 html += '<td><i class="bi bi-exclamation-triangle text-warning"></i> ' + escapeHtml(parts[1]);
                 html += '<br><code class="small text-muted">' + escapeHtml(path) + '</code>';
                 html += ' <span class="text-warning small">(stale)</span></td>';
@@ -814,6 +943,18 @@
                 html += '</tr>';
 
                 g.objects.forEach(function(obj) {
+                    if (obj.feature) {
+                        var fchecked = features[obj.path] ? ' checked' : '';
+                        html += '<tr data-path="' + escapeHtml(obj.path) + '" data-name="' + escapeHtml(obj.name).toLowerCase() + '" data-type="feature" data-clu="' + cluId + '" data-feature="1">';
+                        html += '<td><input type="checkbox" class="form-check-input sync-cb" data-feature="1" data-path="' + escapeHtml(obj.path) + '" data-clu="' + escapeHtml(obj.clu) + '" data-name="' + escapeHtml(obj.name) + '" data-ftype="' + escapeHtml(obj.featureType) + '"' + fchecked + '></td>';
+                        html += '<td><i class="bi bi-input-cursor-text"></i> ' + escapeHtml(obj.name);
+                        html += '<br><code class="small text-muted">' + escapeHtml(obj.path) + '</code></td>';
+                        html += '<td><small>' + escapeHtml(typeLabel('feature')) + ' (' + escapeHtml(obj.featureType) + ')</small></td>';
+                        html += '<td class="text-center">' + featureState(obj.path) + '</td>';
+                        html += '<td class="text-end text-muted small">—</td>';
+                        html += '</tr>';
+                        return;
+                    }
                     var checked = whitelist[obj.path] ? ' checked' : '';
                     var displayName = obj.name || obj.path.split('.').pop();
                     var type = obj.type || '';
@@ -824,18 +965,18 @@
                         // Prefer live state from status poll, fallback to registry
                         var val = liveStates[obj.path] !== undefined ? liveStates[obj.path] : obj.state;
                         if (val !== undefined && val !== null) {
-                            stateVal = '<span class="text-success me-1">&#9679;</span>' + val;
+                            stateVal = '<span class="text-success me-1">&#9679;</span>' + escapeHtml(String(val));
                         }
                         if (lastEvents[obj.path]) {
                             lastEvt = relativeTime(lastEvents[obj.path]);
                         }
                     }
 
-                    html += '<tr data-path="' + obj.path + '" data-name="' + escapeHtml(displayName).toLowerCase() + '" data-type="' + type + '" data-clu="' + cluId + '">';
-                    html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + obj.path + '"' + checked + '></td>';
+                    html += '<tr data-path="' + escapeHtml(obj.path) + '" data-name="' + escapeHtml(displayName).toLowerCase() + '" data-type="' + escapeHtml(type) + '" data-clu="' + escapeHtml(cluId) + '">';
+                    html += '<td><input type="checkbox" class="form-check-input sync-cb" data-path="' + escapeHtml(obj.path) + '"' + checked + '></td>';
                     html += '<td><i class="bi ' + getTypeIcon(type) + '"></i> ' + escapeHtml(displayName);
                     html += '<br><code class="small text-muted">' + escapeHtml(obj.path) + '</code></td>';
-                    html += '<td><small>' + escapeHtml(type) + '</small></td>';
+                    html += '<td><small>' + escapeHtml(typeLabel(type)) + '</small></td>';
                     html += '<td class="text-center">' + stateVal + '</td>';
                     html += '<td class="text-end text-muted small">' + lastEvt + '</td>';
                     html += '</tr>';
@@ -853,14 +994,14 @@
             });
             var html = '<option value="">All types</option>';
             Object.keys(types).sort().forEach(function(t) {
-                html += '<option value="' + t + '">' + t + ' (' + types[t] + ')</option>';
+                html += '<option value="' + escapeHtml(t) + '">' + escapeHtml(typeLabel(t)) + ' (' + types[t] + ')</option>';
             });
             sel.innerHTML = html;
         }
 
         function updateSelectedCount() {
             var total = allObjects.length;
-            var selected = Object.keys(whitelist).length;
+            var selected = Object.keys(whitelist).length + Object.keys(features).length;
             document.getElementById('syncSelectedCount').textContent = selected + '/' + total + ' selected';
         }
 
@@ -894,12 +1035,7 @@
             // Checkbox changes
             document.getElementById('syncObjectsBody').addEventListener('change', function(e) {
                 if (e.target.classList.contains('sync-cb')) {
-                    var path = e.target.getAttribute('data-path');
-                    if (e.target.checked) {
-                        whitelist[path] = true;
-                    } else {
-                        delete whitelist[path];
-                    }
+                    setChecked(e.target, e.target.checked);
                     updateSelectedCount();
                 }
             });
@@ -909,15 +1045,14 @@
             document.getElementById('syncTypeFilter').addEventListener('change', applyFilters);
 
             // Quick select by type
-            document.querySelectorAll('#syncQuickSelect button[data-type]').forEach(function(btn) {
+            document.querySelectorAll('#syncQuickSelect button[data-type], #syncQuickSelect button[data-type-prefix]').forEach(function(btn) {
                 btn.addEventListener('click', function() {
                     var type = btn.getAttribute('data-type');
+                    var prefix = btn.getAttribute('data-type-prefix');
                     document.querySelectorAll('#syncObjectsBody .sync-cb').forEach(function(cb) {
                         var row = cb.closest('tr');
-                        if (row && row.getAttribute('data-type') === type) {
-                            cb.checked = true;
-                            whitelist[cb.getAttribute('data-path')] = true;
-                        }
+                        var t = row ? row.getAttribute('data-type') || '' : '';
+                        if (row && (type ? t === type : t.indexOf(prefix) === 0)) setChecked(cb, true);
                     });
                     updateSelectedCount();
                 });
@@ -925,17 +1060,13 @@
 
             // Select all / deselect all
             document.getElementById('syncSelectAll').addEventListener('click', function() {
-                document.querySelectorAll('#syncObjectsBody .sync-cb').forEach(function(cb) {
-                    cb.checked = true;
-                    whitelist[cb.getAttribute('data-path')] = true;
-                });
+                document.querySelectorAll('#syncObjectsBody .sync-cb').forEach(function(cb) { setChecked(cb, true); });
                 updateSelectedCount();
             });
             document.getElementById('syncDeselectAll').addEventListener('click', function() {
-                document.querySelectorAll('#syncObjectsBody .sync-cb').forEach(function(cb) {
-                    cb.checked = false;
-                });
+                document.querySelectorAll('#syncObjectsBody .sync-cb').forEach(function(cb) { cb.checked = false; });
                 whitelist = {};
+                features = {};
                 updateSelectedCount();
             });
 
@@ -949,6 +1080,12 @@
 
             // Sync Now
             document.getElementById('syncNowBtn').addEventListener('click', syncNow);
+
+            // A user feature by name
+            document.getElementById('featureAddBtn').addEventListener('click', addFeature);
+            document.getElementById('featureName').addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') addFeature();
+            });
         }
 
         function save() {
@@ -960,7 +1097,8 @@
                 ttl: parseInt(document.getElementById('syncTTL').value) || 60,
                 batchSize: parseInt(document.getElementById('syncBatchSize').value) || 4,
                 batchDelay: parseInt(document.getElementById('syncBatchDelay').value) || 50,
-                objects: Object.keys(whitelist)
+                objects: Object.keys(whitelist),
+                features: Object.keys(features).map(function(p) { return features[p]; })
             };
 
             fetch('/api/grenton/sync', {
@@ -978,6 +1116,7 @@
                         updateSelectedCount();
                     }
                     setTimeout(function() { status.textContent = ''; }, 3000);
+                    loadFeatureStatus();
                 } else {
                     status.textContent = 'Error: ' + (data.error || 'unknown');
                 }
@@ -1015,6 +1154,7 @@
                 lastEvents = data.lastEvents || {};
                 liveStates = data.states || {};
             }).catch(function() {});
+            loadFeatureStatus();
         }
 
         return {

@@ -49,6 +49,7 @@ func (s *Server) handleGrenton(c *gin.Context) {
 		"lang":            trans["lang"],
 		"t":               trans["t"],
 		"mgT":             prefixed(trans["t"], "mygrenton."),
+		"syncT":           prefixed(trans["t"], "sync."),
 	}
 
 	// Device info
@@ -218,7 +219,7 @@ func (s *Server) handleAPIGrentonSyncGet(c *gin.Context) {
 // handleAPIGrentonSyncSave saves sync configuration, cleans stale entries, and pushes to Lua
 //
 //	@Summary		Save sync configuration
-//	@Description	Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed).
+//	@Description	Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed). User features (features: clu, name, type; a type the imported om.lua declares wins) replace the saved ones when the field is sent; a name that is not a Lua identifier is refused. A change of the features subscribes again a few seconds later when Sync is on.
 //	@Tags			grenton
 //	@Accept			json
 //	@Produce		json
@@ -267,8 +268,34 @@ func (s *Server) handleAPIGrentonSyncSave(c *gin.Context) {
 		req.Objects = []string{}
 	}
 
+	// User features: without the field (an older page) the saved ones stay; a type the
+	// CLU's imported om.lua declares wins over the request's
+	if req.Features != nil {
+		known := s.importedFeatures()
+		for i, f := range req.Features {
+			for _, k := range known[f.CLU] {
+				if k.Name == f.Name {
+					req.Features[i].Type = k.Type
+				}
+			}
+			if err := req.Features[i].Check(); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+		}
+	}
+	featuresChanged := false
+
 	// Save to .vclu.json
 	if err := config.UpdateMasterConfig(s.serverDir, func(mc *config.VCLUConfig) error {
+		var old []config.CLUFeature
+		if mc.Sync != nil {
+			old = mc.Sync.Features
+		}
+		if req.Features == nil {
+			req.Features = old
+		}
+		featuresChanged = fmt.Sprint(old) != fmt.Sprint(req.Features)
 		mc.Sync = &req
 		return nil
 	}); err != nil {
@@ -278,6 +305,10 @@ func (s *Server) handleAPIGrentonSyncSave(c *gin.Context) {
 
 	// Push to Lua
 	s.syncRemoteConfigToLua(&req)
+	// the features' objects changed: they join or leave the CLU's sessions
+	if featuresChanged {
+		s.scheduleResubscribe()
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":      true,
@@ -371,9 +402,18 @@ func (s *Server) syncRemoteConfigToLua(syncCfg *config.VCLUSyncConfig) {
 		enabledStr = "true"
 	}
 
+	features, dropped := syncCfg.ValidFeatures()
+	for _, why := range dropped {
+		log.Printf("[Grenton] user feature from .vclu.json left out: %s", why)
+	}
+	featureParts := make([]string, len(features))
+	for i, f := range features {
+		featureParts[i] = fmt.Sprintf("{clu = %s, name = %s, type = %s}", luastr.Quote(f.CLU), luastr.Quote(f.Name), luastr.Quote(f.Type))
+	}
+
 	script := fmt.Sprintf(
-		`LuaAPI.syncRemoteConfig({enabled = %s, ttl = %d, batchSize = %d, batchDelay = %d, objects = %s})`,
-		enabledStr, syncCfg.TTL, syncCfg.BatchSize, syncCfg.BatchDelay, objectsLua,
+		`LuaAPI.syncRemoteConfig({enabled = %s, ttl = %d, batchSize = %d, batchDelay = %d, objects = %s, features = {%s}})`,
+		enabledStr, syncCfg.TTL, syncCfg.BatchSize, syncCfg.BatchDelay, objectsLua, strings.Join(featureParts, ", "),
 	)
 
 	if _, err := s.luaExecutor.Execute(script); err != nil {

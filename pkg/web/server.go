@@ -172,6 +172,7 @@ type Server struct {
 	webDir           string
 	luaExecutor      LuaExecutor
 	luaReloader      LuaReloader
+	resubscribe      resubscriber // one subscription after a series of user feature changes
 	cluCommander     CLUCommander
 	brokerController BrokerController
 	pluginController PluginController
@@ -910,6 +911,8 @@ func (s *Server) setupRoutes() {
 		api.POST("/grenton/sync", s.handleAPIGrentonSyncSave)
 		api.POST("/grenton/sync/now", s.handleAPIGrentonSyncNow)
 		api.GET("/grenton/sync/status", s.handleAPIGrentonSyncStatus)
+		api.GET("/grenton/features", s.handleAPIGrentonFeatures)
+		api.GET("/grenton/features/known", s.handleAPIGrentonFeaturesKnown)
 
 		// HomeKit endpoints
 		api.GET("/homekit/status", s.handleAPIHomeKitStatus)

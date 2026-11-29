@@ -79,6 +79,7 @@ end
 
 -- LAYER 6: Protocol (Remote subscriptions)
 RemoteSubscription = require("RemoteSubscription")
+RemoteFeatures = require("RemoteFeatures")
 
 -- LAYER 7: Core (LuaAPI for Go handlers)
 LuaAPI = require("LuaAPI")

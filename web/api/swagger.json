@@ -1215,6 +1215,72 @@
                 }
             }
         },
+        "/api/grenton/features": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The user features picked on the Grenton page (objects CLU\u003cserial\u003e.\u003cname\u003e), each with its type, last value and state (ok, waiting for a report, missing: the CLU reported nil, no_clu).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "grenton"
+                ],
+                "summary": "User features of the CLUs",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/grenton/features/known": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The user features each imported om.lua declares (name and type), by CLU, as hints for the Grenton page.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "grenton"
+                ],
+                "summary": "User features in the imported projects",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/omparser.UserFeature"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/grenton/save": {
             "post": {
                 "security": [
@@ -1328,7 +1394,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed).",
+                "description": "Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed). User features (features: clu, name, type; a type the imported om.lua declares wins) replace the saved ones when the field is sent; a name that is not a Lua identifier is refused. A change of the features subscribes again a few seconds later when Sync is on.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3872,6 +3938,20 @@
                 }
             }
         },
+        "config.CLUFeature": {
+            "type": "object",
+            "properties": {
+                "clu": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "config.DeviceCategory": {
             "type": "string",
             "enum": [
@@ -3957,6 +4037,13 @@
                 "enabled": {
                     "description": "Master on/off switch (default: false)",
                     "type": "boolean"
+                },
+                "features": {
+                    "description": "User features of the CLUs read as objects CLU\u003cserial\u003e.\u003cname\u003e (#281)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/config.CLUFeature"
+                    }
                 },
                 "objects": {
                     "description": "Whitelist of object paths to sync",
@@ -4224,6 +4311,17 @@
                     "type": "boolean"
                 },
                 "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "omparser.UserFeature": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "type": {
                     "type": "string"
                 }
             }
@@ -4807,6 +4905,8 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4821,6 +4921,8 @@
                 3600000000000
             ],
             "x-enum-varnames": [
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

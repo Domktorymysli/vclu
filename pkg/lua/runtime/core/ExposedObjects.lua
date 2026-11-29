@@ -498,6 +498,7 @@ local capabilities = {
     cover = { read = true, write = true, position = true, range = {0, 100} },
     scene = { read = false, write = false, execute = true, stateless = true },
     number = { read = true, write = true, range = {0, 100} },
+    text = { read = true, write = false },
     button = { read = false, write = false, execute = true, event = true },
     -- New types
     lock = { read = true, write = true, binary = true },
