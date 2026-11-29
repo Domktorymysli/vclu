@@ -327,6 +327,14 @@
       "documentation": "Get table of all registered scenes"
     },
     {
+      "label": "bind",
+      "kind": "function",
+      "detail": "(a: table, b: table, opts?: table): unbind",
+      "documentation": "Keep two objects in step: both ways, or oneWay = true; initial, map/unmap",
+      "insertText": "bind(${1:a}, ${2:b})",
+      "insertTextRules": 4
+    },
+    {
       "label": "expose",
       "kind": "function",
       "detail": "(obj: table, type: string, opts?: table)",
