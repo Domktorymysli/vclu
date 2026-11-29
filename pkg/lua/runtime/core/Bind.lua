@@ -4,12 +4,26 @@
 
 Bind = {}
 
--- A side bind wrote to waits this long (s) for its report of the written value; reports
--- on the way (a cover moving, a dimmer's ramp) are not sent back
+-- A side bind wrote to waits this long (s) for its report of the written value
 Bind.ECHO_SECONDS = 10
+-- A cover or dimmer reporting other values after a write is on the way; this long (ms)
+-- without a report, its state then is a change if it is not the written value
+Bind.SETTLE_MS = 2000
 -- How often a side without a value yet is read for the start (ms)
 Bind.WAIT_MS = 1000
 Bind.now = os.time
+
+-- Bindings by pair (weak), so binding a pair again replaces the binding
+local pairsOf = setmetatable({}, { __mode = "k" })
+
+local function pairEntry(x, y, make)
+    local t = pairsOf[x]
+    if not t and make then
+        t = setmetatable({}, { __mode = "k" })
+        pairsOf[x] = t
+    end
+    return t
+end
 
 local OPTIONS = { oneWay = true, initial = true, map = true, unmap = true }
 
@@ -60,6 +74,25 @@ function Bind.same(x, y)
     return x == y
 end
 
+-- A report of a written value: the same, or a device's whole number for it (33 for 33.33)
+local function confirms(report, written)
+    if Bind.same(report, written) then return true end
+    return type(report) == "number" and type(written) == "number" and report == math.floor(report)
+        and math.abs(report - written) < 0.5
+end
+
+local CONTINUOUS = { DIMMER = true, ROLLER = true, LEDRGB = true, LED_CHANNEL = true }
+
+-- A cover or dimmer passes other values on the way to a written one; a switch does not
+local function continuous(obj, report, written)
+    if type(obj.getPosition) == "function" or type(obj.getBrightness) == "function" or CONTINUOUS[obj._type] then
+        return true
+    end
+    if type(report) ~= "number" or type(written) ~= "number" then return false end
+    local binary = (report == 0 or report == 1) and (written == 0 or written == 1)
+    return not binary
+end
+
 -- true and 1 are one value: a boolean to a side holding a number is 1/0, and back
 local function coerce(v, like)
     if type(like) == "number" and type(v) == "boolean" then
@@ -94,8 +127,8 @@ local function readSide(s)
     return nil
 end
 
--- A report of what bind wrote, or one on the way to it, is not a change of that side
-local function isEcho(s, v)
+-- What a report is: "echo" of a write, "moving" on the way to one, or "change"
+local function classify(s, v)
     local now = Bind.now()
     local keep = {}
     for i, p in ipairs(s.pending) do
@@ -103,14 +136,17 @@ local function isEcho(s, v)
     end
     s.pending = keep
     for i, p in ipairs(keep) do
-        if Bind.same(p.v, v) then
+        if confirms(v, p.v) then
             local rest = {}
             for j = i + 1, #keep do rest[#rest + 1] = keep[j] end
             s.pending = rest
-            return true
+            return "echo"
         end
     end
-    return #keep > 0
+    local last = keep[#keep]
+    if last and continuous(s.obj, v, last.v) then return "moving" end
+    s.pending = {}
+    return "change"
 end
 
 --- Keeps two objects in step. A change of a is written to b, and with two ways a change of
@@ -150,6 +186,11 @@ function bind(a, b, opts)
     end
 
     local st = { a = side(a, "a", true, twoWay), b = side(b, "b", twoWay, true), unsubs = {} }
+    local prev = (pairEntry(a, b) or {})[b] or (pairEntry(b, a) or {})[a]
+    if prev then
+        Logger:getShared():info("bind %s <-> %s: bound again, the new binding replaces the old", label(a), label(b))
+        prev()
+    end
     st.a.other = st.b
     st.a.convert = opts.map
     st.b.other = st.a
@@ -186,13 +227,36 @@ function bind(a, b, opts)
         end
     end
 
+    local function stopSettle(s)
+        if s.settle then
+            EventBus:getShared():clearInterval(s.settle)
+            s.settle = nil
+        end
+    end
+
+    -- after the moves: a state other than the one written (a cover stopped half-way) is a change
+    local function settleLater(s)
+        stopSettle(s)
+        s.settle = EventBus:getShared():setTimeout(function()
+            s.settle = nil
+            if st.dead then return end
+            local last = s.pending[#s.pending]
+            s.pending = {}
+            local now = readSide(s)
+            if last and now ~= nil and not confirms(now, last.v) then copy(s, now) end
+        end, Bind.SETTLE_MS)
+    end
+
     local function listen(s)
         s.listened = true
         local unsub = s.obj:onChange(function(v)
             if st.dead then return end
             local now = readSide(s)
             if now == nil then now = v end
-            if isEcho(s, now) then return end
+            local kind = classify(s, now)
+            if kind == "moving" then return settleLater(s) end
+            stopSettle(s)
+            if kind == "echo" then return end
             stopWaiting()
             copy(s, now)
         end)
@@ -219,14 +283,20 @@ function bind(a, b, opts)
         end
     end
 
-    return function()
+    local function unbind()
         if st.dead then return end
         st.dead = true
+        local t = pairEntry(a, b)
+        if t and t[b] == unbind then t[b] = nil end
         stopWaiting()
+        stopSettle(st.a)
+        stopSettle(st.b)
         for i, unsub in ipairs(st.unsubs) do
             if type(unsub) == "function" then unsub() end
         end
     end
+    pairEntry(a, b, true)[b] = unbind
+    return unbind
 end
 
 return Bind

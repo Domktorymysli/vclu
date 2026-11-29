@@ -11,11 +11,28 @@ import (
 const cluBindHarness = `
 TIMEOUTS = {}
 INTERVALS = {}
-EventBus:getShared().setTimeout = function(self, fn, ms) TIMEOUTS[#TIMEOUTS + 1] = fn return #TIMEOUTS end
+CANCELLED = {}
+TIMER_SEQ = { n = 0 }
+EventBus:getShared().setTimeout = function(self, fn, ms)
+	TIMER_SEQ.n = TIMER_SEQ.n + 1
+	TIMEOUTS[#TIMEOUTS + 1] = { fn = fn, id = 2000 + TIMER_SEQ.n }
+	return 2000 + TIMER_SEQ.n
+end
 EventBus:getShared().setInterval = function(self, fn, ms) INTERVALS[#INTERVALS + 1] = fn return 1000 + #INTERVALS end
-EventBus:getShared().clearInterval = function(self, id) if id and id > 1000 then INTERVALS[id - 1000] = false end end
+EventBus:getShared().clearInterval = function(self, id)
+	if not id then return end
+	if id > 2000 then CANCELLED[id] = true elseif id > 1000 then INTERVALS[id - 1000] = false end
+end
+function liveTimeouts()
+	local n = 0
+	for i, t in ipairs(TIMEOUTS) do if not CANCELLED[t.id] then n = n + 1 end end
+	return n
+end
 function flush()
-	while #TIMEOUTS > 0 do local fn = table.remove(TIMEOUTS, 1) fn() end
+	while #TIMEOUTS > 0 do
+		local t = table.remove(TIMEOUTS, 1)
+		if not CANCELLED[t.id] then t.fn() end
+	end
 end
 function tick() for i, fn in ipairs(INTERVALS) do if fn then fn() end end flush() end
 RAN = {}
@@ -255,5 +272,74 @@ return tostring(f ~= nil) .. " " .. f._type .. " " .. VALUES.ha_t`)
 	}
 	if got := mustExec(t, engine, `return tostring(#RemoteFeatures.declared) .. " " .. tostring(CLU221000290)`); got != "0 nil" {
 		t.Errorf("after a reload: %s", got)
+	}
+}
+
+// A Lua keyword is no feature name nor script name.
+func TestCLUBindRefusesKeywords(t *testing.T) {
+	engine := newCLUBindEngine(t, ``)
+	got := mustExec(t, engine, `
+local out = {}
+for i, args in ipairs({ { "end", {} }, { "ok", { script = "end" } }, { "ok", { script = "return" } } }) do
+	local ok, err = pcall(CLU221000290.bind, CLU221000290, args[1], source(1), args[2])
+	out[#out + 1] = tostring(ok) .. " " .. tostring(err):gsub("^.-CLU_REMOTE", "CLU_REMOTE")
+end
+return table.concat(out, "\n")`)
+	want := "false CLU_REMOTE: bind: a feature cannot be named end, a Lua keyword\n" +
+		"false CLU_REMOTE: bind: script must be the name of an OM script, got end\n" +
+		"false CLU_REMOTE: bind: script must be the name of an OM script, got return"
+	if got != want {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// A feature bind adds after the CLUs were subscribed (a timer, vclu_exec) joins their
+// sessions: one autoSubscribe RESUBSCRIBE_MS after the last of a series.
+func TestCLUBindLateFeatureSubscribed(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_a = 0 VALUES.ha_b = 0`)
+	got := mustExec(t, engine, `
+subscribe()
+flush()
+CLU221000290:bind("ha_a", source(1))
+CLU221000290:bind("ha_b", source(2))
+return #TIMEOUTS .. " " .. liveTimeouts()`)
+	// the second resubscribe clears the first; one flush for both writes
+	if got != "3 2" {
+		t.Errorf("timers: %s", got)
+	}
+	mustExec(t, engine, `flush()`)
+	regs := registers(t, engine)
+	if len(regs) != 2 || !strings.Contains(regs[1], `"ha_a", "ha_b"`) {
+		t.Errorf("subscribed again: %q", regs)
+	}
+}
+
+// A type changed on the Grenton page makes a new object: the binding moves to it with a
+// warning and writes its start; unticking the feature keeps the bound one.
+func TestCLUBindFollowsTypeChange(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.temp = 0`)
+	got := mustExec(t, engine, `
+SYNC.features = {{ clu = "CLU221000290", name = "temp", type = "number" }}
+subscribe()
+local src = source(21)
+CLU221000290:bind("temp", src)
+flush()
+SYNC.features = {{ clu = "CLU221000290", name = "temp", type = "string" }}
+subscribe()
+flush()
+local f = _:get("CLU221000290.temp")
+local out = { f._type .. " " .. type(VALUES.temp) .. ":" .. tostring(VALUES.temp) }
+src:change(22) flush()
+out[#out + 1] = type(VALUES.temp) .. ":" .. tostring(VALUES.temp)
+local moved = false
+for i, w in ipairs(WARN) do if w:find("the binding moves", 1, true) then moved = true end end
+out[#out + 1] = tostring(moved)
+SYNC.features = {}
+subscribe()
+src:change(23) flush()
+out[#out + 1] = tostring(_:get("CLU221000290.temp") ~= nil) .. " " .. tostring(VALUES.temp)
+return table.concat(out, " | ")`)
+	if got != "CLU_FEATURE_TEXT string:21 | string:22 | true | true 23" {
+		t.Errorf("got %s", got)
 	}
 }

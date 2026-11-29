@@ -318,46 +318,14 @@ end
 
 local BIND_OPTIONS = { script = true, type = true, map = true }
 
---- Keeps a user feature equal to an object's value (bind one way, object to feature).
--- Writes it when the value changes, without waiting for the CLU, and again whenever the CLU
--- reports another value (a restart, a configuration from OM, a script that wrote it). The
--- feature is the one picked on the Grenton page, or added for this Lua state; Sync must be
--- on for the CLU's reports. nil is not written.
--- @api public
--- @param name string Feature name, e.g. "ha_temp_balkon"
--- @param obj table Object with onChange and a value (Remote*, Virtual*, a plugin sensor)
--- @param opts table Optional: {script = "HaZmiana": an OM script run after a write caused by a change; type = "number"|"string"|"boolean" for a feature not on the Grenton page (default: the type of the object's value, else number); map = function(v) as in bind}
--- @return function Call it to remove the binding
--- @usage CLU221000290:bind("ha_pralka", pralka, { script = "HaZmiana" })
-function CLU_REMOTE:bind(name, obj, opts)
-    featureName(name)
-    if opts ~= nil and type(opts) ~= "table" then
-        error("CLU_REMOTE: bind options must be a table, got " .. tostring(opts), 2)
-    end
-    opts = opts or {}
-    for k in pairs(opts) do
-        if not BIND_OPTIONS[k] then error("CLU_REMOTE: bind: unknown option " .. tostring(k), 2) end
-    end
-    local script = opts.script
-    if script ~= nil and (type(script) ~= "string" or not script:match("^[%a_][%w_]*$")) then
-        error("CLU_REMOTE: bind: script must be the name of an OM script, got " .. tostring(script), 2)
-    end
-    if opts.type ~= nil and not RemoteFeature.TYPES[opts.type] then
-        error("CLU_REMOTE: bind: type must be number, string or boolean, got " .. tostring(opts.type), 2)
-    end
-    local read = Bind.accessors(obj)
-    if not read or type(obj.onChange) ~= "function" then
-        error("CLU_REMOTE: bind needs an object with onChange and a value, got " .. tostring(obj), 2)
-    end
-    local ok, v = pcall(read)
-    local guess
-    if ok and RemoteFeature.TYPES[type(v)] then guess = type(v) end
-    local feature, why = RemoteFeatures.declare(self, name, opts.type, guess)
-    if not feature then error("CLU_REMOTE: bind(" .. name .. "): " .. tostring(why), 2) end
+-- Lua's reserved words: no name for a script call or a feature
+local KEYWORDS = {}
+for w in ("and break do else elseif end false for function if in local nil not or repeat return then true until while"):gmatch("%S+") do
+    KEYWORDS[w] = true
+end
 
-    self._binds = self._binds or {}
-    if self._binds[name] then self._binds[name]() end
-
+-- Binds feature to obj; returns the function that stops it
+function CLU_REMOTE:_bindFeature(name, feature, obj, script, map)
     local st = {}
     local target = {
         _name = feature._registryPath or name,
@@ -378,18 +346,77 @@ function CLU_REMOTE:bind(name, obj, opts)
             if not self:_writeBound(feature, v, run) then st.want = was end
         end,
     }
-    local unbind = bind(obj, target, { oneWay = true, map = opts.map })
+    local unbind = bind(obj, target, { oneWay = true, map = map })
     local undrift = feature:onChange(function(v)
         if st.dead or st.want == nil or v == nil or Bind.same(v, st.want) then return end
         Logger:getShared():info("CLU_REMOTE %s: %s is %s on the CLU, writing %s again", tostring(self.id),
             name, tostring(v), tostring(st.want))
         self:_writeBound(feature, st.want, nil)
     end)
-    local function remove()
-        if st.dead then return end
+    return function()
         st.dead = true
         unbind()
         undrift()
+    end
+end
+
+--- Keeps a user feature equal to an object's value (bind one way, object to feature).
+-- Writes it when the value changes, without waiting for the CLU, and again whenever the CLU
+-- reports another value (a restart, a configuration from OM, a script that wrote it). The
+-- feature is the one picked on the Grenton page, or added for this Lua state; Sync must be
+-- on for the CLU's reports, and a feature added after the start is subscribed 3 s later.
+-- A type changed on the Grenton page moves the binding to the new object. nil is not written.
+-- @api public
+-- @param name string Feature name, e.g. "ha_temp_balkon"
+-- @param obj table Object with onChange and a value (Remote*, Virtual*, a plugin sensor)
+-- @param opts table Optional: {script = "HaZmiana": an OM script run after a write caused by a change; type = "number"|"string"|"boolean" for a feature not on the Grenton page (default: the type of the object's value, else number); map = function(v) as in bind}
+-- @return function Call it to remove the binding
+-- @usage CLU221000290:bind("ha_pralka", pralka, { script = "HaZmiana" })
+function CLU_REMOTE:bind(name, obj, opts)
+    featureName(name)
+    if KEYWORDS[name] then
+        error("CLU_REMOTE: bind: a feature cannot be named " .. name .. ", a Lua keyword", 2)
+    end
+    if opts ~= nil and type(opts) ~= "table" then
+        error("CLU_REMOTE: bind options must be a table, got " .. tostring(opts), 2)
+    end
+    opts = opts or {}
+    for k in pairs(opts) do
+        if not BIND_OPTIONS[k] then error("CLU_REMOTE: bind: unknown option " .. tostring(k), 2) end
+    end
+    local script = opts.script
+    if script ~= nil and (type(script) ~= "string" or not script:match("^[%a_][%w_]*$") or KEYWORDS[script]) then
+        error("CLU_REMOTE: bind: script must be the name of an OM script, got " .. tostring(script), 2)
+    end
+    if opts.type ~= nil and not RemoteFeature.TYPES[opts.type] then
+        error("CLU_REMOTE: bind: type must be number, string or boolean, got " .. tostring(opts.type), 2)
+    end
+    local read = Bind.accessors(obj)
+    if not read or type(obj.onChange) ~= "function" then
+        error("CLU_REMOTE: bind needs an object with onChange and a value, got " .. tostring(obj), 2)
+    end
+    local ok, v = pcall(read)
+    local guess
+    if ok and RemoteFeature.TYPES[type(v)] then guess = type(v) end
+    local feature, why, path = RemoteFeatures.declare(self, name, opts.type, guess)
+    if not feature then error("CLU_REMOTE: bind(" .. name .. "): " .. tostring(why), 2) end
+
+    self._binds = self._binds or {}
+    if self._binds[name] then self._binds[name]() end
+
+    local box = { stop = self:_bindFeature(name, feature, obj, script, opts.map) }
+    local rebind = function(newFeature)
+        Logger:getShared():warn("CLU_REMOTE %s: %s is now a %s feature (Grenton page); the binding moves to it",
+            tostring(self.id), name, newFeature._valueType)
+        box.stop()
+        box.stop = self:_bindFeature(name, newFeature, obj, script, opts.map)
+    end
+    RemoteFeatures.rebinds[path] = rebind
+    local function remove()
+        if box.dead then return end
+        box.dead = true
+        box.stop()
+        if RemoteFeatures.rebinds[path] == rebind then RemoteFeatures.rebinds[path] = nil end
         if self._binds[name] == remove then self._binds[name] = nil end
     end
     self._binds[name] = remove

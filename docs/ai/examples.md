@@ -372,7 +372,7 @@ local unbind = bind(a, b)  -- unbind() stops it; a reload removes every binding
 ```
 
 - Any object with `onChange` and a value: `getValue`/`setValue`, a cover's `getPosition`/`setPosition`, a plugin control's `get`/`set`, a virtual object's `updateState`. Both ways each side must be writable; `oneWay` needs only `b` writable.
-- `true`/`false` go as 1/0 to a side that holds a number; `nil` is never written. A device's reports of what bind wrote (also positions on the way, for up to `Bind.ECHO_SECONDS`) are not copied back.
+- `true`/`false` go as 1/0 to a side that holds a number; `nil` is never written. A device's report of what bind wrote (also rounded: 33 for 33.3) is not copied back; any other value is a change, at once for a switch or a text. A cover or dimmer reporting positions on the way is followed once its reports stop for `Bind.SETTLE_MS` (2 s): stopped half-way, its position is copied to the other side. Binding the same pair again replaces the binding.
 - A Grenton object has no value until its first report; bind copies it once it has one.
 - Not in plugins: a plugin's sandbox does not change objects outside it.
 
@@ -387,9 +387,9 @@ CLU221000290:bind("ha_stan", alarm, { type = "string", map = function(v)
 end })
 ```
 
-- Written when the value changes, without waiting for the CLU; written again (without the script) whenever the CLU reports another value: after a restart or a configuration sent from OM. Sync must be on (Grenton page) for the CLU's reports. Anything else writing the feature on the CLU is written over.
+- Written when the value changes, without waiting for the CLU; written again (without the script) whenever the CLU reports another value: after a restart or a configuration sent from OM. Sync must be on (Grenton page) for the CLU's reports; a feature bound after the start (from a timer) is subscribed 3 s later. Anything else writing the feature on the CLU is written over. A type changed on the Grenton page moves the binding to the new object (a warning in the log).
 - The feature is the one ticked on the Grenton page (with its type), or one bind adds while the module runs (`type`: `"number"`, `"string"` or `"boolean"`; default the type of the object's value, else a number). It must exist in OM on the CLU.
-- `script` is the name of an OM script without arguments; it runs after a write caused by a change, not at start nor after a write again.
+- `script` is the name of an OM script without arguments (not a Lua keyword); it runs after a write caused by a change, not at start nor after a write again.
 
 ### Virtual Objects
 

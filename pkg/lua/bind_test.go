@@ -13,8 +13,20 @@ import (
 const bindHarness = `
 INTERVALS = {}
 EventBus:getShared().setInterval = function(self, fn, ms) INTERVALS[#INTERVALS + 1] = fn return #INTERVALS end
-EventBus:getShared().clearInterval = function(self, id) if id then INTERVALS[id] = false end end
+TIMEOUTS = {}
+EventBus:getShared().setTimeout = function(self, fn, ms) TIMEOUTS[#TIMEOUTS + 1] = fn return 1000 + #TIMEOUTS end
+EventBus:getShared().clearInterval = function(self, id)
+	if not id then return end
+	if id > 1000 then TIMEOUTS[id - 1000] = false else INTERVALS[id] = false end
+end
 function tick() for i, fn in ipairs(INTERVALS) do if fn then fn() end end end
+-- runs the timeouts due (the settle after a cover's last report)
+function settle()
+	local due = TIMEOUTS
+	TIMEOUTS = {}
+	for i, fn in ipairs(due) do if fn then fn() end end
+	return #due
+end
 function device(name, cls, opts)
 	local d = (cls or VirtualNumber):new(name, opts)
 	d.sent = {}
@@ -247,6 +259,88 @@ dev.on = 1 relay:_notify()
 dev.on = 0 relay:_notify()
 return table.concat(dev.sent, ",") .. " " .. tostring(dout:getValue())`)
 	if got != "1 0" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A write the device never confirms, then a change made on the device by hand: a value
+// other than the written one is a change at once, not an echo.
+func TestBindChangeByHandWhileWaiting(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local out = {}
+local mode = VirtualText:new("mode", { initial = "eco" })
+local dev = device("dev", VirtualText, { initial = "eco" })
+bind(mode, dev)
+mode:setValue("comfort")
+dev:report("off")
+out[#out + 1] = mode:getValue() .. " " .. dev:log()
+local dout = VirtualSwitch:new("dout", { initial = 1 })
+local relay = device("relay", VirtualSwitch, { initial = 1 })
+bind(dout, relay)
+dout:switchOff()
+relay:report(0) relay:report(1)
+out[#out + 1] = tostring(dout:getValue()) .. " " .. relay:log()
+return table.concat(out, " | ")`)
+	if got != "off comfort | 1 0" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A cover stopped on the way: once its reports stop, its position is a change of the
+// other side; one that reaches the written position leaves nothing to settle.
+func TestBindCoverStoppedOnTheWay(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local cover = VirtualCover:new("cover", { initial = 100 })
+local dev = device("shutter", VirtualCover, { initial = 100 })
+bind(cover, dev)
+cover:setPosition(20)
+dev:report(70) dev:report(60) dev:report(55)
+local before = cover:getPosition()
+settle()
+local out = { tostring(before) .. " " .. tostring(cover:getPosition()) .. " " .. dev:log() }
+cover:setPosition(30)
+dev:report(40) dev:report(30)
+settle()
+out[#out + 1] = tostring(cover:getPosition()) .. " " .. dev:log()
+return table.concat(out, " | ")`)
+	if got != "20 55 20 | 30 20,30" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A 0..100 device that rounds (33 for 33.33): its report confirms the write, nothing comes
+// back to the dimmer and nothing is written again.
+func TestBindDimmerRoundingNoLoop(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local dim = VirtualDimmer:new("dim", { initial = 0 })
+local dev = device("dev")
+bind(dim, dev, { map = function(v) return v * 100 end, unmap = function(v) return v / 100 end })
+dim:setValue(1 / 3)
+dev:report(33)
+settle()
+dev:report(34)
+settle()
+return string.format("%.4f %s", dim:getValue(), dev:log())`)
+	if got != "0.3400 33.33333333333333" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// Binding a pair again replaces the binding: one write per change.
+func TestBindPairAgainReplaces(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local a = VirtualNumber:new("a", { initial = 1 })
+local b = device("b", nil, { initial = 1 })
+bind(a, b)
+bind(b, a, { initial = false })
+bind(a, b)
+a:setValue(5)
+return b:log()`)
+	if got != "5" {
 		t.Errorf("got %s", got)
 	}
 }

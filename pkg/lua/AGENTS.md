@@ -288,7 +288,7 @@ Contract: `remote_features_test.go`.
 `CLU:bind` (#235) is `bind(obj, feature, { oneWay = true })` plus a write again whenever the CLU
 reports another value: a restart or an OM configuration shows only as the next report or renewal
 answer (nothing else tells Lua), so a bound feature must be subscribed (one bind adds after
-the load waits for the next `autoSubscribe`). Its writes go through a
+the start is, by `RemoteFeatures.resubscribeSoon`). Its writes go through a
 per-CLU queue (`_writeBound`, one message per `BIND_FLUSH_MS`), since a restart puts every bound
 feature back at once and the CLU drops bursts. Contract: `remote_clu_bind_test.go`.
 

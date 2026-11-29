@@ -43,13 +43,14 @@ Lua. A Home Assistant source plugin is a separate ticket: Domktorymysli/vclu-plu
 - [ ] `clu:bind(name, obj [, { script = "Name", type = "number", map = fn }])` writes the object's
       value when it changes, not on every report of the same value, without blocking the run loop.
 - [ ] The feature is the one picked on the Grenton page, or one added for this Lua state (not
-      saved); it is subscribed with the CLU's objects.
+      saved); it is subscribed with the CLU's objects, one added after the start a few seconds
+      later. A type changed on the Grenton page moves the binding to the new object.
 - [ ] A bound feature the CLU reports at another value (restart, OM configuration) is written
       again, without the script; features written again together go in one message.
 - [ ] `script` runs an OM script on the CLU after a write caused by a change, in the same message.
 - [ ] `nil` is not written; `bind` returns a function that removes the binding; binding a name
       again replaces the binding.
-- [ ] The feature and script names must be Lua identifiers; values are quoted like `set`.
+- [ ] The feature and script names must be Lua identifiers, not keywords; values are quoted like `set`.
 - [ ] Bindings and added features do not survive a Lua reload.
 - [ ] Checked on a real CLU: the write after a restart and after a configuration sent from OM.
 - [ ] `go test ./...` and `go test -race ./...` pass.
