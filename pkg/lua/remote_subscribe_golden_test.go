@@ -72,12 +72,15 @@ FAIL.ip = nil
 SENT[#SENT+1] = "--tick no sessions"
 INTERVALS[#INTERVALS](); runTimeouts()
 SENT[#SENT+1] = "--destroyAll"
-RemoteSubscription.destroyAll()
+RemoteSubscription.destroyAll(); runTimeouts()
 return table.concat(SENT, "\n")
 `
 
-// Without a thermostat nothing of #67 shows: the sequence is byte for byte the one of
-// main at 31e73b2 (the golden file was recorded from it, after #109 dropped the 64-entry cap).
+// The recorded sequence (no thermostat, so nothing of #67 shows). It is NO LONGER byte for byte
+// the one of main at 31e73b2: #276 sends every clientDestroy through one spaced queue
+// (destroyLater): the old sessions of a re-subscribe, a session whose renew failed (after the
+// fallback re-subscribe), a register left unanswered and destroyAll — a T|<delay> marker after
+// each destroy, so a CLU never gets them as a back-to-back burst.
 func TestRemoteSubscribeMixedSameAsBefore67(t *testing.T) {
 	want, err := os.ReadFile("pkg/lua/testdata/remote_subscribe_31e73b2.golden")
 	if err != nil {

@@ -109,20 +109,41 @@ B|192.168.0.6|50|SYSTEM:clientRegister('192.168.0.100', 4344, 34, {{DOU0001, 0},
 B|192.168.0.6|50|SYSTEM:clientRegister('192.168.0.100', 4344, 35, {{DOU0005, 0}, {DOU0006, 0}, {DOU0007, 0}, {DOU0008, 0}})
 B|192.168.0.6|50|SYSTEM:clientRegister('192.168.0.100', 4344, 36, {{DOU0009, 0}})
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 1)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 2)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 3)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 4)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 5)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 6)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 7)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 8)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 9)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 10)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 11)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 12)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 13)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 14)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 15)
+T|50
+N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 16)
+T|50
+N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 17)
+T|50
+N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 18)
+T|50
 --offline B
 B|192.168.0.5|50|SYSTEM:clientRegister('192.168.0.100', 4344, 37, {{DIM0001, 0}, {DIM0002, 0}, {DIM0003, 0}, {DIM0004, 0}})
 B|192.168.0.5|50|SYSTEM:clientRegister('192.168.0.100', 4344, 38, {{DIM0005, 0}, {DIM0006, 0}, {DIM0007, 0}, {DIM0008, 0}})
@@ -140,44 +161,81 @@ B|192.168.0.5|50|SYSTEM:clientRegister('192.168.0.100', 4344, 49, {{ROL0001, 0},
 B|192.168.0.5|50|SYSTEM:clientRegister('192.168.0.100', 4344, 50, {{ROL0005, 0}, {ROL0006, 0}, {ROL0007, 0}, {ROL0008, 0}})
 B|192.168.0.5|50|SYSTEM:clientRegister('192.168.0.100', 4344, 51, {{ROL0009, 0}, {ROL0010, 0}})
 B|192.168.0.6|50|SYSTEM:clientRegister('192.168.0.100', 4344, 52, {{DOU0001, 0}, {DOU0002, 0}, {DOU0003, 0}, {DOU0004, 0}})
+N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 52)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 19)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 20)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 21)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 22)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 23)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 24)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 25)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 26)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 27)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 28)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 29)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 30)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 31)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 32)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 33)
+T|50
 N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 34)
+T|50
 N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 35)
+T|50
 N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 36)
+T|50
 --all offline
 B|192.168.0.5|50|SYSTEM:clientRegister('192.168.0.100', 4344, 53, {{DIM0001, 0}, {DIM0002, 0}, {DIM0003, 0}, {DIM0004, 0}})
+N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 53)
+T|50
 B|192.168.0.6|50|SYSTEM:clientRegister('192.168.0.100', 4344, 54, {{DOU0001, 0}, {DOU0002, 0}, {DOU0003, 0}, {DOU0004, 0}})
 B|192.168.0.6|50|SYSTEM:clientRegister('192.168.0.100', 4344, 55, {{DOU0005, 0}, {DOU0006, 0}, {DOU0007, 0}, {DOU0008, 0}})
 B|192.168.0.6|50|SYSTEM:clientRegister('192.168.0.100', 4344, 56, {{DOU0009, 0}})
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 37)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 38)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 39)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 40)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 41)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 42)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 43)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 44)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 45)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 46)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 47)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 48)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 49)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 50)
+T|50
 N|192.168.0.5|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 51)
+T|50
 --tick no sessions
 N|192.168.0.6|nil|SYSTEM:clientRegister('192.168.0.100', 4344, 54, {{DOU0001, 0}, {DOU0002, 0}, {DOU0003, 0}, {DOU0004, 0}})
 T|50
@@ -186,5 +244,8 @@ T|50
 N|192.168.0.6|nil|SYSTEM:clientRegister('192.168.0.100', 4344, 56, {{DOU0009, 0}})
 --destroyAll
 N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 54)
+T|50
 N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 55)
+T|50
 N|192.168.0.6|nil|SYSTEM:clientDestroy('192.168.0.100', 4344, 56)
+T|50
