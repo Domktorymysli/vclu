@@ -213,20 +213,37 @@
         var at = 0;
         var wentDown = false;
         var boot = null; // /api/health's id of the running process: another one is the restarted vclu
-        getJSON('/api/health').then(function(h) { if (boot === null) boot = h.boot || ''; }, function() {});
+        function readBoot() {
+            return getJSON('/api/health').then(function(h) { if (boot === null && h.boot) boot = h.boot; }, function() {});
+        }
+        readBoot();
         render(at);
 
         // The new version answers: back to the page with a live session, else to the login
+        // vclu answers again: wait for the updater's result, then back to the page (or the
+        // login, when the session went with the restart)
         function up() {
-            busy = false;
+            var until = Date.now() + 5 * 60 * 1000;
             render(STEPS.length - 1);
-            getJSON('/api/update/status').then(function(st) {
-                if (FINAL[st.state] && st.state !== 'done') fail(STEPS.length - 1, st);
-                else setTimeout(function() { location.reload(); }, 1500);
-            }, function() {
-                extra.appendChild(el('div', 'small text-muted', tr('to_login', 'Log in again to continue...')));
-                setTimeout(function() { location.href = '/login'; }, 1500);
-            });
+            (function poll() {
+                getJSON('/api/update/status').then(function(st) {
+                    if (FINAL[st.state] && st.state !== 'done') return fail(STEPS.length - 1, st);
+                    if (st.state === 'done' || Date.now() > until) {
+                        busy = false;
+                        render(STEPS.length - 1);
+                        return setTimeout(function() { location.reload(); }, 1500);
+                    }
+                    setTimeout(poll, 2000);
+                }, function(e) {
+                    if (e.status === 401 || e.status === 403 || Date.now() > until) {
+                        busy = false;
+                        render(STEPS.length - 1);
+                        extra.appendChild(el('div', 'small text-muted', tr('to_login', 'Log in again to continue...')));
+                        return setTimeout(function() { location.href = '/login'; }, 1500);
+                    }
+                    setTimeout(poll, 3000); // the web server is up, the rest still starting
+                });
+            })();
         }
         function giveUp() {
             fail(at, null);
@@ -236,6 +253,7 @@
 
         (function tick() {
             if (Date.now() - start > GIVE_UP) return giveUp();
+            if (boot === null && !wentDown) readBoot(); // the first read did not get it
             if (!wentDown) {
                 getJSON('/api/update/status').then(function(st) {
                     if (FINAL[st.state]) {
@@ -255,14 +273,18 @@
                 return;
             }
             getJSON('/api/health').then(function(h) {
-                // another process answers: the restart is over (the bell tells success or roll back)
-                if (boot === null || (h.boot && h.boot !== boot)) return up();
-                // the same process: still before the restart
+                // another process answers: the restart is over; up() waits for the result
+                if (boot !== null && h.boot && h.boot !== boot) return up();
+                // the same process (or one not known): its status tells
                 getJSON('/api/update/status').then(function(st) {
-                    if (FINAL[st.state]) return fail(3, st);
+                    if (FINAL[st.state]) return st.state === 'done' ? up() : fail(3, st);
                     wentDown = !STATE_STEP.hasOwnProperty(st.state) || st.state === 'restart';
                     setTimeout(tick, 3000);
-                }, function() { setTimeout(tick, 3000); });
+                }, function(e) {
+                    // without our session: a new process
+                    if (e.status === 401 || e.status === 403) return up();
+                    setTimeout(tick, 3000);
+                });
             }, function() { setTimeout(tick, 3000); });
         })();
     }
@@ -416,6 +438,25 @@
             })
             .catch(function() { return false; });
     }
+
+    // After a reload during an update: the progress window again, at its step
+    function resume() {
+        if (!window.bootstrap || !document.getElementById('updateI18n')) return;
+        getJSON('/api/update/status').then(function(st) {
+            if (!st || !STATE_STEP.hasOwnProperty(st.state) || st.state === 'idle' || !st.to) return;
+            var root = el('div', 'modal fade');
+            root.tabIndex = -1;
+            root.setAttribute('aria-hidden', 'true');
+            root.appendChild(el('div', 'modal-dialog modal-dialog-scrollable modal-lg')).appendChild(el('div', 'modal-content'));
+            document.body.appendChild(root);
+            modal = root;
+            progress(root, 'v' + bare(st.to));
+            bootstrap.Modal.getOrCreateInstance(root, { backdrop: 'static', keyboard: false }).show();
+        }, function() { /* no update, or not an admin */ });
+    }
+    // after load: bootstrap.js may come after this script
+    if (document.readyState === 'complete') resume();
+    else window.addEventListener('load', resume);
 
     window.VCLU = window.VCLU || {};
     VCLU.openUpdateModal = open;

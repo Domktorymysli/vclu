@@ -191,7 +191,8 @@ func (s *Server) updateResultNotice(st selfupdate.Status) {
 	}
 	to := strings.TrimPrefix(st.To, "v")
 	e := notify.Entry{
-		Kind: notify.KindEvent, Source: notify.SourceUpdate, Level: level, Key: "update-result",
+		// a key per result: two results never merge into one entry
+		Kind: notify.KindEvent, Source: notify.SourceUpdate, Level: level, Key: "update-result:" + st.FinishedAt,
 		Msg: msg, Params: map[string]string{"version": to, "from": strings.TrimPrefix(st.From, "v")},
 		Link: "#update-result",
 	}

@@ -248,7 +248,7 @@ func TestUpdateResultInTheBellOnce(t *testing.T) {
 			var got []notify.Entry
 			entries, _, _ := n.List()
 			for _, en := range entries {
-				if en.Source == notify.SourceUpdate && en.Key == "update-result" {
+				if en.Source == notify.SourceUpdate && strings.HasPrefix(en.Key, "update-result:") {
 					got = append(got, en)
 				}
 			}
@@ -258,6 +258,33 @@ func TestUpdateResultInTheBellOnce(t *testing.T) {
 				t.Fatalf("bell: %+v", got)
 			}
 		})
+	}
+}
+
+// Two results in a row are two entries, each with its own text, even while the first is unread.
+func TestUpdateResultsDoNotMerge(t *testing.T) {
+	e, n := newNotifyEnv(t)
+	data := withSelfUpdater(t, e)
+	for _, st := range []string{
+		`{"state":"rolled_back","from":"v1.6.0","to":"v1.8.0","finished_at":"2026-11-29T12:00:00Z"}`,
+		`{"state":"done","from":"v1.6.0","to":"v1.8.0","finished_at":"2026-11-29T13:00:00Z"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(data, "update/status.json"), []byte(st), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if w := e.do(t, "GET", "/api/update/status", "", "session"); w.Code != 200 {
+			t.Fatalf("status: %d", w.Code)
+		}
+	}
+	msgs := map[string]int{}
+	entries, _, _ := n.List()
+	for _, en := range entries {
+		if strings.HasPrefix(en.Key, "update-result:") {
+			msgs[en.Msg] += en.Count
+		}
+	}
+	if len(msgs) != 2 || msgs[notify.MsgUpdateRolledBack] != 1 || msgs[notify.MsgUpdateDone] != 1 {
+		t.Fatalf("bell: %v", msgs)
 	}
 }
 
