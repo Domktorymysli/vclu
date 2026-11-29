@@ -56,6 +56,15 @@ func TestPluginTCPEchoAndClose(t *testing.T) {
 		}
 	})
 	engine := tcpEngine(t, "@t/tv", port)
+	// The dial waits for the script, so the early send always finds the connection not up yet.
+	scriptDone := make(chan struct{})
+	engine.PluginIO().dialTCP = func(ctx context.Context, addr string) (net.Conn, error) {
+		select {
+		case <-scriptDone:
+		case <-ctx.Done():
+		}
+		return dialTCPDefault(ctx, addr)
+	}
 	if _, e := runPlugin(t, engine, "@t/tv", `
 		local p = Plugin:new("tv")
 		p.got, p.events = "", ""
@@ -71,6 +80,7 @@ func TestPluginTCPEchoAndClose(t *testing.T) {
 	`); e != "nil" {
 		t.Fatal(e)
 	}
+	close(scriptDone)
 	if got, _ := engine.Execute(`Plugin._lookup("@t/tv").early`); !strings.Contains(got, "not connected yet") {
 		t.Errorf("send before the connection is up: %s", got)
 	}

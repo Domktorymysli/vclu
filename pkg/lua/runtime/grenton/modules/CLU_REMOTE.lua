@@ -221,6 +221,12 @@ function CLU_REMOTE:set(name, value)
     return true
 end
 
+-- The script set sends, for a write that does not wait for the answer (RemoteFeature)
+function CLU_REMOTE._setScript(name, value)
+    featureName(name)
+    return 'setVar("' .. name .. '", ' .. literal(value) .. ')'
+end
+
 --- The firmware the CLU reported for get(17), e.g. "04.08.05" or "05.15.12-2607".
 -- Asked when its objects are subscribed; nil until the CLU answered.
 -- @api public

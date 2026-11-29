@@ -266,9 +266,28 @@ The value feature differs between classes, so the class is the last argument of 
 reads only the value and error features (a CLU resets when asked for a feature it has not) and
 writes only the value of a switch or number; `StripGateSettings` keeps these objects' settings.
 
+### User features (#281)
+A user feature picked on the Grenton page is a `RemoteFeature` (`runtime/objects/`) at
+`CLU<serial>.<name>`, made by `runtime/grenton/protocol/RemoteFeatures.lua`. It is subscribed with
+the CLU's objects: in `SYSTEM:clientRegister` its entry is the quoted name (`{{DOU0001, 0},
+"ha_test"}`), as Object Manager sends it, in the same sessions, renewals and batches.
+Measured on 2026-11-28 on two CLUs (5.15 and CLU220000592): the answer and pushes carry numbers
+bare, booleans as `true`/`false`, texts quoted, and a name the CLU does not have as `nil`, with
+no reset and the session going on for its other entries; a change is pushed about 1 s later.
+CLU220000592 ends a report with `\n\r` and does not answer `clientDestroy` (destroy is
+fire-and-forget). So a report's parsers (`parseValues` here, `parseClientReportValues` in
+`pkg/server`) skip commas inside quotes and keep a text quoted and `nil` as the word, so every
+entry keeps its place; `RemoteFeature:fromFeature` unquotes. The objects are made after the
+proxy files (`LoadProxyFiles` calls `RemoteFeatures.attach()`), as the Sync config arrives
+before the CLUs exist. `setValue` writes with `setVar`, at most `MAX_VALUE` bytes of text.
+A session's clientRegister is cut at `RemoteSubscription.MAX_SCRIPT` bytes as well as at
+`batchSize`; its answer, though, must fit the CLU's 2047 characters, which many long text
+features in one session can pass (untested: a longer answer comes empty).
+Contract: `remote_features_test.go`.
+
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and
-`RemoteGateAlarm` (GATE Alarm) and `RemoteGateModbus` (GATE MODBUS) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
+`RemoteGateAlarm` (GATE Alarm), `RemoteGateModbus` (GATE MODBUS) and `RemoteFeature` (user features) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
 
 ## runtime/integrations: Home Assistant, MQTT, HTTP
 
@@ -282,6 +301,15 @@ object is registered, and add a test that sends the command. Contract: `pkg/lua/
 `ExposedHandle:setValue` ends in `obj:set(0, v)` (`runtime/core/ExposedObjects.lua`). Objects whose real
 action is a method (a dimmer's `setBrightness`, a cover's `setPosition`, Satel arming) need that
 method called. Map the command to the method when the object has one.
+
+### Meter types: power, energy, voltage, current
+Read-only HA sensors whose `device_class` is the type and `state_class` comes from
+`METER_STATE_CLASS` in `StatePublisher.lua` (`total_increasing` for energy); the unit is the
+expose option, else the object's (`VirtualNumber:getMeta`), else W/kWh/V/A, and must be one of
+`units` in the capabilities. The value is never converted. HomeKit leaves them out, like `number`. An `energy` object at
+its default (`VirtualObject._seeded == false`) is not published: 0 after a restart is a meter
+reset to HA.
+Contract: `pkg/lua/expose_energy_test.go`.
 
 ### Scales
 Home Assistant sends brightness 0..100 (`brightness_scale`); a dimmer's value is 0..1; an on/off

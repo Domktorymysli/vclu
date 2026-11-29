@@ -1215,6 +1215,72 @@
                 }
             }
         },
+        "/api/grenton/features": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The user features picked on the Grenton page (objects CLU\u003cserial\u003e.\u003cname\u003e), each with its type, last value and state (ok, waiting for a report, missing: the CLU reported nil, no_clu).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "grenton"
+                ],
+                "summary": "User features of the CLUs",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/grenton/features/known": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The user features each imported om.lua declares (name and type), by CLU, as hints for the Grenton page.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "grenton"
+                ],
+                "summary": "User features in the imported projects",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/omparser.UserFeature"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/grenton/save": {
             "post": {
                 "security": [
@@ -1328,7 +1394,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed).",
+                "description": "Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed). User features (features: clu, name, type; a type the imported om.lua declares wins) replace the saved ones when the field is sent; a name that is not a Lua identifier is refused. A change of the features subscribes again a few seconds later when Sync is on.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1520,27 +1586,6 @@
                         "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/health": {
-            "get": {
-                "description": "Liveness probe. Always returns {\"status\": \"ok\"} when the web server is up. Public — no authentication required.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "system"
-                ],
-                "summary": "Health check",
-                "responses": {
-                    "200": {
-                        "description": "status: \\\"ok\\",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": true
                         }
                     }
                 }
@@ -2590,7 +2635,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Accepts a single om.lua file, a diagnostic-pack ZIP containing CLU*/om.lua entries, or an Object Manager project (.omp, or a project ZIP with system.xml); the vCLU's own serial is skipped. Each CLU is parsed, stored as om_\u003cserial\u003e.lua, a proxy_\u003cserial\u003e.lua is generated and an entry is added to .vclu.json; then the Lua runtime reloads once (reloaded, reloadError, moduleErrors in the response). A project, also the one inside a diagnostic pack, is written for the agent to ai/om/ (event bindings, scripts); a GATE MODBUS's om.lua gives its Modbus registers in ai/modbus/CLU<serial>.md (modbus: how many objects); what could not be read is listed in warnings. A project removes the stored CLUs it does not have only with removeMissing=true (as the page sends after its preview is confirmed); without it they are kept and listed in notInProject. The stored files are copied to workspace/backups/om/ first (backup). The upload itself is not kept.",
+                "description": "Accepts a single om.lua file, a diagnostic-pack ZIP containing CLU*/om.lua entries, or an Object Manager project (.omp, or a project ZIP with system.xml); the vCLU's own serial is skipped. Each CLU is parsed, stored as om_\u003cserial\u003e.lua, a proxy_\u003cserial\u003e.lua is generated and an entry is added to .vclu.json; then the Lua runtime reloads once (reloaded, reloadError, moduleErrors in the response). A project, also the one inside a diagnostic pack, is written for the agent to ai/om/ (event bindings, scripts); a GATE MODBUS's om.lua gives its Modbus registers in ai/modbus/CLU\u003cserial\u003e.md (modbus: how many objects); what could not be read is listed in warnings. A project removes the stored CLUs it does not have only with removeMissing=true (as the page sends after its preview is confirmed); without it they are kept and listed in notInProject. The stored files are copied to workspace/backups/om/ first (backup). The upload itself is not kept.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -3363,7 +3408,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "The last good answer of the check for new vCLU versions: whether one is available, the latest release and every release newer than the running one, newest first. `highlights_html`, `before_update_html` and `notes_html` are the release's summary and notes rendered to safe HTML in the panel's language, else English. `checked_at` and `latest` are null before the first answer. When the check is off only `enabled: false` is returned.",
+                "description": "The last good answer of the check for new vCLU versions: whether one is available, the latest release and every release newer than the running one, newest first. `highlights_html`, `before_update_html` and `notes_html` are the release's summary and notes rendered to safe HTML in the panel's language, else English. `checked_at` and `latest` are null before the first answer. `install` is the install type (install.sh, deb, docker, other), whether the updater units are there and whether this request may update from the panel. When the check is off only `enabled: false` is returned.",
                 "produces": [
                     "application/json"
                 ],
@@ -3380,6 +3425,68 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/update/install": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Writes a request holding only the version for the updater unit (vclu-update.service), which downloads that release from GitHub, checks it against the release's checksums.txt, restarts vCLU and rolls back when the new version does not start. The version must be one of the releases of the last check and newer than the running one. A web session only (or a panel without a password), never an API key; JSON from the panel's own page only. Follow it with GET /api/update/status.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "settings"
+                ],
+                "summary": "Update vCLU from the panel",
+                "parameters": [
+                    {
+                        "description": "The release, e.g. v1.11.0",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "version": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/selfupdate.Status"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
                         }
@@ -3444,6 +3551,37 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/update/status": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The updater's status.json: `state` is idle, queued, backup, download, verify, install, restart, done, rolled_back, restore_failed or failed; `data_kept` names the data directory set aside by a roll back; `log` holds the last journal lines of a failed start. A web session only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "settings"
+                ],
+                "summary": "Progress of an update from the panel",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/selfupdate.Status"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
                         }
@@ -3800,6 +3938,20 @@
                 }
             }
         },
+        "config.CLUFeature": {
+            "type": "object",
+            "properties": {
+                "clu": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "config.DeviceCategory": {
             "type": "string",
             "enum": [
@@ -3885,6 +4037,13 @@
                 "enabled": {
                     "description": "Master on/off switch (default: false)",
                     "type": "boolean"
+                },
+                "features": {
+                    "description": "User features of the CLUs read as objects CLU\u003cserial\u003e.\u003cname\u003e (#281)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/config.CLUFeature"
+                    }
                 },
                 "objects": {
                     "description": "Whitelist of object paths to sync",
@@ -4108,6 +4267,15 @@
                 "key": {
                     "type": "string"
                 },
+                "msg": {
+                    "type": "string"
+                },
+                "params": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "title": {
                     "type": "string"
                 },
@@ -4143,6 +4311,17 @@
                     "type": "boolean"
                 },
                 "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "omparser.UserFeature": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "type": {
                     "type": "string"
                 }
             }
@@ -4297,6 +4476,39 @@
                     "items": {
                         "$ref": "#/definitions/satel.ScanDevice"
                     }
+                }
+            }
+        },
+        "selfupdate.Status": {
+            "type": "object",
+            "properties": {
+                "data_kept": {
+                    "description": "the data directory a roll back set aside",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "log": {
+                    "type": "string"
+                },
+                "result": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
                 }
             }
         },
@@ -4693,12 +4905,8 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4713,12 +4921,8 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5176,6 +5380,22 @@
                 }
             }
         },
+        "web.updateInstall": {
+            "type": "object",
+            "properties": {
+                "allowed": {
+                    "description": "this request may start an update: shows the button",
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updater": {
+                    "description": "vclu-update units installed",
+                    "type": "boolean"
+                }
+            }
+        },
         "web.updateRelease": {
             "type": "object",
             "properties": {
@@ -5213,6 +5433,14 @@
                 },
                 "enabled": {
                     "type": "boolean"
+                },
+                "install": {
+                    "description": "what the panel offers to update with",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/web.updateInstall"
+                        }
+                    ]
                 },
                 "latest": {
                     "$ref": "#/definitions/web.updateRelease"

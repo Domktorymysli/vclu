@@ -253,6 +253,29 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
 
+## Meter readings: power, energy, voltage, current
+
+A meter (Modbus, Tasmota, an inverter) exposed as `power`, `energy`, `voltage` or `current` is a
+read-only Home Assistant sensor with `device_class` and `state_class`, so it shows in the Energy
+dashboard and keeps long-term statistics. The unit is `unit`, else the object's
+(`VirtualNumber`'s), else W, kWh, V, A; Home Assistant's own are allowed: W, kW; kWh, Wh, MWh;
+V, mV, kV; A, mA (another raises). The value is published as it is, never converted. HomeKit
+has no accessory for them, as for `number`. They take no commands.
+
+An `energy` value is the meter's running total, never a sum the module counts itself: a total
+that drops looks like a meter reset to Home Assistant. A virtual object without `initial` is
+not published until its first value, so a restart does not send 0. A meter that counts both
+ways takes `state_class = "total"`; `device_class` and `state_class` given to `expose()` win
+over the type's.
+
+```lua
+expose(meter_power, "power", { name = "Moc", path = "licznik:moc", area = "Kotłownia" })
+expose(meter_total, "energy", { name = "Pobór", path = "licznik:energia", unit = "kWh" })
+expose(meter_volt, "voltage", { name = "Napięcie L1", path = "licznik:napiecie" })
+-- a meter that counts both ways: an option still wins
+expose(net, "energy", { name = "Bilans", path = "licznik:bilans", state_class = "total" })
+```
+
 ## Expose with metadata
 
 Full metadata for the AI agent: area, group, tags, description.
@@ -320,8 +343,7 @@ local lamp = tasmota.switch("tasmota_75088A")                    -- { relay = 2 
 expose(lamp, "light", { path = "tasmota.biurko", name = "Lampka biurko", area = "Biuro" })
 
 local plug = tasmota.sensor("tasmota_gniazdko", "ENERGY.Power", { unit = "W" })
-expose(plug, "number", { path = "tasmota.gniazdko_moc", name = "Gniazdko moc", area = "Biuro",
-    readonly = true, unit = "W", device_class = "power", state_class = "measurement" })
+expose(plug, "power", { path = "tasmota.gniazdko_moc", name = "Gniazdko moc", area = "Biuro" })
 
 -- tasmota.dimmer(topic) for a dimmer, tasmota.online(topic) from LWT,
 -- tasmota.devices() lists what Tasmota's own discovery announced (nothing is created from it)

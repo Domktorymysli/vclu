@@ -258,10 +258,12 @@ func (s *Server) callRegistryUpdate(fn string, cluIP string, sessionID int, valu
 }
 
 // parseClientReportValues parses "{1,0,0.5}" into a Lua table with numeric indices.
-// Handles nested braces (e.g., "{1,{2,3},4}") by skipping commas inside braces.
-// Values are stored as LNumber when possible, otherwise as LString.
+// Handles nested braces (e.g., "{1,{2,3},4}") and quoted texts ("off", "a,b}", with
+// backslash escapes) by skipping commas inside them. A text stays quoted and nil stays the
+// word nil, so every entry keeps its place. Values are stored as LNumber when possible,
+// otherwise as LString. Mirrors parseValues in RemoteSubscription.lua.
 func parseClientReportValues(valuesStr string, tbl *lua.LTable) {
-	// Strip outer braces
+	// Strip outer braces; TrimSpace also drops the \n\r some CLUs end a report with
 	s := strings.TrimSpace(valuesStr)
 	if len(s) >= 2 && s[0] == '{' && s[len(s)-1] == '}' {
 		s = s[1 : len(s)-1]
@@ -271,9 +273,22 @@ func parseClientReportValues(valuesStr string, tbl *lua.LTable) {
 	}
 
 	depth := 0
+	quoted := false
 	start := 0
 	for i := 0; i < len(s); i++ {
-		switch s[i] {
+		c := s[i]
+		if quoted {
+			switch c {
+			case '\\':
+				i++
+			case '"':
+				quoted = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			quoted = true
 		case '{':
 			depth++
 		case '}':
