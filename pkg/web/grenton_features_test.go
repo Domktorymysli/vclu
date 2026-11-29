@@ -28,8 +28,8 @@ end
 __go_send_command_noreply = function(ip, script) SENT[#SENT + 1] = script return true end
 `
 
-// newFeaturesServer has an imported om.lua of CLU221000290 that declares temp (number) and
-// status (string).
+// newFeaturesServer has an imported om.lua of CLU221000290 that declares temp (number),
+// status (string) and zmierzch (boolean).
 func newFeaturesServer(t *testing.T) (*Server, *lua.LuaEngine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -58,7 +58,10 @@ LuaAPI.autoSubscribe = function() SUBS.n = SUBS.n + 1 return auto() end`); err !
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	om := "temp = 0 -- number\n_type[\"temp\"] = \"number\"\nstatus = \"off\" -- string\n_type[\"status\"] = \"string\"\n"
+	// as Object Manager writes an import: features after the objects, no _type lines
+	om := "-- NAME_IO DOU1234=LAMPA\nDOU1234 = OBJECT:new(4, 0x1234abcd, 0x00, \"1234abcd\")\n" +
+		"temp = 0 -- number\nstatus = \"off\" -- string\nzmierzch = false -- boolean\n" +
+		"function setVar(name, value)\n  wewnatrz = 1 -- number\nend\n"
 	if err := os.WriteFile(filepath.Join(dir, "om_221000290.lua"), []byte(om), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +105,7 @@ func getJSON(h gin.HandlerFunc) string {
 // Sync on it is subscribed at once by its name. Removing it takes the object away.
 func TestGrentonFeatureAddAndRemove(t *testing.T) {
 	s, engine := newFeaturesServer(t)
-	if known := getJSON(s.handleAPIGrentonFeaturesKnown); !strings.Contains(known, `"CLU221000290":[{"name":"temp","type":"number"},{"name":"status","type":"string"}]`) {
+	if known := getJSON(s.handleAPIGrentonFeaturesKnown); !strings.Contains(known, `"CLU221000290":[{"name":"temp","type":"number"},{"name":"status","type":"string"},{"name":"zmierzch","type":"boolean"}]`) {
 		t.Errorf("known: %s", known)
 	}
 	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{"enabled":true,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]}`); w.Code != http.StatusOK {
