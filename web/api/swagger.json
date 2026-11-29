@@ -1248,56 +1248,6 @@
                         }
                     }
                 }
-            },
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Checks the name (a Lua identifier), takes its type from the CLU's imported om.lua (or from the request when it is not there), saves it to .vclu.json and makes the object CLU\u003cserial\u003e.\u003cname\u003e; with Sync on it is subscribed a few seconds after the last change. A name the CLU does not have shows as missing.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "grenton"
-                ],
-                "summary": "Add a user feature of a CLU",
-                "parameters": [
-                    {
-                        "description": "CLU, feature name, type when not imported",
-                        "name": "feature",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/web.cluFeatureRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "success, feature",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": true
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/web.APIError"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/web.APIError"
-                        }
-                    }
-                }
             }
         },
         "/api/grenton/features/known": {
@@ -1326,57 +1276,6 @@
                                     "$ref": "#/definitions/omparser.UserFeature"
                                 }
                             }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/grenton/features/remove": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Removes the feature from .vclu.json; its object goes at once (its history stays) and, with Sync on, the subscriptions are made again without it a few seconds after the last change.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "grenton"
-                ],
-                "summary": "Remove a user feature of a CLU",
-                "parameters": [
-                    {
-                        "description": "CLU and feature name",
-                        "name": "feature",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/web.cluFeatureRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/web.APISaveResult"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/web.APIError"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/web.APIError"
                         }
                     }
                 }
@@ -1495,7 +1394,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed).",
+                "description": "Clamps TTL/batch values to valid ranges, removes object paths no longer present in the Lua registry, persists the result to .vclu.json and pushes it to the Lua runtime immediately (no restart needed). User features (features: clu, name, type; a type the imported om.lua declares wins) replace the saved ones when the field is sent; a name that is not a Lua identifier is refused. A change of the features subscribes again a few seconds later when Sync is on.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4901,12 +4800,24 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
                 3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4915,12 +4826,24 @@
                 3600000000000
             ],
             "x-enum-varnames": [
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
                 "Hour",
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5306,20 +5229,6 @@
                 "success": {
                     "type": "boolean",
                     "example": true
-                }
-            }
-        },
-        "web.cluFeatureRequest": {
-            "type": "object",
-            "properties": {
-                "clu": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
                 }
             }
         },

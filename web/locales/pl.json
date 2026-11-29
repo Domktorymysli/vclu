@@ -1179,5 +1179,18 @@
       "no_permissions": "Bez dostępu do sieci i urządzeń",
       "waiting_consent": "czeka na zgodę"
     }
+  },
+  "sync": {
+    "feature_type": "Cecha użytkownika",
+    "add_by_name": "Dodaj po nazwie",
+    "add": "Dodaj",
+    "feature_name": "Nazwa cechy, np. temperatura_sypialnia",
+    "feature_missing": "brak na CLU",
+    "feature_name_invalid": "Nazwa Lua: litery, cyfry i _, nie zaczyna się cyfrą.",
+    "feature_added": "Dodano, kliknij Zapisz",
+    "type_modbus_sensor": "Czujnik Modbus",
+    "type_modbus_binary": "Czujnik binarny Modbus",
+    "type_modbus_switch": "Przełącznik Modbus",
+    "type_modbus_number": "Liczba Modbus"
   }
 }

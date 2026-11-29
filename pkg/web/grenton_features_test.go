@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
+	"github.com/Domktorymysli/vclu/pkg/i18n"
 	"github.com/Domktorymysli/vclu/pkg/lua"
 	"github.com/gin-gonic/gin"
 )
@@ -101,20 +102,19 @@ func getJSON(h gin.HandlerFunc) string {
 	return rec.Body.String()
 }
 
-// Adding a feature of the imported project takes its type from om.lua and saves it; with
-// Sync on it is subscribed at once by its name. Removing it takes the object away.
-func TestGrentonFeatureAddAndRemove(t *testing.T) {
+const syncOn = `"enabled":true,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]`
+
+// The import's user features are listed with their types; ticking one saves it with the Sync
+// list (the import's type wins over the page's) and subscribes it by name in the background;
+// unticking removes the object. A Sync save without the field keeps the features.
+func TestGrentonFeaturesSavedWithSync(t *testing.T) {
 	s, engine := newFeaturesServer(t)
 	if known := getJSON(s.handleAPIGrentonFeaturesKnown); !strings.Contains(known, `"CLU221000290":[{"name":"temp","type":"number"},{"name":"status","type":"string"},{"name":"zmierzch","type":"boolean"}]`) {
 		t.Errorf("known: %s", known)
 	}
-	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{"enabled":true,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]}`); w.Code != http.StatusOK {
-		t.Fatalf("sync save: %d %s", w.Code, w.Body.String())
-	}
-	// the type in the request gives way to the project's
-	w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"status","type":"number"}`)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"type":"string"`) {
-		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+syncOn+`,"features":[{"clu":"CLU221000290","name":"status","type":"number"}]}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
 	cfg, _ := config.ReadMasterConfig(s.serverDir)
 	if cfg == nil || cfg.Sync == nil || len(cfg.Sync.Features) != 1 || cfg.Sync.Features[0] != (config.CLUFeature{CLU: "CLU221000290", Name: "status", Type: "string"}) {
@@ -128,32 +128,33 @@ func TestGrentonFeatureAddAndRemove(t *testing.T) {
 		t.Errorf("a name the CLU reports nil for: %s", got)
 	}
 
-	// the Sync save of the objects list keeps the features
-	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{"enabled":true,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]}`); w.Code != http.StatusOK {
+	// an older page sends no features: they stay
+	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+syncOn+`}`); w.Code != http.StatusOK {
 		t.Fatalf("sync save: %d %s", w.Code, w.Body.String())
 	}
 	cfg, _ = config.ReadMasterConfig(s.serverDir)
 	if len(cfg.Sync.Features) != 1 {
-		t.Errorf("features after a Sync save: %+v", cfg.Sync.Features)
+		t.Errorf("features after a save without them: %+v", cfg.Sync.Features)
 	}
 
-	if w := postJSON(t, s.handleAPIGrentonFeatureRemove, `{"clu":"CLU221000290","name":"status"}`); w.Code != http.StatusOK {
-		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
+	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+syncOn+`,"features":[]}`); w.Code != http.StatusOK {
+		t.Fatalf("untick: %d %s", w.Code, w.Body.String())
 	}
 	cfg, _ = config.ReadMasterConfig(s.serverDir)
 	if len(cfg.Sync.Features) != 0 {
-		t.Errorf("features after remove: %+v", cfg.Sync.Features)
+		t.Errorf("features after untick: %+v", cfg.Sync.Features)
 	}
 	if got := featureLua(t, engine, `return tostring(_:get("CLU221000290.status"))`); got != "nil" {
-		t.Errorf("object after remove: %s", got)
+		t.Errorf("object after untick: %s", got)
 	}
+	waitSubs(t, engine, 2)
 }
 
-// A feature not in the imported project needs a type; a name that is not a Lua identifier is
-// refused; nothing reaches the CLU or the config.
-func TestGrentonFeatureAddRefused(t *testing.T) {
+// A feature not in the import needs a valid type; a name that is not a Lua identifier is
+// refused; nothing is saved or sent.
+func TestGrentonFeaturesRefused(t *testing.T) {
 	s, engine := newFeaturesServer(t)
-	for _, body := range []string{
+	for _, f := range []string{
 		`{"clu":"CLU221000290","name":"x\") os.exit() --","type":"number"}`,
 		`{"clu":"CLU221000290","name":"a.b","type":"number"}`,
 		`{"clu":"CLU221000290","name":"","type":"number"}`,
@@ -161,48 +162,40 @@ func TestGrentonFeatureAddRefused(t *testing.T) {
 		`{"clu":"CLU221000290","name":"nowa"}`,
 		`{"clu":"CLU221000290","name":"nowa","type":"table"}`,
 	} {
-		if w := postJSON(t, s.handleAPIGrentonFeatureAdd, body); w.Code != http.StatusBadRequest {
-			t.Errorf("%s: %d %s", body, w.Code, w.Body.String())
+		if w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+syncOn+`,"features":[`+f+`]}`); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", f, w.Code, w.Body.String())
 		}
 	}
-	if got := featureLua(t, engine, `return #SENT`); got != "0" {
-		t.Errorf("sent to the CLU: %s", got)
+	if cfg, _ := config.ReadMasterConfig(s.serverDir); cfg != nil && cfg.Sync != nil {
+		t.Errorf("saved: %+v", cfg.Sync)
 	}
-	if cfg, _ := config.ReadMasterConfig(s.serverDir); cfg != nil && cfg.Sync != nil && len(cfg.Sync.Features) != 0 {
-		t.Errorf("saved: %+v", cfg.Sync.Features)
-	}
-	if w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"nowa","type":"boolean"}`); w.Code != http.StatusOK {
+	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+syncOn+`,"features":[{"clu":"CLU221000290","name":"nowa","type":"boolean"}]}`); w.Code != http.StatusOK {
 		t.Errorf("with a type: %d %s", w.Code, w.Body.String())
+	}
+	if got := featureLua(t, engine, `return _:get("CLU221000290.nowa")._type`); got != "CLU_FEATURE_BOOLEAN" {
+		t.Errorf("object: %s", got)
 	}
 }
 
-// A series of changes answers at once and ends in one subscription, in the background; with
-// Sync off there is none.
+// A series of saves ends in one subscription, in the background; with Sync off there is none.
 func TestGrentonFeatureChangesOneResubscribe(t *testing.T) {
 	s, engine := newFeaturesServer(t)
-	for i, body := range []string{
-		`{"clu":"CLU221000290","name":"temp"}`,
-		`{"clu":"CLU221000290","name":"status"}`,
-		`{"clu":"CLU221000290","name":"nowa","type":"number"}`,
-	} {
-		if w := postJSON(t, s.handleAPIGrentonFeatureAdd, body); w.Code != http.StatusOK {
-			t.Fatalf("add %d: %d %s", i, w.Code, w.Body.String())
-		}
+	off := `"enabled":false,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]`
+	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+off+`,"features":[{"clu":"CLU221000290","name":"temp"}]}`); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
 	time.Sleep(100 * time.Millisecond)
 	if got := featureLua(t, engine, `return SUBS.n`); got != "0" {
 		t.Errorf("subscribed with Sync off: %s", got)
 	}
-	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{"enabled":true,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]}`); w.Code != http.StatusOK {
-		t.Fatalf("sync save: %d", w.Code)
-	}
-	for _, body := range []string{`{"clu":"CLU221000290","name":"nowa"}`, `{"clu":"CLU221000290","name":"temp"}`} {
-		if w := postJSON(t, s.handleAPIGrentonFeatureRemove, body); w.Code != http.StatusOK {
-			t.Fatalf("remove: %d", w.Code)
+	for _, f := range []string{
+		`[{"clu":"CLU221000290","name":"temp"},{"clu":"CLU221000290","name":"status"}]`,
+		`[{"clu":"CLU221000290","name":"status"}]`,
+		`[{"clu":"CLU221000290","name":"status"},{"clu":"CLU221000290","name":"zmierzch"}]`,
+	} {
+		if w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+syncOn+`,"features":`+f+`}`); w.Code != http.StatusOK {
+			t.Fatalf("save: %d %s", w.Code, w.Body.String())
 		}
-	}
-	if w := postJSON(t, s.handleAPIGrentonFeatureAdd, `{"clu":"CLU221000290","name":"temp"}`); w.Code != http.StatusOK {
-		t.Fatalf("add: %d", w.Code)
 	}
 	waitSubs(t, engine, 1)
 	time.Sleep(100 * time.Millisecond)
@@ -220,5 +213,23 @@ func TestSyncConfigToLuaSkipsBadFeatures(t *testing.T) {
 	}})
 	if got := featureLua(t, engine, `return #RemoteFeatures.list .. ":" .. RemoteFeatures.list[1].name`); got != "1:temp" {
 		t.Errorf("features in Lua: %s", got)
+	}
+}
+
+// The Sync tab renders with the user feature rows' texts in the page's language.
+func TestGrentonPageRendersFeatureTexts(t *testing.T) {
+	if err := i18n.Load("../../web/locales"); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(0, "../../web", t.TempDir(), &config.CLUDeviceConfig{}, &config.CLUKeys{}, nil)
+	for lang, want := range map[string]string{"en": `"feature_type":"User feature"`, "pl": `"feature_type":"Cecha użytkownika"`} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/grenton?tab=sync&lang="+lang, nil)
+		req.AddCookie(&http.Cookie{Name: "lang", Value: lang})
+		s.router.ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, want) || !strings.Contains(body, `id="featureAddBtn"`) {
+			t.Errorf("%s: %d, has texts %v", lang, rec.Code, strings.Contains(body, want))
+		}
 	}
 }

@@ -1179,5 +1179,18 @@
       "no_permissions": "No network or device access",
       "waiting_consent": "waits for consent"
     }
+  },
+  "sync": {
+    "feature_type": "User feature",
+    "add_by_name": "Add by name",
+    "add": "Add",
+    "feature_name": "Feature name, e.g. temperatura_sypialnia",
+    "feature_missing": "not on the CLU",
+    "feature_name_invalid": "A Lua name: letters, digits and _, not starting with a digit.",
+    "feature_added": "Added, press Save",
+    "type_modbus_sensor": "Modbus sensor",
+    "type_modbus_binary": "Modbus binary sensor",
+    "type_modbus_switch": "Modbus switch",
+    "type_modbus_number": "Modbus number"
   }
 }
