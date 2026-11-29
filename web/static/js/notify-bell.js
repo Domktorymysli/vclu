@@ -127,6 +127,14 @@
 
     // Links starting with "#" are actions of the panel; marked is the read mark sent
     var ACTIONS = {
+        // the result of an update from the panel: the release's notes, on GitHub only
+        '#update-result': function(marked, e) {
+            var url = (e.params || {}).url;
+            if (typeof url === 'string' && url.indexOf('https://github.com/Domktorymysli/vclu/releases/tag/') === 0) {
+                window.open(url, '_blank', 'noopener');
+            }
+            hideMenu();
+        },
         '#update': function(marked) {
             var modal = window.VCLU && VCLU.openUpdateModal ? Promise.resolve(VCLU.openUpdateModal()) : Promise.resolve(false);
             modal.then(function(opened) {
@@ -139,13 +147,14 @@
 
     // A line under the title of an entry with an action, saying what the click shows
     var HINTS = {
-        '#update': function() { return tr('update.whats_new', 'See what is new'); }
+        '#update': function() { return tr('update.whats_new', 'See what is new'); },
+        '#update-result': function() { return tr('update.release_notes', 'Release notes'); }
     };
 
     function open(e) {
         var link = localLink(e.link);
         var marked = e.read ? Promise.resolve() : request('/api/notifications/read', { ids: [e.id] }, true);
-        if (Object.prototype.hasOwnProperty.call(ACTIONS, e.link)) ACTIONS[e.link](marked);
+        if (Object.prototype.hasOwnProperty.call(ACTIONS, e.link)) ACTIONS[e.link](marked, e);
         else if (link) marked.then(function() { location.href = link; });
     }
 

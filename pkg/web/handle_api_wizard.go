@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"net"
@@ -501,13 +502,22 @@ func (s *Server) handleAPIWizardGenerateOMPreview(c *gin.Context) {
 // handleAPIHealth is a liveness probe.
 //
 //	@Summary		Health check
-//	@Description	Liveness probe. Always returns {"status": "ok"} when the web server is up. Public — no authentication required.
+//	@Description	Liveness probe. Returns {"status": "ok", "boot": "..."} when the web server is up; boot is a random id of this start of the process (no version), which the update dialog uses to see the restart. Public — no authentication required.
 //	@Tags			system
 //	@Produce		json
 //	@Success		200	{object}	map[string]interface{}	"status: \"ok\""
 //	@Router			/api/health [get]
+//
+// bootID is random per start of the process.
+var bootID = func() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}()
+
 func (s *Server) handleAPIHealth(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	// boot changes with every start of the process: the update dialog sees the restart
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "boot": bootID})
 }
 
 // handleAPIRestart restarts the vCLU process.

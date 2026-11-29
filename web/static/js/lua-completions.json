@@ -2639,9 +2639,25 @@
       {
         "label": "mqttSubscribe",
         "kind": "method",
-        "detail": "(topic: string, callback: function)",
-        "documentation": "Subscribe to MQTT topic Uses sandbox API if available for automatic resource tracking",
+        "detail": "(topic: string, callback: function): function",
+        "documentation": "Subscribe to MQTT topic Uses sandbox API if available for automatic resource tracking. Several callbacks may share a topic, each gets every message; the last one unsubscribed releases the subscription.",
         "insertText": "mqttSubscribe(${1:topic}, ${2:callback})",
+        "insertTextRules": 4
+      },
+      {
+        "label": "mqttConnected",
+        "kind": "method",
+        "detail": "(): boolean",
+        "documentation": "Whether vclu's MQTT client is connected to the broker",
+        "insertText": "mqttConnected()",
+        "insertTextRules": 4
+      },
+      {
+        "label": "onMqttConnection",
+        "kind": "method",
+        "detail": "(callback: function): Plugin",
+        "documentation": "Set the callback for changes of the MQTT connection (a later call replaces it)",
+        "insertText": "onMqttConnection(${1:callback})",
         "insertTextRules": 4
       },
       {

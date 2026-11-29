@@ -260,6 +260,7 @@ function MQTT:connect()
     -- Stub for testing without Go
     self._props.connected = true
     self:_emit("connect")
+    self:_emit("resubscribed")
 
     -- Auto-publish discovery after connect (if messages loaded from Go)
     if self._discovery.autoPublish and #self._discovery.messages > 0 then
@@ -873,6 +874,8 @@ function MQTT.pollEvents()
                         __go_mqtt_subscribe(instance._instanceId, subTopic)
                     end
                 end
+                -- after the subscriptions are sent again (plugins' onMqttConnection)
+                instance:_emit("resubscribed")
                 -- Auto-publish discovery after async connect
                 if instance._discovery.autoPublish and #instance._discovery.messages > 0 then
                     instance:publishAllDiscovery()

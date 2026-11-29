@@ -111,7 +111,8 @@
 <!-- Notification bell in the top bar of every page with this sidebar (#248); its texts, and the settings' -->
 <script type="application/json" id="notifyI18n">{{json (tprefix .t "notify.")}}</script>
 <script src="/static/js/notify-bell.js?v={{.v}}" defer id="notifyBellScript"></script>
-<!-- New-version modal, opened from the bell -->
+<!-- New-version modal, opened from the bell; updating from the panel (#199) takes its texts from updateI18n -->
+<script type="application/json" id="updateI18n">{{json (tprefix .t "update.")}}</script>
 <script src="/static/js/update-notice.js?v={{.v}}" defer id="updateNoticeScript"
         data-title="{{index .t "update.title"}}"
         data-running="{{index .t "update.running"}}" data-release-page="{{index .t "update.release_page"}}"

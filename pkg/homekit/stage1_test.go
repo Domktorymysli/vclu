@@ -92,7 +92,7 @@ func TestAccessoryIDsAreStable(t *testing.T) {
 
 func TestTypesWithoutAccessoryAreLeftOut(t *testing.T) {
 	s := &Server{}
-	for _, typ := range []string{"number", "button", "lock", "garage_door", "climate", "something"} {
+	for _, typ := range []string{"number", "power", "energy", "voltage", "current", "button", "lock", "garage_door", "climate", "something"} {
 		if w := s.createExposedAccessory(ExposedObject{Path: "x", Type: typ, Name: "X", Value: float64(1)}, false); w != nil {
 			t.Errorf("%s became an accessory; a switch would let the Home app write 0/1 into it", typ)
 		}

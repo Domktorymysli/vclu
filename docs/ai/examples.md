@@ -156,7 +156,7 @@ local dom = Calendar.new('dom'):holidays('pl')
 
 -- who changed what, as a push to the phones
 dom:on('edit', 'komfort', function(e)
-    Cloud.notify({ title = 'Ogrzewanie', body = 'Harmonogram zmieniony (' .. tostring(e.actor) .. ')' })
+    Cloud.notify({ title = 'Ogrzewanie', body = 'Harmonogram zmieniony' .. (e.by and ' (' .. e.by .. ')' or '') })
 end)
 
 -- File: modules/dashboards/dom.lua
@@ -171,7 +171,7 @@ Dashboard.new('dom'):remote()
 - `every = 'workday'` is refused in an editable schedule (a week has no holidays): use the weekdays and a fixed `{ every = 'holiday', ... }` window after them.
 - With `roles`, a person through the cloud edits with one of those home roles (the owner and admins always); in the house without a token only on a dashboard with `:auth('pin')` or `'session'`; a device API client never.
 - `dom:week('komfort')`, `dom:setWeek('komfort', week, { version = n })` and `dom:resetWeek('komfort')` do the same from code; a week saved by someone survives a restart until reset.
-- `edit` fires for events too (`add`, `update`, `remove`, `skip`, `unskip`, `pause`, `resume`), with `e.origin` and `e.actor` of who did it.
+- `edit` fires for events too (`add`, `update`, `remove`, `skip`, `unskip`, `pause`, `resume`), with `e.origin` and `e.actor` of who did it, and `e.by` for a message: the person's name as the calendar widget shows it, `'panel'` for the web panel, the dashboard's name for a PIN page, `nil` for a module's own change and for a person whose name vclu does not know.
 
 The calendar's own events the same way: `Calendar.new('dom'):editable():roles('rodzice')`, right
 after `new()`, lets those people add their own events on the calendar widget (day view), change and
@@ -253,6 +253,29 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
 
+## Meter readings: power, energy, voltage, current
+
+A meter (Modbus, Tasmota, an inverter) exposed as `power`, `energy`, `voltage` or `current` is a
+read-only Home Assistant sensor with `device_class` and `state_class`, so it shows in the Energy
+dashboard and keeps long-term statistics. The unit is `unit`, else the object's
+(`VirtualNumber`'s), else W, kWh, V, A; Home Assistant's own are allowed: W, kW; kWh, Wh, MWh;
+V, mV, kV; A, mA (another raises). The value is published as it is, never converted. HomeKit
+has no accessory for them, as for `number`. They take no commands.
+
+An `energy` value is the meter's running total, never a sum the module counts itself: a total
+that drops looks like a meter reset to Home Assistant. A virtual object without `initial` is
+not published until its first value, so a restart does not send 0. A meter that counts both
+ways takes `state_class = "total"`; `device_class` and `state_class` given to `expose()` win
+over the type's.
+
+```lua
+expose(meter_power, "power", { name = "Moc", path = "licznik:moc", area = "Kotłownia" })
+expose(meter_total, "energy", { name = "Pobór", path = "licznik:energia", unit = "kWh" })
+expose(meter_volt, "voltage", { name = "Napięcie L1", path = "licznik:napiecie" })
+-- a meter that counts both ways: an option still wins
+expose(net, "energy", { name = "Bilans", path = "licznik:bilans", state_class = "total" })
+```
+
 ## Expose with metadata
 
 Full metadata for the AI agent: area, group, tags, description.
@@ -320,8 +343,7 @@ local lamp = tasmota.switch("tasmota_75088A")                    -- { relay = 2 
 expose(lamp, "light", { path = "tasmota.biurko", name = "Lampka biurko", area = "Biuro" })
 
 local plug = tasmota.sensor("tasmota_gniazdko", "ENERGY.Power", { unit = "W" })
-expose(plug, "number", { path = "tasmota.gniazdko_moc", name = "Gniazdko moc", area = "Biuro",
-    readonly = true, unit = "W", device_class = "power", state_class = "measurement" })
+expose(plug, "power", { path = "tasmota.gniazdko_moc", name = "Gniazdko moc", area = "Biuro" })
 
 -- tasmota.dimmer(topic) for a dimmer, tasmota.online(topic) from LWT,
 -- tasmota.devices() lists what Tasmota's own discovery announced (nothing is created from it)
