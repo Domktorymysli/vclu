@@ -138,7 +138,7 @@ case $1 in
     cur=$("$FAKE_BINARY" -version | sed -n 's/.*version \([^ ]*\).*/\1/p')
     systemctl stop vclu
     n=$(ls "$FAKE_INST" | grep -c '^backup-')
-    tar -czf "$FAKE_INST/backup-$cur-$n.tar.gz" --exclude=data/clu/history -C "$FAKE_INST" data
+    tar -czf "$FAKE_INST/backup-$cur-$n.tar.gz" --exclude=data/clu/history --exclude=data/update -C "$FAKE_INST" data
     printf '#!/bin/sh\necho "Virtual CLU version %s (commit: test)"\n' "$v" >"$FAKE_BINARY"
     echo "new config $v" >"$FAKE_INST/data/clu/config.json"
     systemctl start vclu ;;

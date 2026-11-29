@@ -161,12 +161,13 @@ fi
 #   vclu, web/, runtime/, vclu.service  what install.sh replaces
 #   <data dir name>/                    configuration, Lua, plugins, KV, HomeKit pairing;
 #                                       without history, metrics and vCLU's own backups (large)
+#                                       and update/, which the panel's updater writes meanwhile
 BACKUP="$INSTALL_DIR/backup-${CURRENT:-unknown}-$(date +%Y%m%d-%H%M%S).tar.gz"
 DATA_PARENT=$(dirname "$DATA_DIR")
 DATA_NAME=$(basename "$DATA_DIR")
 EXCLUDES=("--exclude=$DATA_NAME/backup-*")
 for d in "$DATA_DIR"/clu/history "$DATA_DIR"/clu/metrics "$DATA_DIR"/clu/backups* \
-         "$DATA_DIR"/clu/workspace/backups "$DATA_DIR"/backup; do
+         "$DATA_DIR"/clu/workspace/backups "$DATA_DIR"/backup "$DATA_DIR"/update; do
   if [ -e "$d" ]; then EXCLUDES+=("--exclude=$DATA_NAME/${d#"$DATA_DIR"/}"); fi
 done
 INSTALL_ITEMS=(vclu)

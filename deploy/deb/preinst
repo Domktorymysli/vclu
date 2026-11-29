@@ -34,7 +34,7 @@ fi
 
 if ! (umask 077 && tar -czf "$BACKUP" \
       --exclude="$NAME/clu/history" --exclude="$NAME/clu/metrics" --exclude="$NAME/clu/backups*" \
-      --exclude="$NAME/clu/workspace/backups" --exclude="$NAME/backup" --exclude="$NAME/backup-*" \
+      --exclude="$NAME/clu/workspace/backups" --exclude="$NAME/backup" --exclude="$NAME/backup-*" --exclude="$NAME/update" \
       -C "$(dirname "$DATA_DIR")" "$NAME"); then
   rm -f "$BACKUP" || true
   if [ -e /run/vclu-was-active ]; then
