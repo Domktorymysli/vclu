@@ -76,21 +76,22 @@ func (l *Loader) LoginStart(pluginID string) (string, error) {
 func (l *Loader) watchLogin(pluginID, req string) {
 	for end := time.Now().Add(loginWatchFor); time.Now().Before(end); {
 		time.Sleep(loginWatchEvery)
+		key := pluginID + "|" + req
+		loginResultsMu.Lock() // with the panel's poll: the result is either taken or kept, never lost
 		st, err := l.pollLogin(pluginID, req)
 		if err != nil || st.State == "pending" {
+			loginResultsMu.Unlock()
 			continue
 		}
 		if st.State != "gone" { // gone: the panel's poll took the result already
-			key := pluginID + "|" + req
-			loginResultsMu.Lock()
 			loginResults[key] = st
-			loginResultsMu.Unlock()
 			time.AfterFunc(10*time.Minute, func() {
 				loginResultsMu.Lock()
 				delete(loginResults, key)
 				loginResultsMu.Unlock()
 			})
 		}
+		loginResultsMu.Unlock()
 		return
 	}
 }
@@ -100,10 +101,9 @@ func (l *Loader) watchLogin(pluginID, req string) {
 func (l *Loader) LoginPoll(pluginID, req string) (LoginState, error) {
 	key := pluginID + "|" + req
 	loginResultsMu.Lock()
-	st, ok := loginResults[key]
-	delete(loginResults, key)
-	loginResultsMu.Unlock()
-	if ok {
+	defer loginResultsMu.Unlock()
+	if st, ok := loginResults[key]; ok {
+		delete(loginResults, key)
 		return st, nil
 	}
 	return l.pollLogin(pluginID, req)
