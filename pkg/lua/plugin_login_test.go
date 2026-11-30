@@ -267,3 +267,47 @@ func TestPluginLoginQRCancelAndErrors(t *testing.T) {
 		t.Fatal("a stopped plugin offers no sign-in")
 	}
 }
+
+// A sign-in that ends after the wizard was closed is still saved: vclu watches it itself, and
+// the panel's next poll gets the result once.
+func TestPluginLoginSavedWithoutThePanel(t *testing.T) {
+	init := `
+local plugin = Plugin:new("bg", { name = "Background" })
+plugin:login(function(cfg, show, done)
+    show({ code = "ABCD" })
+    setTimeout(300, function() done({ token = "bg-secret" }) end)
+end)
+return plugin
+`
+	dir := t.TempDir()
+	loader := installTestPlugin(t, dir, "@jan/bg", map[string]interface{}{"api": 2, "permissions": map[string]any{}}, init, false)
+	engine := apiEngine(t, loader, dir)
+	engine.StartTimers()
+	stop := make(chan struct{})
+	go engine.RunLoop(stop)
+	t.Cleanup(func() { close(stop) })
+	if err := loader.LoadPlugin("@jan/bg", map[string]interface{}{}); err != nil {
+		t.Fatal(err)
+	}
+	req, err := loader.LoginStart("@jan/bg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// nobody polls: the wizard is closed
+	var saved map[string]string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if saved, _ = plugins.PluginSecrets(dir, "@jan/bg"); saved["token"] != "" {
+			break
+		}
+	}
+	if saved["token"] != "bg-secret" {
+		t.Fatalf("a sign-in done with the wizard closed is not saved: %v", saved)
+	}
+	mustLua(t, engine, `Plugin._lookup("@jan/bg"):secret("token")`, "bg-secret")
+	if st, _ := loader.LoginPoll("@jan/bg", req); st.State != "done" {
+		t.Fatalf("the panel's next poll: %+v", st)
+	}
+	if st, _ := loader.LoginPoll("@jan/bg", req); st.State != "gone" {
+		t.Fatalf("the result is given once: %+v", st)
+	}
+}

@@ -6,8 +6,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/luastr"
+)
+
+// loginWatchEvery: how often vclu itself looks at a running sign-in, so a finished one is saved
+// also when the wizard was closed before it ended
+var loginWatchEvery = time.Second
+
+// loginWatchFor: how long a sign-in is watched; the plugin's own time limit is 300 s
+const loginWatchFor = 310 * time.Second
+
+// loginResults: a sign-in that ended while only the watcher looked at it, kept for the panel's
+// next poll (pluginID|req)
+var (
+	loginResultsMu sync.Mutex
+	loginResults   = map[string]LoginState{}
 )
 
 // LoginState is a sign-in as the panel sees it; the secrets never leave vclu.
@@ -52,12 +68,48 @@ func (l *Loader) LoginStart(pluginID string) (string, error) {
 	if out != "" {
 		return "", errors.New(out)
 	}
+	go l.watchLogin(pluginID, req)
 	return req, nil
+}
+
+// watchLogin polls the sign-in until it ends; the poll that sees it done saves the secrets.
+func (l *Loader) watchLogin(pluginID, req string) {
+	for end := time.Now().Add(loginWatchFor); time.Now().Before(end); {
+		time.Sleep(loginWatchEvery)
+		st, err := l.pollLogin(pluginID, req)
+		if err != nil || st.State == "pending" {
+			continue
+		}
+		if st.State != "gone" { // gone: the panel's poll took the result already
+			key := pluginID + "|" + req
+			loginResultsMu.Lock()
+			loginResults[key] = st
+			loginResultsMu.Unlock()
+			time.AfterFunc(10*time.Minute, func() {
+				loginResultsMu.Lock()
+				delete(loginResults, key)
+				loginResultsMu.Unlock()
+			})
+		}
+		return
+	}
 }
 
 // LoginPoll returns the sign-in's state; when it is done, its secrets are saved and given
 // to the running plugin.
 func (l *Loader) LoginPoll(pluginID, req string) (LoginState, error) {
+	key := pluginID + "|" + req
+	loginResultsMu.Lock()
+	st, ok := loginResults[key]
+	delete(loginResults, key)
+	loginResultsMu.Unlock()
+	if ok {
+		return st, nil
+	}
+	return l.pollLogin(pluginID, req)
+}
+
+func (l *Loader) pollLogin(pluginID, req string) (LoginState, error) {
 	out, err := l.luaExecutor.Execute(fmt.Sprintf(`return PluginSandbox:loginPoll(%s, %s)`, luastr.Quote(pluginID), luastr.Quote(req)))
 	if err != nil {
 		return LoginState{}, err
