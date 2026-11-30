@@ -44,3 +44,29 @@ func TestParseClientReportValues(t *testing.T) {
 		}
 	}
 }
+
+// Quoted texts keep their place and their quotes, also with a comma, a brace or an escaped
+// quote inside; nil and booleans stay words; a report ending with \n\r parses the same.
+func TestParseClientReportValuesTexts(t *testing.T) {
+	for input, want := range map[string][]string{
+		`{43,true}`:                       {"43", "true"},
+		"{\"off\",600000,\"600000\"}\n\r": {`"off"`, "600000", `"600000"`},
+		`{43,nil}`:                        {"43", "nil"},
+		`{"off",nil}`:                     {`"off"`, "nil"},
+		`{"a,b}",1,"c\"d,e",{2,3},"x\\"}`: {`"a,b}"`, "1", `"c\"d,e"`, "{2,3}", `"x\\"`},
+		`{1,"#0000ff",128}`:               {"1", `"#0000ff"`, "128"},
+		`{"",false}`:                      {`""`, "false"},
+	} {
+		tbl := new(lua.LTable)
+		parseClientReportValues(input, tbl)
+		if tbl.Len() != len(want) {
+			t.Errorf("%q: %d values, want %d", input, tbl.Len(), len(want))
+			continue
+		}
+		for i, w := range want {
+			if got := tbl.RawGetInt(i + 1).String(); got != w {
+				t.Errorf("%q [%d] = %s, want %s", input, i+1, got, w)
+			}
+		}
+	}
+}

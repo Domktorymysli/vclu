@@ -224,6 +224,11 @@ end
 -- @param ... any The value of a set, the arguments of an execute
 -- @return string|nil
 local function refusal(obj, kind, index, ...)
+    -- a feature the object's version on its CLU lacks: reading one can reset the CLU
+    if kind ~= "execute" and type(obj) == "table" and type(obj._lacksFeature) == "function" then
+        local lacks = obj:_lacksFeature(tonumber(index))
+        if lacks then return lacks end
+    end
     local fn = type(obj) == "table" and guards[obj]
     return fn and fn(obj, kind, index, ...) or nil
 end
@@ -334,7 +339,8 @@ end
 --- Updates the object's state and triggers OnChange event if state changed.
 -- @param newState any The new state value
 function RemoteObject:updateState(newState)
-    if type(newState) == "string" then
+    -- a text that looks like a number stays text where the value is text (RemoteFeature)
+    if type(newState) == "string" and not self._keepStrings then
         local num = newState:match("^{?([%d%.%-]+)}?$")
         if num then
             local parsed = tonumber(num)

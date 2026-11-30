@@ -187,6 +187,15 @@ func (a *LocalAccess) MemberName(actor string) string {
 	return ""
 }
 
+// PersonName is the member's name behind actor ("cloud:<id>" or a cloud app "app:<id>@cloud:<id>"),
+// without the app's; "" when vCLU does not know them.
+func (a *LocalAccess) PersonName(actor string) string {
+	if app, member, isApp := strings.Cut(actor, "@"); isApp && strings.HasPrefix(app, "app:") {
+		actor = member
+	}
+	return a.MemberName(actor)
+}
+
 // NoteApp remembers the name of the home's cloud app id, as its latest command named it.
 func (a *LocalAccess) NoteApp(id, name string) {
 	if r := []rune(name); len(r) > 60 {

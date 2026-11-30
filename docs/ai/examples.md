@@ -156,7 +156,7 @@ local dom = Calendar.new('dom'):holidays('pl')
 
 -- who changed what, as a push to the phones
 dom:on('edit', 'komfort', function(e)
-    Cloud.notify({ title = 'Ogrzewanie', body = 'Harmonogram zmieniony (' .. tostring(e.actor) .. ')' })
+    Cloud.notify({ title = 'Ogrzewanie', body = 'Harmonogram zmieniony' .. (e.by and ' (' .. e.by .. ')' or '') })
 end)
 
 -- File: modules/dashboards/dom.lua
@@ -171,7 +171,7 @@ Dashboard.new('dom'):remote()
 - `every = 'workday'` is refused in an editable schedule (a week has no holidays): use the weekdays and a fixed `{ every = 'holiday', ... }` window after them.
 - With `roles`, a person through the cloud edits with one of those home roles (the owner and admins always); in the house without a token only on a dashboard with `:auth('pin')` or `'session'`; a device API client never.
 - `dom:week('komfort')`, `dom:setWeek('komfort', week, { version = n })` and `dom:resetWeek('komfort')` do the same from code; a week saved by someone survives a restart until reset.
-- `edit` fires for events too (`add`, `update`, `remove`, `skip`, `unskip`, `pause`, `resume`), with `e.origin` and `e.actor` of who did it.
+- `edit` fires for events too (`add`, `update`, `remove`, `skip`, `unskip`, `pause`, `resume`), with `e.origin` and `e.actor` of who did it, and `e.by` for a message: the person's name as the calendar widget shows it, `'panel'` for the web panel, the dashboard's name for a PIN page, `nil` for a module's own change and for a person whose name vclu does not know.
 
 The calendar's own events the same way: `Calendar.new('dom'):editable():roles('rodzice')`, right
 after `new()`, lets those people add their own events on the calendar widget (day view), change and
@@ -253,6 +253,29 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
 
+## Meter readings: power, energy, voltage, current
+
+A meter (Modbus, Tasmota, an inverter) exposed as `power`, `energy`, `voltage` or `current` is a
+read-only Home Assistant sensor with `device_class` and `state_class`, so it shows in the Energy
+dashboard and keeps long-term statistics. The unit is `unit`, else the object's
+(`VirtualNumber`'s), else W, kWh, V, A; Home Assistant's own are allowed: W, kW; kWh, Wh, MWh;
+V, mV, kV; A, mA (another raises). The value is published as it is, never converted. HomeKit
+has no accessory for them, as for `number`. They take no commands.
+
+An `energy` value is the meter's running total, never a sum the module counts itself: a total
+that drops looks like a meter reset to Home Assistant. A virtual object without `initial` is
+not published until its first value, so a restart does not send 0. A meter that counts both
+ways takes `state_class = "total"`; `device_class` and `state_class` given to `expose()` win
+over the type's.
+
+```lua
+expose(meter_power, "power", { name = "Moc", path = "licznik:moc", area = "Kotłownia" })
+expose(meter_total, "energy", { name = "Pobór", path = "licznik:energia", unit = "kWh" })
+expose(meter_volt, "voltage", { name = "Napięcie L1", path = "licznik:napiecie" })
+-- a meter that counts both ways: an option still wins
+expose(net, "energy", { name = "Bilans", path = "licznik:bilans", state_class = "total" })
+```
+
 ## Expose with metadata
 
 Full metadata for the AI agent: area, group, tags, description.
@@ -320,8 +343,7 @@ local lamp = tasmota.switch("tasmota_75088A")                    -- { relay = 2 
 expose(lamp, "light", { path = "tasmota.biurko", name = "Lampka biurko", area = "Biuro" })
 
 local plug = tasmota.sensor("tasmota_gniazdko", "ENERGY.Power", { unit = "W" })
-expose(plug, "number", { path = "tasmota.gniazdko_moc", name = "Gniazdko moc", area = "Biuro",
-    readonly = true, unit = "W", device_class = "power", state_class = "measurement" })
+expose(plug, "power", { path = "tasmota.gniazdko_moc", name = "Gniazdko moc", area = "Biuro" })
 
 -- tasmota.dimmer(topic) for a dimmer, tasmota.online(topic) from LWT,
 -- tasmota.devices() lists what Tasmota's own discovery announced (nothing is created from it)
@@ -331,6 +353,43 @@ For any other MQTT device, `MQTT` is the default client, set up in the web UI (I
 MQTT → Client); a client for another broker is `MQTT:new()` with `:setHost(...)`, `:connect()`.
 Subscribe callback: `function(topic, payload, qos, retain)`. In `vclu_draft_test`, the step
 `{"mqtt": "stat/tasmota_75088A/POWER", "payload": "ON"}` delivers a message to the module.
+
+### Two objects in step (bind)
+
+`bind(a, b)` keeps two objects equal: a relay over Wi-Fi and a virtual DOUT that Object Manager sees, a Zigbee lamp and a `VirtualDimmer`, a plugin sensor and a `VirtualSensor`. One call instead of two `onChange` callbacks; it does not loop.
+
+```lua
+bind(dout, relay)                                         -- both ways, dout's value first
+bind(sensor, virtualSensor, { oneWay = true })            -- sensor -> virtualSensor only
+bind(lamp, zigbee, {                                      -- 0..1 dimmer, 0..100 device
+    map = function(v) return v * 100 end,
+    unmap = function(v) return v / 100 end,
+})
+bind(cover, shutter, { initial = shutter,                 -- the device's position at start,
+    map = function(v) return 100 - v end,                 -- and its 0 = open
+    unmap = function(v) return 100 - v end })
+local unbind = bind(a, b)  -- unbind() stops it; a reload removes every binding
+```
+
+- Any object with `onChange` and a value: `getValue`/`setValue`, a cover's `getPosition`/`setPosition`, a plugin control's `get`/`set`, a virtual object's `updateState`. Both ways each side must be writable; `oneWay` needs only `b` writable.
+- `true`/`false` go as 1/0 to a side that holds a number; `nil` is never written. A device's report of what bind wrote (also rounded: 33 for 33.3) is not copied back; any other value is a change, at once for a switch or a text. A cover or dimmer reporting positions on the way is followed once its reports stop for `Bind.SETTLE_MS` (2 s): stopped half-way, its position is copied to the other side. Binding the same pair again replaces the binding.
+- A Grenton object has no value until its first report; bind copies it once it has one.
+- Not in plugins: a plugin's sandbox does not change objects outside it.
+
+A CLU user feature follows an object with `CLU<serial>:bind` (Home Assistant, Satel, Modbus values for OM scripts and myGrenton):
+
+```lua
+CLU221000290:bind("ha_temp_balkon", balkon)                       -- a number feature
+CLU221000290:bind("ha_pralka", pralka, { script = "HaZmiana" })   -- OM script after each change
+CLU221000290:bind("ha_stan", alarm, { type = "string", map = function(v)
+    if v == 1 then return "on" end
+    return "off"
+end })
+```
+
+- Written when the value changes, without waiting for the CLU; written again (without the script) whenever the CLU reports another value: after a restart or a configuration sent from OM. Sync must be on (Grenton page) for the CLU's reports; a feature bound after the start (from a timer) is subscribed 3 s later. Anything else writing the feature on the CLU is written over. A type changed on the Grenton page moves the binding to the new object (a warning in the log).
+- The feature is the one ticked on the Grenton page (with its type), or one bind adds while the module runs (`type`: `"number"`, `"string"` or `"boolean"`; default the type of the object's value, else a number). It must exist in OM on the CLU.
+- `script` is the name of an OM script without arguments (not a Lua keyword); it runs after a write caused by a change, not at start nor after a write again.
 
 ### Virtual Objects
 

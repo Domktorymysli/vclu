@@ -490,9 +490,15 @@ local capabilities = {
     temperature = { read = true, write = false, numeric = true, unit = "°C", range = {-40, 80} },
     humidity = { read = true, write = false, numeric = true, unit = "%", range = {0, 100} },
     illuminance = { read = true, write = false, numeric = true, unit = "lx", range = {0, 100000} },
+    -- meter readings; units: the ones Home Assistant takes for the type, the first by default
+    power = { read = true, write = false, numeric = true, unit = "W", units = { "W", "kW" } },
+    energy = { read = true, write = false, numeric = true, unit = "kWh", units = { "kWh", "Wh", "MWh" } },
+    voltage = { read = true, write = false, numeric = true, unit = "V", units = { "V", "mV", "kV" } },
+    current = { read = true, write = false, numeric = true, unit = "A", units = { "A", "mA" } },
     cover = { read = true, write = true, position = true, range = {0, 100} },
     scene = { read = false, write = false, execute = true, stateless = true },
     number = { read = true, write = true, range = {0, 100} },
+    text = { read = true, write = false },
     button = { read = false, write = false, execute = true, event = true },
     -- New types
     lock = { read = true, write = true, binary = true },
@@ -520,12 +526,31 @@ local function checkFilterOption(objType, filter)
     if not ok then error("ExposedObjects:expose() - " .. tostring(err), 4) end
 end
 
+-- Raises when a type with a list of units (power, energy...) gets another unit
+local function checkUnit(objType, unit, from, level)
+    local units = (capabilities[objType] or {}).units
+    if not units or unit == nil then return end
+    for _, u in ipairs(units) do
+        if u == unit then return end
+    end
+    error("ExposedObjects:expose() - " .. from .. " '" .. tostring(unit) .. "' is not a unit of '" .. objType
+        .. "' (" .. table.concat(units, ", ") .. ")", level)
+end
+
+-- The unit of an object: VirtualNumber:getMeta().unit
+local function objectUnit(obj)
+    if type(obj) ~= "table" or type(obj.getMeta) ~= "function" then return nil end
+    local ok, meta = pcall(obj.getMeta, obj)
+    return ok and type(meta) == "table" and meta.unit or nil
+end
+
 -- Raises for invalid expose options; nothing is changed before it passes
 checkOptions = function(objType, opts)
     for _, k in ipairs({ 'remote', 'roles', 'pin' }) do
         if opts[k] ~= nil then error('expose: use :' .. k .. '() instead of the option ' .. k, 3) end
     end
     checkFilterOption(objType, opts.filter)
+    checkUnit(objType, opts.unit, "unit", 4)
     if opts.history ~= nil and type(opts.history) ~= "boolean" then
         error("ExposedObjects:expose() - history must be true or false", 3)
     end
@@ -644,6 +669,8 @@ end
 --   filter = {delta, heartbeat} for noisy numeric sensors (see StateChange.setFilter),
 --   history = false to keep the object's changes out of the history store,
 --   min/max/step for a number or a climate (a climate's target is clamped to min/max),
+--   unit: a number's, or one Home Assistant takes for power (W, kW), energy (kWh, Wh, MWh),
+--   voltage (V, mV, kV) or current (A, mA); without it the object's unit, else W, kWh, V, A,
 --   area, floor (the house model: lib/panel, section:area, dash:floor),
 --   panel/dashboard = false keeps it off panels/dashboards, true puts it on them outside kinds
 --   (a dashboard has widgets only for light, switch, dimmer, cover, temperature, humidity, lock, climate)
@@ -665,6 +692,7 @@ function ExposedObjects:expose(obj, objType, options)
     end
 
     checkOptions(objType, options)
+    if options.unit == nil then checkUnit(objType, objectUnit(obj), "the object's unit", 3) end
 
     -- Check if hidden: kept out, also of exposeRegistry() before or after this call
     if options.hidden then
@@ -1142,6 +1170,25 @@ end
 -- @return table Capabilities or nil
 function ExposedObjects:getCapabilities(objType)
     return capabilities[objType]
+end
+
+--- The unit of an exposed power, energy, voltage or current: the option unit, else the
+-- object's (VirtualNumber's unit), else the type's (W, kWh, V, A); nil for other types
+-- @param handle ExposedHandle
+-- @return string|nil
+function ExposedObjects.unitOf(handle)
+    local caps = capabilities[handle.type] or {}
+    if not caps.units then return nil end
+    return handle.options.unit or objectUnit(handle.object) or caps.unit
+end
+
+--- False while a virtual object holds only its default (no initial, nothing saved, never
+-- set): an energy total of 0 after a restart would be a meter reset to Home Assistant
+-- @param handle ExposedHandle
+-- @return boolean
+function ExposedObjects.hasReading(handle)
+    local o = handle.object
+    return type(o) ~= "table" or o._seeded ~= false
 end
 
 --- True when the handle has a brightness: a dimmer, or a light whose object can dim

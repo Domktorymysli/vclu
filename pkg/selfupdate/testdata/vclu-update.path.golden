@@ -1,0 +1,9 @@
+[Unit]
+Description=Virtual CLU - update requested from the panel
+
+[Path]
+# The panel writes only a version here; vclu-update.service does the rest outside vclu's sandbox
+PathExists=/opt/vclu/data/update/request
+
+[Install]
+WantedBy=multi-user.target

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -23,6 +24,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/mcp"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
+	"github.com/Domktorymysli/vclu/pkg/selfupdate"
 	"github.com/Domktorymysli/vclu/pkg/server"
 	"github.com/Domktorymysli/vclu/pkg/storage"
 	"github.com/Domktorymysli/vclu/pkg/updatecheck"
@@ -411,6 +413,7 @@ func main() {
 		OnAnswer: webSrv.UpdateAnswered, // then the plugins, from the same check
 	})
 	webSrv.SetUpdateChecker(updateChecker)
+	webSrv.SetSelfUpdater(selfupdate.New(selfupdate.Options{DataDir: serverDir, Version: version}))
 
 	// Disk space: walked off the Lua loop; nearly full makes history keep 7 days
 	storageMonitor := storage.New(storage.Options{
@@ -431,6 +434,7 @@ func main() {
 
 	updateCtx, stopUpdateCheck := context.WithCancel(context.Background())
 	go updateChecker.Run(updateCtx)
+	go markStarted(updateCtx, *webPort, webSrv) // modules are loaded: the updater's start check
 	webSrv.SetCloudClient(cloudClient)
 	cloudClient.Start()
 
@@ -463,6 +467,28 @@ func main() {
 	if err := historyStore.Close(10 * time.Second); err != nil {
 		log.Printf("Error writing history: %v", err)
 	}
+}
+
+// markStarted waits for the web server to answer, then tells an update from the panel that
+// this version started.
+func markStarted(ctx context.Context, port int, webSrv *web.Server) {
+	client := &http.Client{Timeout: 2 * time.Second}
+	url := fmt.Sprintf("http://127.0.0.1:%d/api/health", port)
+	for range 60 {
+		if resp, err := client.Get(url); err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				webSrv.UpdateStarted(ctx)
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	log.Printf("[Update] the web server did not answer on port %d; start not marked", port)
 }
 
 // fileExists checks if a file or directory exists

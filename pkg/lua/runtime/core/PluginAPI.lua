@@ -369,14 +369,16 @@ function Plugin:mqttPublish(topic, payload, options)
 end
 
 --- Subscribe to MQTT topic
--- Uses sandbox API if available for automatic resource tracking
+-- Uses sandbox API if available for automatic resource tracking. Several callbacks may share
+-- a topic, each gets every message; the last one unsubscribed releases the subscription.
 -- @param topic string MQTT topic pattern
 -- @param callback function Handler function(topic, payload)
--- @usage plugin:mqttSubscribe("home/+/set", function(topic, payload) ... end)
+-- @return function Unsubscribes this callback (true if it was subscribed)
+-- @usage local off = plugin:mqttSubscribe("home/+/set", function(topic, payload) ... end)
 function Plugin:mqttSubscribe(topic, callback)
     if self._sandbox and self._sandbox.api then
-        self._sandbox.api.mqttSubscribe(topic, callback)
-        return
+        local off = self._sandbox.api.mqttSubscribe(topic, callback) -- no tail call: errors count the levels
+        return off
     end
 
     -- Fallback
@@ -384,6 +386,33 @@ function Plugin:mqttSubscribe(topic, callback)
         MQTT:subscribe(topic, callback)
         table.insert(self.subscriptions, {type = "mqtt", topic = topic, callback = callback})
     end
+    return function() return MQTT ~= nil and MQTT:unsubscribe(topic) end
+end
+
+--- Whether vclu's MQTT client is connected to the broker
+-- @return boolean
+-- @usage if not plugin:mqttConnected() then state.online = false end
+function Plugin:mqttConnected()
+    if self._sandbox and self._sandbox.api then
+        return self._sandbox.api.mqttConnected()
+    end
+    return MQTT ~= nil and MQTT:isConnected() == true
+end
+
+--- Set the callback for changes of the MQTT connection (a later call replaces it). Called only
+-- on a change, not for the state at registration: read that with plugin:mqttConnected().
+-- @param callback function Called with true once the client is connected and has sent its
+--   subscriptions again (the broker may still be confirming them), false when it loses the broker
+-- @return Plugin self for chaining
+-- @usage plugin:onMqttConnection(function(connected) state.online = connected end)
+function Plugin:onMqttConnection(callback)
+    if self._sandbox and self._sandbox.api then
+        self._sandbox.api.onMqttConnection(callback)
+    elseif MQTT then
+        MQTT:_on("resubscribed", function() callback(true) end)
+        MQTT:onDisconnect(function() callback(false) end)
+    end
+    return self
 end
 
 -- ============================================
@@ -762,7 +791,8 @@ end
 -- and HomeKit accessories without requiring the plugin to know
 -- about these integrations.
 -- @param obj table Object to expose (must implement get(0) at minimum)
--- @param objType string Type: switch, light, dimmer, sensor, motion, occupancy, temperature, humidity, cover, scene, number, button
+-- @param objType string Type: switch, light, dimmer, sensor, motion, occupancy, temperature, humidity, cover, scene, number,
+--   power, energy, voltage, current (read-only meter readings), button
 -- @param options table Optional settings: name, path, id, readonly, hidden, mqtt, homekit, group
 -- @return ExposedHandle Handle for managing the exposed object; on API 2 its :remote, :roles, :pin and
 --   :confirm are the user's module's (Plugin.getPlugin(id):getExposed()), not the plugin's

@@ -625,10 +625,27 @@
     "older": "Starsze wydania",
     "how_to": "Jak zaktualizować",
     "cmd_service": "Instalacja przez install.sh (systemd):",
-    "cmd_docker": "Docker: pobierz nowy obraz i utwórz kontener od nowa.",
+    "cmd_docker": "Docker: pobierz nowy obraz i utwórz kontener od nowa (w katalogu z docker-compose.yml).",
     "docs": "Instrukcja aktualizacji",
     "hide": "Ukryj do następnej wersji",
-    "close": "Zamknij"
+    "close": "Zamknij",
+    "copy": "Kopiuj",
+    "copied": "Skopiowano",
+    "install_button": "Aktualizuj do {version}",
+    "confirm": "vclu uruchomi się ponownie; światła i automatyki na CLU działają dalej, automatyki vclu zatrzymają się na około minutę.",
+    "confirm_go": "Aktualizuj teraz",
+    "cancel": "Anuluj",
+    "no_answer": "vclu nie odpowiada od 10 minut. Sprawdź przez ssh: sudo journalctl -u vclu-update -u vclu",
+    "details": "Szczegóły",
+    "progress_title": "Aktualizacja vclu do {version}",
+    "pstep_fetch": "Pobieranie i sprawdzanie wydania",
+    "pstep_backup": "Kopia zapasowa",
+    "pstep_install": "Instalacja",
+    "pstep_restart": "vclu się restartuje",
+    "pstep_up": "vclu działa - wersja {version}",
+    "progress_keep_open": "Nie zamykaj okna; zamknie się samo.",
+    "to_login": "Zaloguj się ponownie, aby kontynuować...",
+    "result_title_failed": "Aktualizacja się nie zakończyła"
   },
   "storage": {
     "title": "Miejsce na dysku",
@@ -672,10 +689,11 @@
     "schedSaved": "Zapisano harmonogram",
     "schedConflict": "Ktoś zmienił harmonogram w międzyczasie: wczytano aktualny",
     "schedSaveFailed": "Nie udało się zapisać harmonogramu",
-    "schedFixed": "Z modułu:",
+    "schedFixed": "Wyjątki ustawione w module:",
     "schedViewOnly": "Tylko podgląd",
     "schedSavedBy": "Zapisane: {who}",
-    "schedTap": "Dotknij paska, żeby zobaczyć godziny",
+    "schedHoliday": "W święta",
+    "schedPick": "Stuknij odcinek, żeby go zmienić",
     "schedFrom": "Od",
     "schedTo": "Do",
     "schedEarlier": "Wcześniej",
@@ -867,6 +885,10 @@
     "type_illuminance": "natężenie światła",
     "type_scene": "scena",
     "type_number": "wartość",
+    "type_power": "moc",
+    "type_energy": "energia",
+    "type_voltage": "napięcie",
+    "type_current": "prąd",
     "type_button": "przycisk",
     "type_lock": "zamek",
     "type_fan": "wentylator",
@@ -1022,7 +1044,12 @@
     "mute_forever": "Na zawsze",
     "update": {
       "available": "Dostępna nowa wersja vclu {version}",
-      "whats_new": "Zobacz, co nowego"
+      "whats_new": "Zobacz, co nowego",
+      "done": "Zaktualizowano do vclu {version}",
+      "rolled_back": "Aktualizacja do {version} wycofana: przywrócono {from}, zmiany z czasu aktualizacji odrzucone",
+      "restore_failed": "Aktualizacja do {version} wycofana; konfiguracji {from} nie przywrócono",
+      "failed": "Aktualizacja do {version} nie powiodła się",
+      "release_notes": "Opis wydania"
     },
     "plugin": {
       "updates": "Aktualizacje pluginów: {count} ({plugins})",
@@ -1178,5 +1205,18 @@
       "no_permissions": "Bez dostępu do sieci i urządzeń",
       "waiting_consent": "czeka na zgodę"
     }
+  },
+  "sync": {
+    "feature_type": "Cecha użytkownika",
+    "add_by_name": "Dodaj po nazwie",
+    "add": "Dodaj",
+    "feature_name": "Nazwa cechy, np. temperatura_sypialnia",
+    "feature_missing": "brak na CLU",
+    "feature_name_invalid": "Nazwa Lua: litery, cyfry i _, nie zaczyna się cyfrą.",
+    "feature_added": "Dodano, kliknij Zapisz",
+    "type_modbus_sensor": "Czujnik Modbus",
+    "type_modbus_binary": "Czujnik binarny Modbus",
+    "type_modbus_switch": "Przełącznik Modbus",
+    "type_modbus_number": "Liczba Modbus"
   }
 }

@@ -18,6 +18,8 @@ dom = Calendar.new('dom'):editable():roles('rodzice'):clock({ wait = false })
   :build()
 edits = {}
 dom:on('edit', function(e) edits[#edits + 1] = e.action .. ' ' .. tostring(e.id) .. ' ' .. tostring(e.actor) end)
+bys = {}
+dom:on('edit', function(e) bys[tostring(e.by)] = true end)
 Dashboard.new('kal'):remote():section('S', 'calendar')
   :calendar('c', 'Dom', dom, { tags = 'dzieci' })
   :build()
@@ -131,6 +133,10 @@ func TestCalendarEditThroughTunnel(t *testing.T) {
 	want := "add " + id + " cloud:12|update " + id + " cloud:12|skip szkola cloud:12|add u2 cloud:12|remove u2 cloud:12|unskip szkola cloud:12|remove " + id + " cloud:12"
 	if got != want {
 		t.Errorf("edits\n got %s\nwant %s", got, want)
+	}
+	// by name from the members list, as the widget's byName, without a presence list (#298)
+	if by := luaString(t, engine, `local k = {} for b in pairs(bys) do k[#k + 1] = b end return table.concat(k, '|')`); by != "Anna" {
+		t.Errorf("e.by = %q, want Anna", by)
 	}
 }
 

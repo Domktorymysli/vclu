@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,12 +20,51 @@ import (
 // Every official plugin loads, inits, runs its factories, serves its sensors, unloads
 // and loads again, with its manifest and with one without permissions (an installed
 // plugin from before they existed). Opt in with VCLU_PLUGINS_DIR=<checkout>/plugins:
-// the pollers reach their services.
+// the pollers reach their services. With VCLU_VERSION (CI: the latest tag) a plugin whose
+// requires.vclu is newer is skipped.
 func TestOfficialPluginsSmoke(t *testing.T) {
 	src := os.Getenv("VCLU_PLUGINS_DIR")
 	if src == "" {
 		t.Skip("set VCLU_PLUGINS_DIR to the plugins directory of a vclu-plugins checkout")
 	}
+	if v := os.Getenv("VCLU_VERSION"); v != "" {
+		plugins.SetVcluVersion(v)
+		t.Cleanup(func() { plugins.SetVcluVersion("") })
+	}
+	smokePlugins(t, src, []string{"new-manifests", "old-manifests"}, true)
+}
+
+var smokeVersionRe = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
+
+// needsNewerVclu: requires.vclu (">=X.Y.Z") when it is above VCLU_VERSION; without it nothing is.
+func needsNewerVclu(m map[string]interface{}) (string, bool) {
+	have := smokeVersionRe.FindStringSubmatch(os.Getenv("VCLU_VERSION"))
+	req, _ := m["requires"].(map[string]interface{})
+	s, _ := req["vclu"].(string)
+	need := smokeVersionRe.FindStringSubmatch(s)
+	if have == nil || need == nil {
+		return s, false
+	}
+	for i := 1; i <= 3; i++ {
+		h, _ := strconv.Atoi(have[i])
+		n, _ := strconv.Atoi(need[i])
+		if h != n {
+			return s, h < n
+		}
+	}
+	return s, false
+}
+
+// Official plugins as people installed them with vclu 1.12, on plugin API 1 (testdata, never
+// updated; one for each part of API 1 that API 2 took away): they load, make their devices,
+// serve their sensors, unload and load again as before plugin API 2.
+func TestAPI1PluginsOfVclu112(t *testing.T) {
+	smokePlugins(t, filepath.Join("pkg", "lua", "testdata", "plugins-api1"), []string{"as-installed"}, false)
+}
+
+// smokePlugins runs the plugins in src through a load, their factories, an unload and a reload;
+// strict: every official plugin is there (a vclu-plugins checkout), else the ones present.
+func smokePlugins(t *testing.T, src string, modes []string, strict bool) {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +79,7 @@ func TestOfficialPluginsSmoke(t *testing.T) {
 		"@vclu/frigate":           {"host": "10.255.255.12"},
 		"@vclu/sun-position":      {"latitude": 52.14, "longitude": 20.71},
 	}
-	for _, mode := range []string{"new-manifests", "old-manifests"} {
+	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			engine := NewLuaEngine()
@@ -49,7 +90,7 @@ func TestOfficialPluginsSmoke(t *testing.T) {
 			engine.StartTimers()
 
 			var installed []config.InstalledPlugin
-			var ids []string
+			var ids, skipped []string
 			for _, e := range entries {
 				if !e.IsDir() {
 					continue
@@ -65,6 +106,11 @@ func TestOfficialPluginsSmoke(t *testing.T) {
 				id, version := m["id"].(string), m["version"].(string)
 				if !strings.HasPrefix(id, "@") {
 					id = "@vclu/" + id
+				}
+				if need, newer := needsNewerVclu(m); newer {
+					t.Logf("SKIP %s %s: requires vclu %s, testing %s", id, version, need, os.Getenv("VCLU_VERSION"))
+					skipped = append(skipped, id)
+					continue
 				}
 				if mode == "old-manifests" {
 					delete(m, "permissions")
@@ -87,6 +133,9 @@ func TestOfficialPluginsSmoke(t *testing.T) {
 				mustWrite(t, filepath.Join(dst, ".complete"), []byte("ok"))
 				installed = append(installed, config.InstalledPlugin{ID: id, Version: version, Repository: "vCLU Official", Enabled: true, Config: configs[id]})
 				ids = append(ids, id)
+			}
+			if len(ids) == 0 {
+				t.Skipf("every plugin needs a newer vclu than %s", os.Getenv("VCLU_VERSION"))
 			}
 			mc := config.VCLUConfig{Plugins: &config.VCLUPluginsConfig{
 				Repositories: []config.PluginRepository{{Name: "vCLU Official", URL: config.OfficialPluginsRepoURL, Enabled: true, Default: true}},
@@ -139,23 +188,43 @@ func TestOfficialPluginsSmoke(t *testing.T) {
 			if !strings.HasPrefix(out, fmt.Sprintf("%d ", len(ids))) {
 				t.Errorf("want %d instances", len(ids))
 			}
-			fact, err := engine.Execute(`
-				local modbus = Plugin.getPlugin("@vclu/modbus-gateway")
-				local gw = modbus:create({ id = "rozdzielnica", host = "10.255.255.9", port = 4196, interval = 30, timeout = 500,
-					devices = { { id = "ladowarka", unit = 1, name = "L", profile = "sdm120" } } })
-				assert(gw, "modbus create")
-				local amp = Plugin.getPlugin("@vclu/musiccast"):create({ id = "salon", ip = "10.255.255.159", name = "Amplituner" })
-				assert(amp, "musiccast create")
-				local rce = Plugin.getPlugin("@vclu/pse-rce"):create({ id = "rce" })
-				assert(rce, "rce create"); local now = rce:now()
+			skippedLua := "local skipped = {}\n"
+			for _, id := range skipped {
+				skippedLua += fmt.Sprintf("skipped[%q] = true\n", id)
+			}
+			fact, err := engine.Execute(fmt.Sprintf("local strict = %v\n", strict) + skippedLua + `
+				-- a plugin of the set: required in a full checkout (unless it needs a newer vclu),
+				-- skipped when this set has none
+				local function plugin(id)
+					local p = Plugin.getPlugin(id)
+					assert(p or not strict or skipped[id], id .. " is published")
+					return p
+				end
+				local modbus = plugin("@vclu/modbus-gateway")
+				if not skipped["@vclu/modbus-gateway"] then
+					local gw = modbus:create({ id = "rozdzielnica", host = "10.255.255.9", port = 4196, interval = 30, timeout = 500,
+						devices = { { id = "ladowarka", unit = 1, name = "L", profile = "sdm120" } } })
+					assert(gw, "modbus create")
+				end
+				local musiccast = plugin("@vclu/musiccast")
+				if musiccast then assert(musiccast:create({ id = "salon", ip = "10.255.255.159", name = "Amplituner" }), "musiccast create") end
+				local now
+				local pse = plugin("@vclu/pse-rce")
+				if pse then
+					local rce = pse:create({ id = "rce" })
+					assert(rce, "rce create"); now = rce:now()
+				end
 				-- the older switch plugin, in a checkout that still has it (not in the published index)
 				local sw = Plugin.getPlugin("@vclu/tasmota-switch")
 				if sw then assert(sw:create({ ip = "10.255.255.100", name = "Lampka" }), "tasmota-switch create") end
-				local inf = Plugin.getPlugin("@vclu/influx-metrics"):create({ url = "http://10.255.255.50:8086/write?db=vclu", interval = 60, tags = { host = "vclu" } })
-				assert(inf, "influx create"); inf:gauge("temperature", 22.5, { room = "salon" })
+				local influx = plugin("@vclu/influx-metrics")
+				if influx then
+					local inf = influx:create({ url = "http://10.255.255.50:8086/write?db=vclu", interval = 60, tags = { host = "vclu" } })
+					assert(inf, "influx create"); inf:gauge("temperature", 22.5, { room = "salon" })
+				end
 				-- module code of the READMEs: handles of the plugins' objects (API 2)
-				local tasmota = assert(Plugin.getPlugin("@vclu/tasmota"), "@vclu/tasmota is published")
-				do
+				local tasmota = plugin("@vclu/tasmota")
+				if tasmota then
 					local plug = tasmota:device({ ip = "10.255.255.101" })
 					local lamp = plug:relay(1)
 					expose(lamp, "light", { path = "tasmota.lampa", name = "Lampa", mqtt = false, homekit = false })
@@ -165,8 +234,8 @@ func TestOfficialPluginsSmoke(t *testing.T) {
 					lamp:onChange(function(v, old) end)
 					assert(lamp:get() == nil and plug:isOnline() == false, "tasmota: no reading yet")
 				end
-				local zakupy = assert(Plugin.getPlugin("@vclu/zakupy"), "@vclu/zakupy is published")
-				zakupy:dashboard("lista"):name("Zakupy"):auth("session")
+				local zakupy = plugin("@vclu/zakupy")
+				if zakupy then zakupy:dashboard("lista"):name("Zakupy"):auth("session") end
 				local n = 0
 				for _ in pairs(ExposedObjects._objects or {}) do n = n + 1 end
 				return "factories ok, exposed=" .. n .. " rce:now=" .. tostring(now)
