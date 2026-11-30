@@ -68,11 +68,14 @@ bot's profiles on the plugin id). Cleanup removes the plugin's dashboards and ac
 
 Which actions the cloud may call is the user's too: a module grants them with
 `Plugin.getPlugin(id):action("*" | names...):remote()`, `:remote(false)` and `:roles(...)` (a name wins
-over `"*"`; `moduleAction` in PluginSandbox.lua, refused from a plugin). The wizard shows an Actions step
+over `"*"`; `moduleAction` in PluginSandbox.lua, refused from a plugin; `"*"` only where plugin.json declares
+actions, so one a new version adds waits for permission; a plugin on API 1 gives a module its instance, not
+the facade, so none of its actions reaches the cloud). The cloud gets one answer, `forbidden`, for an action
+that is missing or not granted. The wizard shows an Actions step
 for a plugin that declares any (one marked "waits" when its permission is not allowed yet): checked in Go
 (`CheckActionAccess`, `action_access.go`), kept under `_actions` only to fill the step again (the plugin
 does not get the key), and the Code step appends `ActionAccessCode` after the dashboards' block: `"*"`
-first, then each action that differs from it, nothing when none is reachable.
+first, then each action that differs from it (`"*"` is written even when every listed one stays home: it stands for later ones), nothing when none is reachable.
 
 ## Sensor ids are global
 Ids of sensors and controls are flat across the whole of vCLU. Derive them from the instance's

@@ -18,6 +18,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/homekit"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/luastr"
 	"github.com/Domktorymysli/vclu/pkg/web"
 )
 
@@ -178,7 +179,7 @@ func cloudDashboards(engine *lua.LuaEngine) func() []proto.DashboardInfo {
 func cloudAppActions(engine *lua.LuaEngine) func() []proto.AppActionInfo {
 	return func() []proto.AppActionInfo {
 		out, err := engine.Execute("PluginSandbox:remoteActions()")
-		var list []proto.AppActionInfo
+		list := []proto.AppActionInfo{} // nil only when it could not be made
 		if err == nil {
 			err = json.Unmarshal([]byte(out), &list)
 		}
@@ -221,8 +222,10 @@ func cloudAppAction(engine *lua.LuaEngine, noteApp func(id, name string)) func(p
 		if err != nil {
 			return proto.AppActionResult{Reason: proto.ReasonInvalid, Message: appActionMessages[proto.ReasonInvalid]}
 		}
-		out, err := engine.CallAs("remote", actor, a.ID, "PluginSandbox._callRemote",
-			a.Plugin, a.Name, string(paramsJSON), a.Confirmed, string(rolesJSON), float64(deadline.UnixMilli()))
+		// bounded by the call's deadline, as MCP bounds the same action: a slow one does not hold the Lua loop
+		script := fmt.Sprintf("return PluginSandbox._callRemote(%s, %s, %s, %t, %s, %d)", luastr.Quote(a.Plugin),
+			luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)), deadline.UnixMilli())
+		out, err := engine.ExecuteAsWithTimeout("remote", actor, a.ID, script, time.Until(deadline))
 		var r struct {
 			Result any    `json:"result"`
 			Error  string `json:"error"`
@@ -233,7 +236,11 @@ func cloudAppAction(engine *lua.LuaEngine, noteApp func(id, name string)) func(p
 		}
 		if err != nil {
 			log.Printf("[Cloud] plugin action %s %s: %v", a.Plugin, a.Name, err)
-			return proto.AppActionResult{Reason: proto.ReasonError, Message: appActionMessages[proto.ReasonError]}
+			reason := proto.ReasonError
+			if !time.Now().Before(deadline) {
+				reason = proto.ReasonExpired
+			}
+			return proto.AppActionResult{Reason: reason, Message: appActionMessages[reason]}
 		}
 		if r.Code == "" {
 			return proto.AppActionResult{OK: true, Result: r.Result}

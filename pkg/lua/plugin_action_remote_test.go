@@ -130,18 +130,19 @@ func TestPluginActionRemoteCall(t *testing.T) {
 		confirmed           bool
 		want                string
 	}{
-		"granted":           {"add", `{"item":"mleko"}`, `[]`, false, `{"result":{"added":"mleko"}}`},
-		"params checked":    {"add", `{}`, `[]`, false, `"code":"invalid"`},
-		"unknown param":     {"add", `{"item":"x","qty":"2"}`, `[]`, false, `"code":"invalid"`},
-		"confirm asked":     {"clear_all", `{}`, `[]`, false, `"code":"confirm"`},
-		"confirmed":         {"clear_all", `{}`, `[]`, true, `{"result":"cleared"}`},
-		"role reaches":      {"none", `{}`, `["domownicy","admin"]`, false, `{"result":null}`},
-		"role does not":     {"none", `{}`, `["domownicy"]`, false, `"code":"forbidden"`},
-		"no roles":          {"none", `{}`, `[]`, false, `"code":"forbidden"`},
-		"bad roles":         {"none", `{}`, `nope`, false, `"code":"forbidden"`},
-		"not allowed":       {"later", `{}`, `[]`, false, `"code":"not_found"`},
-		"no such action":    {"drop", `{}`, `[]`, false, `"code":"not_found"`},
-		"declared, no line": {"leak", `{}`, `[]`, false, `"code":"not_found"`}, // declared, never registered
+		"granted":        {"add", `{"item":"mleko"}`, `[]`, false, `{"result":{"added":"mleko"}}`},
+		"params checked": {"add", `{}`, `[]`, false, `"code":"invalid"`},
+		"unknown param":  {"add", `{"item":"x","qty":"2"}`, `[]`, false, `"code":"invalid"`},
+		"confirm asked":  {"clear_all", `{}`, `[]`, false, `"code":"confirm"`},
+		"confirmed":      {"clear_all", `{}`, `[]`, true, `{"result":"cleared"}`},
+		"role reaches":   {"none", `{}`, `["domownicy","admin"]`, false, `{"result":null}`},
+		"role does not":  {"none", `{}`, `["domownicy"]`, false, `"code":"forbidden"`},
+		"no roles":       {"none", `{}`, `[]`, false, `"code":"forbidden"`},
+		"bad roles":      {"none", `{}`, `nope`, false, `"code":"forbidden"`},
+		// one answer for missing and not granted: the cloud learns nothing it was not given
+		"not allowed":       {"later", `{}`, `[]`, false, `"code":"forbidden"`},
+		"no such action":    {"drop", `{}`, `[]`, false, `"code":"forbidden"`},
+		"declared, no line": {"leak", `{}`, `[]`, false, `"code":"forbidden"`}, // declared, never registered
 	} {
 		if got := callRemote(t, engine, c.name, c.params, c.roles, c.confirmed); !strings.Contains(got, c.want) {
 			t.Errorf("%s: %s, want %s", what, got, c.want)
@@ -186,6 +187,22 @@ func TestPluginActionRemoteErrors(t *testing.T) {
 		t.Fatalf("bad role: %s", e)
 	}
 	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+}
+
+// A plugin on API 1 gives a module its own instance, not the facade: no grant reaches the cloud.
+func TestPluginActionRemoteAPI1Closed(t *testing.T) {
+	engine := sandboxEngine(t, "@jan/stary", "{api = 1}")
+	if _, e := runPlugin(t, engine, "@jan/stary", `local p = Plugin:new("stary", {})
+		p:action("add", {description = "Dodaj"}, function() return 1 end)`); e != "nil" {
+		t.Fatalf("plugin: %s", e)
+	}
+	if e := module(t, engine, `Plugin.getPlugin("@jan/stary"):action("*"):remote()`); e == "" {
+		t.Error("star on API 1 went through")
+	}
+	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+	if got := luaOut(t, engine, `PluginSandbox._callRemote("@jan/stary", "add", "{}", false, "[]", nil)`); !strings.Contains(got, `"forbidden"`) {
+		t.Errorf("call: %s", got)
+	}
 }
 
 // No plugin grants its own actions or another's, nor uses a builder a module made.

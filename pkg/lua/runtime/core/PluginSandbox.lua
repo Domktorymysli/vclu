@@ -885,6 +885,11 @@ local function moduleAction(inner, ...)
             error(id .. ':action("' .. name .. '"): to keep an action home, use :action("' .. name:sub(2)
                 .. '"):remote(false)', 3)
         end
+        -- "*" only where plugin.json declares the actions: a new one then waits for the user's permission
+        if name == "*" and next(sb.declaredActions or {}) == nil then
+            error(id .. ':action("*"): the plugin declares no actions in plugin.json, so "*" would also open '
+                .. 'ones a new version adds: name them, :action("add", ...)', 3)
+        end
         if name ~= "*" and not ((sb.declaredActions or {})[name] or (sb.actions or {})[name]) then
             local known = {}
             for k in pairs(sb.declaredActions or {}) do known[k] = true end
@@ -2654,10 +2659,8 @@ function PluginSandbox._callRemote(pluginId, name, paramsJSON, confirmed, rolesJ
     local self = PluginSandbox
     local sb = self.sandboxes[pluginId]
     local a = sb and not sb.dead and sb.actions[name]
-    if not a or not a.allowed then
-        return actionAnswer("plugin " .. tostring(pluginId) .. " has no action " .. tostring(name), "not_found")
-    end
-    local g = actionGrant(pluginId, name)
+    -- one answer whether it does not exist or is not granted: the cloud learns nothing it was not given
+    local g = a and a.allowed and actionGrant(pluginId, name)
     if not g or not g.remote or not rolesReach(g.roles, rolesJSON) then
         return actionAnswer("action " .. tostring(name) .. " is not reachable from the cloud for this person", "forbidden")
     end

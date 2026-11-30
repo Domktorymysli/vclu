@@ -142,7 +142,8 @@ func ActionAccessCode(pluginID string, declared ManifestActions, access map[stri
 		}
 		reachable = true
 	}
-	if !reachable {
+	// "*" stands for actions a new version adds too: kept even when every listed one stays home
+	if !reachable && !all {
 		return ""
 	}
 	return "-- Akcje pluginu z chmury (kreator pluginu): \"*\" to wszystkie akcje, nazwa wygrywa z \"*\";\n" +

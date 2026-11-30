@@ -127,12 +127,14 @@ func TestCloudAppActions(t *testing.T) {
 		PluginSandbox:create("@vclu/zakupy", { actions = {
 			add = { allowed = true, description = { pl = "Dodaj" }, params = { item = { type = "string", required = true } } },
 			clear_all = { allowed = true, confirm = true, description = "Wyczyść" },
+			slow = { allowed = true, description = "Wolna" },
 		} })
 		local r, e = PluginSandbox:execute("@vclu/zakupy", [==[
 			local p = Plugin:new("zakupy", {})
 			local items = {}
 			p:action("add", function(a) items[#items + 1] = a.item return { text = "Dodano " .. a.item, count = #items } end)
 			p:action("clear_all", function() items = {} return { text = "Lista pusta" } end)
+			p:action("slow", function() while true do end end)
 		]==])
 		assert(e == nil, tostring(e))
 	`); err != nil {
@@ -153,7 +155,7 @@ func TestCloudAppActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := list()
-	if len(l) != 2 || l[0].Name != "add" || l[0].Params["item"].Type != "string" || !l[0].Params["item"].Required ||
+	if len(l) != 3 || l[0].Name != "add" || l[0].Params["item"].Type != "string" || !l[0].Params["item"].Required ||
 		l[1].Name != "clear_all" || !l[1].Confirm || len(l[1].Roles) != 0 {
 		t.Fatalf("list = %+v", l)
 	}
@@ -185,5 +187,18 @@ func TestCloudAppActions(t *testing.T) {
 	clear.Actor.Roles = []string{"admin"}
 	if r := run(clear, time.Now().Add(time.Minute)); !r.OK {
 		t.Errorf("clear_all with the role = %+v", r)
+	}
+	// a stuck action is cut at the call's deadline, and the loop serves the next one
+	start := time.Now()
+	slow := proto.AppAction{ID: "a3", Plugin: "@vclu/zakupy", Name: "slow", Actor: proto.Actor{User: "cloud:7"}}
+	if r := run(slow, start.Add(300*time.Millisecond)); r.OK || r.Reason != proto.ReasonExpired {
+		t.Errorf("stuck action = %+v", r)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("stuck action held %s", d)
+	}
+	a.ID, a.Params = "a4", map[string]any{"item": "chleb"}
+	if r := run(a, time.Now().Add(time.Minute)); !r.OK {
+		t.Errorf("after a stuck one = %+v", r)
 	}
 }

@@ -22,24 +22,29 @@ func (c *Client) offersAppActions() bool {
 	return c.opts.AppActions != nil && c.opts.AppAction != nil
 }
 
-func (c *Client) appActionsMessage() proto.AppActions {
+// appActionsMessage: the list to send; false when it could not be made (a Lua reload), not empty.
+func (c *Client) appActionsMessage() (proto.AppActions, bool) {
 	list := c.opts.AppActions()
 	if list == nil {
-		list = []proto.AppActionInfo{}
+		return proto.AppActions{}, false
 	}
 	if len(list) > proto.MaxAppActions {
 		log.Printf("[Cloud] %d plugin actions for the cloud, it gets the first %d", len(list), proto.MaxAppActions)
 		list = list[:proto.MaxAppActions]
 	}
-	return proto.AppActions{Type: proto.TypeAppActions, Actions: list}
+	return proto.AppActions{Type: proto.TypeAppActions, Actions: list}, true
 }
 
 // sendAppActionsIf sends the list, when changed is true only if it differs from the one last sent.
 func (c *Client) sendAppActionsIf(t *tunnel, changed bool) {
-	m := c.appActionsMessage()
-	b, _ := json.Marshal(m)
+	// made under the lock: two senders never send an older list after a newer one
 	t.appActMu.Lock()
 	defer t.appActMu.Unlock()
+	m, ok := c.appActionsMessage()
+	if !ok {
+		return
+	}
+	b, _ := json.Marshal(m)
 	if changed && bytes.Equal(b, t.appActOld) {
 		return
 	}

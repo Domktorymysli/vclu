@@ -109,9 +109,9 @@ func TestActionAccessCode(t *testing.T) {
 	if code := ActionAccessCode("@vclu/zakupy", declaredActions, SavedActionAccess(declaredActions, nil)); code != "" {
 		t.Fatalf("default:\n%s", code)
 	}
-	// "*" with every action off reaches nothing either
+	// "*" with every listed action off is still written: it stands for actions a new version adds
 	off := map[string]ActionAccess{"*": {Remote: true}}
-	if code := ActionAccessCode("@vclu/zakupy", declaredActions, off); code != "" {
+	if code := ActionAccessCode("@vclu/zakupy", declaredActions, off); !strings.Contains(code, `:action("*"):remote()`) {
 		t.Fatalf("all off:\n%s", code)
 	}
 

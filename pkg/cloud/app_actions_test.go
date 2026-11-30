@@ -109,10 +109,19 @@ func TestAppActionsListAfterWelcomeAndOnChange(t *testing.T) {
 	if m := readActions(t, conn); len(m.Actions) != 2 || !m.Actions[1].Confirm || m.Actions[1].Roles[0] != "admin" {
 		t.Fatalf("changed list = %+v", m)
 	}
-	acts.set(nil)
+	acts.set([]proto.AppActionInfo{})
 	c.AppActionsChanged()
 	if m := readActions(t, conn); m.Actions == nil || len(m.Actions) != 0 {
 		t.Fatalf("emptied list = %+v (an empty list, not null)", m)
+	}
+	// a list that could not be made (a Lua reload) is not sent as empty
+	acts.set(nil)
+	n := acts.listed.Load()
+	c.AppActionsChanged()
+	eventually(t, "the list asked again", func() bool { return acts.listed.Load() > n })
+	acts.set([]proto.AppActionInfo{zakupyAdd})
+	if m := readActions(t, conn); len(m.Actions) != 1 {
+		t.Fatalf("after a failed list = %+v, want the next good one", m)
 	}
 }
 
