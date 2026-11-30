@@ -37,6 +37,10 @@ const (
 
 	TypeMetricsQuery  = "metrics_query"  // vCLU → cloud: stored buckets of a series, for a chart longer than vCLU keeps
 	TypeMetricsPoints = "metrics_points" // cloud → vCLU, answer to metrics_query
+
+	TypeAppActions      = "app_actions"       // vCLU → cloud: plugin actions the user lets the cloud call, after welcome and on every change
+	TypeAppAction       = "app_action"        // cloud → vCLU: run one of them for a person
+	TypeAppActionResult = "app_action_result" // vCLU → cloud, answer to app_action
 )
 
 // Capabilities a vCLU can offer in Hello.Caps.
@@ -51,6 +55,7 @@ const (
 	CapLocal      = "local" // local tokens for the app on the LAN (PathLocalToken), checked against Members
 	CapStates     = "states"
 	CapMetrics    = "metrics" // enabled only for homes whose flag allows it; Welcome.Metrics has the limits
+	CapAppActions = "app_actions"
 )
 
 // HealthIntervalSeconds is how often vCLU sends Health.
@@ -348,6 +353,55 @@ type CmdResult struct {
 	OK      bool   `json:"ok"`
 	Reason  string `json:"reason,omitempty"`  // with !OK
 	Message string `json:"message,omitempty"` // shown to the person (Polish), either way
+}
+
+// AppActions lists the plugin actions the user lets the cloud call (a module's
+// Plugin.getPlugin(id):action(...):remote()). Nothing is listed without that; vCLU checks every
+// call again.
+type AppActions struct {
+	Type    string          `json:"type"`
+	Actions []AppActionInfo `json:"actions"`
+}
+
+type AppActionInfo struct {
+	Plugin      string                    `json:"plugin"`
+	Name        string                    `json:"name"`
+	Description any                       `json:"description"` // a text or {"pl": ..., "en": ...}
+	Params      map[string]AppActionParam `json:"params,omitempty"`
+	Confirm     bool                      `json:"confirm,omitempty"` // a call needs AppAction.Confirmed
+	Roles       []string                  `json:"roles,omitempty"`   // who may call it; none: every member
+}
+
+// AppActionParam is one parameter: Type "string", "number" or "boolean".
+type AppActionParam struct {
+	Type        string `json:"type"`
+	Description any    `json:"description,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+}
+
+// MaxAppActions bounds the list in one AppActions message.
+const MaxAppActions = 200
+
+// AppAction asks vCLU to run a listed action for a person. vCLU checks the grant, the person's
+// roles, the params and the confirmation, and answers with AppActionResult at most once per ID.
+type AppAction struct {
+	Type      string         `json:"type"`
+	ID        string         `json:"id"`
+	Plugin    string         `json:"plugin"`
+	Name      string         `json:"name"`
+	Params    map[string]any `json:"params,omitempty"`
+	Actor     Actor          `json:"actor"`
+	Confirmed bool           `json:"confirmed,omitempty"`
+	TimeoutMs int64          `json:"timeout_ms"` // as Cmd.TimeoutMs
+}
+
+type AppActionResult struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	OK      bool   `json:"ok"`
+	Result  any    `json:"result,omitempty"`  // the plugin's answer, e.g. {"text": ...} to read out
+	Reason  string `json:"reason,omitempty"`  // with !OK: ReasonNotFound, ReasonForbidden, ReasonInvalid, ReasonConfirm, ReasonExpired, ReasonError, ReasonRateLimited, ReasonUnknownActor
+	Message string `json:"message,omitempty"` // shown to the person (Polish) with !OK
 }
 
 // States asks vCLU what some of the devices of the snapshot are doing now, for a person: vCLU

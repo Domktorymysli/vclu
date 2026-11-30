@@ -493,6 +493,7 @@ local INSTANCE_PROTECTED = {
     timers = true, subscriptions = true, init = true, cleanup = true, stats = true,
     getExposed = true, -- the user's module sets remote access on what it returns
     dashboard = true, -- in a module it is the access builder of the core (moduleFacade)
+    action = true,    -- in a module it grants the plugin's actions to the cloud (moduleFacade)
 }
 -- Called by the loader and the sandbox on the real instance, not by the plugin
 local INSTANCE_CORE_ONLY = { init = true, cleanup = true }
@@ -823,9 +824,10 @@ local FACADE_FIELDS = { id = true, shortId = true, namespace = true, name = true
 local FACADE_CORE = { get = "handle", on = "handle", getExposed = "raw",
     listSensorsAndControls = "raw", stats = "raw" }
 
--- A plugin's own code never grants a dashboard: no frame on the stack runs in a plugin's
--- environment (every frame, so pcall or a callback in between hides none); level is the caller's
-local function refuseFromPlugin(level, where)
+-- A plugin's own code never grants a dashboard or an action: no frame on the stack runs in a
+-- plugin's environment (every frame, so pcall or a callback in between hides none); level is the
+-- caller's, what names what is granted
+local function refuseFromPlugin(level, where, what)
     local envs = {}
     for _, sb in pairs(PluginSandbox.sandboxes or {}) do
         if sb.environment then envs[sb.environment] = true end
@@ -834,7 +836,8 @@ local function refuseFromPlugin(level, where)
         local ok, env = pcall(getfenv, i + 1) -- +1: pcall's own frame
         if not ok then break end
         if envs[env] then
-            error(where .. ": who opens a plugin's dashboard is the user's: a module sets it, not a plugin", level + 1)
+            error(where .. ": " .. (what or "who opens a plugin's dashboard")
+                .. " is the user's: a module sets it, not a plugin", level + 1)
         end
     end
 end
@@ -848,6 +851,101 @@ local function moduleDashboard(inner, id)
             .. ' (plugin.json "dashboards")', 3)
     end
     return Dashboard._accessBuilder(inner.id, id, function(where) refuseFromPlugin(4, where) end)
+end
+
+-- Plugin actions the user lets the cloud call (Plugin.getPlugin(id):action(...):remote() in a
+-- module): pluginId -> action name or "*" -> { remote = bool, roles = list or nil }. A local, out
+-- of a plugin's reach; a plugin reload keeps it, a Lua reload starts empty.
+local actionAccess = {}
+local ACTION_WHO = "who calls a plugin's actions from the cloud"
+local ACTION_ROLE = "^[a-z0-9][a-z0-9_%-]*$"
+
+-- The grant in effect for one action: its own line wins over "*"
+local function actionGrant(pluginId, name)
+    local per = actionAccess[pluginId]
+    if not per then return nil end
+    local g = per[name]
+    if g == nil then g = per["*"] end
+    return g
+end
+
+-- Plugin.getPlugin(id):action(name, ... | "*") in a module: grants those actions to the cloud.
+-- Each call applies at once; its state lives in the closure, holding the builder is the grant.
+local function moduleAction(inner, ...)
+    refuseFromPlugin(3, "action", ACTION_WHO)
+    local id = tostring(inner.id)
+    local sb = inner._sandbox or {}
+    local n = select("#", ...)
+    if n == 0 then error(id .. ':action: expects action names or "*"', 3) end
+    local names = {}
+    for i = 1, n do
+        local name = select(i, ...)
+        if type(name) ~= "string" then error(id .. ":action: action names are text, got " .. type(name), 3) end
+        if name:sub(1, 1) == "-" then
+            error(id .. ':action("' .. name .. '"): to keep an action home, use :action("' .. name:sub(2)
+                .. '"):remote(false)', 3)
+        end
+        if name ~= "*" and not ((sb.declaredActions or {})[name] or (sb.actions or {})[name]) then
+            local known = {}
+            for k in pairs(sb.declaredActions or {}) do known[k] = true end
+            for k in pairs(sb.actions or {}) do known[k] = true end
+            local list = {}
+            for k in pairs(known) do list[#list + 1] = k end
+            table.sort(list)
+            error(id .. ":action: the plugin has no action " .. name .. " (actions: "
+                .. (#list > 0 and table.concat(list, ", ") or "none") .. ")", 3)
+        end
+        names[#names + 1] = name
+    end
+    local remote, roles = nil, nil
+    local function store()
+        actionAccess[inner.id] = actionAccess[inner.id] or {}
+        for _, name in ipairs(names) do
+            actionAccess[inner.id][name] = { remote = remote == true, roles = roles }
+        end
+    end
+    local b
+    local methods = {
+        remote = function(self, on)
+            if self ~= b then error("call remote as a method: :remote()", 2) end
+            refuseFromPlugin(2, "action:remote", ACTION_WHO)
+            if on ~= nil and type(on) ~= "boolean" then
+                error("action:remote: expects nothing (reachable from the cloud) or false (stays home)", 2)
+            end
+            remote = on ~= false
+            if not remote then roles = nil end
+            store()
+            return b
+        end,
+        roles = function(self, ...)
+            if self ~= b then error("call roles as a method: :roles(...)", 2) end
+            refuseFromPlugin(2, "action:roles", ACTION_WHO)
+            if not remote then error("action:roles: call :remote() first", 2) end
+            -- a refused list closes the actions: :remote() alone would open them to everyone
+            local function refuse(msg)
+                remote, roles = false, nil
+                store()
+                error(msg, 3)
+            end
+            local list = { ... }
+            if #list == 0 then refuse("action:roles: expects at least one role") end
+            for _, r in ipairs(list) do
+                if type(r) ~= "string" or #r > 32 or not r:match(ACTION_ROLE) then
+                    refuse('action:roles: invalid role "' .. tostring(r) .. '" (a-z, 0-9, - and _, as in the cloud)')
+                end
+            end
+            roles = list
+            store()
+            return b
+        end,
+    }
+    b = setmetatable({}, {
+        __index = methods,
+        __newindex = function() error("action: the grant is set with :remote() and :roles(), nothing else", 2) end,
+        __metatable = false,
+        __tostring = function() return "<actions of " .. id .. ">" end,
+    })
+    return b
 end
 
 function PluginSandbox.moduleFacade(inner)
@@ -878,6 +976,11 @@ function PluginSandbox.moduleFacade(inner)
                 m = function(self, id)
                     asMethod(key, self)
                     return moduleDashboard(inner, id)
+                end
+            elseif key == "action" then
+                m = function(self, ...)
+                    asMethod(key, self)
+                    return moduleAction(inner, ...)
                 end
             elseif type(own) == "function" and not private then
                 m = function(self, ...)
@@ -2503,6 +2606,67 @@ function PluginSandbox:callAction(pluginId, name, paramsJSON, confirmed)
     local result, bad = actionResult(sb, res[2], 0)
     if bad then return actionAnswer("action " .. name .. " returned " .. bad .. " (text, number, true/false or a plain table)", "failed") end
     return '{"result":' .. JSON:encode(result) .. '}' -- nil stays null, not an empty table
+end
+
+--- The actions the user lets the cloud call (Plugin.getPlugin(id):action(...):remote()), as JSON
+-- [{plugin, name, description, params, confirm, roles}]; no roles: every member of the home
+function PluginSandbox:remoteActions()
+    local ids = {}
+    for id, sb in pairs(self.sandboxes) do
+        if not sb.dead and actionAccess[id] then ids[#ids + 1] = id end
+    end
+    table.sort(ids)
+    local out = {}
+    for _, id in ipairs(ids) do
+        local names = {}
+        for name, a in pairs(self.sandboxes[id].actions) do
+            local g = actionGrant(id, name)
+            if a.allowed and g and g.remote then names[#names + 1] = name end
+        end
+        table.sort(names)
+        for _, name in ipairs(names) do
+            local a, g = self.sandboxes[id].actions[name], actionGrant(id, name)
+            out[#out + 1] = { plugin = id, name = name, description = a.description,
+                params = next(a.params) and a.params or nil, confirm = a.confirm or nil, roles = g.roles }
+        end
+    end
+    if #out == 0 then return "[]" end
+    return JSON:encode(out)
+end
+
+-- Whether the person's roles (a JSON array from the cloud) reach a grant's roles
+local function rolesReach(want, rolesJSON)
+    if not want or #want == 0 then return true end
+    local ok, have = pcall(JSON.decode, JSON, rolesJSON or "[]")
+    if not ok or type(have) ~= "table" then return false end
+    for _, r in ipairs(have) do
+        for _, w in ipairs(want) do
+            if r == w then return true end
+        end
+    end
+    return false
+end
+
+--- Runs an action for a person through the cloud (called by Go, as the person): the grant and
+-- the roles first, then what callAction checks; deadlineMs is the wall clock past which it does
+-- not run. JSON {result} or {error, code}, code also "forbidden" and "expired"
+function PluginSandbox._callRemote(pluginId, name, paramsJSON, confirmed, rolesJSON, deadlineMs)
+    local self = PluginSandbox
+    local sb = self.sandboxes[pluginId]
+    local a = sb and not sb.dead and sb.actions[name]
+    if not a or not a.allowed then
+        return actionAnswer("plugin " .. tostring(pluginId) .. " has no action " .. tostring(name), "not_found")
+    end
+    local g = actionGrant(pluginId, name)
+    if not g or not g.remote or not rolesReach(g.roles, rolesJSON) then
+        return actionAnswer("action " .. tostring(name) .. " is not reachable from the cloud for this person", "forbidden")
+    end
+    local deadline = tonumber(deadlineMs)
+    local now = __go_cloud_now_ms and __go_cloud_now_ms() or nil
+    if deadline and now and now > deadline then
+        return actionAnswer("the call came too late", "expired")
+    end
+    return self:callAction(pluginId, name, paramsJSON, confirmed)
 end
 
 --- Cleanup all resources for a plugin

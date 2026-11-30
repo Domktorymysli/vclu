@@ -1,0 +1,219 @@
+package lua
+
+import (
+	"strings"
+	"testing"
+)
+
+// A module lets the cloud call a plugin's actions: Plugin.getPlugin(id):action(...):remote().
+
+const remotePlugin = `
+local p = Plugin:new("zakupy-dom", {})
+p:action("add", function(a) return {added = a.item} end)
+p:action("clear_all", function() return "cleared" end)
+p:action("none", function() end)
+p:action("later", function() return "ran" end)
+`
+
+func remoteEngine(t *testing.T) *LuaEngine {
+	t.Helper()
+	engine := sandboxEngine(t, "@jan/zakupy-dom", appsDeclared)
+	if _, e := runPlugin(t, engine, "@jan/zakupy-dom", remotePlugin); e != "nil" {
+		t.Fatalf("plugin: %s", e)
+	}
+	return engine
+}
+
+// grantedActions is the plugin's actions the cloud list holds, as "name:roles" sorted
+func grantedActions(t *testing.T, engine *LuaEngine) string {
+	t.Helper()
+	return luaOut(t, engine, `(function()
+		local out = {}
+		for _, a in ipairs(JSON:decode(PluginSandbox:remoteActions())) do
+			out[#out + 1] = a.name .. ":" .. table.concat(a.roles or {}, "+")
+		end
+		return table.concat(out, ",")
+	end)()`)
+}
+
+func callRemote(t *testing.T, engine *LuaEngine, name, params, roles string, confirmed bool) string {
+	t.Helper()
+	c := "false"
+	if confirmed {
+		c = "true"
+	}
+	return luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "`+name+`", [==[`+params+`]==], `+c+`, [==[`+roles+`]==], nil)`)
+}
+
+func TestPluginActionRemoteNothingWithoutGrant(t *testing.T) {
+	engine := remoteEngine(t)
+	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+	if got := callRemote(t, engine, "add", `{"item":"mleko"}`, `[]`, false); !strings.Contains(got, `"code":"forbidden"`) {
+		t.Errorf("no grant: %s", got)
+	}
+	// still callable at home
+	if got := luaOut(t, engine, `PluginSandbox:callAction("@jan/zakupy-dom", "add", '{"item":"mleko"}')`); !strings.Contains(got, `"added":"mleko"`) {
+		t.Errorf("local call: %s", got)
+	}
+}
+
+func TestPluginActionRemoteGrants(t *testing.T) {
+	engine := remoteEngine(t)
+	g := `local z = Plugin.getPlugin("@jan/zakupy-dom")
+	`
+	// "*" grants every allowed action; one not allowed in the plugin's settings stays out
+	if e := module(t, engine, g+`z:action("*"):remote()`); e != "" {
+		t.Fatal(e)
+	}
+	if got := grantedActions(t, engine); got != "add:,clear_all:,none:" {
+		t.Errorf("star: %s", got)
+	}
+	// a name wins over "*", whichever line comes first
+	if e := module(t, engine, g+`z:action("clear_all"):remote(false)`); e != "" {
+		t.Fatal(e)
+	}
+	if got := grantedActions(t, engine); got != "add:,none:" {
+		t.Errorf("star then name: %s", got)
+	}
+	if e := module(t, engine, g+`z:action("*"):remote()`); e != "" {
+		t.Fatal(e)
+	}
+	if got := grantedActions(t, engine); got != "add:,none:" {
+		t.Errorf("name then star again: %s", got)
+	}
+	// roles for one action; several names in one call; a later chain replaces the earlier
+	if e := module(t, engine, g+`z:action("clear_all"):remote():roles("admin", "rodzice")`); e != "" {
+		t.Fatal(e)
+	}
+	if got := grantedActions(t, engine); got != "add:,clear_all:admin+rodzice,none:" {
+		t.Errorf("roles: %s", got)
+	}
+	if e := module(t, engine, g+`z:action("*"):remote(false)
+		z:action("add", "none"):remote():roles("domownicy")`); e != "" {
+		t.Fatal(e)
+	}
+	if got := grantedActions(t, engine); got != "add:domownicy,clear_all:admin+rodzice,none:domownicy" {
+		t.Errorf("names: %s", got)
+	}
+	// :remote(false) drops the roles it had
+	if e := module(t, engine, g+`z:action("add"):remote(false)`); e != "" {
+		t.Fatal(e)
+	}
+	if got := grantedActions(t, engine); got != "clear_all:admin+rodzice,none:domownicy" {
+		t.Errorf("off: %s", got)
+	}
+	// what the list says about an action
+	list := luaOut(t, engine, `PluginSandbox:remoteActions()`)
+	for _, want := range []string{`"plugin":"@jan/zakupy-dom"`, `"confirm":true`, `"description":"Clear"`} {
+		if !strings.Contains(list, want) {
+			t.Errorf("list %s: no %s", list, want)
+		}
+	}
+	// a plugin reload keeps the grant; a stopped plugin lists nothing
+	runPlugin(t, engine, "@jan/zakupy-dom", `Plugin.getPlugin("@jan/zakupy-dom"):action("none", function() return 1 end)`)
+	if got := grantedActions(t, engine); got != "clear_all:admin+rodzice,none:domownicy" {
+		t.Errorf("after the plugin re-registered: %s", got)
+	}
+	luaOut(t, engine, `PluginSandbox:cleanup("@jan/zakupy-dom")`)
+	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+}
+
+func TestPluginActionRemoteCall(t *testing.T) {
+	engine := remoteEngine(t)
+	if e := module(t, engine, `local z = Plugin.getPlugin("@jan/zakupy-dom")
+		z:action("add", "clear_all"):remote()
+		z:action("none"):remote():roles("admin")`); e != "" {
+		t.Fatal(e)
+	}
+	for what, c := range map[string]struct {
+		name, params, roles string
+		confirmed           bool
+		want                string
+	}{
+		"granted":           {"add", `{"item":"mleko"}`, `[]`, false, `{"result":{"added":"mleko"}}`},
+		"params checked":    {"add", `{}`, `[]`, false, `"code":"invalid"`},
+		"unknown param":     {"add", `{"item":"x","qty":"2"}`, `[]`, false, `"code":"invalid"`},
+		"confirm asked":     {"clear_all", `{}`, `[]`, false, `"code":"confirm"`},
+		"confirmed":         {"clear_all", `{}`, `[]`, true, `{"result":"cleared"}`},
+		"role reaches":      {"none", `{}`, `["domownicy","admin"]`, false, `{"result":null}`},
+		"role does not":     {"none", `{}`, `["domownicy"]`, false, `"code":"forbidden"`},
+		"no roles":          {"none", `{}`, `[]`, false, `"code":"forbidden"`},
+		"bad roles":         {"none", `{}`, `nope`, false, `"code":"forbidden"`},
+		"not allowed":       {"later", `{}`, `[]`, false, `"code":"not_found"`},
+		"no such action":    {"drop", `{}`, `[]`, false, `"code":"not_found"`},
+		"declared, no line": {"leak", `{}`, `[]`, false, `"code":"not_found"`}, // declared, never registered
+	} {
+		if got := callRemote(t, engine, c.name, c.params, c.roles, c.confirmed); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %s, want %s", what, got, c.want)
+		}
+	}
+	// past the deadline nothing runs
+	got := luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "add", '{"item":"x"}', false, "[]", 1)`)
+	if !strings.Contains(got, `"code":"expired"`) {
+		t.Errorf("deadline: %s", got)
+	}
+}
+
+func TestPluginActionRemoteErrors(t *testing.T) {
+	engine := remoteEngine(t)
+	for code, want := range map[string]string{
+		`Plugin.getPlugin("@jan/zakupy-dom"):action()`:                              `expects action names or "*"`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("clear_al")`:                    `has no action clear_al (actions: add, clear_all, echo, later, leak, none)`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("*", "-clear_all"):remote()`:    `use :action("clear_all"):remote(false)`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action(5)`:                             `action names are text`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):roles("admin")`:          `call :remote() first`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():roles()`:        `at least one role`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():roles("A B")`:   `invalid role "A B"`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote("yes")`:           `expects nothing`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add").remote = 1`:              `nothing else`,
+		`local b = Plugin.getPlugin("@jan/zakupy-dom"):action("add"); b.remote({})`: `as a method`,
+	} {
+		e := module(t, engine, code)
+		if !strings.Contains(e, want) {
+			t.Errorf("%s: %q, want %q", code, e, want)
+		}
+		if strings.Contains(e, "PluginSandbox.lua") {
+			t.Errorf("%s: the error names the core: %s", code, e)
+		}
+	}
+	// a refused line grants nothing
+	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+	// refused roles close an action the same chain opened, also one opened before
+	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote()`); e != "" {
+		t.Fatal(e)
+	}
+	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():roles("admin", "Zła rola")`); !strings.Contains(e, "invalid role") {
+		t.Fatalf("bad role: %s", e)
+	}
+	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+}
+
+// No plugin grants its own actions or another's, nor uses a builder a module made.
+func TestPluginActionRemoteNotFromPlugin(t *testing.T) {
+	engine := remoteEngine(t)
+	r, e := runPlugin(t, engine, "@jan/zakupy-dom", `Plugin.getPlugin("@jan/zakupy-dom").action = function() end`)
+	wantRefused(t, "replace action", r, e)
+
+	luaOut(t, engine, `PluginSandbox:create("@ola/inny", nil)`)
+	r, e = runPlugin(t, engine, "@ola/inny", `Plugin:new("inny", {})
+		Plugin.getPlugin("@jan/zakupy-dom"):action("*"):remote()`)
+	wantRefused(t, "another plugin", r, e)
+
+	if e := module(t, engine, `__b = Plugin.getPlugin("@jan/zakupy-dom"):action("add")`); e != "" {
+		t.Fatal(e)
+	}
+	luaOut(t, engine, `PluginSandbox.sandboxes["@ola/inny"].environment.__b = __b`)
+	luaOut(t, engine, `PluginSandbox.sandboxes["@jan/zakupy-dom"].environment.__b = __b`)
+	for _, id := range []string{"@ola/inny", "@jan/zakupy-dom"} {
+		for what, code := range map[string]string{
+			"method":    `__b:remote()`,
+			"pcall":     `local ok = pcall(__b.remote, __b); if ok then return "through" end; error("refused")`,
+			"roles":     `__b:roles("admin")`,
+			"metatable": `if getmetatable and getmetatable(__b) ~= false then return "metatable" end; error("refused")`,
+		} {
+			r, e := runPlugin(t, engine, id, code)
+			wantRefused(t, id+" with a module's builder: "+what, r, e)
+		}
+	}
+	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+}
