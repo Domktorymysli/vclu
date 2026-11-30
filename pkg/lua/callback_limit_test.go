@@ -558,8 +558,15 @@ func TestContract_CallbackLimit_AutoSubscribeNotCut(t *testing.T) {
 		end
 		_destroyCalls = {}
 	`)
+	engine.StartTimers()
+	defer engine.StopTimers()
 	check := func(how string) {
 		t.Helper()
+		// the old sessions are destroyed in a spaced series of timers
+		waitFor(t, how+": destroy series", func() bool {
+			engine.ProcessTimers()
+			return mustExec(t, engine, `return tostring(#RemoteSubscription._destroyQueue == 0)`) == "true"
+		})
 		if got := countSubs(); got != want {
 			t.Errorf("%s: %d sessions, want %d", how, got, want)
 		}
@@ -574,8 +581,6 @@ func TestContract_CallbackLimit_AutoSubscribeNotCut(t *testing.T) {
 	}
 	check("work item")
 
-	engine.StartTimers()
-	defer engine.StopTimers()
 	mustExec(t, engine, `setTimeout(function() RemoteSubscription.autoSubscribe() end, 1)`)
 	waitFor(t, "the timer", func() bool {
 		engine.ProcessTimers()

@@ -39,7 +39,8 @@ end
 -- Pushes whitelist and settings from .vclu.json into RemoteSubscription.config.
 -- Starts or stops the renew timer based on enabled flag.
 -- Called from Go handler: handleAPISyncSave / syncRemoteConfigToLua
--- @param config table { enabled, ttl, batchSize, batchDelay, objects = {"path1", "path2"} }
+-- @param config table { enabled, ttl, batchSize, batchDelay, objects = {"path1", "path2"},
+--   features = {{clu = "CLU221000290", name = "temp", type = "number"}} }
 -- @return string "OK" on success
 function LuaAPI.syncRemoteConfig(config)
     if not RemoteSubscription then
@@ -47,7 +48,7 @@ function LuaAPI.syncRemoteConfig(config)
     end
     RemoteSubscription.config.enabled = config.enabled
     RemoteSubscription.config.ttl = config.ttl or 60
-    RemoteSubscription.config.batchSize = config.batchSize or 4
+    RemoteSubscription.config.batchSize = config.batchSize or 8
     RemoteSubscription.config.batchDelay = config.batchDelay or 50
     -- Convert array to hash map for O(1) lookup
     local wl = {}
@@ -56,6 +57,7 @@ function LuaAPI.syncRemoteConfig(config)
     end
     RemoteSubscription.config.whitelist = wl
     RemoteSubscription.syncPolled()
+    if RemoteFeatures then RemoteFeatures.configure(config.features) end
     -- Manage renew timer
     if config.enabled then
         RemoteSubscription.startRenewTimer()
@@ -74,6 +76,12 @@ function LuaAPI.getSyncStatus()
         return RemoteSubscription.getStatus()
     end
     return '{"subscriptions":0,"objects":0}'
+end
+
+--- The picked user features with their values (RemoteFeatures.status).
+-- @return string JSON array
+function LuaAPI.cluFeatureStatus()
+    return RemoteFeatures.status()
 end
 
 --- Test MQTT publish

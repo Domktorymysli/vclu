@@ -619,6 +619,10 @@ func TestDeleteOMFileAndCleanSync(t *testing.T) {
 				"CLU212345678.DOU0319",
 				"CLU212345678.DOU0610",
 			},
+			Features: []CLUFeature{
+				{CLU: "CLU220000592", Name: "temp", Type: "number"},
+				{CLU: "CLU212345678", Name: "temp", Type: "number"},
+			},
 		},
 	}
 	if err := writeMasterConfig(tmpDir, cfg); err != nil {
@@ -651,6 +655,9 @@ func TestDeleteOMFileAndCleanSync(t *testing.T) {
 		if !strings.HasPrefix(obj, "CLU212345678.") {
 			t.Errorf("unexpected sync object after cleanup: %s", obj)
 		}
+	}
+	if len(got.Sync.Features) != 1 || got.Sync.Features[0].CLU != "CLU212345678" {
+		t.Errorf("features after cleanup: %+v", got.Sync.Features)
 	}
 }
 

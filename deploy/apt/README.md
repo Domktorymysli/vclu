@@ -23,7 +23,12 @@ install.sh setup in another directory is not reached (the package warns). Before
 configuration is backed up to `/opt/vclu/backup-<old version>-<date>.tar.gz` (three kept), as
 update.sh does. A first install enables and starts vCLU; an upgrade starts it again only if it was
 running, so a stopped, disabled or masked service stays that way. Removing or purging the package
-never deletes data.
+never deletes data. The package also ships `vclu-update.path` and `vclu-update.service` for updating from the
+panel (#199): the updater takes the version from the APT pool, checks the package against
+`checksums.txt` of the GitHub release and installs it; when the new version does not start it
+installs the previous one from the pool and restores the configuration from the preinst backup, so
+the pool must keep the previous version. `checksums.txt` of the same release guards against a broken download; it is not a
+signature (APT's signed indexes are).
 
 ## Publishing
 

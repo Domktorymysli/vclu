@@ -778,6 +778,10 @@ func (le *LuaEngine) LoadProxyFiles(importsDir string) error {
 			// Continue loading other files
 		}
 	}
+	// The CLUs exist now: objects of the user features picked on the Grenton page (#281)
+	if _, err := le.executeAsNoLimit("system", "system:vclu", "RemoteFeatures.attach()"); err != nil {
+		log.Printf("[LUA] user features of the CLUs not attached: %v", err)
+	}
 	le.moduleLoadMu.Lock()
 	le.lastProxyLoad = failed
 	le.moduleLoadMu.Unlock()

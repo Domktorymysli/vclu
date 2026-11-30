@@ -419,8 +419,12 @@ func TestWireReadsPerCLUFair(t *testing.T) {
 			ASKED[cmd] = ASKED[cmd] or NOW
 			PENDING[#PENDING + 1] = id
 		end
+		-- features a 5.15 CLU has (4 and 14 are none)
+		CLU221000002._firmware = "05.15.12-2607"
 		local reads = {}
-		for i = 1, 20 do reads[i] = Wire.feature("CLU221000002", i) end
+		for i = 0, 21 do
+			if i ~= 4 and i ~= 14 then reads[#reads + 1] = Wire.feature("CLU221000002", i) end
+		end
 		local polls = 0
 		-- a page polled every 2 s; the CLU answers between polls
 		for _ = 1, 30 do

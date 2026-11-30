@@ -149,7 +149,7 @@ func TestUpdateAPI_BeforeTheFirstAnswer(t *testing.T) {
 	e := newHistoryEnv(t)
 	e.s.SetUpdateChecker(updatecheck.New(updatecheck.Options{Dir: e.dir, Version: "dev", BaseURL: "http://127.0.0.1:1"}))
 	w := e.do(t, "GET", "/api/update", "", "session")
-	want := `{"enabled":true,"checked_at":null,"current":"dev","update_available":false,"latest":null,"releases":[]}`
+	want := `{"enabled":true,"checked_at":null,"current":"dev","update_available":false,"latest":null,"releases":[],"install":{"type":"other","updater":false,"allowed":false}}`
 	if strings.TrimSpace(w.Body.String()) != want {
 		t.Errorf("got %s\nwant %s", w.Body, want)
 	}

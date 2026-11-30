@@ -816,7 +816,7 @@ end
 --- Subscribe: on(kind, fn) or on(kind, id, fn); kinds start, end, reminder, change, ready, edit.
 -- At one moment end comes before start; an end from skip, pause or remove has e.cancelled = true.
 -- edit fires after a change made while running (a week saved or reset, an event added, removed,
--- skipped, a pause): e = { calendar, id, kind = 'schedule' | 'event', action, title, origin, actor }.
+-- skipped, a pause): e = { calendar, id, kind = 'schedule' | 'event', action, title, origin, actor, by }.
 -- @return function unsubscribe
 -- @api public
 function Cal:on(kind, id, fn)
@@ -1094,10 +1094,26 @@ local function cause()
     return c and c.origin or 'lua', c and c.actor or nil
 end
 
+-- e.by: the person's name, 'panel', a PIN page's dashboard name; nil for a module and unknown people.
+local function causeName()
+    local c = StateContext and StateContext.current()
+    if not c then return nil end
+    if c.name then return c.name end
+    local a = type(c.actor) == 'string' and c.actor or ''
+    if a:sub(1, 5) == 'user:' then return 'panel' end
+    local dash = a:match('^dashboard:(.+)$')
+    if dash then
+        local d = _dashboards and _dashboards[dash]
+        return d and d._name or dash
+    end
+    return nil
+end
+
 -- edit, after the change is saved; a failing handler does not undo it.
 function Cal:_edited(e)
     e.calendar = self.id
     e.origin, e.actor = cause()
+    e.by = causeName()
     local item = e.id and self._byId[e.id]
     if item and e.title == nil then e.title = item.title end
     self:_emit('edit', e.id, e)

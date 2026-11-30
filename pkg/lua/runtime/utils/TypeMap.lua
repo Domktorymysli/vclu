@@ -73,6 +73,10 @@ TypeMap.exposeToHA = {
     cover = "cover",
     scene = "switch",       -- Stateless switch
     number = "number",
+    power = "sensor",
+    energy = "sensor",
+    voltage = "sensor",
+    current = "sensor",
     text = "sensor",        -- HA has no text entity, display as sensor
     button = "button",
     -- Extended types

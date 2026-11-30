@@ -176,6 +176,16 @@ Hardware test on CLU220000592 (04.08.05), 2026-10-24 (#67): no reset from each f
 fresh session, from one session with all five (or eight, batch 8), nor from a full `autoSubscribe`
 with both thermostats subscribed and renewed for two minutes. The 2026-10-19 resets did not come
 back, so their trigger is still unknown and 4.x stays polled.
+Reads follow the version too (a read of a feature an object lacks can reset the CLU: 27
+BusVoltage on CLU220000592, 4.08, 2026-11-25). `RemoteObject.refusal` asks `obj:_lacksFeature(index)`,
+so `get`/`set` and Wire refuse CurrentTemp on a v1 thermostat before anything is sent. The CLU
+object's own features are `CLU_REMOTE.FEATURES` (last index by firmware API version, from the
+`clu_*.xml` of Object Manager's device-interfaces: 4.08 ends at 23, 5.15 at 35; 4 and 14 are no
+feature on any); `Wire.feature("CLU…", n)` past `FEATURES_ALL` (17) asks get(17) first when
+om.lua has no firmware: one get(17) in flight per CLU, and a CLU that did not answer is not asked
+again for `FIRMWARE_RETRY_SECONDS` (its reads are refused meanwhile). A raw script
+(`clu:execute(0, "CLU…:get(n)")`) is outside this check. User features (`"name"` entries, #309)
+are names, not versioned.
 Feature 0 is Source (the sensor binding), so a thermostat must never be exposed as a switch:
 TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climate calls
 `setSetpoint`, never `set(0)`.
@@ -266,9 +276,35 @@ The value feature differs between classes, so the class is the last argument of 
 reads only the value and error features (a CLU resets when asked for a feature it has not) and
 writes only the value of a switch or number; `StripGateSettings` keeps these objects' settings.
 
+### User features (#281)
+A user feature picked on the Grenton page is a `RemoteFeature` (`runtime/objects/`) at
+`CLU<serial>.<name>`, made by `runtime/grenton/protocol/RemoteFeatures.lua`. It is subscribed with
+the CLU's objects: in `SYSTEM:clientRegister` its entry is the quoted name (`{{DOU0001, 0},
+"ha_test"}`), as Object Manager sends it, in the same sessions, renewals and batches.
+Measured on 2026-11-28 on two CLUs (5.15 and CLU220000592): the answer and pushes carry numbers
+bare, booleans as `true`/`false`, texts quoted, and a name the CLU does not have as `nil`, with
+no reset and the session going on for its other entries; a change is pushed about 1 s later.
+CLU220000592 ends a report with `\n\r` and does not answer `clientDestroy` (destroy is
+fire-and-forget). So a report's parsers (`parseValues` here, `parseClientReportValues` in
+`pkg/server`) skip commas inside quotes and keep a text quoted and `nil` as the word, so every
+entry keeps its place; `RemoteFeature:fromFeature` unquotes. The objects are made after the
+proxy files (`LoadProxyFiles` calls `RemoteFeatures.attach()`), as the Sync config arrives
+before the CLUs exist. `setValue` writes with `setVar`, at most `MAX_VALUE` bytes of text.
+A session's clientRegister is cut at `RemoteSubscription.MAX_SCRIPT` bytes as well as at
+`batchSize`; its answer, though, must fit the CLU's 2047 characters, which many long text
+features in one session can pass (untested: a longer answer comes empty).
+Contract: `remote_features_test.go`.
+
+`CLU:bind` (#235) is `bind(obj, feature, { oneWay = true })` plus a write again whenever the CLU
+reports another value: a restart or an OM configuration shows only as the next report or renewal
+answer (nothing else tells Lua), so a bound feature must be subscribed (one bind adds after
+the start is, by `RemoteFeatures.resubscribeSoon`). Its writes go through a
+per-CLU queue (`_writeBound`, one message per `BIND_FLUSH_MS`), since a restart puts every bound
+feature back at once and the CLU drops bursts. Contract: `remote_clu_bind_test.go`.
+
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and
-`RemoteGateAlarm` (GATE Alarm) and `RemoteGateModbus` (GATE MODBUS) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
+`RemoteGateAlarm` (GATE Alarm), `RemoteGateModbus` (GATE MODBUS), `RemoteFeature` (user features) and `CLU_REMOTE:bind` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
 
 ## runtime/integrations: Home Assistant, MQTT, HTTP
 
@@ -282,6 +318,15 @@ object is registered, and add a test that sends the command. Contract: `pkg/lua/
 `ExposedHandle:setValue` ends in `obj:set(0, v)` (`runtime/core/ExposedObjects.lua`). Objects whose real
 action is a method (a dimmer's `setBrightness`, a cover's `setPosition`, Satel arming) need that
 method called. Map the command to the method when the object has one.
+
+### Meter types: power, energy, voltage, current
+Read-only HA sensors whose `device_class` is the type and `state_class` comes from
+`METER_STATE_CLASS` in `StatePublisher.lua` (`total_increasing` for energy); the unit is the
+expose option, else the object's (`VirtualNumber:getMeta`), else W/kWh/V/A, and must be one of
+`units` in the capabilities. The value is never converted. HomeKit leaves them out, like `number`. An `energy` object at
+its default (`VirtualObject._seeded == false`) is not published: 0 after a restart is a meter
+reset to HA.
+Contract: `pkg/lua/expose_energy_test.go`.
 
 ### Scales
 Home Assistant sends brightness 0..100 (`brightness_scale`); a dimmer's value is 0..1; an on/off

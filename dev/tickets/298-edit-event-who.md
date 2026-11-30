@@ -34,6 +34,11 @@ A calendar's `edit` event says who made the change with a name a module can put 
   header next to `HeaderActor`, if the cloud sends one), then `Cloud.presence()` by `cloud:<id>`.
   Decide in the PR whether the header is worth it or presence is enough for the first version;
   a person who does not share presence and no header gives `nil`, never the id.
+- Decided: no header. A web request through the cloud takes the name from the cloud's members
+  list vclu already has (`LocalAccess.PersonName`: the member's name as the calendar widget's `byName`, without a cloud app's),
+  passed with the cause (`lua.StateCause.Name`); presence stays the fallback for changes that do
+  not come as a web request (a notification button, `onPresence`). A person neither list names
+  gives `nil`.
 - Put the name into the state context (`StateContext.push({ ..., name = ... })`) so other events
   that read the context can use it later; only the calendar `edit` event exposes it now.
 - Docs: `runtime/calendar.md` (the `edit` event) and the example in tutorial 12 use `e.by`.

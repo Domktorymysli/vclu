@@ -88,6 +88,19 @@ function RemoteThermostat:subscribeFeatures()
     return f
 end
 
+-- Why the thermostat's version on its CLU has no feature index (v1: CurrentTemp); nil when it has
+function RemoteThermostat:_lacksFeature(index)
+    local version = self:_plan()
+    local mine = {}
+    for _, f in ipairs(RemoteThermostat.FEATURES[version] or RemoteThermostat.FEATURES[2]) do mine[f] = true end
+    for _, f in ipairs(RemoteThermostat.FEATURES[2]) do
+        if f == index and not mine[f] then
+            return string.format("%s: Thermostat v%s on its CLU has no feature %d", tostring(self._objId), tostring(version), index)
+        end
+    end
+    return nil
+end
+
 --- Turns a reported feature value into the object's value.
 -- @param index number Feature index
 -- @param value any Reported value
