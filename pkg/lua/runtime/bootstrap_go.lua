@@ -134,6 +134,9 @@ end
 -- LAYER 11: Helpers (requires RemoteObject, RemoteGroup)
 require("Helpers")
 
+-- LAYER 11a: bind(a, b) keeps two objects in step (needs VirtualObject, EventBus)
+Bind = require("Bind")
+
 -- LAYER 11b: myGrenton interface widgets on dashboards (needs Dashboard, RemoteObject, Registry)
 Wire = require("Wire")
 

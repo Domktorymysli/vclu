@@ -140,21 +140,27 @@ end
 -- @api public
 -- @param value number|string|boolean A value of the feature's type
 function RemoteFeature:setValue(value)
-    local t = type(value)
-    if t ~= self._valueType or (t == "number" and value - value ~= 0) then
-        error(label(self) .. ": setValue takes a " .. self._valueType .. ", got " .. tostring(value), 2)
-    end
-    -- longer than a read gives back, the value would never be read as written
-    if t == "string" and #value > RemoteFeature.MAX_VALUE then
-        error(label(self) .. ": a text of at most " .. RemoteFeature.MAX_VALUE .. " bytes, got " .. #value, 2)
-    end
-    local script = CLU_REMOTE._setScript(self._objId, value)
-    if #script > RemoteFeature.MAX_SCRIPT then
-        error(label(self) .. ": the write is " .. #script .. " bytes, the CLU takes at most " .. RemoteFeature.MAX_SCRIPT, 2)
-    end
+    local script = self:_writeScript(value, 3)
     if StateChange then StateChange.forgetExpected(self) end
     self._clu:executeNoReply(0, script)
     self:updateState(value)
+end
+
+-- The setVar that writes value, or an error at the given level
+function RemoteFeature:_writeScript(value, level)
+    local t = type(value)
+    if t ~= self._valueType or (t == "number" and value - value ~= 0) then
+        error(label(self) .. ": setValue takes a " .. self._valueType .. ", got " .. tostring(value), level)
+    end
+    -- longer than a read gives back, the value would never be read as written
+    if t == "string" and #value > RemoteFeature.MAX_VALUE then
+        error(label(self) .. ": a text of at most " .. RemoteFeature.MAX_VALUE .. " bytes, got " .. #value, level)
+    end
+    local script = CLU_REMOTE._setScript(self._objId, value)
+    if #script > RemoteFeature.MAX_SCRIPT then
+        error(label(self) .. ": the write is " .. #script .. " bytes, the CLU takes at most " .. RemoteFeature.MAX_SCRIPT, level)
+    end
+    return script
 end
 
 --- set(0, v) is setValue; a feature has no other features.
