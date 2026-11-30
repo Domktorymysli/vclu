@@ -311,3 +311,55 @@ return plugin
 		t.Fatalf("the result is given once: %+v", st)
 	}
 }
+
+// A sign-in that fails while nobody polls gives its error once; a cancelled one leaves nothing.
+func TestPluginLoginWatcherErrorAndCancel(t *testing.T) {
+	init := `
+local plugin = Plugin:new("bge", { name = "Background error" })
+plugin:login(function(cfg, show, done)
+    show({ code = "WXYZ" })
+    if cfg.fail then setTimeout(300, function() done(nil, "denied") end) end
+end)
+return plugin
+`
+	dir := t.TempDir()
+	loader := installTestPlugin(t, dir, "@jan/bge", map[string]interface{}{"api": 2, "permissions": map[string]any{}}, init, false)
+	engine := apiEngine(t, loader, dir)
+	engine.StartTimers()
+	stop := make(chan struct{})
+	go engine.RunLoop(stop)
+	t.Cleanup(func() { close(stop) })
+
+	if err := loader.LoadPlugin("@jan/bge", map[string]interface{}{"fail": true}); err != nil {
+		t.Fatal(err)
+	}
+	req, err := loader.LoginStart("@jan/bge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2500 * time.Millisecond) // the watcher sees the error
+	if st, _ := loader.LoginPoll("@jan/bge", req); st.State != "error" || st.Error != "denied" {
+		t.Fatalf("the error the watcher kept: %+v", st)
+	}
+	if st, _ := loader.LoginPoll("@jan/bge", req); st.State != "gone" {
+		t.Fatalf("the error is given once: %+v", st)
+	}
+
+	if err := loader.LoadPlugin("@jan/bge", map[string]interface{}{}); err != nil {
+		t.Fatal(err)
+	}
+	req, err = loader.LoginStart("@jan/bge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loader.LoginCancel("@jan/bge", req); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if st, _ := loader.LoginPoll("@jan/bge", req); st.State != "gone" {
+		t.Fatalf("a cancelled sign-in: %+v", st)
+	}
+	if saved, _ := plugins.PluginSecrets(dir, "@jan/bge"); len(saved) != 0 {
+		t.Fatalf("nothing is saved: %v", saved)
+	}
+}

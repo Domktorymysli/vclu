@@ -24,7 +24,14 @@ const loginWatchFor = 310 * time.Second
 var (
 	loginResultsMu sync.Mutex
 	loginResults   = map[string]LoginState{}
+	loginLocks     sync.Map // pluginID|req -> *sync.Mutex: the panel's poll and the watcher take turns
 )
+
+// loginLock: one sign-in's polls go in turn; other plugins' sign-ins do not wait for it
+func loginLock(key string) *sync.Mutex {
+	m, _ := loginLocks.LoadOrStore(key, &sync.Mutex{})
+	return m.(*sync.Mutex)
+}
 
 // LoginState is a sign-in as the panel sees it; the secrets never leave vclu.
 type LoginState struct {
@@ -77,21 +84,27 @@ func (l *Loader) watchLogin(pluginID, req string) {
 	for end := time.Now().Add(loginWatchFor); time.Now().Before(end); {
 		time.Sleep(loginWatchEvery)
 		key := pluginID + "|" + req
-		loginResultsMu.Lock() // with the panel's poll: the result is either taken or kept, never lost
+		lock := loginLock(key)
+		lock.Lock() // with the panel's poll: the result is either taken or kept, never lost
 		st, err := l.pollLogin(pluginID, req)
 		if err != nil || st.State == "pending" {
-			loginResultsMu.Unlock()
+			lock.Unlock()
 			continue
 		}
 		if st.State != "gone" { // gone: the panel's poll took the result already
+			loginResultsMu.Lock()
 			loginResults[key] = st
+			loginResultsMu.Unlock()
 			time.AfterFunc(10*time.Minute, func() {
 				loginResultsMu.Lock()
 				delete(loginResults, key)
 				loginResultsMu.Unlock()
+				loginLocks.Delete(key)
 			})
+		} else {
+			loginLocks.Delete(key)
 		}
-		loginResultsMu.Unlock()
+		lock.Unlock()
 		return
 	}
 }
@@ -100,13 +113,21 @@ func (l *Loader) watchLogin(pluginID, req string) {
 // to the running plugin.
 func (l *Loader) LoginPoll(pluginID, req string) (LoginState, error) {
 	key := pluginID + "|" + req
+	lock := loginLock(key)
+	lock.Lock()
+	defer lock.Unlock()
 	loginResultsMu.Lock()
-	defer loginResultsMu.Unlock()
-	if st, ok := loginResults[key]; ok {
-		delete(loginResults, key)
+	st, ok := loginResults[key]
+	delete(loginResults, key)
+	loginResultsMu.Unlock()
+	if ok {
 		return st, nil
 	}
-	return l.pollLogin(pluginID, req)
+	st, err := l.pollLogin(pluginID, req)
+	if err == nil && st.State != "pending" {
+		loginLocks.Delete(key) // ended: the watcher sees gone and stops
+	}
+	return st, err
 }
 
 func (l *Loader) pollLogin(pluginID, req string) (LoginState, error) {
