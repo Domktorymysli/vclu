@@ -55,13 +55,13 @@ zakupy:action("clear_all"):remote():roles("admin")  -- or this one for some role
 ### Panel
 - Plugin wizard: an "Actions" step (each action: from the cloud yes/no, roles), written as the
   chain above into the module through the Code step with its diff, like the Dashboards step.
-- Plugin update dialog: lists actions the new version adds that `"*"` would make reachable from
-  the cloud.
+- Plugin updates: an action a new version adds waits for the user's permission in the plugin's
+  settings (as every declared action), so `"*"` reaches it only once allowed – no extra dialog.
 
 ## Files
 - `pkg/lua/runtime/core/PluginSandbox.lua` (module facade `action`), grant storage next to
   `listActions`
-- `pkg/plugins/actions.go`, wizard step (`pkg/plugins`, `web/templates`), update dialog
+- `pkg/plugins/actions.go`, wizard step (`pkg/plugins`, `web/templates`)
 - `pkg/cloud/proto`, `pkg/cloud` (list + call, replays), `cmd/vclu/cloud.go`
 - tests in `pkg/lua`, `pkg/plugins`, `pkg/cloud`; `pkg/plugins/AGENTS.md`, `pkg/cloud/AGENTS.md`
 
@@ -71,8 +71,8 @@ zakupy:action("clear_all"):remote():roles("admin")  -- or this one for some role
 - [ ] Without a grant no action reaches the cloud list and a call is `forbidden` – test.
 - [ ] The cloud list follows grants and reloads; a call checks grant, role, params and confirm
       again and runs once per id – tests against the fake cloud in `client_test.go`.
-- [ ] Wizard Actions step writes the chain through the Code step diff; update dialog names new
-      actions reachable through `"*"` – tests.
+- [ ] Wizard Actions step writes the chain through the Code step diff; an action not allowed yet
+      stays out of `"*"` – tests.
 - [ ] `@vclu/zakupy`: `add` called through the fake cloud adds a product; `clear_all` without
       `confirmed` is refused with `confirm`.
 - [ ] `go test ./...` and `go test -race ./...` pass.
