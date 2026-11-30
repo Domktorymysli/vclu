@@ -931,8 +931,8 @@ func (l *Loader) LoadPlugin(pluginID string, pluginConfig map[string]interface{}
 		return fmt.Errorf("failed to create sandbox: %w", err)
 	}
 
-	// 2. Set plugin config in sandbox; the wizard's dashboards step is not the plugin's
-	pluginConfig = withoutKey(pluginConfig, DashboardsKey)
+	// 2. Set plugin config in sandbox; the wizard's dashboards and actions steps are not the plugin's
+	pluginConfig = withoutKey(withoutKey(pluginConfig, DashboardsKey), ActionsKey)
 	configJSON, _ := json.Marshal(pluginConfig)
 	setConfigScript := fmt.Sprintf(`PluginSandbox:setConfig(%s, JSON:decode(%s), %s)`,
 		luastr.Quote(pluginID), luastr.Quote(string(configJSON)), luastr.Quote(localDir))
