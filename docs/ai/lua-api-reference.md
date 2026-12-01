@@ -2295,7 +2295,7 @@ Entry point for the CLU: every panel event in Object Manager calls click("<panel
 
 Register a camera: its snapshot for dashboards (Camera.snapshotUrl), and its RTSP streams for the apps at home. Video never goes through vCLU or the cloud: the apps play a stream from the camera itself, on the LAN only.
 
-- `id` (string) — Unique camera ID (used in URL)
+- `id` (string) — Unique camera ID (used in URL): [a-z0-9_-], up to 32 characters
 - `opts` (table) — {url = snapshot URL, auth = "digest"|"basic"|nil, username, password, streams = {name = RTSP URL without credentials} (names [a-z0-9_], up to 16 characters; the apps offer main, sub, third first, the rest by name), streamUsername, streamPassword (the streams' credentials, default username and password: they reach the phones that play them, so give the camera a view-only user)}
 
 ```lua

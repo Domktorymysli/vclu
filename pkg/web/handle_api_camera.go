@@ -23,8 +23,8 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 	data, contentType, err := s.cameraManager.Snapshot(id, s.cameraMaxAge(c, fresh))
 	if err != nil {
 		// the detail names the camera's address on the LAN: for the log, not for a viewer
-		// who may be outside, through the cloud
-		log.Printf("[CAMERA] snapshot %s: %v", id, err)
+		// who may be outside, through the cloud (never its URL: camera.Manager drops it)
+		log.Printf("[CAMERA] snapshot %q: %v", id, err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "camera not available"})
 		return
 	}
@@ -37,7 +37,7 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 	} else {
 		// Allow caching for a few seconds (matches manager cache TTL)
-		c.Header("Cache-Control", "public, max-age=3")
+		c.Header("Cache-Control", "private, max-age=3")
 	}
 	c.Data(http.StatusOK, contentType, data)
 }

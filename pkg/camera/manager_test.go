@@ -60,7 +60,7 @@ func camServer(t *testing.T, block chan struct{}) (*httptest.Server, *atomic.Int
 			<-block
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
-		fmt.Fprintf(w, "jpeg%d", n)
+		_, _ = fmt.Fprintf(w, "jpeg%d", n)
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &hits
@@ -204,5 +204,31 @@ func TestRegisterLogsNoCredentials(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "gate") {
 		t.Errorf("log: %s", buf.String())
+	}
+}
+
+// A snapshot larger than MaxSnapshot is an error, whatever the auth; MaxSnapshot itself passes.
+func TestSnapshotSizeCap(t *testing.T) {
+	size := MaxSnapshot
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" && r.URL.Path == "/digest" {
+			w.Header().Set("WWW-Authenticate", `Digest realm="cam", nonce="n1", qop="auth"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write(make([]byte, size))
+	}))
+	t.Cleanup(srv.Close)
+	m := NewManager()
+	for _, auth := range []string{"", "basic", "digest"} {
+		m.Register(&Camera{ID: "cam", URL: srv.URL + "/" + auth, Auth: auth, Username: "u", Password: "p"})
+		size = MaxSnapshot
+		if data, _, err := m.Snapshot("cam", 0); err != nil || len(data) != MaxSnapshot {
+			t.Errorf("%q at the cap: %d %v", auth, len(data), err)
+		}
+		size = MaxSnapshot + 1
+		if data, _, err := m.Snapshot("cam", 0); err == nil || data != nil {
+			t.Errorf("%q over the cap: %d %v", auth, len(data), err)
+		}
 	}
 }

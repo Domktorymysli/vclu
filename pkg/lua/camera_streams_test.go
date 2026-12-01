@@ -73,6 +73,15 @@ func TestCameraStreams(t *testing.T) {
 	}
 	// 16 characters is fine
 	mustExec(t, engine, `Camera.register('ok', { url = 'http://h/s', streams = { abcdefghijklmnop = "rtsp://h/1" } })`)
+
+	// an id goes into the snapshot's URL: [a-z0-9_-], up to 32 characters
+	for _, id := range []string{`'Gate'`, `'a/b'`, `'a b'`, `''`, `'` + strings.Repeat("a", 33) + `'`, `5`} {
+		_, err := engine.Execute("local _ = 1\n\nCamera.register(" + id + ", { url = 'http://h/s' })")
+		if err == nil || !strings.Contains(err.Error(), "up to 32 characters") || !strings.Contains(err.Error(), ":3:") {
+			t.Errorf("id %s: %v", id, err)
+		}
+	}
+	mustExec(t, engine, `Camera.register('cam_1-`+strings.Repeat("a", 26)+`', { url = 'http://h/s' })`)
 }
 
 // An image widget showing a registered camera (Camera.snapshotUrl, also with a query, or

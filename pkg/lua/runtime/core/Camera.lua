@@ -58,14 +58,17 @@ local function parseStreams(id, streams)
 end
 
 --- Register a camera: its snapshot for dashboards (Camera.snapshotUrl), and its RTSP streams for the apps at home. Video never goes through vCLU or the cloud: the apps play a stream from the camera itself, on the LAN only.
--- @param id string Unique camera ID (used in URL)
+-- @param id string Unique camera ID (used in URL): [a-z0-9_-], up to 32 characters
 -- @param opts table {url = snapshot URL, auth = "digest"|"basic"|nil, username, password, streams = {name = RTSP URL without credentials} (names [a-z0-9_], up to 16 characters; the apps offer main, sub, third first, the rest by name), streamUsername, streamPassword (the streams' credentials, default username and password: they reach the phones that play them, so give the camera a view-only user)}
 -- @usage Camera.register("gate", {url = "http://192.168.0.203/ISAPI/Streaming/channels/102/picture", auth = "digest", username = "view", password = "secret", streams = {main = "rtsp://192.168.0.203:554/Streaming/channels/101", sub = "rtsp://192.168.0.203:554/Streaming/channels/102"}})
 -- @api public
 function Camera.register(id, opts)
     opts = opts or {}
     if not id or not opts.url then
-        error("Camera.register: id and opts.url are required")
+        error("Camera.register: id and opts.url are required", 2)
+    end
+    if type(id) ~= 'string' or #id > 32 or not id:match('^[a-z0-9_-]+$') then
+        error('Camera.register: id ' .. tostring(id) .. ' is not [a-z0-9_-], up to 32 characters', 2)
     end
 
     local auth = opts.auth or ""

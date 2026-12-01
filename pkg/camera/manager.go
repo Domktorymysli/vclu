@@ -8,11 +8,13 @@ package camera
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +50,9 @@ const (
 	FreshLAN    = 500 * time.Millisecond
 	FreshRemote = time.Second
 )
+
+// MaxSnapshot is the largest snapshot a camera may answer.
+const MaxSnapshot = 16 << 20
 
 // CachedSnapshot holds a fetched image with expiry.
 type CachedSnapshot struct {
@@ -186,6 +191,7 @@ func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, err
 		close(f.done)
 	}()
 	data, contentType, err = m.fetchSnapshot(cam)
+	err = withoutURL(err)
 	return data, contentType, err
 }
 
@@ -268,12 +274,7 @@ func (m *Manager) fetchSimple(url string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", fmt.Errorf("read body: %w", err)
-	}
-
-	return data, resp.Header.Get("Content-Type"), nil
+	return readSnapshot(resp)
 }
 
 func (m *Manager) fetchBasic(cam *Camera) ([]byte, string, error) {
@@ -293,12 +294,7 @@ func (m *Manager) fetchBasic(cam *Camera) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", fmt.Errorf("read body: %w", err)
-	}
-
-	return data, resp.Header.Get("Content-Type"), nil
+	return readSnapshot(resp)
 }
 
 func (m *Manager) fetchDigest(cam *Camera) ([]byte, string, error) {
@@ -317,10 +313,32 @@ func (m *Manager) fetchDigest(cam *Camera) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("digest auth HTTP %d", resp.StatusCode)
 	}
 
-	data, err := io.ReadAll(resp.Body)
+	return readSnapshot(resp)
+}
+
+// readSnapshot reads the answer's image, MaxSnapshot at most.
+func readSnapshot(resp *http.Response) ([]byte, string, error) {
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxSnapshot+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("read body: %w", err)
 	}
-
+	if len(data) > MaxSnapshot {
+		return nil, "", fmt.Errorf("snapshot larger than %d MB", MaxSnapshot>>20)
+	}
 	return data, resp.Header.Get("Content-Type"), nil
+}
+
+// withoutURL drops the camera's URL from a fetch error (*url.Error): it may carry credentials.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if err == nil || !errors.As(err, &ue) {
+		return err
+	}
+	msg := ue.Op + ": " + ue.Err.Error()
+	if outer := err.Error(); outer != ue.Error() {
+		if p, ok := strings.CutSuffix(outer, ue.Error()); ok {
+			msg = p + msg
+		}
+	}
+	return errors.New(msg)
 }

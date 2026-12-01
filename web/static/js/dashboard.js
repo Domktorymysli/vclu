@@ -1091,8 +1091,9 @@
     // ---- Camera quick view: fresh snapshots full screen ----
     // The next snapshot is asked for only once the last one came, at most every 0.5 s at home and
     // 1 s through the cloud, where it stops after 2 minutes until resumed (vCLU gives fresh ones
-    // again only after 30 s without asking, so Resume waits for that). Nothing is asked while the
+    // again only after 30 s without asking, so Resume waits a little longer). Nothing is asked while the
     // tab is hidden.
+    var CAM_WAKE = 35000; // camera.FreshIdle (pkg/camera/fresh.go) + 5 s
     function openCameraView(w, opener) {
         var cloud = appEl.dataset.cloud === '1';
         var gap = cloud ? 1000 : 500, limit = cloud ? 120000 : 0;
@@ -1144,7 +1145,7 @@
                 stopped = true;
                 paused.style.display = '';
                 resume.disabled = true;
-                waking = setTimeout(function() { waking = null; resume.disabled = false; resume.focus(); }, 30000);
+                waking = setTimeout(function() { waking = null; resume.disabled = false; resume.focus(); }, CAM_WAKE);
                 return;
             }
             asked = Date.now();

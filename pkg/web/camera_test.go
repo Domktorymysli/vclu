@@ -67,7 +67,7 @@ func newCameraRig(t *testing.T) *cameraRig {
 	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := rig.hits.Add(1)
 		w.Header().Set("Content-Type", "image/jpeg")
-		fmt.Fprintf(w, "jpeg%d", n)
+		_, _ = fmt.Fprintf(w, "jpeg%d", n)
 	}))
 	t.Cleanup(cam.Close)
 
@@ -245,6 +245,44 @@ func TestCameraStream(t *testing.T) {
 	for _, secret := range []string{"snap-secret", "p@ss", "vault-secret", "p%40ss", "rtsp://"} {
 		if strings.Contains(rig.logs.String(), secret) {
 			t.Errorf("the log has %q", secret)
+		}
+	}
+}
+
+// A camera that does not answer is logged by its id and the error, never by its URL: neither a
+// password in its query nor a user in it.
+func TestCameraSnapshotErrorLogsNoURL(t *testing.T) {
+	logs := &bytes.Buffer{}
+	log.SetOutput(logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	dead := httptest.NewServer(http.NotFoundHandler())
+	addr := dead.Listener.Addr().String()
+	dead.Close()
+
+	cm := camera.NewManager()
+	cm.Register(&camera.Camera{ID: "q", URL: "http://" + addr + "/snap?user=a&pwd=secret"})
+	cm.Register(&camera.Camera{ID: "u", URL: "http://viewer@" + addr + "/snap", Auth: "basic", Username: "viewer"})
+	cm.Register(&camera.Camera{ID: "d", URL: "http://" + addr + "/cgi?pwd=secret", Auth: "digest"})
+	s := &Server{cameraManager: cm}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
+	for _, id := range []string{"q", "u", "d"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/camera/"+id+"/snapshot", nil))
+		if w.Code != http.StatusBadGateway {
+			t.Errorf("%s: %d", id, w.Code)
+		}
+	}
+	out := logs.String()
+	for _, s := range []string{"secret", "pwd=", "viewer", "/snap", "/cgi"} {
+		if strings.Contains(out, s) {
+			t.Errorf("the log has %q: %s", s, out)
+		}
+	}
+	for _, id := range []string{`"q"`, `"u"`, `"d"`} {
+		if !strings.Contains(out, "snapshot "+id) {
+			t.Errorf("the log lacks %s: %s", id, out)
 		}
 	}
 }

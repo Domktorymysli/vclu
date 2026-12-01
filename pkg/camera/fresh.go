@@ -8,6 +8,7 @@ import (
 // How long a viewer through the cloud gets fresh snapshots (the quick view, fresh=1): at most
 // FreshWindow from their first fresh request; after it they get plain ones until FreshIdle
 // passes without a fresh request from them. The house's limit, whatever the apps do.
+// The web quick view enables Resume FreshIdle + 5 s after it stops (CAM_WAKE in dashboard.js).
 const (
 	FreshWindow = 2 * time.Minute
 	FreshIdle   = 30 * time.Second
