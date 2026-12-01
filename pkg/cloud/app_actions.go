@@ -37,18 +37,19 @@ func (c *Client) appActionsMessage() (proto.AppActions, bool) {
 		log.Printf("[Cloud] %d plugin actions for the cloud, it gets the first %d", len(list), proto.MaxAppActions)
 		list = list[:proto.MaxAppActions]
 	}
-	// whole actions, in order, while they fit
+	// whole actions, in order: one that does not fit is left out, the next may still fit
 	size := len(`{"type":"","actions":[]}`) + len(proto.TypeAppActions)
-	for i, a := range list {
+	fit := make([]proto.AppActionInfo, 0, len(list))
+	for _, a := range list {
 		b, err := json.Marshal(a)
 		if err != nil || size+len(b)+1 > appActionBytesMax {
-			log.Printf("[Cloud] plugin actions for the cloud over %d KB, it gets the first %d of %d", appActionBytesMax>>10, i, len(list))
-			list = list[:i]
-			break
+			log.Printf("[Cloud] plugin action %s %s left out of the cloud's list: over %d KB with the rest", a.Plugin, a.Name, appActionBytesMax>>10)
+			continue
 		}
 		size += len(b) + 1
+		fit = append(fit, a)
 	}
-	return proto.AppActions{Type: proto.TypeAppActions, Actions: list}, true
+	return proto.AppActions{Type: proto.TypeAppActions, Actions: fit}, true
 }
 
 // fitAppActionResult refuses an answer too big for one message, rather than send it cut.

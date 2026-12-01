@@ -278,6 +278,7 @@ func TestAppActionSizeLimits(t *testing.T) {
 			t.Fatalf("action %d = %s, want the list's own, in order", i, a.Name)
 		}
 	}
+	checkHugeActionLeftOut(t, conn, acts)
 
 	sendAppAction(t, conn, proto.AppAction{ID: "big-1", Name: "big"})
 	r := readAppResult(t, conn)
@@ -292,5 +293,20 @@ func TestAppActionSizeLimits(t *testing.T) {
 	sendAppAction(t, conn, proto.AppAction{ID: "small", Params: map[string]any{"item": "mleko"}})
 	if r := readAppResult(t, conn); !r.OK {
 		t.Errorf("after the big one = %+v", r)
+	}
+}
+
+// checkHugeActionLeftOut: an action too big alone is left out, the smaller ones after it still go.
+func checkHugeActionLeftOut(t *testing.T, conn *fakeConn, acts *fakeActions) {
+	t.Helper()
+	huge := proto.AppActionInfo{Plugin: "@vclu/zakupy", Name: "huge", Description: strings.Repeat("h", appActionBytesMax)}
+	acts.set([]proto.AppActionInfo{zakupyAdd, huge, {Plugin: "@vclu/zakupy", Name: "after", Description: "Po"}})
+	m := readActions(t, conn)
+	var names []string
+	for _, a := range m.Actions {
+		names = append(names, a.Name)
+	}
+	if strings.Join(names, ",") != "add,after" {
+		t.Errorf("list with a huge action = %v, want add,after", names)
 	}
 }
