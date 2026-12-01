@@ -2834,7 +2834,7 @@ function PluginSandbox._callRemote(pluginId, name, paramsJSON, confirmed, rolesJ
         return actionAnswer("action " .. tostring(name) .. " is not reachable from the cloud for this person", "forbidden")
     end
     if g.pin then
-        local reason, message = Cloud._checkPin("action", pluginId .. " " .. name, g.pin, pin)
+        local reason, message = Cloud._checkPin("action", { pluginId, name }, g.pin, pin)
         if reason then return actionAnswer(message, reason) end
     end
     local deadline = tonumber(deadlineMs)

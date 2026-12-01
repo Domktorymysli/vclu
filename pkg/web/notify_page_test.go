@@ -303,7 +303,7 @@ func TestNotifyLocaleKeys(t *testing.T) {
 	}
 	keys := map[string]bool{"login.locked": true, "stats.toggle": true, "stats.configure": true}
 	for _, m := range []string{notify.MsgUpdate, notify.MsgPluginUpdates, notify.MsgPluginPerms, notify.MsgModule, notify.MsgLog, notify.MsgLogin,
-		notify.MsgLockLogin, notify.MsgLockPIN, notify.MsgLockDevice, notify.MsgLockToken, notify.MsgSuppressed} {
+		notify.MsgLockLogin, notify.MsgLockPIN, notify.MsgLockDevice, notify.MsgLockAction, notify.MsgLockToken, notify.MsgSuppressed} {
 		keys[m] = true
 	}
 	for _, src := range notify.Sources {
@@ -362,5 +362,28 @@ func TestChangedAssetsVersioned(t *testing.T) {
 	}
 	if w := e.do(t, "GET", "/static/js/notify-bell.js", "", "session"); strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 		t.Error("a file without the version kept for a year")
+	}
+}
+
+// What the bell shows for a locked plugin action, in both languages: the action and the plugin,
+// never a device.
+func TestNotifyActionLockText(t *testing.T) {
+	if err := i18n.Load("../../web/locales"); err != nil {
+		t.Fatal(err)
+	}
+	fill := func(s string, p map[string]string) string {
+		for k, v := range p {
+			s = strings.ReplaceAll(s, "{"+k+"}", v)
+		}
+		return s
+	}
+	p := map[string]string{"plugin": "@vclu/zakupy", "action": "clear_all", "until": "18:30"}
+	for lang, want := range map[string]string{
+		"pl": "PIN akcji clear_all pluginu @vclu/zakupy zablokowany do 18:30",
+		"en": "PIN of action clear_all of plugin @vclu/zakupy locked until 18:30",
+	} {
+		if got := fill(i18n.GetAll(lang)[notify.MsgLockAction], p); got != want {
+			t.Errorf("%s: %q, want %q", lang, got, want)
+		}
 	}
 }

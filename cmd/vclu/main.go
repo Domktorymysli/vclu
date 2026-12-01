@@ -393,7 +393,7 @@ func main() {
 		Metrics:      metricsCollector,
 	})
 	bridge := cloudBridge(cloudClient)
-	bridge.PINLocked = notifications.deviceLocked
+	bridge.PINLocked = notifications.pinLocked
 	luaEngine.SetCloud(bridge)
 
 	// Load CLU data (plugins → user.lua → om.lua → MQTT → expose)

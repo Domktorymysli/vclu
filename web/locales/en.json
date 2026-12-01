@@ -1069,6 +1069,7 @@
       "login": "Panel login from {ip} locked until {until}",
       "pin": "Dashboard {dashboard} PIN locked until {until}",
       "device": "{device} PIN locked until {until}",
+      "action": "PIN of action {action} of plugin {plugin} locked until {until}",
       "token": "Too many invalid API tokens from {ip}"
     },
     "suppressed": "{count} more notifications skipped ({source})",

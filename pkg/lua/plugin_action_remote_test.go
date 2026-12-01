@@ -3,6 +3,7 @@ package lua
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // A module lets the cloud call a plugin's actions: Plugin.getPlugin(id):action(...):remote().
@@ -278,14 +279,17 @@ func TestPluginActionRemotePin(t *testing.T) {
 	}
 
 	// five wrong in a row lock the action, reported once; the other action is not locked
-	luaOut(t, engine, `(function() __locked = {}; __go_cloud_pin_locked = function(k, ms) __locked[#__locked + 1] = k .. " " .. ms end end)()`)
+	var locked []PINLock
+	engine.SetCloud(CloudBridge{PINLocked: func(l PINLock) { locked = append(locked, l) }})
 	for i := 0; i < 5; i++ {
 		add(`"1111"`)
 	}
 	if got := add(`"0420"`); !strings.Contains(got, `"code":"rate_limited"`) {
 		t.Errorf("locked: %s", got)
 	}
-	mustLua(t, engine, `table.concat(__locked, ",")`, "@jan/zakupy-dom add 30000")
+	if len(locked) != 1 || locked[0] != (PINLock{Kind: "action", Plugin: "@jan/zakupy-dom", Action: "add", Wait: 30 * time.Second}) {
+		t.Errorf("locks reported: %+v", locked)
+	}
 	if got := callRemotePin(t, engine, "clear_all", `"4321"`); !strings.Contains(got, `"result"`) {
 		t.Errorf("the other action: %s", got)
 	}

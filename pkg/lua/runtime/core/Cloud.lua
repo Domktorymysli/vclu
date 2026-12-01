@@ -329,10 +329,11 @@ local function wallMs()
     return os.time() * 1000
 end
 
--- Checks the PIN given for key (a device's path, a plugin's action) against want, with the lock
--- after wrong ones: nil when it matches, else the reason and the message for the person
-function Cloud._checkPin(kind, key, want, pin)
+-- Checks the PIN given for what (kind "device": {path}, "action": {plugin, name}) against want,
+-- with the lock after wrong ones: nil when it matches, else the reason and the message for the person
+function Cloud._checkPin(kind, what, want, pin)
     local fails = pinFails[kind]
+    local key = table.concat(what, ' ')
     local f = fails[key]
     if f and f.untilMs and wallMs() < f.untilMs then
         return 'rate_limited', 'Za dużo błędnych PIN-ów. Spróbuj za chwilę.'
@@ -348,7 +349,7 @@ function Cloud._checkPin(kind, key, want, pin)
             f.n, f.locks, f.untilMs = 0, f.locks + 1, wallMs() + wait
             log():warn('[CLOUD] %s: %d wrong PINs in a row, locked for %d s', tostring(key), PIN_TRIES, math.floor(wait / 1000))
             if __go_cloud_pin_locked then
-                __go_cloud_pin_locked(tostring(key), wait)
+                __go_cloud_pin_locked(kind, wait, what[1], what[2])
             end
         end
         fails[key] = f
@@ -441,7 +442,7 @@ local function command(h, path, access, action, confirmed, pin, deadlineMs, valu
         return answer(false, 'confirm', 'Potwierdź polecenie.')
     end
     if needPin then
-        local reason, message = Cloud._checkPin('device', path, h._pin, pin)
+        local reason, message = Cloud._checkPin('device', { tostring(path) }, h._pin, pin)
         if reason then return answer(false, reason, message) end
     end
 

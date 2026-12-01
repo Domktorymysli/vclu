@@ -407,8 +407,8 @@ func TestCloudCommandPINLocked(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
 	var got []string
-	engine.SetCloud(CloudBridge{PINLocked: func(path string, wait time.Duration) {
-		got = append(got, fmt.Sprintf("%s %s", path, wait))
+	engine.SetCloud(CloudBridge{PINLocked: func(l PINLock) {
+		got = append(got, fmt.Sprintf("%s %s %s", l.Kind, l.Path, l.Wait))
 	}})
 	c := commander{t, engine}
 	mustExec(t, engine, commandDevices)
@@ -416,7 +416,7 @@ func TestCloudCommandPINLocked(t *testing.T) {
 		c.run("vclu:safe", "on", "[]", false, "1111")
 	}
 	c.run("vclu:safe", "on", "[]", false, "1111") // locked: refused, no second report
-	if len(got) != 1 || got[0] != "vclu:safe 30s" {
+	if len(got) != 1 || got[0] != "device vclu:safe 30s" {
 		t.Fatalf("reports %q", got)
 	}
 }
