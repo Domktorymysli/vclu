@@ -6,6 +6,9 @@
 RemoteSensor = setmetatable({}, {__index = RemoteObject})
 RemoteSensor.__index = RemoteSensor
 
+-- Exposed as a click: a Grenton input has OnClick and OnLongPress, no double click
+RemoteSensor.CLICK_KINDS = { "single", "long" }
+
 --- Creates a new RemoteSensor instance.
 -- @param clu CLU_REMOTE The CLU instance this sensor belongs to
 -- @param objId string The unique identifier of the sensor

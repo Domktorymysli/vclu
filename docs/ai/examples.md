@@ -276,6 +276,36 @@ expose(meter_volt, "voltage", { name = "Napięcie L1", path = "licznik:napiecie"
 expose(net, "energy", { name = "Bilans", path = "licznik:bilans", state_class = "total" })
 ```
 
+## Button presses: click
+
+A wall button's single, double and long presses, for automations in Home Assistant (an `event`
+entity) and Apple Home (a programmable switch). `button` is something else: a button to press
+from Home Assistant. A click has no state and takes no commands; it leaves no history entry.
+
+The source is any object that fires `OnClick` (single), `OnDoubleClick` (double) or
+`OnLongPress` (long). `VirtualClick:new(name)` makes one, `:click(kind)` reports a press
+(`"single"` by default). `kinds` lists the presses the button has (Home Assistant's
+`event_types`, the presses Apple Home offers); without it a Grenton input has single and long,
+anything else all three.
+
+```lua
+-- a button from MQTT (e.g. Zigbee2MQTT's action)
+local btn = VirtualClick:new("przycisk_salon")
+expose(btn, "click", { name = "Przycisk salon", path = "salon:przycisk", area = "Salon" })
+MQTT:subscribe("zigbee2mqtt/przycisk_salon/action", function(topic, action)
+    local kinds = { single = "single", double = "double", hold = "long" }
+    if kinds[action] then btn:click(kinds[action]) end
+end)
+
+-- a doorbell: one kind, shown in HA as a doorbell
+local bell = VirtualClick:new("dzwonek")
+expose(bell, "click", { name = "Dzwonek", kinds = { "single" }, device_class = "doorbell" })
+
+-- a Grenton input: in Object Manager its OnClick and OnLongPress call a script on vCLU with
+-- _:event("CLU220000592.DIN0001.OnClick") and _:event("CLU220000592.DIN0001.OnLongPress")
+expose(_:get("CLU220000592.DIN0001"), "click", { name = "Włącznik hol" })
+```
+
 ## Expose with metadata
 
 Full metadata for the AI agent: area, group, tags, description.

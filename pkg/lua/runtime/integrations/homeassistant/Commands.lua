@@ -157,9 +157,9 @@ function HACommands.handleExposedMessage(topic, payload)
         return false, "object is readonly"
     end
 
-    -- a meter (power, energy...) only reports
+    -- a meter (power, energy...) and a click only report
     local caps = ExposedObjects:getCapabilities(handle.type) or {}
-    if caps.units then
+    if caps.units or caps.kinds then
         if Logger then
             Logger:getShared():warn("[HA] Exposed object is readonly: %s", targetPath)
         end

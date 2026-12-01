@@ -15,6 +15,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualObject](#objectsvirtualobject) (12 functions)
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
+- [objects.VirtualClick](#objectsvirtualclick) (3 functions)
 - [ExposedObjects](#exposedobjects) (26 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
@@ -756,6 +757,30 @@ Sets the hold time; a hold already running keeps its end.
 Gets the hold time.
 
 **Returns:** number Seconds
+
+---
+
+## objects.VirtualClick
+
+### `VirtualClick:new(name) → VirtualClick The new virtual click instance`
+
+Creates a new VirtualClick instance.
+
+- `name` (string) — Optional name
+
+**Returns:** VirtualClick The new virtual click instance
+
+### `VirtualClick:click(kind)`
+
+Reports a press: fires OnClick, OnDoubleClick or OnLongPress.
+
+- `kind` (string) — "single" (default), "double" or "long"
+
+### `VirtualClick:getValue() → string|nil "single", "double", "long"; nil before the first`
+
+Gets the kind of the last press.
+
+**Returns:** string|nil "single", "double", "long"; nil before the first
 
 ---
 

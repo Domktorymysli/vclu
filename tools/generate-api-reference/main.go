@@ -66,6 +66,7 @@ var moduleOrder = map[string]int{
 	"objects.VirtualObject":        16,
 	"objects.VirtualThermostat":    17,
 	"objects.VirtualPresence":      18,
+	"objects.VirtualClick":         19,
 	"ExposedObjects":               20,
 	"core.Registry":                25,
 	"core.Metrics":                 30,

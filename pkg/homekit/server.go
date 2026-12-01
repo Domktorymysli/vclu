@@ -54,6 +54,7 @@ type ExposedObject struct {
 	HasColor bool            `json:"hasColor,omitempty"`    // colour light: Hue and Saturation
 	Color    *ExposedColor   `json:"color,omitempty"`       // its colour, once reported
 	Climate  *ExposedClimate `json:"climate,omitempty"`     // a thermostat exposed as climate
+	Kinds    []string        `json:"kinds,omitempty"`       // a click: single, double, long
 	Caps     ExposedCaps     `json:"caps"`
 }
 
@@ -113,6 +114,7 @@ type Server struct {
 
 	pendingMu sync.Mutex
 	pending   map[string]float64 // state changes waiting for the notifier
+	clicks    []pendingClick     // clicks waiting for the notifier, in order
 	wake      chan struct{}
 
 	ctx    context.Context
@@ -131,6 +133,7 @@ type AccessoryWrapper struct {
 	UpdateFunc     func(value float64)  // Function to update accessory state
 	ColorFunc      func(r, g, b int)    // colour lights: shows the colour
 	ClimateFunc    func(ExposedClimate) // thermostats: shows target, mode and temperature
+	ClickFunc      func(code int)       // a click: sends a ProgrammableSwitchEvent
 	Refetch        bool                 // state events do not carry the shown value (covers): read it
 	LastKnownState float64              // Last known state for comparison
 }
@@ -663,6 +666,9 @@ func (s *Server) signatureOf(objs []ExposedObject) string {
 			lo, hi, step := c.targetRange() // the target's range is in the accessory
 			line += fmt.Sprintf("\x00climate %g %g %g %s", lo, hi, step, c.Active)
 		}
+		if o.Type == "click" {
+			line += "\x00kinds " + strings.Join(o.Kinds, ",") // the valid values
+		}
 		lines = append(lines, line)
 	}
 	sort.Strings(lines)
@@ -709,16 +715,33 @@ func (s *Server) RestartBridge() error {
 	return s.Reload()
 }
 
+// pendingClick is a click waiting for the notifier: its ProgrammableSwitchEvent code.
+type pendingClick struct {
+	path string
+	code int
+}
+
+// maxPendingClicks bounds the clicks kept while the notifier is behind; older ones go.
+const maxPendingClicks = 64
+
 // NotifyStateChange is called on the Lua loop when a state changes (via
 // __go_homekit_notify). It only queues the value: sending it to the Home app
 // is network I/O, and a slow or half-open iPhone connection must not stall
-// the Lua loop. Only the latest value per object is kept.
+// the Lua loop. Only the latest value per object is kept; a click (objType
+// "click", value its code) is an event, so every one is kept, in order.
 func (s *Server) NotifyStateChange(path string, value float64, objType string) {
 	s.pendingMu.Lock()
 	if s.pending == nil {
 		s.pending = make(map[string]float64)
 	}
-	s.pending[path] = value
+	if objType == "click" {
+		if len(s.clicks) >= maxPendingClicks {
+			s.clicks = s.clicks[1:]
+		}
+		s.clicks = append(s.clicks, pendingClick{path, int(value)})
+	} else {
+		s.pending[path] = value
+	}
 	wake := s.wake
 	s.pendingMu.Unlock()
 	if wake != nil {
@@ -738,11 +761,15 @@ func (s *Server) runNotifier(ctx context.Context, wake <-chan struct{}) {
 		case <-wake:
 		}
 		s.pendingMu.Lock()
-		batch := s.pending
+		batch, clicks := s.pending, s.clicks
 		s.pending = make(map[string]float64)
+		s.clicks = nil
 		s.pendingMu.Unlock()
 		for path, value := range batch {
 			s.deliver(path, value)
+		}
+		for _, c := range clicks {
+			s.deliverClick(c)
 		}
 	}
 }
@@ -772,6 +799,21 @@ func (s *Server) deliver(path string, value float64) {
 	}
 	wrapper.UpdateFunc(value)
 	s.showColor(path, wrapper) // a colour change comes with the unchanged value
+	if metrics != nil {
+		metrics.RecordHomeKitEvent()
+	}
+}
+
+// deliverClick sends a click to the accessory of its path, when it is a click.
+func (s *Server) deliverClick(c pendingClick) {
+	s.mu.RLock()
+	wrapper, ok := s.accessories[c.path]
+	metrics := s.metrics
+	s.mu.RUnlock()
+	if !ok || wrapper.ClickFunc == nil {
+		return
+	}
+	wrapper.ClickFunc(c.code)
 	if metrics != nil {
 		metrics.RecordHomeKitEvent()
 	}
@@ -839,6 +881,9 @@ func (s *Server) refreshAllStates(ctx context.Context) {
 			s.showClimate(path, wrapper)
 			refreshed++
 			continue
+		}
+		if wrapper.UpdateFunc == nil {
+			continue // a click has no state to show
 		}
 		value, ok := s.GetCurrentState(path)
 		if !ok {

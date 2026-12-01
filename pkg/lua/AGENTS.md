@@ -330,6 +330,14 @@ its default (`VirtualObject._seeded == false`) is not published: 0 after a resta
 reset to HA.
 Contract: `pkg/lua/expose_energy_test.go`.
 
+### Click: an event, not a state
+`click` listens to the source's named events (`TypeMap.clickEvents`: OnClick, OnDoubleClick,
+OnLongPress), hooked once per object in `expose()`; a press goes to StateBus as `clicked`, never
+as `state_changed`. The source's own value changes still are state changes with type `click`:
+the HomeKit hook in `bootstrap_go.lua` skips them and `publishExposedState` publishes nothing
+for a click, or a DIN going 1 would be taken for a press. The HA event is not retained.
+Contract: `pkg/lua/expose_click_test.go`, `pkg/homekit/click_test.go`.
+
 ### Scales
 Home Assistant sends brightness 0..100 (`brightness_scale`); a dimmer's value is 0..1; an on/off
 light has no brightness at all. See `runtime/integrations/homeassistant/Commands.lua`.

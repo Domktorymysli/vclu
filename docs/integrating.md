@@ -53,7 +53,7 @@ topic and takes no command.
 | What | Topic | Payload | Retained |
 |---|---|---|---|
 | Availability | `vclu/status` | `online` / `offline` | yes |
-| State | `vclu/exposed/<base>/<component>/<id>/state` | depends on the type, see below | yes |
+| State | `vclu/exposed/<base>/<component>/<id>/state` | depends on the type, see below | yes (a click: no) |
 | Brightness (dimmer, light with brightness) | `vclu/exposed/<base>/light/<id>/brightness` | `0`..`100` | yes |
 | Position (cover with a position) | `vclu/exposed/<base>/cover/<id>/position` | `0`..`100` | yes |
 | Command | `vclu/exposed/<base>/<component>/<id>/set` | depends on the type | no |
@@ -76,7 +76,7 @@ How `<base>`, `<id>` and `<component>` come from the object:
   `light` and `dimmer` → `light`, `cover` → `cover`, `sensor`, `motion` and `occupancy` →
   `binary_sensor`, `temperature`, `humidity`, `illuminance`, `power`, `energy`, `voltage`, `current`
   and `text` → `sensor`, `number` →
-  `number`, `scene` → `switch`. The state and command topics keep this component even when the object is
+  `number`, `scene` → `switch`, `click` → `event`. The state and command topics keep this component even when the object is
   read-only.
 - `<unique_id>` is `<base>_<id>` in the same form (`demo_kitchen`).
 
@@ -133,7 +133,14 @@ command on `.../set` with any of `state`, `brightness` (0..100) and `color` (`r`
 `state_class` (`total_increasing` for energy, `measurement` for the others), which the Home
 Assistant Energy dashboard and long-term statistics need. They take no commands. An `energy`
 value is the meter's running total (a two-way meter: `state_class = "total"` in `expose()`), and
-it is not published before the object's first value. Other types (`lock`, `fan`, `climate`, `garage_door`, `button`)
+it is not published before the object's first value.
+
+**Click** (`click`, a button's presses): an `event` entity whose discovery lists `event_types`
+(`single`, `double`, `long`, or the ones the button has) and `"device_class":"button"`. Each press
+publishes `{"event_type":"single"}` on the state topic, **not retained**: the topic holds no
+state, and nothing is published until a press. It takes no commands.
+
+Other types (`lock`, `fan`, `climate`, `garage_door`, `button`)
 follow their discovery message; an unknown type is announced as `sensor`.
 
 ### Example

@@ -890,6 +890,7 @@
     "type_voltage": "voltage",
     "type_current": "current",
     "type_button": "button",
+    "type_click": "clicks",
     "type_lock": "lock",
     "type_fan": "fan",
     "type_garage_door": "gate",
