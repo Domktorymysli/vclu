@@ -96,6 +96,8 @@ end
 -- @param newValue any The new state value
 function VirtualObject:updateState(newValue)
     local old = self._state
+    -- set, even to the default: CLU:bind writes it (_seeded stays false for a meter)
+    if newValue ~= nil then self._set = true end
     if old == newValue then return end
     local mark = StateChange and StateChange.mark(self)
     self._state = newValue

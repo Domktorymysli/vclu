@@ -2797,7 +2797,7 @@ Sets a user feature on the CLU. Blocks until the CLU answers, like execute.
 
 ### `CLU_REMOTE:bind(name, obj, opts) → function Call it to remove the binding`
 
-Keeps a user feature equal to an object's value (bind one way, object to feature). Writes it when the value changes, without waiting for the CLU, and again whenever the CLU reports another value (a restart, a configuration from OM, a script that wrote it). The feature is the one picked on the Grenton page, or added for this Lua state; Sync must be on for the CLU's reports, and a feature added after the start is subscribed 3 s later. A type changed on the Grenton page moves the binding to the new object. nil is not written.
+Keeps a user feature equal to an object's value (bind one way, object to feature). Writes it when the value changes, without waiting for the CLU, and again whenever the CLU reports another value (a restart, a configuration from OM, a script that wrote it). The feature is the one picked on the Grenton page, or added for this Lua state; Sync must be on for the CLU's reports, and a feature added after the start is subscribed 3 s later. A type changed on the Grenton page moves the binding to the new object. nil is not written, nor a virtual object's default (no initial, nothing saved, never set): the CLU's value seeds it; with map it is not seeded, and nothing is written until it is set.
 
 - `name` (string) — Feature name, e.g. "ha_temp_balkon"
 - `obj` (table) — Object with onChange and a value (Remote*, Virtual*, a plugin sensor)

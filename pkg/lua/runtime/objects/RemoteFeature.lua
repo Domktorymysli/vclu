@@ -2,7 +2,7 @@
 -- CLU<serial>.<name>. The Grenton page adds it; RemoteSubscription subscribes it (an entry
 -- "name" in clientRegister) and the CLU reports its changes.
 -- Events OnChange. Exposed read-only: a number as a number (Home Assistant shows a
--- sensor), a string as text, a boolean as a sensor.
+-- sensor), a string as text, a boolean as a sensor; not to HomeKit.
 -- @module objects.RemoteFeature
 -- @inherits RemoteObject
 
@@ -10,6 +10,7 @@ RemoteFeature = setmetatable({}, {__index = RemoteObject})
 RemoteFeature.__index = RemoteFeature
 RemoteFeature._isFeature = true
 RemoteFeature._keepStrings = true
+RemoteFeature._noHomekit = true -- a boolean would be a motion sensor in HomeKit
 
 --- The object type for each value type the CLU can answer
 RemoteFeature.TYPES = {

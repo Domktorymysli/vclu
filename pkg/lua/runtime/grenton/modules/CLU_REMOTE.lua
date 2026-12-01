@@ -244,6 +244,18 @@ local function asFeature(v, valueType)
     return v
 end
 
+-- The CLU's value as the type of the object's default (1/0 to true/false and back), or nil
+local function seedValue(v, like)
+    if v == nil then return nil end
+    if type(like) == "boolean" and type(v) == "number" then return v ~= 0 end
+    if type(like) == "number" and type(v) == "boolean" then
+        if v then return 1 end
+        return 0
+    end
+    if like ~= nil and type(v) ~= type(like) then return nil end
+    return v
+end
+
 -- Keeps the value as the feature's at once and queues its setVar (and script) for the CLU
 function CLU_REMOTE:_writeBound(feature, value, script)
     local ok, setVar = pcall(feature._writeScript, feature, value, 0)
@@ -329,6 +341,31 @@ end
 -- Binds feature to obj; returns the function that stops it
 function CLU_REMOTE:_bindFeature(name, feature, obj, script, map)
     local st = {}
+    local read, write = Bind.accessors(obj)
+    -- a virtual object at its default (a reload without persist) is no value for the CLU:
+    -- nothing is written until it has one, and the CLU's value seeds it (not with map)
+    local function unset() return obj._seeded == false and not obj._set end
+    local source = {
+        _registryPath = obj._registryPath,
+        _name = obj._name,
+        getValue = function()
+            if unset() and not st.started and not map and write then
+                local reported, cur = feature:getValue(), read()
+                local v = seedValue(reported, cur)
+                if v ~= nil then
+                    st.fromClu = true
+                    pcall(write, v)
+                elseif reported ~= nil and not st.mismatch then
+                    st.mismatch = true
+                    Logger:getShared():debug("CLU_REMOTE %s: bind(%s): the CLU's %s does not fit a %s, not seeded",
+                        tostring(self.id), name, tostring(reported), type(cur))
+                end
+            end
+            if unset() then return nil end
+            return read()
+        end,
+        onChange = function(_, cb) return obj:onChange(cb) end,
+    }
     local target = {
         _name = feature._registryPath or name,
         -- nothing before the start, so the start is always written (and known)
@@ -338,6 +375,12 @@ function CLU_REMOTE:_bindFeature(name, feature, obj, script, map)
         end,
         setValue = function(_, v)
             v = asFeature(v, feature._valueType)
+            -- a start seeded from the CLU: it has the value already
+            if not st.started and st.fromClu and Bind.same(feature:getValue(), v) then
+                st.started = true
+                st.want = v
+                return
+            end
             -- the first write is the start, not a change
             local run
             if st.started then run = script end
@@ -348,7 +391,7 @@ function CLU_REMOTE:_bindFeature(name, feature, obj, script, map)
             if not self:_writeBound(feature, v, run) then st.want = was end
         end,
     }
-    local unbind = bind(obj, target, { oneWay = true, map = map })
+    local unbind = bind(source, target, { oneWay = true, map = map })
     local undrift = feature:onChange(function(v)
         if st.dead or st.want == nil or v == nil or Bind.same(v, st.want) then return end
         Logger:getShared():info("CLU_REMOTE %s: %s is %s on the CLU, writing %s again", tostring(self.id),
@@ -367,7 +410,9 @@ end
 -- reports another value (a restart, a configuration from OM, a script that wrote it). The
 -- feature is the one picked on the Grenton page, or added for this Lua state; Sync must be
 -- on for the CLU's reports, and a feature added after the start is subscribed 3 s later.
--- A type changed on the Grenton page moves the binding to the new object. nil is not written.
+-- A type changed on the Grenton page moves the binding to the new object. nil is not written,
+-- nor a virtual object's default (no initial, nothing saved, never set): the CLU's value seeds
+-- it; with map it is not seeded, and nothing is written until it is set.
 -- @api public
 -- @param name string Feature name, e.g. "ha_temp_balkon"
 -- @param obj table Object with onChange and a value (Remote*, Virtual*, a plugin sensor)
