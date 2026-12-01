@@ -1,6 +1,8 @@
 package cloud
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -42,6 +44,9 @@ func (a *fakeActions) call(act proto.AppAction, _ time.Time) proto.AppActionResu
 	a.mu.Lock()
 	a.got = append(a.got, act)
 	a.mu.Unlock()
+	if act.Name == "big" {
+		return proto.AppActionResult{OK: true, Result: map[string]any{"text": strings.Repeat("x", appActionBytesMax)}}
+	}
 	if act.Name == "clear_all" && !act.Confirmed {
 		return proto.AppActionResult{Reason: proto.ReasonConfirm, Message: "Potwierdź polecenie."}
 	}
@@ -250,5 +255,42 @@ func TestAppActionExpiredAndRate(t *testing.T) {
 	}
 	if limited == 0 {
 		t.Error("no call rate limited")
+	}
+}
+
+// An answer or a list too big for one message is refused or ends whole, never sent cut.
+func TestAppActionSizeLimits(t *testing.T) {
+	f := newFakeCloud(t)
+	var list []proto.AppActionInfo
+	for i := range 40 { // ~2 KB each: over the limit together
+		list = append(list, proto.AppActionInfo{Plugin: "@vclu/zakupy", Name: fmt.Sprintf("a%02d", i),
+			Description: strings.Repeat("d", 2000)})
+	}
+	acts := &fakeActions{list: list}
+	_, conn := connectWith(t, f, withActions(acts))
+	m := readActions(t, conn)
+	b, _ := json.Marshal(m)
+	if len(m.Actions) == 0 || len(m.Actions) >= len(list) || len(b) > appActionBytesMax {
+		t.Fatalf("list of %d actions, %d bytes; want fewer than %d within %d", len(m.Actions), len(b), len(list), appActionBytesMax)
+	}
+	for i, a := range m.Actions {
+		if a.Name != list[i].Name || a.Description != list[i].Description {
+			t.Fatalf("action %d = %s, want the list's own, in order", i, a.Name)
+		}
+	}
+
+	sendAppAction(t, conn, proto.AppAction{ID: "big-1", Name: "big"})
+	r := readAppResult(t, conn)
+	if r.OK || r.Reason != proto.ReasonError || r.Result != nil || !strings.Contains(r.Message, "za duży") || r.ID != "big-1" {
+		t.Errorf("big answer = %+v", r)
+	}
+	// the refusal is what a repeat gets, and the connection goes on
+	sendAppAction(t, conn, proto.AppAction{ID: "big-1", Name: "big"})
+	if r := readAppResult(t, conn); r.Reason != proto.ReasonError {
+		t.Errorf("repeat = %+v", r)
+	}
+	sendAppAction(t, conn, proto.AppAction{ID: "small", Params: map[string]any{"item": "mleko"}})
+	if r := readAppResult(t, conn); !r.OK {
+		t.Errorf("after the big one = %+v", r)
 	}
 }

@@ -3,6 +3,7 @@ package cloud
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log"
 	"regexp"
 	"time"
@@ -12,6 +13,10 @@ import (
 
 // Plugin actions the user lets the cloud call (a module's Plugin.getPlugin(id):action(...)
 // :remote()): the list goes out like the dashboards, a call is checked and run like a cmd.
+
+// appActionBytesMax bounds the app_actions list and one action's answer, encoded, below
+// proto.MaxMessageSize: a bigger one is not sent cut, it is refused whole.
+const appActionBytesMax = 60 << 10
 
 var (
 	appPluginRe = regexp.MustCompile(`^[@a-z0-9][a-z0-9@/._-]{0,127}$`)
@@ -32,7 +37,30 @@ func (c *Client) appActionsMessage() (proto.AppActions, bool) {
 		log.Printf("[Cloud] %d plugin actions for the cloud, it gets the first %d", len(list), proto.MaxAppActions)
 		list = list[:proto.MaxAppActions]
 	}
+	// whole actions, in order, while they fit
+	size := len(`{"type":"","actions":[]}`) + len(proto.TypeAppActions)
+	for i, a := range list {
+		b, err := json.Marshal(a)
+		if err != nil || size+len(b)+1 > appActionBytesMax {
+			log.Printf("[Cloud] plugin actions for the cloud over %d KB, it gets the first %d of %d", appActionBytesMax>>10, i, len(list))
+			list = list[:i]
+			break
+		}
+		size += len(b) + 1
+	}
 	return proto.AppActions{Type: proto.TypeAppActions, Actions: list}, true
+}
+
+// fitAppActionResult refuses an answer too big for one message, rather than send it cut.
+func fitAppActionResult(a proto.AppAction, res proto.AppActionResult) proto.AppActionResult {
+	res.Type, res.ID = proto.TypeAppActionResult, a.ID
+	b, err := json.Marshal(res)
+	if err == nil && len(b) <= appActionBytesMax {
+		return res
+	}
+	log.Printf("[Cloud] plugin action %s %s: the answer is over %d KB, not sent", a.Plugin, a.Name, appActionBytesMax>>10)
+	return proto.AppActionResult{Type: proto.TypeAppActionResult, ID: a.ID, Reason: proto.ReasonError,
+		Message: fmt.Sprintf("Wynik akcji jest za duży (ponad %d KB).", appActionBytesMax>>10)}
 }
 
 // sendAppActionsIf sends the list, when changed is true only if it differs from the one last sent.
@@ -147,7 +175,7 @@ func (c *Client) appAction(t *tunnel, a proto.AppAction, done <-chan struct{}) {
 		} else {
 			res = c.opts.AppAction(a, deadline)
 		}
-		res.Type, res.ID = proto.TypeAppActionResult, a.ID
+		res = fitAppActionResult(a, res)
 		c.appActs.finish(a.ID, e, res, true)
 		send(res)
 	}()
