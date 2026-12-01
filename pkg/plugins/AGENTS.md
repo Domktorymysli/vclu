@@ -66,6 +66,18 @@ masked in both. Go reaches them through `actions.go` (`GET /api/plugins/actions`
 `POST /api/plugins/:id/actions/:name`, MCP `vclu_app_actions`/`vclu_app_action`, gated by the
 bot's profiles on the plugin id). Cleanup removes the plugin's dashboards and actions.
 
+Which actions the cloud may call is the user's too: a module grants them with
+`Plugin.getPlugin(id):action("*" | names...):remote()`, `:remote(false)`, `:roles(...)` and `:pin(p)` (a name wins
+over `"*"`; `moduleAction` in PluginSandbox.lua, refused from a plugin; `"*"` only where plugin.json declares
+actions, so one a new version adds waits for permission; a plugin on API 1 gives a module its instance, not
+the facade, so none of its actions reaches the cloud). The cloud gets one answer, `forbidden`, for an action
+that is missing or not granted. The PIN is checked by `Cloud._checkPin`, the same check and lock as a device's, before the
+confirmation; a named grant without `:pin` overrides a `"*"` grant with one (the name wins whole). The wizard shows an Actions step
+for a plugin that declares any (one marked "waits" when its permission is not allowed yet): checked in Go
+(`CheckActionAccess`, `action_access.go`), kept under `_actions` only to fill the step again (the plugin
+does not get the key), and the Code step appends `ActionAccessCode` after the dashboards' block: `"*"`
+first, then each action that differs from it (`"*"` is written even when every listed one stays home: it stands for later ones), nothing when none is reachable.
+
 ## Sensor ids are global
 Ids of sensors and controls are flat across the whole of vCLU. Derive them from the instance's
 options and refuse a duplicate with an error in the log instead of replacing another instance's.

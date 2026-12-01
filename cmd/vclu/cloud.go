@@ -18,6 +18,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/homekit"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/luastr"
 	"github.com/Domktorymysli/vclu/pkg/web"
 )
 
@@ -171,6 +172,95 @@ func cloudDashboards(engine *lua.LuaEngine) func() []proto.DashboardInfo {
 			return nil
 		}
 		return list
+	}
+}
+
+// cloudAppActions lists the plugin actions the user lets the cloud call (PluginSandbox in Lua).
+func cloudAppActions(engine *lua.LuaEngine) func() []proto.AppActionInfo {
+	return func() []proto.AppActionInfo {
+		out, err := engine.Execute("PluginSandbox:remoteActions()")
+		list := []proto.AppActionInfo{} // nil only when it could not be made
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &list)
+		}
+		if err != nil {
+			log.Printf("[Cloud] plugin actions: %v", err)
+			return nil
+		}
+		return list
+	}
+}
+
+// appActionMessages are shown to the person when vCLU refuses a call.
+var appActionMessages = map[string]string{
+	proto.ReasonNotFound:    "Nie ma takiej akcji.",
+	proto.ReasonForbidden:   "Ta akcja nie jest dostępna z chmury.",
+	proto.ReasonInvalid:     "Nieprawidłowe dane dla tej akcji.",
+	proto.ReasonConfirm:     "Potwierdź polecenie.",
+	proto.ReasonPinRequired: "Podaj PIN.",
+	proto.ReasonPinWrong:    "Zły PIN.",
+	proto.ReasonRateLimited: "Za dużo błędnych PIN-ów. Spróbuj za chwilę.",
+	proto.ReasonExpired:     "Polecenie przyszło za późno.",
+	proto.ReasonError:       "Nie udało się.",
+}
+
+// cloudAppAction runs a plugin action from the cloud in Lua (PluginSandbox._callRemote) as the
+// person: Lua checks the grant, the roles, the PIN, the params, the confirmation and the deadline.
+func cloudAppAction(engine *lua.LuaEngine, noteApp func(id, name string)) func(proto.AppAction, time.Time) proto.AppActionResult {
+	return func(a proto.AppAction, deadline time.Time) proto.AppActionResult {
+		actor := cmdActor(a.Actor)
+		if actor != a.Actor.User && noteApp != nil {
+			noteApp(a.Actor.App.ID, a.Actor.App.Name)
+		}
+		roles := a.Actor.Roles
+		if roles == nil {
+			roles = []string{}
+		}
+		rolesJSON, _ := json.Marshal(roles)
+		params := a.Params
+		if params == nil {
+			params = map[string]any{}
+		}
+		paramsJSON, err := json.Marshal(params)
+		if err != nil {
+			return proto.AppActionResult{Reason: proto.ReasonInvalid, Message: appActionMessages[proto.ReasonInvalid]}
+		}
+		// bounded by the call's deadline, as MCP bounds the same action: a slow one does not hold the Lua loop
+		script := fmt.Sprintf("return PluginSandbox._callRemote(%s, %s, %s, %t, %s, %d, %s)", luastr.Quote(a.Plugin),
+			luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)),
+			deadline.UnixMilli(), luastr.Quote(a.Pin))
+		out, err := engine.ExecuteAsWithTimeout("remote", actor, a.ID, script, time.Until(deadline))
+		var r struct {
+			Result any    `json:"result"`
+			Error  string `json:"error"`
+			Code   string `json:"code"`
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &r)
+		}
+		if err != nil {
+			log.Printf("[Cloud] plugin action %s %s: %v", a.Plugin, a.Name, err)
+			reason := proto.ReasonError
+			if !time.Now().Before(deadline) {
+				reason = proto.ReasonExpired
+			}
+			return proto.AppActionResult{Reason: reason, Message: appActionMessages[reason]}
+		}
+		if r.Code == "" {
+			return proto.AppActionResult{OK: true, Result: r.Result}
+		}
+		reason := r.Code
+		if reason == "failed" {
+			reason = proto.ReasonError
+		}
+		msg := appActionMessages[reason]
+		if reason == proto.ReasonError && r.Error != "" {
+			msg = r.Error // the plugin's own words
+		}
+		if msg == "" {
+			reason, msg = proto.ReasonError, appActionMessages[proto.ReasonError]
+		}
+		return proto.AppActionResult{Reason: reason, Message: msg}
 	}
 }
 

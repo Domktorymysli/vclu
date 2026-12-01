@@ -31,6 +31,7 @@ func (w *loginWizard) Discover(context.Context, string) ([]map[string]any, []str
 }
 func (w *loginWizard) ModuleCode(string) (string, error)                      { return "", nil }
 func (w *loginWizard) Dashboards(string) ([]plugins.ManifestDashboard, error) { return nil, nil }
+func (w *loginWizard) Actions(string) (plugins.ManifestActions, error)        { return nil, nil }
 func (w *loginWizard) HasLogin(string) bool                                   { return true }
 func (w *loginWizard) LoginStart(string) (string, error) {
 	w.started++

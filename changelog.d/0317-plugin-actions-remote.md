@@ -1,0 +1,3 @@
+### Plugins
+
+- **Contract change: plugin actions from the vclu app** - a module lets the cloud call a plugin's actions: `Plugin.getPlugin("@vclu/zakupy"):action("*"):remote()` for every action, `:action("clear_all"):remote(false)` to keep one at home, `:action("add"):remote():roles("domownicy")` for some roles only, `:remote():pin("0420")` to ask for a PIN on each call; a name wins over `"*"`. Without such a line nothing leaves the house. vclu checks the grant, the role, the parameters and the confirmation again on every call, and runs a call once. The plugin wizard has an Actions step (every action, or one by one, with roles) and writes these lines to the plugin's module through the Code step's diff ([#317](https://github.com/Domktorymysli/vclu/issues/317)).

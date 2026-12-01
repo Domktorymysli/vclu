@@ -363,6 +363,7 @@ func main() {
 		}
 		if cloudClient != nil {
 			go cloudClient.DashboardsChanged()
+			go cloudClient.AppActionsChanged()
 			cloudClient.ObjectsRelease() // after exposeRegistry: the whole list, once
 		}
 	})
@@ -387,10 +388,12 @@ func main() {
 		Objects:      cloudObjects(luaEngine),
 		Command:      cloudCommand(luaEngine, localAccess.NoteApp),
 		States:       cloudStates(luaEngine),
+		AppActions:   cloudAppActions(luaEngine),
+		AppAction:    cloudAppAction(luaEngine, localAccess.NoteApp),
 		Metrics:      metricsCollector,
 	})
 	bridge := cloudBridge(cloudClient)
-	bridge.PINLocked = notifications.deviceLocked
+	bridge.PINLocked = notifications.pinLocked
 	luaEngine.SetCloud(bridge)
 
 	// Load CLU data (plugins → user.lua → om.lua → MQTT → expose)

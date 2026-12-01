@@ -320,12 +320,43 @@ local PULSE_ACTIONS = { on = true, off = true, open = true, close = true }
 -- hour: a 4-digit PIN would otherwise fall to a few hundred guesses an hour. The right PIN
 -- clears it all.
 local PIN_TRIES, PIN_WAIT_MS, PIN_WAIT_MAX_MS = 5, 30000, 3600000
-local pinFails = {} -- path -> { n = wrong PINs in a row, locks = locks so far, untilMs = locked until }
+-- kind ("device", "action") -> key -> { n = wrong PINs in a row, locks = locks so far, untilMs = locked until }
+local pinFails = { device = {}, action = {} }
 
 -- The clock the cloud client computed the deadline with (Go's wall clock)
 local function wallMs()
     if __go_cloud_now_ms then return __go_cloud_now_ms() end
     return os.time() * 1000
+end
+
+-- Checks the PIN given for what (kind "device": {path}, "action": {plugin, name}) against want,
+-- with the lock after wrong ones: nil when it matches, else the reason and the message for the person
+function Cloud._checkPin(kind, what, want, pin)
+    local fails = pinFails[kind]
+    local key = table.concat(what, ' ')
+    local f = fails[key]
+    if f and f.untilMs and wallMs() < f.untilMs then
+        return 'rate_limited', 'Za dużo błędnych PIN-ów. Spróbuj za chwilę.'
+    end
+    if pin == nil or tostring(pin) == '' then
+        return 'pin_required', 'Podaj PIN.'
+    end
+    if tostring(pin) ~= want then
+        f = f or { n = 0, locks = 0 }
+        f.n, f.untilMs = f.n + 1, nil
+        if f.n >= PIN_TRIES then
+            local wait = math.min(PIN_WAIT_MS * 2 ^ f.locks, PIN_WAIT_MAX_MS)
+            f.n, f.locks, f.untilMs = 0, f.locks + 1, wallMs() + wait
+            log():warn('[CLOUD] %s: %d wrong PINs in a row, locked for %d s', tostring(key), PIN_TRIES, math.floor(wait / 1000))
+            if __go_cloud_pin_locked then
+                __go_cloud_pin_locked(kind, wait, what[1], what[2])
+            end
+        end
+        fails[key] = f
+        return 'pin_wrong', 'Zły PIN.'
+    end
+    fails[key] = nil
+    return nil
 end
 
 local function hasMethod(obj, name)
@@ -411,28 +442,8 @@ local function command(h, path, access, action, confirmed, pin, deadlineMs, valu
         return answer(false, 'confirm', 'Potwierdź polecenie.')
     end
     if needPin then
-        local f = pinFails[path]
-        if f and f.untilMs and wallMs() < f.untilMs then
-            return answer(false, 'rate_limited', 'Za dużo błędnych PIN-ów. Spróbuj za chwilę.')
-        end
-        if pin == nil or tostring(pin) == '' then
-            return answer(false, 'pin_required', 'Podaj PIN.')
-        end
-        if tostring(pin) ~= h._pin then
-            f = f or { n = 0, locks = 0 }
-            f.n, f.untilMs = f.n + 1, nil
-            if f.n >= PIN_TRIES then
-                local wait = math.min(PIN_WAIT_MS * 2 ^ f.locks, PIN_WAIT_MAX_MS)
-                f.n, f.locks, f.untilMs = 0, f.locks + 1, wallMs() + wait
-                log():warn('[CLOUD] %s: %d wrong PINs in a row, locked for %d s', tostring(path), PIN_TRIES, math.floor(wait / 1000))
-                if __go_cloud_pin_locked then
-                    __go_cloud_pin_locked(tostring(path), wait)
-                end
-            end
-            pinFails[path] = f
-            return answer(false, 'pin_wrong', 'Zły PIN.')
-        end
-        pinFails[path] = nil
+        local reason, message = Cloud._checkPin('device', { tostring(path) }, h._pin, pin)
+        if reason then return answer(false, reason, message) end
     end
 
     local fits = (h.options and h.options.pulse) and PULSE_ACTIONS or ACTIONS[h.type]

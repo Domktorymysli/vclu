@@ -3,7 +3,6 @@ package main
 import (
 	"log"
 	"path/filepath"
-	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/logstream"
 	"github.com/Domktorymysli/vclu/pkg/lua"
@@ -32,9 +31,13 @@ func startNotifications(cluDir string, engine *lua.LuaEngine, logs *logstream.Lo
 	return n
 }
 
-// deviceLocked is CloudBridge.PINLocked.
-func (n *notifications) deviceLocked(path string, wait time.Duration) {
-	notify.DeviceLocked(n.store, path, wait)
+// pinLocked is CloudBridge.PINLocked.
+func (n *notifications) pinLocked(l lua.PINLock) {
+	if l.Kind == "action" {
+		notify.ActionLocked(n.store, l.Plugin, l.Action, l.Wait)
+		return
+	}
+	notify.DeviceLocked(n.store, l.Path, l.Wait)
 }
 
 // pluginsLoaded resolves the update notices of plugins that are now at a newer version.

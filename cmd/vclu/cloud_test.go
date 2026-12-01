@@ -118,3 +118,104 @@ func TestHomeAppCommandInHistory(t *testing.T) {
 		t.Errorf("history %+v, noted %q", res.Entries, noted)
 	}
 }
+
+// A plugin's actions reach the cloud only as the module grants them, and run as the protocol has it.
+func TestCloudAppActions(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(`
+		PluginSandbox:create("@vclu/zakupy", { actions = {
+			add = { allowed = true, description = { pl = "Dodaj" }, params = { item = { type = "string", required = true } } },
+			clear_all = { allowed = true, confirm = true, description = "Wyczyść" },
+			slow = { allowed = true, description = "Wolna" },
+		} })
+		local r, e = PluginSandbox:execute("@vclu/zakupy", [==[
+			local p = Plugin:new("zakupy", {})
+			local items = {}
+			p:action("add", function(a) items[#items + 1] = a.item return { text = "Dodano " .. a.item, count = #items } end)
+			p:action("clear_all", function() items = {} return { text = "Lista pusta" } end)
+			p:action("slow", function() while true do end end)
+		]==])
+		assert(e == nil, tostring(e))
+	`); err != nil {
+		t.Fatal(err)
+	}
+	list := cloudAppActions(engine)
+	if l := list(); len(l) != 0 {
+		t.Fatalf("listed without a grant: %+v", l)
+	}
+	run := cloudAppAction(engine, nil)
+	a := proto.AppAction{ID: "a1", Plugin: "@vclu/zakupy", Name: "add", Params: map[string]any{"item": "mleko"},
+		Actor: proto.Actor{User: "cloud:7"}}
+	if r := run(a, time.Now().Add(time.Minute)); r.Reason != proto.ReasonForbidden || r.Message == "" {
+		t.Errorf("without a grant = %+v", r)
+	}
+
+	if _, err := engine.Execute(`Plugin.getPlugin("@vclu/zakupy"):action("*"):remote()`); err != nil {
+		t.Fatal(err)
+	}
+	l := list()
+	if len(l) != 3 || l[0].Name != "add" || l[0].Params["item"].Type != "string" || !l[0].Params["item"].Required ||
+		l[1].Name != "clear_all" || !l[1].Confirm || len(l[1].Roles) != 0 {
+		t.Fatalf("list = %+v", l)
+	}
+	if r := run(a, time.Now().Add(time.Minute)); !r.OK || r.Result.(map[string]any)["text"] != "Dodano mleko" {
+		t.Errorf("add = %+v", r)
+	}
+	if r := run(a, time.Now().Add(-time.Second)); r.Reason != proto.ReasonExpired {
+		t.Errorf("past its deadline = %+v", r)
+	}
+	a.Params = map[string]any{"item": 5.0}
+	if r := run(a, time.Now().Add(time.Minute)); r.Reason != proto.ReasonInvalid {
+		t.Errorf("bad param = %+v", r)
+	}
+	clear := proto.AppAction{ID: "a2", Plugin: "@vclu/zakupy", Name: "clear_all", Actor: proto.Actor{User: "cloud:7"}}
+	if r := run(clear, time.Now().Add(time.Minute)); r.Reason != proto.ReasonConfirm || r.Message != "Potwierdź polecenie." {
+		t.Errorf("clear_all unconfirmed = %+v", r)
+	}
+	clear.Confirmed = true
+	if r := run(clear, time.Now().Add(time.Minute)); !r.OK || r.Result.(map[string]any)["text"] != "Lista pusta" {
+		t.Errorf("clear_all confirmed = %+v", r)
+	}
+	// roles: the module narrows one action
+	if _, err := engine.Execute(`Plugin.getPlugin("@vclu/zakupy"):action("clear_all"):remote():roles("admin")`); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(clear, time.Now().Add(time.Minute)); r.Reason != proto.ReasonForbidden {
+		t.Errorf("clear_all without the role = %+v", r)
+	}
+	clear.Actor.Roles = []string{"admin"}
+	if r := run(clear, time.Now().Add(time.Minute)); !r.OK {
+		t.Errorf("clear_all with the role = %+v", r)
+	}
+	// the PIN: listed as needed, never as the PIN; the person's PIN reaches Lua
+	if _, err := engine.Execute(`Plugin.getPlugin("@vclu/zakupy"):action("clear_all"):remote():pin("0420")`); err != nil {
+		t.Fatal(err)
+	}
+	if l := list(); !l[1].Pin || l[0].Pin {
+		t.Errorf("list with a PIN = %+v", l)
+	}
+	for pin, want := range map[string]string{"": proto.ReasonPinRequired, "1111": proto.ReasonPinWrong} {
+		clear.Pin = pin
+		if r := run(clear, time.Now().Add(time.Minute)); r.Reason != want || r.Message == "" {
+			t.Errorf("PIN %q = %+v, want %s", pin, r, want)
+		}
+	}
+	clear.Pin = "0420"
+	if r := run(clear, time.Now().Add(time.Minute)); !r.OK {
+		t.Errorf("the right PIN = %+v", r)
+	}
+	// a stuck action is cut at the call's deadline, and the loop serves the next one
+	start := time.Now()
+	slow := proto.AppAction{ID: "a3", Plugin: "@vclu/zakupy", Name: "slow", Actor: proto.Actor{User: "cloud:7"}}
+	if r := run(slow, start.Add(300*time.Millisecond)); r.OK || r.Reason != proto.ReasonExpired {
+		t.Errorf("stuck action = %+v", r)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("stuck action held %s", d)
+	}
+	a.ID, a.Params = "a4", map[string]any{"item": "chleb"}
+	if r := run(a, time.Now().Add(time.Minute)); !r.OK {
+		t.Errorf("after a stuck one = %+v", r)
+	}
+}

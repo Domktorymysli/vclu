@@ -25,6 +25,7 @@ type PluginWizard interface {
 	Discover(ctx context.Context, pluginID string) ([]map[string]any, []string, error)
 	ModuleCode(pluginID string) (string, error)
 	Dashboards(pluginID string) ([]plugins.ManifestDashboard, error)
+	Actions(pluginID string) (plugins.ManifestActions, error)
 	HasLogin(pluginID string) bool
 	LoginStart(pluginID string) (string, error)
 	LoginPoll(pluginID, req string) (plugins.LoginState, error)
@@ -70,16 +71,18 @@ func (s *Server) handlePluginsAPIForm(c *gin.Context) {
 		return
 	}
 	dashboards, _ := w.Dashboards(id)
+	actions, _ := w.Actions(id)
+	steps := len(dashboards) > 0 || len(actions) > 0
 	form, raw, err := w.Form(id)
 	if err != nil {
 		// the panel falls back to the simple form and says why
-		if len(dashboards) == 0 {
+		if !steps {
 			c.JSON(http.StatusOK, gin.H{"form": nil, "formError": err.Error()})
 			return
 		}
 		form, raw = nil, nil
 	}
-	if form == nil && len(dashboards) == 0 {
+	if form == nil && !steps {
 		c.JSON(http.StatusOK, gin.H{"form": nil})
 		return
 	}
@@ -101,13 +104,25 @@ func (s *Server) handlePluginsAPIForm(c *gin.Context) {
 		resp["dashboardAccess"] = plugins.SavedDashboardAccess(dashboards, entry.Config)
 		resp["roles"] = s.knownRoles()
 	}
+	if len(actions) > 0 {
+		// declared actions, those still waiting for the user's permission, the step as saved
+		pending := plugins.NewLoader(s.serverDir).PermissionsView(*entry).Pending.Actions
+		list := make([]gin.H, 0, len(actions))
+		for _, a := range actions {
+			list = append(list, gin.H{"name": a.Name, "description": a.Description, "confirm": a.Confirm,
+				"waiting": slices.Contains(pending, a.Name)})
+		}
+		resp["actions"] = list
+		resp["actionAccess"] = plugins.SavedActionAccess(actions, entry.Config)
+		resp["roles"] = s.knownRoles()
+	}
 	if form == nil {
 		c.JSON(http.StatusOK, resp)
 		return
 	}
 	settings := map[string]any{}
 	for k, v := range entry.Config {
-		if (k != plugins.DevicesKey || form.Devices == nil) && k != plugins.DashboardsKey {
+		if (k != plugins.DevicesKey || form.Devices == nil) && k != plugins.DashboardsKey && k != plugins.ActionsKey {
 			settings[k] = v
 		}
 	}
@@ -144,6 +159,7 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 		Settings   map[string]any             `json:"settings"`
 		Devices    []map[string]any           `json:"devices"`
 		Dashboards map[string]json.RawMessage `json:"dashboards"`
+		Actions    map[string]json.RawMessage `json:"actions"`
 	}
 	dec := json.NewDecoder(c.Request.Body)
 	dec.DisallowUnknownFields()
@@ -151,12 +167,16 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}
-	if req.Dashboards != nil {
-		if req.Settings != nil || req.Devices != nil {
+	if req.Dashboards != nil || req.Actions != nil {
+		if req.Settings != nil || req.Devices != nil || req.Dashboards != nil && req.Actions != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "save one step at a time"})
 			return
 		}
-		s.saveDashboardsStep(c, w, id, req.Dashboards)
+		if req.Actions != nil {
+			s.saveActionsStep(c, w, id, req.Actions)
+		} else {
+			s.saveDashboardsStep(c, w, id, req.Dashboards)
+		}
 		return
 	}
 	form, _, err := w.Form(id)
@@ -257,16 +277,7 @@ func (s *Server) saveDashboardsStep(c *gin.Context, w PluginWizard, id string, i
 	}
 	access, bad := plugins.CheckDashboardAccess(declared, in)
 	if bad != nil {
-		keys := make([]string, 0, len(bad))
-		for k := range bad {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		msgs := make([]string, len(keys))
-		for i, k := range keys {
-			msgs[i] = k + ": " + bad[k]
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": strings.Join(msgs, "; "), "fields": bad})
+		fieldErrors(c, bad)
 		return
 	}
 	saved := plugins.SavedDashboardAccess(declared, nil)
@@ -276,7 +287,49 @@ func (s *Server) saveDashboardsStep(c *gin.Context, w PluginWizard, id string, i
 	for k, v := range access {
 		saved[k] = v
 	}
-	err = config.UpdateMasterConfig(s.serverDir, func(mc *config.VCLUConfig) error {
+	s.saveStepKey(c, id, plugins.DashboardsKey, saved)
+}
+
+// saveActionsStep checks the actions step and keeps it in the config to fill the step again;
+// nothing reaches the cloud from it until the Code step writes the module.
+func (s *Server) saveActionsStep(c *gin.Context, w PluginWizard, id string, in map[string]json.RawMessage) {
+	declared, err := w.Actions(id)
+	if err != nil || len(declared) == 0 {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "the plugin declares no actions"})
+		return
+	}
+	access, bad := plugins.CheckActionAccess(declared, in)
+	if bad != nil {
+		fieldErrors(c, bad)
+		return
+	}
+	saved := plugins.SavedActionAccess(declared, nil)
+	if entry, err := installedEntry(s.serverDir, id); err == nil {
+		saved = plugins.SavedActionAccess(declared, entry.Config)
+	}
+	for k, v := range access {
+		saved[k] = v
+	}
+	s.saveStepKey(c, id, plugins.ActionsKey, saved)
+}
+
+// fieldErrors answers what a step refused, by field.
+func fieldErrors(c *gin.Context, bad map[string]string) {
+	keys := make([]string, 0, len(bad))
+	for k := range bad {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	msgs := make([]string, len(keys))
+	for i, k := range keys {
+		msgs[i] = k + ": " + bad[k]
+	}
+	c.JSON(http.StatusBadRequest, gin.H{"error": strings.Join(msgs, "; "), "fields": bad})
+}
+
+// saveStepKey keeps a step under its key in the plugin's config.
+func (s *Server) saveStepKey(c *gin.Context, id, key string, value any) {
+	err := config.UpdateMasterConfig(s.serverDir, func(mc *config.VCLUConfig) error {
 		if mc.Plugins == nil {
 			return errPluginNotFound
 		}
@@ -288,7 +341,7 @@ func (s *Server) saveDashboardsStep(c *gin.Context, w PluginWizard, id string, i
 			if p.Config == nil {
 				p.Config = map[string]interface{}{}
 			}
-			p.Config[plugins.DashboardsKey] = saved
+			p.Config[key] = value
 			return nil
 		}
 		return errPluginNotFound
@@ -304,7 +357,8 @@ func (s *Server) saveDashboardsStep(c *gin.Context, w PluginWizard, id string, i
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-// proposedModule: the plugin's own code (a form with "code") and the dashboards' access block.
+// proposedModule: the plugin's own code (a form with "code"), the dashboards' access block and
+// the actions' one.
 func (s *Server) proposedModule(w PluginWizard, id string) (string, error) {
 	var code string
 	form, _, _ := w.Form(id)
@@ -315,18 +369,25 @@ func (s *Server) proposedModule(w PluginWizard, id string) (string, error) {
 		}
 		code = c
 	}
-	declared, _ := w.Dashboards(id)
-	if len(declared) > 0 {
-		var cfg map[string]any
-		if entry, err := installedEntry(s.serverDir, id); err == nil {
-			cfg = entry.Config
-		}
-		block := plugins.DashboardAccessCode(id, declared, plugins.SavedDashboardAccess(declared, cfg))
-		if strings.TrimSpace(code) != "" {
+	var cfg map[string]any
+	if entry, err := installedEntry(s.serverDir, id); err == nil {
+		cfg = entry.Config
+	}
+	add := func(block string) {
+		if strings.TrimSpace(code) != "" && block != "" {
 			code = strings.TrimRight(code, "\n") + "\n\n"
 		}
 		code += block
-	} else if form == nil || !form.Code {
+	}
+	declared, _ := w.Dashboards(id)
+	if len(declared) > 0 {
+		add(plugins.DashboardAccessCode(id, declared, plugins.SavedDashboardAccess(declared, cfg)))
+	}
+	actions, _ := w.Actions(id)
+	if len(actions) > 0 {
+		add(plugins.ActionAccessCode(id, actions, plugins.SavedActionAccess(actions, cfg)))
+	}
+	if len(declared) == 0 && len(actions) == 0 && (form == nil || !form.Code) {
 		return "", fmt.Errorf("the plugin proposes no module")
 	}
 	return code, nil

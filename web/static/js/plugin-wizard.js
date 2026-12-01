@@ -1,7 +1,7 @@
 /**
  * Plugin wizard: settings (step 1), devices with discovery (step 2), access to the plugin's
- * dashboards, module code (last). Drawn from the plugin's form file and the dashboards its
- * plugin.json declares; values are checked again by vclu on save.
+ * dashboards and actions, module code (last). Drawn from the plugin's form file and the
+ * dashboards and actions its plugin.json declares; values are checked again by vclu on save.
  */
 (function() {
     'use strict';
@@ -30,6 +30,10 @@
             appPin: 'Wymagaj PIN-u w aplikacji', roles: 'Kto widzi w aplikacji',
             rolesDesc: 'Role z chmury vclu po przecinku. Puste: wszyscy domownicy.', rolesKnown: 'Znane role:',
             badRole: 'Role: małe litery, cyfry, - i _', dashCode: 'Dostęp zapisuje się jako kod w module, w ostatnim kroku.',
+            actions: 'Akcje', actCode: 'Wybrane akcje można wywołać z aplikacji vclu przez chmurę. Bez zaznaczenia działają tylko w domu. Dostęp zapisuje się jako kod w module, w ostatnim kroku.',
+            actAll: 'Wszystkie akcje z chmury', actAllDesc: 'Także te, które plugin doda w nowej wersji. Pojedyncze akcje możesz wyłączyć poniżej.',
+            actRemote: 'Z chmury (aplikacja vclu)', actRoles: 'Kto może wywołać',
+            actConfirm: 'pyta o potwierdzenie', actWaiting: 'czeka na zgodę w uprawnieniach',
             login: 'Logowanie', loginDesc: 'Plugin loguje się do swojej usługi przez aplikację w telefonie.',
             signIn: 'Zaloguj', signingIn: 'Czekam na potwierdzenie…', signedIn: 'Zalogowano',
             scanQr: 'Zeskanuj kod w aplikacji', openLink: 'Otwórz link i wpisz kod',
@@ -55,6 +59,10 @@
             appPin: 'Ask for the PIN in the app', roles: 'Who sees it in the app',
             rolesDesc: 'vclu cloud roles, comma separated. Empty: every member of the home.', rolesKnown: 'Known roles:',
             badRole: 'Roles: lower-case letters, digits, - and _', dashCode: 'Access is written as code in a module, in the last step.',
+            actions: 'Actions', actCode: 'The chosen actions can be called from the vclu app through the cloud. Unchecked, they work at home only. Access is written as code in a module, in the last step.',
+            actAll: 'Every action from the cloud', actAllDesc: 'Also those a new version of the plugin adds. Turn single actions off below.',
+            actRemote: 'From the cloud (vclu app)', actRoles: 'Who may call it',
+            actConfirm: 'asks for confirmation', actWaiting: 'waits for permission',
             login: 'Sign-in', loginDesc: 'The plugin signs in to its service through an app on your phone.',
             signIn: 'Sign in', signingIn: 'Waiting for you to confirm…', signedIn: 'Signed in',
             scanQr: 'Scan the code in the app', openLink: 'Open the link and type the code',
@@ -115,7 +123,7 @@
         var self = this;
         return api(this.base + '/form').then(function(data) {
             if (data.formError) VCLU.showToast(data.formError, 'warning');
-            if (!data.form && !data.dashboards) return false;
+            if (!data.form && !data.dashboards && !data.actions) return false;
             self.data = data;
             self.form = !data.form ? null : typeof data.form === 'string' ? JSON.parse(data.form) : data.form;
             self.rows = (data.devices || []).map(function(v) { return { values: v, include: true, saved: true }; });
@@ -146,7 +154,8 @@
         var steps = this.form ? [['settings', t.settings]] : [];
         if (form.devices) steps.push(['devices', t.devices]);
         if (this.data.dashboards) steps.push(['dashboards', t.dashboards]);
-        if (form.code || this.data.dashboards) steps.push(['code', t.code]);
+        if (this.data.actions) steps.push(['actions', t.actions]);
+        if (form.code || this.data.dashboards || this.data.actions) steps.push(['code', t.code]);
         this.steps = steps.map(function(s) { return s[0]; });
         var el = this.modal();
         var ul = el.querySelector('.pw-steps');
@@ -209,6 +218,7 @@
         if (step === 'settings') this.renderSettings();
         else if (step === 'devices') this.renderDevices();
         else if (step === 'dashboards') this.renderDashboards();
+        else if (step === 'actions') this.renderActions();
         else this.renderCode();
     };
 
@@ -255,6 +265,19 @@
                 // vclu's answer by field ("lista.pin"): mark them as the check here does
                 Object.keys(e.fields || {}).forEach(function(k) {
                     var input = self.body.querySelector('[data-dfield="' + CSS.escape(k) + '"]');
+                    if (input) markField(input, e.fields[k]);
+                });
+                throw e;
+            });
+        }
+        if (this.current === 'actions') {
+            if (!this.checkActions()) return Promise.reject(null);
+            var grants = this.collectActions();
+            if (JSON.stringify(grants) === this.pristine) return Promise.resolve();
+            var me = this;
+            return this.save({ actions: grants }).catch(function(e) {
+                Object.keys(e.fields || {}).forEach(function(k) {
+                    var input = me.body.querySelector('[data-afield="' + CSS.escape(k) + '"]');
                     if (input) markField(input, e.fields[k]);
                 });
                 throw e;
@@ -593,6 +616,12 @@
         return String(s || '').split(',').map(function(r) { return r.trim().toLowerCase(); }).filter(Boolean);
     }
 
+    function rolesChips(known) {
+        return known.length ? '<div class="pw-chips"><span class="pw-desc m-0">' + esc(t.rolesKnown) + '</span>' + known.map(function(r) {
+            return '<button type="button" class="pw-chip" data-role="' + esc(r) + '">' + esc(r) + '</button>';
+        }).join('') + '</div>' : '';
+    }
+
     Wizard.prototype.renderDashboards = function() {
         var self = this;
         var known = this.data.roles || [];
@@ -618,10 +647,7 @@
                 '<div class="form-check form-switch m-0"><input type="checkbox" role="switch" class="form-check-input" id="pw-d-' + id + '-rpin" data-dfield="' + id + '.remotePin"' + (a.remotePin ? ' checked' : '') + '></div></div>' +
                 '<div class="pw-field pw-nested" data-show="remote"><label class="pw-label form-label" for="pw-d-' + id + '-roles">' + esc(t.roles) + '</label>' +
                 '<input type="text" class="form-control" id="pw-d-' + id + '-roles" data-dfield="' + id + '.roles" placeholder="domownicy, gosia" value="' + esc((a.roles || []).join(', ')) + '">' +
-                '<div class="pw-desc">' + esc(t.rolesDesc) + '</div>' +
-                (known.length ? '<div class="pw-chips"><span class="pw-desc m-0">' + esc(t.rolesKnown) + '</span>' + known.map(function(r) {
-                    return '<button type="button" class="pw-chip" data-role="' + esc(r) + '">' + esc(r) + '</button>';
-                }).join('') + '</div>' : '') + '</div>' +
+                '<div class="pw-desc">' + esc(t.rolesDesc) + '</div>' + rolesChips(known) + '</div>' +
                 '<div class="pw-field" data-show="pin"><label class="pw-label form-label" for="pw-d-' + id + '-pin">' + esc(t.pin) + '</label>' +
                 '<input type="text" class="form-control pw-pin" inputmode="numeric" maxlength="4" autocomplete="off" id="pw-d-' + id + '-pin" data-dfield="' + id + '.pin" value="' + esc(a.pin || '') + '">' +
                 '<div class="pw-desc">' + esc(t.pinDesc) + '</div></div>' +
@@ -705,6 +731,95 @@
             };
             if (a.auth === 'pin' || (a.remote && a.remotePin)) a.pin = v('pin').value.trim();
             out[box.dataset.dash] = a;
+        });
+        return out;
+    };
+
+    // ---- actions: which the cloud may call, written as code (Plugin.getPlugin(id):action(...):remote()) ----
+
+    Wizard.prototype.renderActions = function() {
+        var self = this;
+        var known = this.data.roles || [];
+        var access = this.data.actionAccess || {};
+        var html = '<p class="pw-desc mt-0 mb-3">' + esc(t.actCode) + '</p>' +
+            '<div class="pw-switch mb-3"><label class="pw-switch-text" for="pw-a-all"><span class="pw-label">' + esc(t.actAll) + '</span>' +
+            '<div class="pw-desc">' + esc(t.actAllDesc) + '</div></label>' +
+            '<div class="form-check form-switch m-0"><input type="checkbox" role="switch" class="form-check-input" id="pw-a-all" data-afield="*.remote"' +
+            ((access['*'] || {}).remote ? ' checked' : '') + '></div></div>';
+        this.data.actions.forEach(function(a, i) {
+            var g = access[a.name] || {};
+            var id = 'pw-a-' + i;
+            html += '<div class="pw-dash" data-action="' + esc(a.name) + '">' +
+                '<div class="pw-dash-head"><i class="bi bi-lightning"></i><div><div class="pw-label"><code>' + esc(a.name) + '</code>' +
+                (a.confirm ? ' <span class="badge text-bg-secondary">' + esc(t.actConfirm) + '</span>' : '') +
+                (a.waiting ? ' <span class="badge text-bg-warning">' + esc(t.actWaiting) + '</span>' : '') + '</div>' +
+                (a.description ? '<div class="pw-desc">' + esc(text(a.description)) + '</div>' : '') + '</div></div>' +
+                '<div class="pw-switch">' +
+                '<label class="pw-switch-text" for="' + id + '-remote"><span class="pw-label">' + esc(t.actRemote) + '</span></label>' +
+                '<div class="form-check form-switch m-0"><input type="checkbox" role="switch" class="form-check-input" id="' + id + '-remote" data-afield="' + esc(a.name) + '.remote"' + (g.remote ? ' checked' : '') + '></div></div>' +
+                '<div class="pw-field pw-nested" data-show="remote"><label class="pw-label form-label" for="' + id + '-roles">' + esc(t.actRoles) + '</label>' +
+                '<input type="text" class="form-control" id="' + id + '-roles" data-afield="' + esc(a.name) + '.roles" placeholder="domownicy, gosia" value="' + esc((g.roles || []).join(', ')) + '">' +
+                '<div class="pw-desc">' + esc(t.rolesDesc) + '</div>' + rolesChips(known) + '</div>' +
+                '</div>';
+        });
+        this.body.innerHTML = html;
+        // "every action" turns each on or off; single ones change after it
+        this.body.querySelector('#pw-a-all').addEventListener('change', function(e) {
+            self.body.querySelectorAll('[data-action] [data-afield$=".remote"]').forEach(function(c) { c.checked = e.target.checked; });
+            self.body.querySelectorAll('[data-action]').forEach(function(box) { self.refreshAction(box); });
+        });
+        this.body.querySelectorAll('[data-action]').forEach(function(box) {
+            box.querySelectorAll('.pw-chip').forEach(function(c) {
+                c.addEventListener('click', function() {
+                    var input = box.querySelector('[data-afield$=".roles"]');
+                    var list = splitRoles(input.value);
+                    if (list.indexOf(c.dataset.role) < 0) list.push(c.dataset.role);
+                    input.value = list.join(', ');
+                    self.refreshAction(box);
+                });
+            });
+            box.addEventListener('input', function() { self.refreshAction(box); });
+            box.addEventListener('change', function() { self.refreshAction(box); });
+            self.refreshAction(box);
+        });
+        this.pristine = JSON.stringify(this.collectActions());
+    };
+
+    Wizard.prototype.refreshAction = function(box) {
+        var remote = box.querySelector('[data-afield$=".remote"]').checked;
+        box.querySelectorAll('[data-show]').forEach(function(el) { el.style.display = remote ? '' : 'none'; });
+        var roles = splitRoles(box.querySelector('[data-afield$=".roles"]').value);
+        box.querySelectorAll('.pw-chip').forEach(function(c) { c.classList.toggle('active', roles.indexOf(c.dataset.role) >= 0); });
+        box.querySelectorAll('.is-invalid').forEach(function(input) { markField(input, actionFieldError(input)); });
+        if (!this.body.querySelector('.is-invalid')) this.error('');
+    };
+
+    function actionFieldError(input) {
+        var row = input.closest('[data-show]');
+        if (input.type === 'checkbox' || (row && row.style.display === 'none')) return '';
+        return splitRoles(input.value).some(function(r) { return !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(r); }) ? t.badRole : '';
+    }
+
+    Wizard.prototype.checkActions = function() {
+        var bad = [];
+        this.body.querySelectorAll('[data-afield$=".roles"]').forEach(function(input) {
+            var msg = actionFieldError(input);
+            markField(input, msg);
+            if (msg) bad.push(input);
+        });
+        if (bad.length) {
+            this.error(t.fixFirst);
+            bad[0].focus();
+        }
+        return bad.length === 0;
+    };
+
+    // {"*": {remote}, name: {remote, roles}}: vclu writes a line only where it differs from "*"
+    Wizard.prototype.collectActions = function() {
+        var out = { '*': { remote: this.body.querySelector('#pw-a-all').checked } };
+        this.body.querySelectorAll('[data-action]').forEach(function(box) {
+            var remote = box.querySelector('[data-afield$=".remote"]').checked;
+            out[box.dataset.action] = { remote: remote, roles: remote ? splitRoles(box.querySelector('[data-afield$=".roles"]').value) : [] };
         });
         return out;
     };

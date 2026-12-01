@@ -113,6 +113,12 @@ type Options struct {
 	// in Lua): only those exposed with :remote() that the roles reach. Called on its own
 	// goroutine; nil does not offer states.
 	States func(paths, roles []string) []proto.State
+	// AppActions lists the plugin actions the user lets the cloud call, for the app_actions
+	// message after welcome, after AppActionsChanged and when it changed (app_actions.go).
+	AppActions func() []proto.AppActionInfo
+	// AppAction runs one of them for a person, not after deadline. Called on its own goroutine,
+	// at most once per id. Both or neither: AppActions offers nothing without it.
+	AppAction func(a proto.AppAction, deadline time.Time) proto.AppActionResult
 	// Metrics are the metrics Lua registers with cloud=true, sent as statistics when the cloud
 	// enables them for the home (metrics.go). nil offers none.
 	Metrics MetricsSource
@@ -145,6 +151,7 @@ type Client struct {
 	// answers by request id, for repeats: each runs at most once
 	actions *replays[proto.NotifyActionResult]
 	cmds    *replays[proto.CmdResult]
+	appActs *replays[proto.AppActionResult]
 
 	members        map[string]bool // users in the last members list of this connection, nil before one
 	membersVersion int64
@@ -215,6 +222,7 @@ func New(opts Options) *Client {
 		opts: opts, bootID: randomID(),
 		actions: newReplays[proto.NotifyActionResult](replaysFor, replaysMax),
 		cmds:    newReplays[proto.CmdResult](replaysFor, replaysMax),
+		appActs: newReplays[proto.AppActionResult](replaysFor, replaysMax),
 		objKick: make(chan struct{}, 1), objNow: make(chan struct{}, 1),
 		clock: time.Now,
 	}
@@ -591,7 +599,11 @@ type tunnel struct {
 	dashes  bool // ... and dashboards
 	dashMu  sync.Mutex
 	dashOld []byte // the dashboards message last sent
-	objects bool   // ... and objects (snapshot)
+
+	appActs   bool // ... and plugin actions
+	appActMu  sync.Mutex
+	appActOld []byte // the app_actions message last sent
+	objects   bool   // ... and objects (snapshot)
 
 	metricsAck    chan proto.MetricsAck    // answers to metrics, for sendMetrics
 	metricsPoints chan proto.MetricsPoints // answers to metrics_query, for MetricsHistory
@@ -686,6 +698,7 @@ func (c *Client) connect(ctx context.Context, cfg config.VCLUCloudConfig) error 
 	t.notify = slices.Contains(w.Enable, proto.CapNotify)
 	t.dashes = slices.Contains(w.Enable, proto.CapDashboards) && c.opts.Dashboards != nil
 	t.objects = slices.Contains(w.Enable, proto.CapObjects) && c.opts.Objects != nil
+	t.appActs = slices.Contains(w.Enable, proto.CapAppActions) && c.offersAppActions()
 	t.metrics = c.opts.Metrics != nil && slices.Contains(w.Enable, proto.CapMetrics) && w.Metrics != nil
 	t.metricsQuery = t.metrics && w.Metrics.Query
 	t.home = w.HomeID
@@ -730,6 +743,9 @@ func (c *Client) connect(ctx context.Context, cfg config.VCLUCloudConfig) error 
 	if t.dashes {
 		c.sendDashboards(t)
 	}
+	if t.appActs {
+		c.sendAppActionsIf(t, false)
+	}
 
 	done := make(chan struct{})
 	defer close(done)
@@ -740,6 +756,9 @@ func (c *Client) connect(ctx context.Context, cfg config.VCLUCloudConfig) error 
 	}
 	if t.dashes {
 		go c.watchDashboards(t, done)
+	}
+	if t.appActs {
+		go c.watchAppActions(t, done)
 	}
 	if t.metrics {
 		go c.sendMetrics(t, w.HomeID, *w.Metrics, done)
@@ -796,6 +815,13 @@ func (c *Client) connect(ctx context.Context, cfg config.VCLUCloudConfig) error 
 				log.Printf("[Cloud] bad cmd: %v", err)
 			} else {
 				c.command(t, cmd, done)
+			}
+		case proto.TypeAppAction:
+			var a proto.AppAction
+			if err := m.Decode(&a); err != nil {
+				log.Printf("[Cloud] bad app_action: %v", err)
+			} else {
+				c.appAction(t, a, done)
 			}
 		case proto.TypeStates:
 			var r proto.States
@@ -856,6 +882,9 @@ func (c *Client) caps() []string {
 	}
 	if c.opts.States != nil {
 		caps = append(caps, proto.CapStates)
+	}
+	if c.offersAppActions() {
+		caps = append(caps, proto.CapAppActions)
 	}
 	return caps
 }

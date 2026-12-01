@@ -22,9 +22,18 @@ type CloudBridge struct {
 	// changed()). It runs on the Lua loop: it must only mark the device list dirty and return,
 	// never call back into Lua.
 	ObjectsChanged func()
-	// PINLocked is called when wrong PINs from the app lock a device (path) for wait. It runs
-	// on the Lua loop: it must not call back into Lua.
-	PINLocked func(path string, wait time.Duration)
+	// PINLocked is called when wrong PINs from the app lock a device or a plugin's action. It
+	// runs on the Lua loop: it must not call back into Lua.
+	PINLocked func(PINLock)
+}
+
+// PINLock: what wrong PINs locked, and for how long.
+type PINLock struct {
+	Kind   string // "device" (Path) or "action" (Plugin, Action)
+	Path   string
+	Plugin string
+	Action string
+	Wait   time.Duration
 }
 
 // SetCloud connects the Cloud module to the cloud client. Without it Cloud.notify returns nil
@@ -42,7 +51,7 @@ func (le *LuaEngine) SetCloud(b CloudBridge) {
 
 // registerCloudFunctions registers __go_cloud_notify(json) -> true | nil, err,
 // __go_cloud_presence() -> json | nil, __go_cloud_set_enabled(on) -> true | nil, err,
-// __go_cloud_enabled() -> bool, __go_cloud_objectsChanged(), __go_cloud_pin_locked(path, ms)
+// __go_cloud_enabled() -> bool, __go_cloud_objectsChanged(), __go_cloud_pin_locked(kind, ms, path | plugin, action)
 // and __go_cloud_now_ms().
 func registerCloudFunctions(L *lua.LState, b *CloudBridge) {
 	// The wall clock the cloud client computes a command's deadline with (Cloud._command), not
@@ -62,7 +71,13 @@ func registerCloudFunctions(L *lua.LState, b *CloudBridge) {
 	}
 	if b.PINLocked != nil {
 		L.SetGlobal("__go_cloud_pin_locked", L.NewFunction(func(L *lua.LState) int {
-			b.PINLocked(L.CheckString(1), time.Duration(L.CheckNumber(2))*time.Millisecond)
+			l := PINLock{Kind: L.CheckString(1), Wait: time.Duration(L.CheckNumber(2)) * time.Millisecond}
+			if l.Kind == "action" {
+				l.Plugin, l.Action = L.CheckString(3), L.CheckString(4)
+			} else {
+				l.Path = L.CheckString(3)
+			}
+			b.PINLocked(l)
 			return 0
 		}))
 	}
