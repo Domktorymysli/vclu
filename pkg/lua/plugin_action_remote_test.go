@@ -234,3 +234,103 @@ func TestPluginActionRemoteNotFromPlugin(t *testing.T) {
 	}
 	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
 }
+
+func callRemotePin(t *testing.T, engine *LuaEngine, name, pin string) string {
+	t.Helper()
+	params := `{}`
+	if name == "add" {
+		params = `{"item":"mleko"}`
+	}
+	return luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "`+name+`", '`+params+`', true, "[]", nil, `+pin+`)`)
+}
+
+// :pin(...) after :remote(): each call from the cloud needs that PIN; the list says only that
+// one is needed, wrong ones lock the action as they lock a device.
+func TestPluginActionRemotePin(t *testing.T) {
+	engine := remoteEngine(t)
+	if e := module(t, engine, `local z = Plugin.getPlugin("@jan/zakupy-dom")
+		z:action("add"):remote():roles("admin"):pin("0420")
+		z:action("clear_all"):remote():pin(4321)
+		z:action("none"):remote()`); e != "" {
+		t.Fatal(e)
+	}
+	list := luaOut(t, engine, `PluginSandbox:remoteActions()`)
+	if strings.Contains(list, "0420") || strings.Contains(list, "4321") || strings.Count(list, `"pin":true`) != 2 {
+		t.Errorf("list: %s", list)
+	}
+	add := func(pin string) string {
+		t.Helper()
+		return luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "add", '{"item":"mleko"}', false, '["admin"]', nil, `+pin+`)`)
+	}
+	for what, c := range map[string]struct{ got, want string }{
+		"no PIN":         {add(`nil`), `"code":"pin_required"`},
+		"empty PIN":      {add(`""`), `"code":"pin_required"`},
+		"wrong PIN":      {add(`"1111"`), `"code":"pin_wrong"`},
+		"right PIN":      {add(`"0420"`), `"added":"mleko"`},
+		"a number PIN":   {callRemotePin(t, engine, "clear_all", `"4321"`), `{"result":"cleared"}`},
+		"without :pin()": {callRemotePin(t, engine, "none", `nil`), `{"result":null}`},
+		// the role first: who is not let in learns nothing about the PIN
+		"role does not reach": {luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "add", "{}", false, "[]", nil, "1111")`), `"code":"forbidden"`},
+	} {
+		if !strings.Contains(c.got, c.want) {
+			t.Errorf("%s: %s, want %s", what, c.got, c.want)
+		}
+	}
+
+	// five wrong in a row lock the action, reported once; the other action is not locked
+	luaOut(t, engine, `(function() __locked = {}; __go_cloud_pin_locked = function(k, ms) __locked[#__locked + 1] = k .. " " .. ms end end)()`)
+	for i := 0; i < 5; i++ {
+		add(`"1111"`)
+	}
+	if got := add(`"0420"`); !strings.Contains(got, `"code":"rate_limited"`) {
+		t.Errorf("locked: %s", got)
+	}
+	mustLua(t, engine, `table.concat(__locked, ",")`, "@jan/zakupy-dom add 30000")
+	if got := callRemotePin(t, engine, "clear_all", `"4321"`); !strings.Contains(got, `"result"`) {
+		t.Errorf("the other action: %s", got)
+	}
+
+	// :remote(false) drops the PIN with the roles; :remote() again opens without one
+	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):action("clear_all"):remote():pin("4321"):remote(false):remote()`); e != "" {
+		t.Fatal(e)
+	}
+	if got := callRemotePin(t, engine, "clear_all", `nil`); !strings.Contains(got, `{"result":"cleared"}`) {
+		t.Errorf("after remote(false): %s", got)
+	}
+}
+
+func TestPluginActionRemotePinErrors(t *testing.T) {
+	engine := remoteEngine(t)
+	for code, want := range map[string]string{
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):pin("0420")`:          `call :remote() first`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin("12")`:   `4 to 8 digits`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin("12ab")`: `4 to 8 digits`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin()`:       `4 to 8 digits`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin(-1234)`:  `4 to 8 digits`,
+		`local b = Plugin.getPlugin("@jan/zakupy-dom"):action("add"); b.pin(1)`:  `as a method`,
+	} {
+		e := module(t, engine, code)
+		if !strings.Contains(e, want) {
+			t.Errorf("%s: %q, want %q", code, e, want)
+		}
+		if strings.Contains(e, "PluginSandbox.lua") {
+			t.Errorf("%s: the error names the core: %s", code, e)
+		}
+	}
+	// a refused PIN closes what the chain opened: not open without the PIN asked for
+	mustLua(t, engine, `PluginSandbox:remoteActions()`, "[]")
+
+	// no plugin sets a PIN with a builder a module made
+	if e := module(t, engine, `__b = Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin("0420")`); e != "" {
+		t.Fatal(e)
+	}
+	luaOut(t, engine, `PluginSandbox.sandboxes["@jan/zakupy-dom"].environment.__b = __b`)
+	r, e := runPlugin(t, engine, "@jan/zakupy-dom", `__b:pin("1111")`)
+	wantRefused(t, "pin from the plugin", r, e)
+	if got := callRemotePin(t, engine, "add", `"0420"`); !strings.Contains(got, `"added":"mleko"`) {
+		t.Errorf("the module's PIN after the plugin tried: %s", got)
+	}
+	// nor reaches the PIN check of the core
+	r, e = runPlugin(t, engine, "@jan/zakupy-dom", `return Cloud._checkPin("action", "x", "1", "2")`)
+	wantRefused(t, "Cloud._checkPin from the plugin", r, e)
+}

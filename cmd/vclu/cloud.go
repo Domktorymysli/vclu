@@ -193,16 +193,19 @@ func cloudAppActions(engine *lua.LuaEngine) func() []proto.AppActionInfo {
 
 // appActionMessages are shown to the person when vCLU refuses a call.
 var appActionMessages = map[string]string{
-	proto.ReasonNotFound:  "Nie ma takiej akcji.",
-	proto.ReasonForbidden: "Ta akcja nie jest dostępna z chmury.",
-	proto.ReasonInvalid:   "Nieprawidłowe dane dla tej akcji.",
-	proto.ReasonConfirm:   "Potwierdź polecenie.",
-	proto.ReasonExpired:   "Polecenie przyszło za późno.",
-	proto.ReasonError:     "Nie udało się.",
+	proto.ReasonNotFound:    "Nie ma takiej akcji.",
+	proto.ReasonForbidden:   "Ta akcja nie jest dostępna z chmury.",
+	proto.ReasonInvalid:     "Nieprawidłowe dane dla tej akcji.",
+	proto.ReasonConfirm:     "Potwierdź polecenie.",
+	proto.ReasonPinRequired: "Podaj PIN.",
+	proto.ReasonPinWrong:    "Zły PIN.",
+	proto.ReasonRateLimited: "Za dużo błędnych PIN-ów. Spróbuj za chwilę.",
+	proto.ReasonExpired:     "Polecenie przyszło za późno.",
+	proto.ReasonError:       "Nie udało się.",
 }
 
 // cloudAppAction runs a plugin action from the cloud in Lua (PluginSandbox._callRemote) as the
-// person: Lua checks the grant, the roles, the params, the confirmation and the deadline.
+// person: Lua checks the grant, the roles, the PIN, the params, the confirmation and the deadline.
 func cloudAppAction(engine *lua.LuaEngine, noteApp func(id, name string)) func(proto.AppAction, time.Time) proto.AppActionResult {
 	return func(a proto.AppAction, deadline time.Time) proto.AppActionResult {
 		actor := cmdActor(a.Actor)
@@ -223,8 +226,9 @@ func cloudAppAction(engine *lua.LuaEngine, noteApp func(id, name string)) func(p
 			return proto.AppActionResult{Reason: proto.ReasonInvalid, Message: appActionMessages[proto.ReasonInvalid]}
 		}
 		// bounded by the call's deadline, as MCP bounds the same action: a slow one does not hold the Lua loop
-		script := fmt.Sprintf("return PluginSandbox._callRemote(%s, %s, %s, %t, %s, %d)", luastr.Quote(a.Plugin),
-			luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)), deadline.UnixMilli())
+		script := fmt.Sprintf("return PluginSandbox._callRemote(%s, %s, %s, %t, %s, %d, %s)", luastr.Quote(a.Plugin),
+			luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)),
+			deadline.UnixMilli(), luastr.Quote(a.Pin))
 		out, err := engine.ExecuteAsWithTimeout("remote", actor, a.ID, script, time.Until(deadline))
 		var r struct {
 			Result any    `json:"result"`

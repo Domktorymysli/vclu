@@ -854,8 +854,8 @@ local function moduleDashboard(inner, id)
 end
 
 -- Plugin actions the user lets the cloud call (Plugin.getPlugin(id):action(...):remote() in a
--- module): pluginId -> action name or "*" -> { remote = bool, roles = list or nil }. A local, out
--- of a plugin's reach; a plugin reload keeps it, a Lua reload starts empty.
+-- module): pluginId -> action name or "*" -> { remote = bool, roles = list or nil, pin = PIN or nil }.
+-- A local, out of a plugin's reach; a plugin reload keeps it, a Lua reload starts empty.
 local actionAccess = {}
 local ACTION_WHO = "who calls a plugin's actions from the cloud"
 local ACTION_ROLE = "^[a-z0-9][a-z0-9_%-]*$"
@@ -902,11 +902,11 @@ local function moduleAction(inner, ...)
         end
         names[#names + 1] = name
     end
-    local remote, roles = nil, nil
+    local remote, roles, pin = nil, nil, nil
     local function store()
         actionAccess[inner.id] = actionAccess[inner.id] or {}
         for _, name in ipairs(names) do
-            actionAccess[inner.id][name] = { remote = remote == true, roles = roles }
+            actionAccess[inner.id][name] = { remote = remote == true, roles = roles, pin = pin }
         end
     end
     local b
@@ -918,7 +918,7 @@ local function moduleAction(inner, ...)
                 error("action:remote: expects nothing (reachable from the cloud) or false (stays home)", 2)
             end
             remote = on ~= false
-            if not remote then roles = nil end
+            if not remote then roles, pin = nil, nil end
             store()
             return b
         end,
@@ -943,10 +943,31 @@ local function moduleAction(inner, ...)
             store()
             return b
         end,
+        -- the PIN each call from the cloud needs, 4 to 8 digits as on expose:pin; it stays here
+        pin = function(self, p)
+            if self ~= b then error("call pin as a method: :pin(...)", 2) end
+            refuseFromPlugin(2, "action:pin", ACTION_WHO)
+            if not remote then error("action:pin: call :remote() first", 2) end
+            local s
+            if type(p) == "number" and p - p == 0 and p >= 0 and p == math.floor(p) then
+                s = string.format("%d", p)
+            elseif type(p) == "string" then
+                s = p
+            end
+            -- a refused PIN closes the actions: :remote() alone would open them without one
+            if not s or #s < 4 or #s > 8 or not s:match("^%d+$") then
+                remote, roles, pin = false, nil, nil
+                store()
+                error("action:pin: the PIN is 4 to 8 digits", 2)
+            end
+            pin = s
+            store()
+            return b
+        end,
     }
     b = setmetatable({}, {
         __index = methods,
-        __newindex = function() error("action: the grant is set with :remote() and :roles(), nothing else", 2) end,
+        __newindex = function() error("action: the grant is set with :remote(), :roles() and :pin(), nothing else", 2) end,
         __metatable = false,
         __tostring = function() return "<actions of " .. id .. ">" end,
     })
@@ -2778,7 +2799,8 @@ function PluginSandbox:remoteActions()
         for _, name in ipairs(names) do
             local a, g = self.sandboxes[id].actions[name], actionGrant(id, name)
             out[#out + 1] = { plugin = id, name = name, description = a.description,
-                params = next(a.params) and a.params or nil, confirm = a.confirm or nil, roles = g.roles }
+                params = next(a.params) and a.params or nil, confirm = a.confirm or nil, roles = g.roles,
+                pin = g.pin and true or nil }
         end
     end
     if #out == 0 then return "[]" end
@@ -2798,10 +2820,11 @@ local function rolesReach(want, rolesJSON)
     return false
 end
 
---- Runs an action for a person through the cloud (called by Go, as the person): the grant and
--- the roles first, then what callAction checks; deadlineMs is the wall clock past which it does
--- not run. JSON {result} or {error, code}, code also "forbidden" and "expired"
-function PluginSandbox._callRemote(pluginId, name, paramsJSON, confirmed, rolesJSON, deadlineMs)
+--- Runs an action for a person through the cloud (called by Go, as the person): the grant, the
+-- roles and the grant's PIN first, then what callAction checks; deadlineMs is the wall clock past
+-- which it does not run. JSON {result} or {error, code}, code also "forbidden", "expired",
+-- "pin_required", "pin_wrong" and "rate_limited"
+function PluginSandbox._callRemote(pluginId, name, paramsJSON, confirmed, rolesJSON, deadlineMs, pin)
     local self = PluginSandbox
     local sb = self.sandboxes[pluginId]
     local a = sb and not sb.dead and sb.actions[name]
@@ -2809,6 +2832,10 @@ function PluginSandbox._callRemote(pluginId, name, paramsJSON, confirmed, rolesJ
     local g = a and a.allowed and actionGrant(pluginId, name)
     if not g or not g.remote or not rolesReach(g.roles, rolesJSON) then
         return actionAnswer("action " .. tostring(name) .. " is not reachable from the cloud for this person", "forbidden")
+    end
+    if g.pin then
+        local reason, message = Cloud._checkPin("action", pluginId .. " " .. name, g.pin, pin)
+        if reason then return actionAnswer(message, reason) end
     end
     local deadline = tonumber(deadlineMs)
     local now = __go_cloud_now_ms and __go_cloud_now_ms() or nil

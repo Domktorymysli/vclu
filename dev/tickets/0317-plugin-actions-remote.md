@@ -32,10 +32,13 @@ zakupy:action("*"):remote()                         -- every action
 zakupy:action("clear_all"):remote(false)            -- but this one stays home
 zakupy:action("list", "add"):remote()               -- or only these
 zakupy:action("clear_all"):remote():roles("admin")  -- or this one for some roles only
+zakupy:action("clear_all"):remote():pin("0420")     -- each call from the cloud needs this PIN
 ```
 - `action(...)` takes one or more names or `"*"`; a name wins over `"*"` whatever the order of the
   lines. `:remote()` = reachable from the cloud, `:remote(false)` = not, `:roles(...)` = only
-  these roles (as on dashboards). Each call applies at once; a later chain for the same name
+  these roles (as on dashboards), `:pin(p)` = each call needs this PIN (4 to 8 digits, as
+  `expose:pin`; it stays in vclu, the list says only that one is needed, wrong ones lock the
+  action as they lock a device). Each call applies at once; a later chain for the same name
   replaces the earlier one.
 - An unknown name, or a name starting with `-`, is an error at the module's line (the message
   suggests `action("x"):remote(false)`).
@@ -50,7 +53,8 @@ zakupy:action("clear_all"):remote():roles("admin")  -- or this one for some role
   the grant and the role again, the params as MCP does, `confirm` as MCP does, runs it as the
   person (`CallAs("remote", "cloud:<id>")`), at most once per id (`replays`), with a deadline;
   answers the plugin's result (e.g. `text` to read out) or the error code (`not_found`,
-  `invalid`, `confirm`, `failed`, `forbidden`).
+  `invalid`, `confirm`, `pin_required`, `pin_wrong`, `rate_limited`, `failed`, `forbidden`). An
+  answer over 60 KB is refused whole (`error`), the list keeps the actions that fit in 60 KB.
 
 ### Panel
 - Plugin wizard: an "Actions" step (each action: from the cloud yes/no, roles), written as the

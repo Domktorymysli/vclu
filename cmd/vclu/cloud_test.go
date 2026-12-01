@@ -188,6 +188,23 @@ func TestCloudAppActions(t *testing.T) {
 	if r := run(clear, time.Now().Add(time.Minute)); !r.OK {
 		t.Errorf("clear_all with the role = %+v", r)
 	}
+	// the PIN: listed as needed, never as the PIN; the person's PIN reaches Lua
+	if _, err := engine.Execute(`Plugin.getPlugin("@vclu/zakupy"):action("clear_all"):remote():pin("0420")`); err != nil {
+		t.Fatal(err)
+	}
+	if l := list(); !l[1].Pin || l[0].Pin {
+		t.Errorf("list with a PIN = %+v", l)
+	}
+	for pin, want := range map[string]string{"": proto.ReasonPinRequired, "1111": proto.ReasonPinWrong} {
+		clear.Pin = pin
+		if r := run(clear, time.Now().Add(time.Minute)); r.Reason != want || r.Message == "" {
+			t.Errorf("PIN %q = %+v, want %s", pin, r, want)
+		}
+	}
+	clear.Pin = "0420"
+	if r := run(clear, time.Now().Add(time.Minute)); !r.OK {
+		t.Errorf("the right PIN = %+v", r)
+	}
 	// a stuck action is cut at the call's deadline, and the loop serves the next one
 	start := time.Now()
 	slow := proto.AppAction{ID: "a3", Plugin: "@vclu/zakupy", Name: "slow", Actor: proto.Actor{User: "cloud:7"}}

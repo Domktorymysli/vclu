@@ -370,6 +370,7 @@ type AppActionInfo struct {
 	Params      map[string]AppActionParam `json:"params,omitempty"`
 	Confirm     bool                      `json:"confirm,omitempty"` // a call needs AppAction.Confirmed
 	Roles       []string                  `json:"roles,omitempty"`   // who may call it; none: every member
+	Pin         bool                      `json:"pin,omitempty"`     // a call needs AppAction.Pin, which only vCLU knows
 }
 
 // AppActionParam is one parameter: Type "string", "number" or "boolean".
@@ -392,7 +393,8 @@ type AppAction struct {
 	Params    map[string]any `json:"params,omitempty"`
 	Actor     Actor          `json:"actor"`
 	Confirmed bool           `json:"confirmed,omitempty"`
-	TimeoutMs int64          `json:"timeout_ms"` // as Cmd.TimeoutMs
+	Pin       string         `json:"pin,omitempty"` // as Cmd.Pin
+	TimeoutMs int64          `json:"timeout_ms"`    // as Cmd.TimeoutMs
 }
 
 type AppActionResult struct {
@@ -400,7 +402,7 @@ type AppActionResult struct {
 	ID      string `json:"id"`
 	OK      bool   `json:"ok"`
 	Result  any    `json:"result,omitempty"`  // the plugin's answer, e.g. {"text": ...} to read out
-	Reason  string `json:"reason,omitempty"`  // with !OK: ReasonNotFound, ReasonForbidden, ReasonInvalid, ReasonConfirm, ReasonExpired, ReasonError, ReasonRateLimited, ReasonUnknownActor
+	Reason  string `json:"reason,omitempty"`  // with !OK: ReasonNotFound, ReasonForbidden, ReasonInvalid, ReasonConfirm, ReasonPinRequired, ReasonPinWrong, ReasonExpired, ReasonError, ReasonRateLimited, ReasonUnknownActor
 	Message string `json:"message,omitempty"` // shown to the person (Polish) with !OK
 }
 
