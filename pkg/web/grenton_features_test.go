@@ -178,13 +178,23 @@ func TestGrentonFeaturesRefused(t *testing.T) {
 }
 
 // A series of saves ends in one subscription, in the background; with Sync off there is none.
+// The window is longer than the test and fired by hand, so slow saves cannot split the series.
 func TestGrentonFeatureChangesOneResubscribe(t *testing.T) {
 	s, engine := newFeaturesServer(t)
+	resubscribeDelay = time.Hour
+	pending := func() *time.Timer {
+		s.resubscribe.mu.Lock()
+		defer s.resubscribe.mu.Unlock()
+		return s.resubscribe.timer
+	}
 	off := `"enabled":false,"ttl":60,"batchSize":4,"batchDelay":50,"objects":[]`
 	if w := postJSON(t, s.handleAPIGrentonSyncSave, `{`+off+`,"features":[{"clu":"CLU221000290","name":"temp"}]}`); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
-	time.Sleep(100 * time.Millisecond)
+	if pending() == nil {
+		t.Fatal("no subscription scheduled after a feature change")
+	}
+	s.resubscribeNow()
 	if got := featureLua(t, engine, `return SUBS.n`); got != "0" {
 		t.Errorf("subscribed with Sync off: %s", got)
 	}
@@ -197,11 +207,12 @@ func TestGrentonFeatureChangesOneResubscribe(t *testing.T) {
 			t.Fatalf("save: %d %s", w.Code, w.Body.String())
 		}
 	}
-	waitSubs(t, engine, 1)
-	time.Sleep(100 * time.Millisecond)
-	if got := featureLua(t, engine, `return SUBS.n`); got != "1" {
-		t.Errorf("autoSubscribe after a series: %s times", got)
+	if got := featureLua(t, engine, `return SUBS.n`); got != "0" {
+		t.Errorf("subscribed before the window ended: %s times", got)
 	}
+	// earlier timers are stopped, so only the last one can run
+	pending().Reset(0)
+	waitSubs(t, engine, 1)
 }
 
 // A feature with a bad name in .vclu.json is not pushed to Lua.
