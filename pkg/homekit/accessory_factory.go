@@ -5,6 +5,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"sync/atomic"
 
 	"github.com/brutella/hap"
@@ -83,6 +84,7 @@ func (s *Server) createExposedAccessory(obj ExposedObject, readonly bool) *Acces
 	var updateFunc func(float64)
 	var colorFunc func(r, g, b int)
 	var climateFunc func(ExposedClimate)
+	var clickFunc func(int)
 
 	switch obj.Type {
 	case "switch":
@@ -107,6 +109,8 @@ func (s *Server) createExposedAccessory(obj ExposedObject, readonly bool) *Acces
 		acc, updateFunc = s.createExposedLightSensor(info, obj)
 	case "binary_sensor":
 		acc, updateFunc = s.createExposedContactSensor(info, obj)
+	case "click":
+		acc, clickFunc = s.createExposedClick(info, obj)
 	case "climate":
 		if obj.Climate == nil {
 			log.Printf("[HomeKit] %s is a climate without getTarget/setSetpoint, left out", obj.Path)
@@ -131,6 +135,7 @@ func (s *Server) createExposedAccessory(obj ExposedObject, readonly bool) *Acces
 			UpdateFunc:  updateFunc,
 			ColorFunc:   colorFunc,
 			ClimateFunc: climateFunc,
+			ClickFunc:   clickFunc,
 			Refetch:     obj.Type == "cover",
 		}
 	}
@@ -522,4 +527,43 @@ func (s *Server) createExposedContactSensor(info accessory.Info, obj ExposedObje
 		updateFunc(1)
 	}
 	return a, updateFunc
+}
+
+// clickCodes are the ProgrammableSwitchEvent values of a click's kinds.
+var clickCodes = map[string]int{
+	"single": characteristic.ProgrammableSwitchEventSinglePress,
+	"double": characteristic.ProgrammableSwitchEventDoublePress,
+	"long":   characteristic.ProgrammableSwitchEventLongPress,
+}
+
+// createExposedClick creates a StatelessProgrammableSwitch: a button whose presses the Home
+// app offers as automation triggers. Its valid values are the kinds the button has; the
+// event characteristic is read-only and reads as null (HAP), so it has no state to update.
+func (s *Server) createExposedClick(info accessory.Info, obj ExposedObject) (*accessory.A, func(int)) {
+	a := accessory.New(info, accessory.TypeProgrammableSwitch)
+	svc := service.NewStatelessProgrammableSwitch()
+	a.AddS(svc.S)
+
+	ev := svc.ProgrammableSwitchEvent
+	var valid []int
+	for _, k := range obj.Kinds {
+		if code, ok := clickCodes[k]; ok {
+			valid = append(valid, code)
+		}
+	}
+	if len(valid) == 0 {
+		valid = []int{0, 1, 2}
+	}
+	slices.Sort(valid)
+	ev.ValidVals = valid
+	ev.SetMinValue(valid[0])
+	ev.SetMaxValue(valid[len(valid)-1])
+
+	clickFunc := func(code int) {
+		if !slices.Contains(valid, code) {
+			return // a kind this button does not have
+		}
+		_ = ev.SetValue(code) // sent also when the same as the last one
+	}
+	return a, clickFunc
 }

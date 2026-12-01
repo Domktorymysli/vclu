@@ -29,3 +29,9 @@ CLU has not reported TargetTemp yet (`TestThermostatTargetFromHomeApp`).
 
 ## Satel is read-only here on purpose
 A write from the Home app would change vCLU's state without sending anything to the alarm panel.
+
+## A click is an event, not a state
+An exposed `click` is a StatelessProgrammableSwitch with no `UpdateFunc`: state changes and the
+periodic refresh never touch it. Its clicks come as `__go_homekit_notify(path, code, "click")`
+from the `clicked` hook in `bootstrap_go.lua` and are queued in order (`NotifyStateChange`), not
+merged per path as values are; the same kind twice is sent twice (`TestClickReachesHomeKit`).
