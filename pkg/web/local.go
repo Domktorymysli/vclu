@@ -419,13 +419,21 @@ func (s *Server) LocalHandler() http.Handler {
 		r.HTMLRender = s.router.HTMLRender
 	}
 	r.UseRawPath, r.UnescapePathValues = true, true
-	r.Use(gin.Recovery(), limitBody, s.localViewer, staticCache)
+	r.Use(gin.Recovery(), limitBody, markLAN, s.localViewer, staticCache)
 	r.GET("/api/local/ping", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true, "role": remoteRole(c)})
 	})
+	// a camera's stream address carries its password: only here, never through the tunnel
+	r.GET("/api/camera/:id/stream", s.handleLocalCameraStream)
 	s.remoteRoutes(r)
 	s.clientRoutes(r)
 	return r
+}
+
+// markLAN marks the request as one on the LAN listener (ctxLAN).
+func markLAN(c *gin.Context) {
+	c.Set(ctxLAN, true)
+	c.Next()
 }
 
 func (s *Server) localViewer(c *gin.Context) {

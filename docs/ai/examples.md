@@ -1357,6 +1357,57 @@ Displays an image from a URL. Optional auto-refresh (e.g. an IP camera).
 :image('weather', 'Mapa pogody', function() return getWeatherMapUrl() end)
 ```
 
+### Camera: snapshot, quick view and streams
+
+`Camera.register` keeps a camera's credentials in vCLU: dashboards get its snapshot through
+`/api/camera/<id>/snapshot` (cached 3 s for every viewer), also through vclu cloud for a
+camera an image widget of a remote dashboard shows. A double click (double tap) on an image
+widget showing a camera opens a quick view: fresh snapshots full screen, about 2 per second at
+home and 1 per second through the cloud, where vCLU stops it after 2 minutes until resumed.
+
+`streams` lists the camera's RTSP streams (name = URL without credentials). The apps play them
+at home, from the camera itself: vCLU only hands their address to the apps' LAN listener, for a
+camera on a dashboard the person sees (after its PIN). Video never goes through vCLU or the
+cloud; away from home the apps show the quick view.
+
+```lua
+-- Hikvision: channel x01 is the main stream (full resolution), x02 the substream, x03 a third
+Camera.register('brama', {
+    url = 'http://192.168.0.203/ISAPI/Streaming/channels/102/picture', auth = 'digest',
+    username = 'view', password = 'secret',
+    streams = {
+        main = 'rtsp://192.168.0.203:554/Streaming/channels/101',
+        sub  = 'rtsp://192.168.0.203:554/Streaming/channels/102',
+    },
+})
+
+-- Dahua: subtype=0 main, subtype=1 substream, subtype=2 third; separate credentials for the streams
+Camera.register('ogrod', {
+    url = 'http://192.168.0.204/cgi-bin/snapshot.cgi?channel=1', auth = 'digest',
+    username = 'admin', password = 'secret',
+    streamUsername = 'view', streamPassword = 'view-only',
+    streams = {
+        main  = 'rtsp://192.168.0.204:554/cam/realmonitor?channel=1&subtype=0',
+        sub   = 'rtsp://192.168.0.204:554/cam/realmonitor?channel=1&subtype=1',
+        third = 'rtsp://192.168.0.204:554/cam/realmonitor?channel=1&subtype=2',
+    },
+})
+
+Dashboard.new('kamery'):name('Kamery'):icon('camera-video')
+    :section('Wejście', 'camera-video')
+    :image('brama', 'Brama', Camera.snapshotUrl('brama'), {refresh = 5})
+    -- a picture from elsewhere that shows a registered camera: say which
+    :image('ogrod', 'Ogród', 'http://192.168.0.204/small.jpg', {refresh = 10, camera = 'ogrod'})
+    :build()
+```
+
+- Give the streams a **view-only camera user**: their address with its password reaches every
+  phone that plays them. `streamUsername`/`streamPassword` default to `username`/`password`.
+- Stream names are `[a-z0-9_]`, up to 16 characters. The apps know `main` (full resolution),
+  `sub` (substream: the better default on phones) and `third`; others show by their name.
+- The image widget's definition carries `camera` and, with streams, `streams` (their names, in
+  the order main, sub, third, then the rest by name).
+
 ### Group label (label/separator)
 
 Visual separator in a section — spans the full width of the grid.

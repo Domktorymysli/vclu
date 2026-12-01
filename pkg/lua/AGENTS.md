@@ -19,6 +19,12 @@ Keep shared mutable state in a table (`c.n = c.n + 1`), in tests and in modules.
 proxy had `__index = function(_, key) ... _[key]` and recursed into itself until #82. Name loop
 indexes `i` and parameters `self` in code that uses the registry.
 
+## Dashboard.lua is at Lua's 200 locals
+A main chunk holds at most 200 local variables; `Dashboard.lua` uses them all. One more `local`
+at its top level stops it compiling (`register overflow`), the bootstrap logs it and every test
+needing `Dashboard` fails with `attempt to index a nil value`. Put new helpers in an existing
+table (`TextW`) or in the module they serve (`Camera._ofImage` in `Camera.lua`, #310).
+
 ## Load order in the bootstrap matters
 `runtime/bootstrap_go.lua` loads files in a fixed order; later files use globals set by earlier
 ones. A wrong place shows as `attempt to index a nil value` at startup. After adding or moving a

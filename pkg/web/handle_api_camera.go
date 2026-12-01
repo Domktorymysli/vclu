@@ -2,11 +2,14 @@ package web
 
 import (
 	"net/http"
+	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/camera"
 	"github.com/gin-gonic/gin"
 )
 
-// GET /api/camera/:id/snapshot — proxy camera snapshot image
+// GET /api/camera/:id/snapshot — proxy camera snapshot image; ?fresh=1 is the quick view
+// (cameraMaxAge)
 func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 	if s.cameraManager == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "camera not available"})
@@ -14,8 +17,9 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 	}
 
 	id := c.Param("id")
+	fresh := c.Query("fresh") == "1"
 
-	data, contentType, err := s.cameraManager.GetSnapshot(id)
+	data, contentType, err := s.cameraManager.Snapshot(id, s.cameraMaxAge(c, fresh))
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
@@ -25,7 +29,74 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		contentType = "image/jpeg"
 	}
 
-	// Allow caching for a few seconds (matches manager cache TTL)
-	c.Header("Cache-Control", "public, max-age=3")
+	if fresh {
+		c.Header("Cache-Control", "no-store")
+	} else {
+		// Allow caching for a few seconds (matches manager cache TTL)
+		c.Header("Cache-Control", "public, max-age=3")
+	}
 	c.Data(http.StatusOK, contentType, data)
+}
+
+// cameraMaxAge is how old a snapshot this request may get: a fresh one (the quick view) at
+// home, on the panel or the apps' LAN listener, is 0.5 s old at most; through the cloud 1 s,
+// and only for camera.FreshWindow from the viewer's first fresh request (camera.FreshLimit);
+// anything else 3 s. The cache is shared, so a camera is asked at most this often.
+func (s *Server) cameraMaxAge(c *gin.Context, fresh bool) time.Duration {
+	if !fresh {
+		return camera.CacheTTL
+	}
+	actor := c.GetString(ctxRemoteActor)
+	if actor == "" || c.GetBool(ctxLAN) {
+		return camera.FreshLAN
+	}
+	if s.cameraFreshLimit().Allow(actor) {
+		return camera.FreshRemote
+	}
+	return camera.CacheTTL
+}
+
+// cameraFreshLimit is the quick views' limit through the cloud (tests may set cameraFresh first).
+func (s *Server) cameraFreshLimit() *camera.FreshLimit {
+	s.cameraFreshOnce.Do(func() {
+		if s.cameraFresh == nil {
+			s.cameraFresh = camera.NewFreshLimit()
+		}
+	})
+	return s.cameraFresh
+}
+
+// handleLocalCameraStream answers GET /api/camera/:id/stream?name= on the apps' LAN listener
+// only: {"url": the stream's RTSP address with its credentials}, for a camera on a dashboard
+// this viewer sees and may open now (its PIN given, as for its values). Anything else is 404, as
+// is a camera without that stream ("" or no name: its first). The app plays it from the camera.
+func (s *Server) handleLocalCameraStream(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	notFound := func() { c.JSON(http.StatusNotFound, gin.H{"error": "stream not found"}) }
+	if !c.GetBool(ctxLAN) || s.cameraManager == nil || s.luaExecutor == nil {
+		notFound()
+		return
+	}
+	id := c.Param("id")
+	if !s.cameraManager.HasStreams(id) {
+		notFound()
+		return
+	}
+	open := false
+	for _, d := range s.viewerCameraDashboards(c, id) {
+		if st, _, _ := s.dashboardAccess(c, d); st == 0 {
+			open = true
+			break
+		}
+	}
+	if !open {
+		notFound()
+		return
+	}
+	u, ok := s.cameraManager.StreamURL(id, c.Query("name"))
+	if !ok {
+		notFound()
+		return
+	}
+	c.PureJSON(http.StatusOK, gin.H{"url": u}) // the & of a query as it is
 }
