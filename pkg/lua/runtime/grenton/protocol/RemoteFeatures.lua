@@ -7,6 +7,10 @@ RemoteFeatures = {}
 
 RemoteFeatures.list = {}     -- configured features {clu, name, type}, in order
 RemoteFeatures.objects = {}  -- path -> RemoteFeature made here
+RemoteFeatures.declared = {} -- features CLU:bind added, {clu, name, type}; not saved, gone with a reload
+RemoteFeatures.rebinds = {}  -- path -> function(newObject): CLU:bind follows an object made again
+-- A feature added after the CLUs were subscribed joins them this long (ms) after the last one
+RemoteFeatures.RESUBSCRIBE_MS = 3000
 
 local function warn(fmt, ...) Logger:getShared():warn("[Features] " .. fmt, ...) end
 
@@ -52,16 +56,21 @@ end
 -- Runs on configure and after the proxy files load (the CLUs come from them).
 function RemoteFeatures.attach()
     if not _registry then return end
+    local all = {}
+    for i, f in ipairs(RemoteFeatures.list) do all[#all + 1] = f end
+    for i, f in ipairs(RemoteFeatures.declared) do all[#all + 1] = f end
     local wanted = {}
-    for _, f in ipairs(RemoteFeatures.list) do wanted[f.clu .. "." .. f.name] = f end
+    for i = #all, 1, -1 do wanted[all[i].clu .. "." .. all[i].name] = all[i] end
+    local dropped = {}
     for path, obj in pairs(RemoteFeatures.objects) do
         local f = wanted[path]
         if not f or RemoteFeature.TYPES[f.type] ~= obj._type or remoteCLU(f.clu) ~= obj._clu then
             drop(path, obj)
+            dropped[#dropped + 1] = path
         end
     end
     local added = false
-    for _, f in ipairs(RemoteFeatures.list) do
+    for _, f in ipairs(all) do
         local path = f.clu .. "." .. f.name
         local clu = remoteCLU(f.clu)
         if clu and not RemoteFeatures.objects[path] then
@@ -78,10 +87,67 @@ function RemoteFeatures.attach()
             end
         end
     end
+    for i, path in ipairs(dropped) do
+        local fn, obj = RemoteFeatures.rebinds[path], RemoteFeatures.objects[path]
+        if fn and obj then
+            local ok, err = pcall(fn, obj)
+            if not ok then warn("%s: the binding did not move: %s", path, tostring(err)) end
+        elseif fn then
+            warn("%s is gone; CLU:bind writes no more", path)
+        end
+    end
     -- after the load exposeRegistry has run: give a feature added now its handle
     if added and ExposedObjects and ExposedObjects._registryOptions then
         ExposedObjects:accessChanged()
     end
+end
+
+--- The feature object of a CLU for CLU:bind: the one picked on the Grenton page, else one
+-- added for this Lua state (not saved in the config).
+-- @param clu CLU_REMOTE The CLU
+-- @param name string Feature name, a Lua identifier
+-- @param valueType string|nil "number", "string" or "boolean"; nil takes the existing one's
+-- @param guess string|nil The type of a new one without valueType (default number)
+-- @return RemoteFeature|nil, string|nil, string The object, or nil and why not; its path
+function RemoteFeatures.declare(clu, name, valueType, guess)
+    local id = tostring(clu.id)
+    if not id:match("^CLU") then id = "CLU" .. id end
+    if remoteCLU(id) ~= clu then return nil, "the CLU is not the global " .. id end
+    local path = id .. "." .. name
+    local obj = RemoteFeatures.objects[path]
+    if obj and valueType and RemoteFeature.TYPES[valueType] ~= obj._type then
+        return nil, path .. " is a " .. obj._valueType .. " feature on the Grenton page"
+    end
+    if not obj and _registry and _registry[path] ~= nil then return nil, path .. " is an object of the project" end
+    -- declared also when picked: unticked on the page, the binding keeps its feature
+    local known = false
+    for i, f in ipairs(RemoteFeatures.declared) do
+        if f.clu == id and f.name == name then known = true end
+    end
+    if not known then
+        local t = valueType or guess or "number"
+        if obj then t = obj._valueType end
+        RemoteFeatures.declared[#RemoteFeatures.declared + 1] = { clu = id, name = name, type = t }
+    end
+    if obj then return obj, nil, path end
+    RemoteFeatures.attach()
+    obj = RemoteFeatures.objects[path]
+    if not obj then return nil, "no object for " .. path end
+    RemoteFeatures.resubscribeSoon()
+    return obj, nil, path
+end
+
+--- After the CLUs were subscribed, subscribes again RESUBSCRIBE_MS after the last feature
+-- added, so it joins their sessions (one autoSubscribe for a series of binds).
+function RemoteFeatures.resubscribeSoon()
+    local sub = RemoteSubscription
+    if not sub or not sub._lastSync or not sub.config.enabled then return end
+    local bus = EventBus:getShared()
+    if RemoteFeatures._resubscribe then bus:clearInterval(RemoteFeatures._resubscribe) end
+    RemoteFeatures._resubscribe = bus:setTimeout(function()
+        RemoteFeatures._resubscribe = nil
+        sub.autoSubscribe()
+    end, RemoteFeatures.RESUBSCRIBE_MS)
 end
 
 --- The features with their values, for the Grenton page.

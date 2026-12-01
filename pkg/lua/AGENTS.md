@@ -176,6 +176,16 @@ Hardware test on CLU220000592 (04.08.05), 2026-10-24 (#67): no reset from each f
 fresh session, from one session with all five (or eight, batch 8), nor from a full `autoSubscribe`
 with both thermostats subscribed and renewed for two minutes. The 2026-10-19 resets did not come
 back, so their trigger is still unknown and 4.x stays polled.
+Reads follow the version too (a read of a feature an object lacks can reset the CLU: 27
+BusVoltage on CLU220000592, 4.08, 2026-11-25). `RemoteObject.refusal` asks `obj:_lacksFeature(index)`,
+so `get`/`set` and Wire refuse CurrentTemp on a v1 thermostat before anything is sent. The CLU
+object's own features are `CLU_REMOTE.FEATURES` (last index by firmware API version, from the
+`clu_*.xml` of Object Manager's device-interfaces: 4.08 ends at 23, 5.15 at 35; 4 and 14 are no
+feature on any); `Wire.feature("CLU…", n)` past `FEATURES_ALL` (17) asks get(17) first when
+om.lua has no firmware: one get(17) in flight per CLU, and a CLU that did not answer is not asked
+again for `FIRMWARE_RETRY_SECONDS` (its reads are refused meanwhile). A raw script
+(`clu:execute(0, "CLU…:get(n)")`) is outside this check. User features (`"name"` entries, #309)
+are names, not versioned.
 Feature 0 is Source (the sensor binding), so a thermostat must never be exposed as a switch:
 TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climate calls
 `setSetpoint`, never `set(0)`.
@@ -285,9 +295,16 @@ A session's clientRegister is cut at `RemoteSubscription.MAX_SCRIPT` bytes as we
 features in one session can pass (untested: a longer answer comes empty).
 Contract: `remote_features_test.go`.
 
+`CLU:bind` (#235) is `bind(obj, feature, { oneWay = true })` plus a write again whenever the CLU
+reports another value: a restart or an OM configuration shows only as the next report or renewal
+answer (nothing else tells Lua), so a bound feature must be subscribed (one bind adds after
+the start is, by `RemoteFeatures.resubscribeSoon`). Its writes go through a
+per-CLU queue (`_writeBound`, one message per `BIND_FLUSH_MS`), since a restart puts every bound
+feature back at once and the CLU drops bursts. Contract: `remote_clu_bind_test.go`.
+
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and
-`RemoteGateAlarm` (GATE Alarm), `RemoteGateModbus` (GATE MODBUS) and `RemoteFeature` (user features) in `runtime/objects/` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
+`RemoteGateAlarm` (GATE Alarm), `RemoteGateModbus` (GATE MODBUS), `RemoteFeature` (user features) and `CLU_REMOTE:bind` follow the documentation, not a real module. Say so in the PR when you change them; a hardware report is welcome.
 
 ## runtime/integrations: Home Assistant, MQTT, HTTP
 

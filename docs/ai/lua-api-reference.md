@@ -27,11 +27,13 @@ Only public API is listed — internal/private functions are omitted.
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
 - [PluginAPI](#pluginapi) (1 functions)
 - [Wire](#wire) (12 functions)
+- [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
 - [core.Notifications](#corenotifications) (1 functions)
-- [grenton.CLU_REMOTE](#grentonclu_remote) (4 functions)
+- [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
 - [lib.tasmota](#libtasmota) (5 functions)
+- [objects.RemoteFeature](#objectsremotefeature) (2 functions)
 - [objects.RemoteGateAlarm](#objectsremotegatealarm) (23 functions)
 - [objects.RemoteGateModbus](#objectsremotegatemodbus) (8 functions)
 
@@ -1112,7 +1114,7 @@ All calendars in the order they were built. @api public
 
 ### `Cal:on(kind, id, fn) → function unsubscribe`
 
-Subscribe: on(kind, fn) or on(kind, id, fn); kinds start, end, reminder, change, ready, edit. At one moment end comes before start; an end from skip, pause or remove has e.cancelled = true. edit fires after a change made while running (a week saved or reset, an event added, removed, skipped, a pause): e = { calendar, id, kind = 'schedule' | 'event', action, title, origin, actor }.
+Subscribe: on(kind, fn) or on(kind, id, fn); kinds start, end, reminder, change, ready, edit. At one moment end comes before start; an end from skip, pause or remove has e.cancelled = true. edit fires after a change made while running (a week saved or reset, an event added, removed, skipped, a pause): e = { calendar, id, kind = 'schedule' | 'event', action, title, origin, actor, by }.
 
 **Returns:** function unsubscribe
 
@@ -1320,8 +1322,8 @@ Add a bar chart of a metric to this section: one bar per hour, day, week or mont
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label (e.g., "Energia dziennie")
-- `metricPath` (string) — Metric path registered via metric() (e.g., "energia:licznik"), or one vCLU writes itself (see chart)
-- `opts` (table) — Optional: {range=string (a duration up to "366d"; default "7d"), bucket="1h"|"1d"|"1w"|"1mo" (weeks from Monday, calendar months; default "1h" below 2 days, "1d" up to 62, "1w" up to 182, else "1mo"; at most 744 bars), agg="avg"|"sum"|"max"|"min"|"delta" (default "avg", the mean of the samples; sum depends on the sampling interval; delta: what a growing counter such as a kWh meter added in each bar, a single bad reading or a reset adds nothing), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), decimals=0-6, color=string, compare=metricPath (a second bar beside each), compareLabel=string, visible=function()->bool, span=n, size=string, refresh=seconds (at least 30)}; samples are kept metrics.retentionDays (default 7) days, older ones come from the cloud for metrics with cloud = true
+- `metricPath` (string) — Metric path registered via metric() (e.g., "energia:licznik"), or one vCLU writes itself (see chart), or a function returning the samples itself: function() -> {{t = unix seconds, v = number}, ...} (any order, up to 10000, read when the page asks, kept as long as the function keeps them; e.g. a plugin's manual meter readings)
+- `opts` (table) — Optional: {range=string (a duration up to "366d"; default "7d"), bucket="1h"|"1d"|"1w"|"1mo" (weeks from Monday, calendar months; default "1h" below 2 days, "1d" up to 62, "1w" up to 182, else "1mo"; at most 744 bars), agg="avg"|"sum"|"max"|"min"|"delta" (default "avg", the mean of the samples; sum depends on the sampling interval; delta: what a growing counter such as a kWh meter added in each bar, a single bad reading or a reset adds nothing), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), decimals=0-6, color=string, compare=metricPath or function (a second bar beside each), compareLabel=string, visible=function()->bool, span=n, size=string, refresh=seconds (at least 30)}; samples are kept metrics.retentionDays (default 7) days, older ones come from the cloud for metrics with cloud = true
 
 ### `SectionHandle:calendar(id, label, cal, opts)`
 
@@ -1737,8 +1739,8 @@ Add a bar chart of a metric to the current section: one bar per hour, day, week 
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label (e.g., "Energia dziennie")
-- `metricPath` (string) — Metric path registered via metric() (e.g., "energia:licznik"), or one vCLU writes itself (see chart)
-- `opts` (table) — Optional: {range=string (a duration up to "366d"; default "7d"), bucket="1h"|"1d"|"1w"|"1mo" (weeks from Monday, calendar months; default "1h" below 2 days, "1d" up to 62, "1w" up to 182, else "1mo"; at most 744 bars), agg="avg"|"sum"|"max"|"min"|"delta" (default "avg", the mean of the samples; sum depends on the sampling interval; delta: what a growing counter such as a kWh meter added in each bar, a single bad reading or a reset adds nothing), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), decimals=0-6, color=string, compare=metricPath (a second bar beside each), compareLabel=string, visible=function()->bool, span=n, size=string, refresh=seconds (at least 30)}; samples are kept metrics.retentionDays (default 7) days, older ones come from the cloud for metrics with cloud = true
+- `metricPath` (string) — Metric path registered via metric() (e.g., "energia:licznik"), or one vCLU writes itself (see chart), or a function returning the samples itself: function() -> {{t = unix seconds, v = number}, ...} (any order, up to 10000, read when the page asks, kept as long as the function keeps them; e.g. a plugin's manual meter readings)
+- `opts` (table) — Optional: {range=string (a duration up to "366d"; default "7d"), bucket="1h"|"1d"|"1w"|"1mo" (weeks from Monday, calendar months; default "1h" below 2 days, "1d" up to 62, "1w" up to 182, else "1mo"; at most 744 bars), agg="avg"|"sum"|"max"|"min"|"delta" (default "avg", the mean of the samples; sum depends on the sampling interval; delta: what a growing counter such as a kWh meter added in each bar, a single bad reading or a reset adds nothing), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), decimals=0-6, color=string, compare=metricPath or function (a second bar beside each), compareLabel=string, visible=function()->bool, span=n, size=string, refresh=seconds (at least 30)}; samples are kept metrics.retentionDays (default 7) days, older ones come from the cloud for metrics with cloud = true
 
 ### `DashboardBuilder:calendar(id, label, cal, opts)`
 
@@ -2670,6 +2672,24 @@ Loads a dashboard page on its own: one that fails is logged and listed in Wire.e
 
 ---
 
+## core.Bind
+
+### `bind(a, b, opts) → function Call it to remove the binding; a Lua reload removes every binding`
+
+Keeps two objects in step. A change of a is written to b, and with two ways a change of b to a; a change bind wrote does not come back. nil is never written.
+
+- `a` (table) — An object with onChange and a value (switch, dimmer, cover, sensor, plugin control)
+- `b` (table) — The other object
+- `opts` (table) — Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a}
+
+**Returns:** function Call it to remove the binding; a Lua reload removes every binding
+
+```lua
+bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) return v / 100 end })
+```
+
+---
+
 ## core.Cloud
 
 ### `Cloud.notify(opts, body) → string|nil The notification's id; nil and the reason when not sent`
@@ -2775,6 +2795,20 @@ Sets a user feature on the CLU. Blocks until the CLU answers, like execute.
 
 **Returns:** boolean true when the CLU answered, or nil and an error
 
+### `CLU_REMOTE:bind(name, obj, opts) → function Call it to remove the binding`
+
+Keeps a user feature equal to an object's value (bind one way, object to feature). Writes it when the value changes, without waiting for the CLU, and again whenever the CLU reports another value (a restart, a configuration from OM, a script that wrote it). The feature is the one picked on the Grenton page, or added for this Lua state; Sync must be on for the CLU's reports, and a feature added after the start is subscribed 3 s later. A type changed on the Grenton page moves the binding to the new object. nil is not written.
+
+- `name` (string) — Feature name, e.g. "ha_temp_balkon"
+- `obj` (table) — Object with onChange and a value (Remote*, Virtual*, a plugin sensor)
+- `opts` (table) — Optional: {script = "HaZmiana": an OM script run after a write caused by a change; type = "number"|"string"|"boolean" for a feature not on the Grenton page (default: the type of the object's value, else number); map = function(v) as in bind}
+
+**Returns:** function Call it to remove the binding
+
+```lua
+CLU221000290:bind("ha_pralka", pralka, { script = "HaZmiana" })
+```
+
 ### `CLU_REMOTE:firmware() → string|nil Firmware version`
 
 The firmware the CLU reported for get(17), e.g. "04.08.05" or "05.15.12-2607". Asked when its objects are subscribed; nil until the CLU answered.
@@ -2840,6 +2874,22 @@ Whether the device is online (its LWT is Online).
 Tasmota devices seen on MQTT discovery (tasmota/discovery/<mac>/config), sorted by topic. Nothing is created from them; add a device with a line in a module.
 
 **Returns:** table list of { topic, name, device, relays, lights, ip, mac }
+
+---
+
+## objects.RemoteFeature
+
+### `RemoteFeature:getValue() → number|string|boolean|nil`
+
+The value last reported by the CLU (or written by setValue); nil before the first report.
+
+**Returns:** number|string|boolean|nil
+
+### `RemoteFeature:setValue(value)`
+
+Writes the feature on the CLU (setVar, without waiting for the answer); the value is kept at once and the CLU's report confirms it.
+
+- `value` (number) — |string|boolean A value of the feature's type
 
 ---
 
