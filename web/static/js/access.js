@@ -242,7 +242,10 @@ AccessControl.prototype._createRow = function(obj) {
         '<td class="text-center">' +
             this._createSelect(obj.path, 'homekit', obj.access.homekit) +
         '</td>' +
-        '<td class="text-center">' + this._createCloudCell(obj) + '</td>';
+        '<td class="text-center">' + this._createCloudCell(obj) + '</td>' +
+        '<td class="text-center">' +
+            this._createSelect(obj.path, 'automations', obj.access.automations || 'hidden') +
+        '</td>';
 
     // Single "Bots" column with popover
     if (this.bots.length > 0) {

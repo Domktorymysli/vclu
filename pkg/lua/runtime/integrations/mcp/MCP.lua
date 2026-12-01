@@ -47,6 +47,10 @@ local function callable(obj, method)
     return isPublic(method) and type(obj[method]) == "function"
 end
 
+-- Automations name methods the same way
+MCP._methodsOf = methodsOf
+MCP._callable = callable
+
 --- List all exposed devices, optionally filtered.
 -- @param filterJson string|nil JSON filter object or legacy type string
 -- @return string JSON array of devices

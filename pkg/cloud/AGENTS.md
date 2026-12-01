@@ -46,3 +46,12 @@
   the limit stays put and is skipped for the connection; `rate_limited`/`busy` wait
   `retry_after_s`, `off` stops. Nothing is sent before the clock looks set. The cloud page shows
   `Client.Metrics()`. Tests: `metrics_test.go`, `pkg/metrics/collector_test.go`.
+- Automations from the app (protocol section 7b):
+  `pkg/web/tunnel_automations.go` serves `proto.PathAutomations` on the tunnel only, offered as
+  `CapAutomations` while the engine runs (`Options.Automations`). Everyone sees all of them; only
+  the author (`X-Vclu-Actor`) changes theirs, checked here. One by `cloud:<id>` gets the lower of
+  the Automations column and what that person reaches from the app (`Cloud._memberLevel`, roles
+  from the last members list kept in `cloud-members.json`, `cmd/vclu/automations.go`), so it
+  keeps running without the cloud and stops when the person leaves. Devices automations never
+  control (gates, locks, alarms, heating, scenes, pulse switches) are `Automations.blocked` in Lua.
+  Tests: `pkg/web/tunnel_automations_test.go`, `cmd/vclu/automations_test.go`.

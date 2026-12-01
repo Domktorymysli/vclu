@@ -95,6 +95,9 @@ type Options struct {
 	// Dashboards lists the dashboards served remotely, for the dashboards
 	// message (section 8) after welcome and after DashboardsChanged.
 	Dashboards func() []proto.DashboardInfo
+	// Automations says whether sandboxed automations run (pkg/automation): the tunnel then
+	// serves proto.PathAutomations and hello offers CapAutomations. Asked at each hello.
+	Automations func() bool
 	// Members is given each members list from the cloud, in order (section
 	// 6a). With Tunnel serving proto.PathLocalToken it offers local tokens
 	// for the app on the LAN, which the lists keep valid.
@@ -885,6 +888,9 @@ func (c *Client) caps() []string {
 	}
 	if c.offersAppActions() {
 		caps = append(caps, proto.CapAppActions)
+	}
+	if c.opts.Tunnel != nil && c.opts.Automations != nil && c.opts.Automations() {
+		caps = append(caps, proto.CapAutomations)
 	}
 	return caps
 }

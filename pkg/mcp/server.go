@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/automation"
 	"github.com/Domktorymysli/vclu/pkg/broker"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/history"
@@ -88,6 +89,7 @@ type MCPServer struct {
 	mqttCache        mqttDiscoveryCache
 	sandboxLimiter   *rateLimiter
 	promoteLimiter   *rateLimiter
+	automations      *automation.Engine
 	enabled          atomic.Bool
 }
 

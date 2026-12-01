@@ -72,3 +72,28 @@ func (b dayBound) at(d Date, loc *time.Location, s Sun, edge time.Time) time.Tim
 	}
 	return t.Add(b.off)
 }
+
+// TimeOfDay is a fixed time or a sun event with an offset ("22:00", "sunset+30m").
+type TimeOfDay struct{ b dayBound }
+
+// ParseTimeOfDay parses a time like the bounds of Daylight.
+func ParseTimeOfDay(s string) (TimeOfDay, error) {
+	sec, sun, off, err := parseClock(s)
+	if err != nil {
+		return TimeOfDay{}, err
+	}
+	return TimeOfDay{dayBound{sec, sun, off}}, nil
+}
+
+// FollowsSun reports whether the time needs the house location.
+func (t TimeOfDay) FollowsSun() bool { return t.b.sun != noSun }
+
+// On is the moment on d; ok is false when the sun event does not come that day.
+func (t TimeOfDay) On(d Date, loc *time.Location, lat, lon float64) (time.Time, bool) {
+	if t.b.sun == noSun {
+		return d.At(t.b.sec, loc), true
+	}
+	s := SunOn(d, lat, lon)
+	at := t.b.at(d, loc, s, time.Time{})
+	return at, !at.IsZero()
+}

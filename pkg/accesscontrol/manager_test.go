@@ -227,8 +227,8 @@ func TestLoad_MissingFile(t *testing.T) {
 func TestAllIntegrations(t *testing.T) {
 	integrations := AllIntegrations()
 
-	if len(integrations) != 4 || integrations[3] != IntegrationCloud {
-		t.Errorf("expected mqtt, homekit, mcp and cloud, got %v", integrations)
+	if len(integrations) != 5 || integrations[3] != IntegrationCloud || integrations[4] != IntegrationAutomations {
+		t.Errorf("expected mqtt, homekit, mcp, cloud and automations, got %v", integrations)
 	}
 
 	hasMQTT := false
@@ -627,12 +627,12 @@ func TestReset(t *testing.T) {
 		t.Error("expected full-access profile after reset")
 	}
 
-	// All integrations should have full-access, but the cloud nothing
+	// All integrations should have full-access, but the cloud and automations nothing
 	for _, intg := range AllIntegrations() {
 		names := m.GetAssignment(intg)
-		if intg == IntegrationCloud {
+		if closedByDefault(intg) {
 			if len(names) != 0 {
-				t.Errorf("expected [] for cloud, got %v", names)
+				t.Errorf("expected [] for %s, got %v", intg, names)
 			}
 			continue
 		}
@@ -839,5 +839,38 @@ func TestMigrateLegacyCloudStaysClosed(t *testing.T) {
 	}
 	if got := m.GetAccess(IntegrationMQTT, "CLU1.DOU3"); got != AccessFull {
 		t.Errorf("mqtt CLU1.DOU3 = %s", got)
+	}
+}
+
+// Automations are closed like the cloud: nothing until the owner opens objects, and opening one
+// for automations opens nothing elsewhere.
+func TestAutomationsHiddenByDefault(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir)
+	if err := m.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GetAccess(IntegrationAutomations, "CLU1.DOU1"); got != AccessHidden {
+		t.Errorf("fresh install: automations = %s", got)
+	}
+	m.SetAccess(IntegrationAutomations, "CLU1.DOU1", AccessFull)
+	m.SetAccess(IntegrationAutomations, "CLU1.DIN1", AccessReadonly)
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Load(); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]AccessLevel{"CLU1.DOU1": AccessFull, "CLU1.DIN1": AccessReadonly, "CLU1.DOU2": AccessHidden} {
+		if got := m.GetAccess(IntegrationAutomations, path); got != want {
+			t.Errorf("automations %s = %s, want %s", path, got, want)
+		}
+	}
+	if got := m.GetAccess(IntegrationCloud, "CLU1.DOU1"); got != AccessHidden {
+		t.Errorf("cloud opened with automations: %s", got)
+	}
+	m.Reset()
+	if got := m.GetAccess(IntegrationAutomations, "CLU1.DOU1"); got != AccessHidden {
+		t.Errorf("after reset: automations = %s", got)
 	}
 }

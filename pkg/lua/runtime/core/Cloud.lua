@@ -486,6 +486,16 @@ function Cloud._command(path, action, rolesJSON, confirmed, pin, deadlineMs, val
     return command(h, path, ExposedObjects._remoteAccess(h), action, confirmed, pin, deadlineMs, value)
 end
 
+--- What an automation written by a cloud member may do with path (cmd/vclu/automations.go):
+-- "full" when the person could command it from the app, "readonly" when they could only see it
+-- or it wants a confirmation or a PIN (no one is there to give them), else "hidden".
+function Cloud._memberLevel(path, rolesJSON)
+    local h = ExposedObjects and ExposedObjects:_remoteHandle(path)
+    if not h or not rolesAllow(ExposedObjects._remoteRoles(h), rolesJSON) then return 'hidden' end
+    if ExposedObjects._remoteAccess(h) == 'full' then return 'full' end
+    return 'readonly'
+end
+
 --- The same command for a client of the device API (pkg/web/clients.go, as the client): any
 -- exposed device, level the client's access profiles give it ("full" or "readonly"; Go
 -- answers not_found for hidden ones). The device's PIN and confirmation hold here too.

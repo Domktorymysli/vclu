@@ -36,6 +36,7 @@ func (s *Server) TunnelHandler() http.Handler {
 	r.UseRawPath, r.UnescapePathValues = true, true
 	r.Use(gin.Recovery(), limitBody, s.tunnelViewer, staticCache)
 	r.POST(proto.PathLocalToken, s.handleLocalToken)
+	s.tunnelAutomationRoutes(r)
 	s.remoteRoutes(r)
 	return r
 }

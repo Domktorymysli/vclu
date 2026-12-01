@@ -91,6 +91,9 @@ type VCLUConfig struct {
 	// Lua runtime limits (absent = defaults)
 	Lua *VCLULuaConfig `json:"lua,omitempty"`
 
+	// Sandboxed automations (absent = on, without sun times)
+	Automations *VCLUAutomationsConfig `json:"automations,omitempty"`
+
 	// Log output (absent = info and above to stdout)
 	Log *VCLULogConfig `json:"log,omitempty"`
 
@@ -1545,4 +1548,13 @@ type VCLUHistoryConfig struct {
 	RetentionDays        int   `json:"retentionDays,omitempty"`
 	MaxDiskMB            int   `json:"maxDiskMB,omitempty"`
 	FlushIntervalSeconds int   `json:"flushIntervalSeconds,omitempty"`
+}
+
+// VCLUAutomationsConfig configures sandboxed automations (pkg/automation).
+type VCLUAutomationsConfig struct {
+	// Disabled stops all of them; they stay on disk.
+	Disabled bool `json:"disabled,omitempty"`
+	// Latitude and Longitude place the house for at("sunset") and isDay().
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
 }

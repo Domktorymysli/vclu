@@ -20,17 +20,19 @@ const (
 	// IntegrationCloud is vclu cloud: closed until the owner opens objects. Lua's :remote()
 	// decides over it for the devices it names.
 	IntegrationCloud Integration = "cloud"
+	// IntegrationAutomations is sandboxed automations: closed until the owner opens objects.
+	IntegrationAutomations Integration = "automations"
 )
 
 // AllIntegrations returns all available integrations
 func AllIntegrations() []Integration {
-	return []Integration{IntegrationMQTT, IntegrationHomeKit, IntegrationMCP, IntegrationCloud}
+	return []Integration{IntegrationMQTT, IntegrationHomeKit, IntegrationMCP, IntegrationCloud, IntegrationAutomations}
 }
 
 // defaultAssignment is what an integration gets when nothing is assigned: full-access, except
-// the cloud, which gets no profile (everything hidden).
+// the cloud and automations, which get no profile (everything hidden).
 func defaultAssignment(intg Integration) []string {
-	if intg == IntegrationCloud {
+	if closedByDefault(intg) {
 		return []string{}
 	}
 	return []string{BuiltinProfileFullAccess}
@@ -39,10 +41,14 @@ func defaultAssignment(intg Integration) []string {
 // defaultLevel is the access of an integration with no profiles, and the default of the
 // profile SetAccess makes for it.
 func defaultLevel(intg Integration) AccessLevel {
-	if intg == IntegrationCloud {
+	if closedByDefault(intg) {
 		return AccessHidden
 	}
 	return AccessFull // backwards compat
+}
+
+func closedByDefault(intg Integration) bool {
+	return intg == IntegrationCloud || intg == IntegrationAutomations
 }
 
 // AccessLevel defines the access level for an object

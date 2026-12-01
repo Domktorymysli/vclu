@@ -88,6 +88,12 @@ LuaEditor.prototype.init = function() {
         // Deep link: /editor?file=modules/x.lua (e.g. from a notification)
         var linked = new URLSearchParams(location.search).get('file');
         if (linked && linked.indexOf('..') < 0 && linked.charAt(0) !== '/') self.loadFile(linked, false);
+        // /editor?folder=automations: start a new automation (the Automations page)
+        if (new URLSearchParams(location.search).get('folder') === 'automations') {
+            self.selectFolder('automations');
+            var nf = document.getElementById('btnNewFile');
+            if (nf) setTimeout(function() { nf.click(); }, 0);
+        }
 
         // Auto-refresh drafts every 30s
         setInterval(self._refreshDrafts.bind(self), 30000);
@@ -325,6 +331,23 @@ LuaEditor.prototype.renderTree = function() {
         container.appendChild(s.section);
     }
 
+    // Automations section: one sandboxed file each, saved through the engine
+    if (this.fileTree.automations) {
+        var a = createSection('Automations', true);
+        var addBtn = document.createElement('button');
+        addBtn.className = 'btn btn-sm btn-link p-0 ms-auto';
+        addBtn.title = 'New automation';
+        addBtn.innerHTML = '<i class="bi bi-plus-lg"></i>';
+        addBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            self.selectFolder('automations');
+            document.getElementById('btnNewFile').click();
+        });
+        a.section.querySelector('.file-tree-section-header').appendChild(addBtn);
+        this._renderAutomations(this.fileTree.automations, a.children);
+        container.appendChild(a.section);
+    }
+
     // Modules section (expanded by default)
     if (this.fileTree.modules) {
         var s = createSection('Modules', true);
@@ -402,6 +425,48 @@ LuaEditor.prototype._renderFolder = function(folder, container) {
             container.appendChild(self._createFileItem(item, false));
         }
     });
+};
+
+/**
+ * Automations: flat, no folders
+ * @private
+ */
+LuaEditor.prototype._renderAutomations = function(folder, container) {
+    var self = this;
+    (folder.children || []).forEach(function(item) {
+        container.appendChild(self._createFileItem(item, false));
+    });
+};
+
+/**
+ * What saving an automation did: on or off, and the simulation's runs or error
+ * @private
+ */
+LuaEditor.prototype._showAutomationResult = function(data) {
+    var sim = data.simulation || {};
+    var a = data.automation || {};
+    var html = '';
+    if (sim.error) {
+        html += '<span class="run-error">\u2717 Saved, turned off: ' + VCLU.esc(sim.error) + '</span>\n';
+    } else {
+        html += '<span class="run-cmd">\u2713 Saved' + (a.enabled ? ', on' : ', off (turn it on on the Automations page)') + '</span>\n';
+    }
+    (sim.runs || []).forEach(function(r) {
+        var effects = (r.effects || []).map(function(e) {
+            return e.kind + ' ' + (e.path || '') + (e.value !== undefined ? ' = ' + JSON.stringify(e.value) : '') +
+                (e.method ? ' ' + e.method : '') + (e.text ? ' "' + e.text + '"' : '') + ' (' + e.result + ')';
+        }).join(', ');
+        html += '  ' + VCLU.esc(new Date(r.at).toLocaleString()) + '  ' + VCLU.esc(r.cause) + ': ' +
+            VCLU.esc(r.error ? 'error: ' + r.error : (effects || 'nothing')) + '\n';
+    });
+    if (sim.waits && sim.waits.length) {
+        html += '  waits for: ' + VCLU.esc(sim.waits.join(', ')) + '\n';
+    }
+    (sim.conflicts || []).forEach(function(c) {
+        html += '<span class="run-error">  \u26a0 fights with ' + VCLU.esc(c.id) + ' over ' + VCLU.esc(c.path) + '</span>\n';
+    });
+    this._showOutputPanel('output');
+    this.elements.outputContent.innerHTML = html;
 };
 
 /**
@@ -934,6 +999,7 @@ LuaEditor.prototype.saveFile = function() {
 
         self.setModified(false);
         self.elements.status.textContent = 'Saved!';
+        if (data.simulation) self._showAutomationResult(data);
         setTimeout(function() {
             self.elements.status.textContent = self.currentFile;
         }, 2000);
@@ -1038,6 +1104,15 @@ LuaEditor.prototype.createFile = function(filename) {
     var defaultContent = name.endsWith('.css')
         ? '/* ' + name + ' — custom dashboard styles */\n\n'
         : '-- ' + name + '\n\n';
+    if (basePath === 'automations') {
+        defaultContent = '-- ' + name + ': what it does\n' +
+            '-- Devices: paths from the Access page, open in its Automations column.\n' +
+            'local light = device("CLU1->DOU0001")\n\n' +
+            'on(light, function(value, old)\n' +
+            '    -- set(light, 0), execute(light, "switchOff"), after(60, function() restore(light) end)\n' +
+            '    notify("light: " .. tostring(value))\n' +
+            'end)\n';
+    }
 
     fetch('/api/editor/file', {
         method: 'POST',
@@ -1056,6 +1131,7 @@ LuaEditor.prototype.createFile = function(filename) {
 
         self.loadTree();
         self.loadFile(path, false);
+        if (data.simulation) self._showAutomationResult(data);
     })
     .catch(function(error) {
         alert('Failed to create file: ' + error.message);

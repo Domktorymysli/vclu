@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="{{.lang}}" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{index .t "automations.title"}} - Virtual CLU</title>
+    <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
+    <meta name="csrf-token" content="{{.csrfToken}}">
+</head>
+<body>
+    <div class="app-container">
+        {{template "sidebar" .}}
+
+        <main class="main-content">
+            <header class="topbar">
+                <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
+                <h1 class="page-title"><i class="bi bi-lightning-charge"></i> {{index .t "automations.title"}}</h1>
+                <div class="topbar-actions">
+                    <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+                        <i class="bi bi-moon-fill"></i>
+                        <i class="bi bi-sun-fill"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn-icon dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-globe"></i>
+                            <span class="lang-label">{{if eq .lang "pl"}}PL{{else}}EN{{end}}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item {{if eq .lang "pl"}}active{{end}}" href="?lang=pl">Polski</a></li>
+                            <li><a class="dropdown-item {{if eq .lang "en"}}active{{end}}" href="?lang=en">English</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <div class="page-content">
+                <div class="content-wrapper wide">
+
+                    <div class="card mb-3">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span><i class="bi bi-lightning-charge"></i> {{index .t "automations.title"}}</span>
+                            <div class="d-flex align-items-center gap-2">
+                                <a href="/access" class="btn btn-sm btn-outline-secondary" title="{{index .t "automations.access"}}"><i class="bi bi-shield-lock"></i></a>
+                                <button class="btn btn-sm btn-outline-warning" id="btnPauseAll"></button>
+                                <a href="/editor" class="btn btn-sm btn-primary" id="btnNew"><i class="bi bi-plus-lg"></i> {{index .t "automations.new"}}</a>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="alert alert-warning small" id="pausedAll" style="display:none;">
+                                <i class="bi bi-pause-circle"></i> {{index .t "automations.paused_all"}}
+                                <span id="pausedBy"></span>
+                            </div>
+                            <ul class="nav nav-tabs mb-3" id="automationTabs">
+                                <li class="nav-item"><a class="nav-link active" href="#" data-tab="active">{{index .t "automations.tab_active"}} <span class="badge bg-secondary" id="countActive">0</span></a></li>
+                                <li class="nav-item"><a class="nav-link" href="#" data-tab="inactive">{{index .t "automations.tab_inactive"}} <span class="badge bg-secondary" id="countInactive">0</span></a></li>
+                                <li class="nav-item"><a class="nav-link" href="#" data-tab="trash"><i class="bi bi-trash"></i> {{index .t "automations.tab_trash"}} <span class="badge bg-secondary" id="countTrash">0</span></a></li>
+                            </ul>
+                            <div id="automationsList"></div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/utils.js"></script>
+    <script src="/static/js/csrf.js"></script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/sidebar.js"></script>
+    <script>
+        var AUTOMATIONS_I18N = {
+            empty_active: '{{index .t "automations.empty_active"}}',
+            empty_inactive: '{{index .t "automations.empty_inactive"}}',
+            empty_trash: '{{index .t "automations.empty_trash"}}',
+            by: '{{index .t "automations.by"}}',
+            created: '{{index .t "automations.created"}}',
+            updated_by: '{{index .t "automations.updated_by"}}',
+            deleted: '{{index .t "automations.deleted"}}',
+            last_run: '{{index .t "automations.last_run"}}',
+            next_run: '{{index .t "automations.next_run"}}',
+            never: '{{index .t "automations.never"}}',
+            edit: '{{index .t "automations.edit"}}',
+            history: '{{index .t "automations.history"}}',
+            details: '{{index .t "automations.details"}}',
+            delete: '{{index .t "automations.delete"}}',
+            restore: '{{index .t "automations.restore"}}',
+            confirm_delete: '{{index .t "automations.confirm_delete"}}',
+            pause_all: '{{index .t "automations.pause_all"}}',
+            resume_all: '{{index .t "automations.resume_all"}}',
+            status_on: '{{index .t "automations.status_on"}}',
+            status_off: '{{index .t "automations.status_off"}}',
+            status_error: '{{index .t "automations.status_error"}}',
+            status_no_access: '{{index .t "automations.status_no_access"}}',
+            status_paused: '{{index .t "automations.status_paused"}}',
+            status_done: '{{index .t "automations.status_done"}}',
+            status_changed: '{{index .t "automations.status_changed"}}',
+            runs: '{{index .t "automations.runs"}}',
+            code: '{{index .t "automations.code"}}',
+            no_runs: '{{index .t "automations.no_runs"}}',
+            waits_for: '{{index .t "automations.waits_for"}}',
+            enabled: '{{index .t "automations.enabled"}}',
+            disabled: '{{index .t "automations.disabled"}}',
+            error: '{{index .t "automations.error"}}',
+            agent: '{{index .t "automations.agent"}}',
+            ends_runs: '{{index .t "automations.ends_runs"}}',
+            ends_at: '{{index .t "automations.ends_at"}}',
+            you_local: '{{index .t "automations.you_local"}}',
+            l_change: '{{index .t "automations.l_change"}}',
+            l_at: '{{index .t "automations.l_at"}}',
+            l_every: '{{index .t "automations.l_every"}}',
+            l_after: '{{index .t "automations.l_after"}}',
+            not_enabled: '{{index .t "automations.not_enabled"}}'
+        };
+    </script>
+    <script src="/static/js/automations.js?v={{.v}}"></script>
+</body>
+</html>
