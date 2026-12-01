@@ -184,6 +184,8 @@ type Server struct {
 	metricsCollector *metrics.Collector
 	historyStore     *history.Store
 	cameraManager    *camera.Manager
+	cameraFresh      *camera.FreshLimit // quick views through the cloud (cameraFreshLimit)
+	cameraFreshOnce  sync.Once
 	mqttManager      *lua.MQTTManager
 	satelManager     *lua.SatelManager
 	cloudClient      *cloud.Client

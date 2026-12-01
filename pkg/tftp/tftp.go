@@ -19,6 +19,8 @@ const (
 	DefaultTimeout = 5 * time.Second
 	// how long Stop waits for the server to let go of the port
 	stopWait = 2 * time.Second
+	// how often a minute the server is served again after a panic before it stops
+	maxRestarts = 5
 )
 
 // Object Manager reads the Grenton cloud certificate from the CLU after sending a configuration.
@@ -47,6 +49,8 @@ type Server struct {
 	mode      ServerMode
 	localAddr string
 	running   bool
+	// serve runs the server on conn (tests); nil is srv.Serve
+	serve func(srv *tftp.Server, conn net.PacketConn) error
 }
 
 // NewServer creates a new TFTP server
@@ -99,22 +103,7 @@ func (s *Server) Start() error {
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		defer func() {
-			// single-port mode can panic on a packet racing the end of its transfer
-			if r := recover(); r != nil {
-				log.Printf("[TFTP] server stopped after a panic: %v", r)
-				_ = conn.Close()
-				s.mu.Lock()
-				if s.conn == conn {
-					s.conn = nil
-					s.running = false
-				}
-				s.mu.Unlock()
-			}
-		}()
-		if err := srv.Serve(conn); err != nil {
-			log.Printf("[TFTP] server error: %v", err)
-		}
+		s.serveLoop(srv, conn)
 	}()
 
 	s.server = srv
@@ -122,6 +111,50 @@ func (s *Server) Start() error {
 	s.served = served
 	s.running = true
 	return nil
+}
+
+// serveLoop serves conn until Stop. Single-port mode can panic on a packet racing the end of
+// its transfer: the read loop is served again on the same port, so other transfers go on;
+// after maxRestarts in a minute, or once stopped, the server lets go of the port.
+func (s *Server) serveLoop(srv *tftp.Server, conn *net.UDPConn) {
+	var restarts []time.Time
+	for {
+		p, err := s.serveOnce(srv, conn)
+		if p == nil {
+			if err != nil {
+				log.Printf("[TFTP] server error: %v", err)
+			}
+			return
+		}
+		now := time.Now()
+		for len(restarts) > 0 && now.Sub(restarts[0]) >= time.Minute {
+			restarts = restarts[1:]
+		}
+		s.mu.Lock()
+		current := s.conn == conn
+		if !current || len(restarts) >= maxRestarts {
+			if current {
+				s.conn = nil
+				s.running = false
+			}
+			s.mu.Unlock()
+			log.Printf("[TFTP] server stopped after a panic: %v", p)
+			_ = conn.Close()
+			return
+		}
+		s.mu.Unlock()
+		restarts = append(restarts, now)
+		log.Printf("[TFTP] server recovered from a panic, serving again: %v", p)
+	}
+}
+
+// serveOnce runs the server once, returning what it panicked with, if it did.
+func (s *Server) serveOnce(srv *tftp.Server, conn *net.UDPConn) (p any, err error) {
+	defer func() { p = recover() }()
+	if s.serve != nil {
+		return nil, s.serve(srv, conn)
+	}
+	return nil, srv.Serve(conn)
 }
 
 // Stop stops the TFTP server

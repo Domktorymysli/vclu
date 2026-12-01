@@ -19,6 +19,9 @@ import (
 const (
 	ctxRemoteRole  = "remote_role"
 	ctxRemoteActor = "remote_actor"
+	// ctxLAN marks a request on the apps' LAN listener (LocalHandler): the routes it shares
+	// with the tunnel tell the two apart by it.
+	ctxLAN = "lan_listener"
 )
 
 var (
@@ -180,6 +183,16 @@ func (s *Server) handleTunnelCameraSnapshot(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Lua engine not ready"})
 		return
 	}
+	if len(s.viewerCameraDashboards(c, c.Param("id"))) == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "camera not found"})
+		return
+	}
+	s.handleAPICameraSnapshot(c)
+}
+
+// viewerCameraDashboards are the dashboards this remote viewer sees with an image widget showing
+// camera id, none when the camera is on none of them.
+func (s *Server) viewerCameraDashboards(c *gin.Context, id string) []string {
 	// only on a dashboard the viewer's roles reach; when the house does not know them (no
 	// members list), only on one naming no roles: the cloud does not check cameras by roles
 	var roles []string
@@ -190,13 +203,13 @@ func (s *Server) handleTunnelCameraSnapshot(c *gin.Context) {
 	client := strings.HasPrefix(c.GetString(ctxRemoteActor), "client:")
 	only, _ := json.Marshal(s.remoteDashboardsFor(roles, client))
 	out, err := s.luaExecutor.Execute(fmt.Sprintf(`Dashboard.API.remoteCamera("%s"%s, "%s")`,
-		luaEscape(c.Param("id")), roleArg(c), luaEscape(string(only))))
+		luaEscape(id), roleArg(c), luaEscape(string(only))))
 	var r struct {
-		Used bool `json:"used"`
+		Used       bool     `json:"used"`
+		Dashboards []string `json:"dashboards"`
 	}
 	if err != nil || json.Unmarshal([]byte(out), &r) != nil || !r.Used {
-		c.JSON(http.StatusNotFound, gin.H{"error": "camera not found"})
-		return
+		return nil
 	}
-	s.handleAPICameraSnapshot(c)
+	return r.Dashboards
 }

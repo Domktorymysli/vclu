@@ -49,10 +49,14 @@ const allWidgetsDashboard = `
 			:link('l1', 'Docs', 'globe', 'https://example.com')
 			:image('img1', 'Camera', 'https://example.com/cam.jpg', { refresh = 5, height = 200, align = 'center' })
 			:calendar('cal1', 'House', 'house_cal', { view = 'day', namedays = true })
+			:image('img2', 'Gate', Camera.snapshotUrl('gate'), { refresh = 2 })
 		:build()
+	Camera.register('gate', { url = 'http://192.168.0.203/picture',
+		streams = { sub = 'rtsp://192.168.0.203/102', main = 'rtsp://192.168.0.203/101' } })
 `
 
-// Frozen on origin/main before #91 (period removed: it depends on the time of day).
+// Frozen on origin/main before #91 (period removed: it depends on the time of day); img2, an
+// image showing a camera, added with #310.
 const allWidgetsDefinition = `{"auth":"public","columns":3,"icon":"grid","id":"all","name":"All widgets","poll":4,"sections":[{"icon":"","isHeader":true,"name":""},{"columns":4,"icon":"lightbulb","name":"Lights"},{"icon":"thermometer-half","name":"Climate"},{"icon":"grid","name":"Other"}],"theme":{"accent":"#ff9500","cardBg":"#ffffff"},"widgets":[
 	{"disabled":false,"icon":"thermometer-half","id":"h_temp","label":"Outside","section":0,"type":"status","unit":"°C","value":12.5},
 	{"disabled":false,"icon":"house","id":"h_away","label":"Away","section":0,"type":"toggle","value":false},
@@ -72,7 +76,8 @@ const allWidgetsDefinition = `{"auth":"public","columns":3,"icon":"grid","id":"a
 	{"capabilities":{"set":false},"disabled":false,"icon":"door-closed","id":"cv2","label":"Garage","section":3,"state":0,"type":"cover"},
 	{"disabled":false,"icon":"globe","id":"l1","label":"Docs","section":3,"type":"link","url":"https://example.com"},
 	{"align":"center","disabled":false,"height":200,"id":"img1","label":"Camera","refresh":5,"section":3,"type":"image","url":"https://example.com/cam.jpg"},
-	{"calendar":"house_cal","disabled":false,"holidays":true,"id":"cal1","label":"House","namedays":true,"section":3,"sun":true,"type":"calendar","view":"day"}
+	{"calendar":"house_cal","disabled":false,"holidays":true,"id":"cal1","label":"House","namedays":true,"section":3,"sun":true,"type":"calendar","view":"day"},
+	{"camera":"gate","disabled":false,"id":"img2","label":"Gate","refresh":2,"section":3,"streams":["main","sub"],"type":"image","url":"/api/camera/gate/snapshot"}
 ]}`
 
 func TestDashboardDefinitionAllWidgetTypes(t *testing.T) {

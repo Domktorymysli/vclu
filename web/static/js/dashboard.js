@@ -1061,7 +1061,128 @@
                 img.src = w.url + sep + '_t=' + Date.now();
             }, w.refresh * 1000);
         }
+
+        // A camera: a double click (double tap) opens its quick view
+        if (w.camera) {
+            el.title = T.camOpen;
+            // the keyboard opens it with Enter or Space, as a screen reader's activation does
+            el.tabIndex = 0;
+            el.setAttribute('role', 'button');
+            el.setAttribute('aria-label', (w.label ? w.label + ': ' : '') + T.camOpen);
+            el.addEventListener('dblclick', function() { openCameraView(w, el); });
+            el.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCameraView(w, el); }
+            });
+            var lastTap = 0;
+            el.addEventListener('touchend', function(e) {
+                var now = Date.now();
+                if (now - lastTap < 350) {
+                    e.preventDefault();
+                    lastTap = 0;
+                    openCameraView(w, el);
+                } else {
+                    lastTap = now;
+                }
+            });
+        }
         return el;
+    }
+
+    // ---- Camera quick view: fresh snapshots full screen ----
+    // The next snapshot is asked for only once the last one came, at most every 0.5 s at home and
+    // 1 s through the cloud, where it stops after 2 minutes until resumed (vCLU gives fresh ones
+    // again only after 30 s without asking, so Resume waits a little longer). Nothing is asked while the
+    // tab is hidden.
+    var CAM_WAKE = 35000; // camera.FreshIdle (pkg/camera/fresh.go) + 5 s
+    function openCameraView(w, opener) {
+        var cloud = appEl.dataset.cloud === '1';
+        var gap = cloud ? 1000 : 500, limit = cloud ? 120000 : 0;
+        var url = '/api/camera/' + encodeURIComponent(w.camera) + '/snapshot?fresh=1&_t=';
+        var layer = document.createElement('div');
+        layer.className = 'dash-cam-view';
+        layer.setAttribute('role', 'dialog');
+        layer.setAttribute('aria-modal', 'true');
+        layer.setAttribute('aria-label', w.label || w.camera);
+        var bar = document.createElement('div');
+        bar.className = 'dash-cam-bar';
+        var title = document.createElement('span');
+        title.className = 'dash-cam-title';
+        title.textContent = w.label || '';
+        var time = document.createElement('span');
+        time.className = 'dash-cam-time';
+        var close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'dash-cam-close';
+        close.setAttribute('aria-label', T.camClose);
+        close.innerHTML = '<i class="bi bi-x-lg"></i>';
+        bar.appendChild(title);
+        bar.appendChild(time);
+        bar.appendChild(close);
+        var img = document.createElement('img');
+        img.className = 'dash-cam-img';
+        img.alt = w.label || '';
+        var paused = document.createElement('div');
+        paused.className = 'dash-cam-paused';
+        paused.style.display = 'none';
+        var pausedText = document.createElement('p');
+        pausedText.textContent = T.camPaused;
+        var resume = document.createElement('button');
+        resume.type = 'button';
+        resume.className = 'btn btn-light';
+        resume.textContent = T.camResume;
+        paused.appendChild(pausedText);
+        paused.appendChild(resume);
+        layer.appendChild(bar);
+        layer.appendChild(img);
+        layer.appendChild(paused);
+        document.body.appendChild(layer);
+
+        var started = Date.now(), asked = 0, timer = null, closed = false, stopped = false, waking = null;
+        function next() {
+            timer = null;
+            if (closed || stopped || document.hidden) return;
+            if (limit && Date.now() - started >= limit) {
+                stopped = true;
+                paused.style.display = '';
+                resume.disabled = true;
+                waking = setTimeout(function() { waking = null; resume.disabled = false; resume.focus(); }, CAM_WAKE);
+                return;
+            }
+            asked = Date.now();
+            img.src = url + asked;
+        }
+        function later(ms) { if (!closed && !document.hidden) timer = setTimeout(next, Math.max(0, ms)); }
+        function onVisible() { if (!document.hidden && !timer && !closed && !stopped) next(); }
+        img.onload = function() {
+            img.style.opacity = '';
+            time.textContent = new Date().toLocaleTimeString(locale, {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+            later(gap - (Date.now() - asked));
+        };
+        img.onerror = function() { img.style.opacity = '0.3'; later(Math.max(gap, 2000)); };
+        function shut() {
+            closed = true;
+            if (timer) clearTimeout(timer);
+            if (waking) clearTimeout(waking);
+            img.onload = img.onerror = null;
+            img.removeAttribute('src'); // stops a request in flight
+            document.removeEventListener('keydown', onKey);
+            document.removeEventListener('visibilitychange', onVisible);
+            layer.remove();
+            if (opener && opener.focus) opener.focus();
+        }
+        function onKey(e) { if (e.key === 'Escape') shut(); }
+        resume.addEventListener('click', function(e) {
+            e.stopPropagation();
+            paused.style.display = 'none';
+            stopped = false;
+            started = Date.now();
+            next();
+        });
+        layer.addEventListener('click', shut);
+        document.addEventListener('keydown', onKey);
+        document.addEventListener('visibilitychange', onVisible);
+        close.focus();
+        next();
     }
 
     // ---- Schedule widget: the week of an editable calendar schedule ----

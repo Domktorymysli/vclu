@@ -2063,9 +2063,12 @@ end
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param url string|function Image URL string or function() -> string
--- @param opts table Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), visible=function()->bool}
+-- @param opts table Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 -- @api public
 function SectionHandle:image(id, label, url, opts)
+    if type(opts) == 'table' and opts.camera ~= nil and opts.camera ~= false and (type(opts.camera) ~= 'string' or opts.camera == '') then
+        error('image: camera is the id given to Camera.register', 2)
+    end
     self._builder:_addWidget(self._sectionIndex, {
         id = id, type = 'image', label = label,
         url = url, opts = opts or {}
@@ -2992,11 +2995,14 @@ end
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param url string|function Image URL string or function() -> string
--- @param opts table Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), visible=function()->bool}
+-- @param opts table Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 -- @api public
 function DashboardBuilder:image(id, label, url, opts)
     if not self._currentSection then
         error('Call :section() before adding widgets (dash:floor() ends the current section)', 2)
+    end
+    if type(opts) == 'table' and opts.camera ~= nil and opts.camera ~= false and (type(opts.camera) ~= 'string' or opts.camera == '') then
+        error('image: camera is the id given to Camera.register', 2)
     end
     self:_addWidget(self._currentSection, {
         id = id, type = 'image', label = label,
@@ -3893,12 +3899,13 @@ function DashboardAPI.remoteList()
     return JSON.encode(out)
 end
 
---- Whether a camera's snapshot is on a dashboard this remote viewer sees (an image widget)
+--- Whether a camera is on a dashboard this remote viewer sees (an image widget showing it)
 -- @param onlyJSON string|nil JSON array of the dashboard ids the viewer's roles reach (Go checks
 --   :roles() against the person), nil for any remote one
--- @return string JSON {used=bool}
+-- @return string JSON {used=bool, dashboards=[ids showing it]} (dashboards only when used)
 function DashboardAPI.remoteCamera(cam, role, onlyJSON)
-    local want = Camera and Camera.snapshotUrl(cam) or ('/api/camera/' .. cam .. '/snapshot')
+    -- only a camera Lua registers now: Go may still know one removed before a reload
+    if Camera == nil or Camera._registry[cam] == nil then return JSON.encode({ used = false }) end
     local only
     if onlyJSON ~= nil then
         local ok, list = pcall(JSON.decode, onlyJSON)
@@ -3906,26 +3913,28 @@ function DashboardAPI.remoteCamera(cam, role, onlyJSON)
         only = {}
         for _, id in ipairs(list) do only[id] = true end
     end
+    local found = {}
     for _, id in ipairs(_dashboardOrder) do
         local dash = _dashboards[id] and (not only or only[id]) and resolveFor(id, role)
         if dash and not dash._plugin then -- a plugin's dashboard has no camera of the house
+            local shown = false
             for _, sec in ipairs(dash._sections) do
                 for _, w in ipairs(sec.widgets) do
-                    if w.type == 'image' then
+                    if not shown and w.type == 'image' then
                         local url = w.url
                         if type(url) == 'function' then
                             local ok, u = pcall(url)
                             url = ok and u or nil
                         end
-                        if type(url) == 'string' and (url == want or url:sub(1, #want + 1) == want .. '?') then
-                            return JSON.encode({ used = true })
-                        end
+                        shown = Camera ~= nil and Camera._ofImage(w.opts, url) == cam
                     end
                 end
             end
+            if shown then found[#found + 1] = id end
         end
     end
-    return JSON.encode({ used = false })
+    if #found == 0 then return JSON.encode({ used = false }) end
+    return JSON.encode({ used = true, dashboards = found })
 end
 
 --- What the home-screen app of a dashboard needs: no widgets or values, any auth may read it
@@ -4510,6 +4519,13 @@ function DashboardAPI.getDefinition(id, role)
                 widget.refresh = w.opts.refresh
                 widget.height = w.opts.height
                 widget.align = w.opts.align
+                -- a registered camera of the house: the quick view, and its streams in the apps
+                local cam = not dash._plugin and Camera and Camera._ofImage(w.opts, live and widget.url or w.url)
+                local streams = cam and Camera._streamNames(cam)
+                if streams then
+                    widget.camera = cam
+                    if #streams > 0 then widget.streams = streams end
+                end
             end
 
             -- Group label: spans full width, no interaction

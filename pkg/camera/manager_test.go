@@ -1,13 +1,21 @@
 package camera
 
 import (
+	"bytes"
 	"crypto/md5"
 	"encoding/hex"
+	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // A camera with auth "digest" gets its snapshot through the shared Digest helper (#232).
@@ -38,5 +46,189 @@ func TestDigestSnapshot(t *testing.T) {
 	}
 	if _, _, err := m.GetSnapshot("bad"); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("wrong password: %v", err)
+	}
+}
+
+// camServer is a camera answering a snapshot numbered by how often it was asked; block, when
+// set, holds every answer until it is closed.
+func camServer(t *testing.T, block chan struct{}) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hits.Add(1)
+		if block != nil {
+			<-block
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = fmt.Fprintf(w, "jpeg%d", n)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+// A plain snapshot is 3 s old at most, a fresh one 0.5 s (at home) or 1 s (through the cloud);
+// every viewer shares the one cache.
+func TestSnapshotFreshCache(t *testing.T) {
+	srv, hits := camServer(t, nil)
+	now := time.Unix(1000, 0)
+	m := NewManager()
+	m.Now = func() time.Time { return now }
+	m.Register(&Camera{ID: "gate", URL: srv.URL})
+
+	get := func(maxAge time.Duration) string {
+		t.Helper()
+		data, _, err := m.Snapshot("gate", maxAge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got := get(CacheTTL); got != "jpeg1" {
+		t.Fatalf("first: %s", got)
+	}
+	now = now.Add(400 * time.Millisecond)
+	if got := get(FreshLAN); got != "jpeg1" {
+		t.Errorf("fresh after 0.4 s asked the camera again: %s", got)
+	}
+	now = now.Add(200 * time.Millisecond)
+	if got := get(FreshLAN); got != "jpeg2" {
+		t.Errorf("fresh at home after 0.6 s: %s", got)
+	}
+	now = now.Add(600 * time.Millisecond)
+	if got := get(FreshRemote); got != "jpeg2" {
+		t.Errorf("fresh through the cloud after 0.6 s: %s", got)
+	}
+	if got := get(FreshLAN); got != "jpeg3" {
+		t.Errorf("another viewer's fresh at home after 0.6 s: %s", got)
+	}
+	now = now.Add(2 * time.Second)
+	if got := get(CacheTTL); got != "jpeg3" {
+		t.Errorf("plain after 2 s: %s", got)
+	}
+	now = now.Add(1500 * time.Millisecond)
+	if got := get(CacheTTL); got != "jpeg4" {
+		t.Errorf("plain after 3.5 s: %s", got)
+	}
+	if hits.Load() != 4 {
+		t.Errorf("camera asked %d times", hits.Load())
+	}
+}
+
+// Requests arriving while a snapshot is fetched wait for that fetch: the camera is asked once.
+func TestSnapshotOneFetch(t *testing.T) {
+	block := make(chan struct{})
+	srv, hits := camServer(t, block)
+	m := NewManager()
+	m.Register(&Camera{ID: "gate", URL: srv.URL})
+
+	const n = 8
+	got := make(chan string, n)
+	for range n {
+		go func() {
+			data, _, err := m.Snapshot("gate", FreshLAN)
+			if err != nil {
+				got <- err.Error()
+				return
+			}
+			got <- string(data)
+		}()
+	}
+	for hits.Load() < 1 || m.waiting("gate") < n-1 {
+		runtime.Gosched()
+	}
+	close(block)
+	for range n {
+		if s := <-got; s != "jpeg1" {
+			t.Errorf("answer %q", s)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Errorf("camera asked %d times", hits.Load())
+	}
+}
+
+// A stream's address carries the stream's credentials, URL-encoded; without a name the first
+// stream; an unknown name or a camera without streams has none.
+func TestStreamURL(t *testing.T) {
+	m := NewManager()
+	m.Register(&Camera{ID: "gate", URL: "http://cam/x", Username: "admin", Password: "admin-pass",
+		Streams: []Stream{
+			{Name: "main", URL: "rtsp://192.168.0.203:554/Streaming/channels/101"},
+			{Name: "sub", URL: "rtsp://192.168.0.203:554/cam/realmonitor?channel=1&subtype=1"},
+		},
+		StreamUsername: "view", StreamPassword: "p@ss:w/rd?"})
+	m.Register(&Camera{ID: "open", URL: "http://cam/y", Streams: []Stream{{Name: "main", URL: "rtsp://10.0.0.5/live"}}})
+	m.Register(&Camera{ID: "still", URL: "http://cam/z"})
+
+	for _, tc := range []struct{ id, name, want string }{
+		{"gate", "", "rtsp://view:p%40ss%3Aw%2Frd%3F@192.168.0.203:554/Streaming/channels/101"},
+		{"gate", "main", "rtsp://view:p%40ss%3Aw%2Frd%3F@192.168.0.203:554/Streaming/channels/101"},
+		{"gate", "sub", "rtsp://view:p%40ss%3Aw%2Frd%3F@192.168.0.203:554/cam/realmonitor?channel=1&subtype=1"},
+		{"open", "", "rtsp://10.0.0.5/live"},
+	} {
+		got, ok := m.StreamURL(tc.id, tc.name)
+		if !ok || got != tc.want {
+			t.Errorf("%s %q: %q %v, want %q", tc.id, tc.name, got, ok, tc.want)
+		}
+		u, err := url.Parse(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := u.User.Password(); tc.id == "gate" && (u.User.Username() != "view" || p != "p@ss:w/rd?") {
+			t.Errorf("credentials do not parse back: %v", u.User)
+		}
+	}
+	for _, tc := range []struct{ id, name string }{{"gate", "third"}, {"still", ""}, {"nope", ""}} {
+		if got, ok := m.StreamURL(tc.id, tc.name); ok {
+			t.Errorf("%s %q: %q", tc.id, tc.name, got)
+		}
+	}
+	if !m.HasStreams("gate") || m.HasStreams("still") || m.HasStreams("nope") {
+		t.Error("HasStreams")
+	}
+}
+
+// Registering a camera logs its id, never its addresses or credentials.
+func TestRegisterLogsNoCredentials(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	m := NewManager()
+	m.Register(&Camera{ID: "gate", URL: "http://192.168.0.203/pic", Auth: "digest", Username: "admin", Password: "s3cret",
+		Streams: []Stream{{Name: "main", URL: "rtsp://192.168.0.203/101"}}, StreamUsername: "view", StreamPassword: "v1ew"})
+	_, _ = m.StreamURL("gate", "main")
+	for _, s := range []string{"s3cret", "v1ew", "admin", "rtsp://"} {
+		if strings.Contains(buf.String(), s) {
+			t.Errorf("log has %q: %s", s, buf.String())
+		}
+	}
+	if !strings.Contains(buf.String(), "gate") {
+		t.Errorf("log: %s", buf.String())
+	}
+}
+
+// A snapshot larger than MaxSnapshot is an error, whatever the auth; MaxSnapshot itself passes.
+func TestSnapshotSizeCap(t *testing.T) {
+	size := MaxSnapshot
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" && r.URL.Path == "/digest" {
+			w.Header().Set("WWW-Authenticate", `Digest realm="cam", nonce="n1", qop="auth"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write(make([]byte, size))
+	}))
+	t.Cleanup(srv.Close)
+	m := NewManager()
+	for _, auth := range []string{"", "basic", "digest"} {
+		m.Register(&Camera{ID: "cam", URL: srv.URL + "/" + auth, Auth: auth, Username: "u", Password: "p"})
+		size = MaxSnapshot
+		if data, _, err := m.Snapshot("cam", 0); err != nil || len(data) != MaxSnapshot {
+			t.Errorf("%q at the cap: %d %v", auth, len(data), err)
+		}
+		size = MaxSnapshot + 1
+		if data, _, err := m.Snapshot("cam", 0); err == nil || data != nil {
+			t.Errorf("%q over the cap: %d %v", auth, len(data), err)
+		}
 	}
 }
