@@ -1,4 +1,4 @@
-# #XXXX: Expose type for button clicks: single, double and long presses
+# #323: Expose type for button clicks: single, double and long presses
 
 - **Type:** feature
 - **Area:** home-assistant, homekit
@@ -78,7 +78,7 @@ Decisions:
 - [ ] `button` makes no accessory and its discovery is unchanged (`TestTypesWithoutAccessoryAreLeftOut`,
   `TestHADiscoveryButtonUnchanged`).
 - [ ] `go test ./...` and `go test -race ./...` pass.
-- [ ] A changelog entry in `changelog.d/XXXX-expose-click.md`.
+- [ ] A changelog entry in `changelog.d/0323-expose-click.md`.
 
 ## Contract impact
 A new expose type and object, so new behaviour for scripts and integrations; a row "Clicks" in
