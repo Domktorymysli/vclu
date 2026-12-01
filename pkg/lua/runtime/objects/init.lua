@@ -34,6 +34,7 @@ require("VirtualNumber")
 require("VirtualText")
 require("VirtualThermostat")
 require("VirtualPresence")
+require("VirtualClick")
 
 return {
     RemoteObject = RemoteObject,
@@ -61,4 +62,5 @@ return {
     VirtualText = VirtualText,
     VirtualThermostat = VirtualThermostat,
     VirtualPresence = VirtualPresence,
+    VirtualClick = VirtualClick,
 }

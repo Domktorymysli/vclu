@@ -79,10 +79,13 @@ var virtualThermostat string
 //go:embed runtime/objects/VirtualPresence.lua
 var virtualPresence string
 
+//go:embed runtime/objects/VirtualClick.lua
+var virtualClick string
+
 // BaseClasses returns combined Lua code for all object classes.
 // Combines: RemoteObject, RemoteSwitch, RemoteSensor, RemoteLight,
 // RemoteRGBLight, RemoteLedChannel, RemoteCover, RemoteNumber, VirtualObject, VirtualSwitch,
-// VirtualDimmer, VirtualCover, VirtualSensor, VirtualNumber, VirtualText, VirtualThermostat, VirtualPresence.
+// VirtualDimmer, VirtualCover, VirtualSensor, VirtualNumber, VirtualText, VirtualThermostat, VirtualPresence, VirtualClick.
 func BaseClasses() string {
 	var sb strings.Builder
 	sb.WriteString("-- Base classes for remote Grenton objects\n\n")
@@ -129,6 +132,8 @@ func BaseClasses() string {
 	sb.WriteString(virtualThermostat)
 	sb.WriteString("\n")
 	sb.WriteString(virtualPresence)
+	sb.WriteString("\n")
+	sb.WriteString(virtualClick)
 	return sb.String()
 }
 

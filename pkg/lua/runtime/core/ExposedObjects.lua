@@ -11,6 +11,7 @@
 -- @type ExposedHandle
 local ExposedHandle = {}
 local checkOptions -- defined after capabilities
+local TypeMap = require("TypeMap") -- central type mapping
 
 -- A pulse switch (expose option pulse = ms): a gate, an intercom's door release
 local PULSE_MIN_MS, PULSE_MAX_MS = 100, 60000
@@ -370,6 +371,10 @@ function ExposedHandle:setValue(value)
     if self.options.readonly then
         return false
     end
+    -- a click only reports
+    if self.type == "click" then
+        return false
+    end
     if self.type == "climate" then
         return self:_setTarget(value)
     end
@@ -500,6 +505,8 @@ local capabilities = {
     number = { read = true, write = true, range = {0, 100} },
     text = { read = true, write = false },
     button = { read = false, write = false, execute = true, event = true },
+    -- a button's presses (OnClick, OnDoubleClick, OnLongPress): no state, no commands
+    click = { read = false, write = false, stateless = true, kinds = TypeMap.clickKinds },
     -- New types
     lock = { read = true, write = true, binary = true },
     fan = { read = true, write = true, speed = true, range = {0, 100} },
@@ -544,6 +551,28 @@ local function objectUnit(obj)
     return ok and type(meta) == "table" and meta.unit or nil
 end
 
+-- Raises unless kinds is a list of a click's kinds without repeats
+local function checkKinds(objType, kinds)
+    if kinds == nil then return end
+    if objType ~= "click" then
+        error("ExposedObjects:expose() - kinds is for a click, not '" .. tostring(objType) .. "'", 4)
+    end
+    local known, seen = {}, {}
+    for _, k in ipairs(TypeMap.clickKinds) do known[k] = true end
+    local n = 0
+    for _ in pairs(type(kinds) == "table" and kinds or {}) do n = n + 1 end
+    if type(kinds) ~= "table" or n == 0 or n ~= #kinds then
+        error("ExposedObjects:expose() - kinds must be a list, e.g. { \"single\", \"long\" }", 4)
+    end
+    for _, k in ipairs(kinds) do
+        if not known[k] or seen[k] then
+            error("ExposedObjects:expose() - kinds: '" .. tostring(k) .. "' is not a kind or is repeated ("
+                .. table.concat(TypeMap.clickKinds, ", ") .. ")", 4)
+        end
+        seen[k] = true
+    end
+end
+
 -- Raises for invalid expose options; nothing is changed before it passes
 checkOptions = function(objType, opts)
     for _, k in ipairs({ 'remote', 'roles', 'pin' }) do
@@ -551,6 +580,7 @@ checkOptions = function(objType, opts)
     end
     checkFilterOption(objType, opts.filter)
     checkUnit(objType, opts.unit, "unit", 4)
+    checkKinds(objType, opts.kinds)
     if opts.history ~= nil and type(opts.history) ~= "boolean" then
         error("ExposedObjects:expose() - history must be true or false", 3)
     end
@@ -601,6 +631,7 @@ ExposedObjects = {
     _noUnsubscribeWarned = {}, -- weak set: objects already warned about onChange()
     _hidden = {},         -- weak set: objects a module exposed with hidden = true
     _dropped = {},        -- weak set: objects a module unexposed after exposeRegistry()
+    _clickHooked = {},    -- weak set: click sources whose events are listened to
 }
 
 -- Make _objectToPath a weak table (keys are garbage collected)
@@ -608,6 +639,7 @@ setmetatable(ExposedObjects._objectToPath, { __mode = "k" })
 setmetatable(ExposedObjects._noUnsubscribeWarned, { __mode = "k" })
 setmetatable(ExposedObjects._hidden, { __mode = "k" })
 setmetatable(ExposedObjects._dropped, { __mode = "k" })
+setmetatable(ExposedObjects._clickHooked, { __mode = "k" })
 
 -- The HA unique_id of a path (StatePublisher builds it the same way)
 local function haKey(path)
@@ -693,6 +725,9 @@ function ExposedObjects:expose(obj, objType, options)
 
     checkOptions(objType, options)
     if options.unit == nil then checkUnit(objType, objectUnit(obj), "the object's unit", 3) end
+    if objType == "click" and (type(obj) ~= "table" or type(obj.onEvent) ~= "function") then
+        error("ExposedObjects:expose() - a click needs an object with onEvent(name, fn), e.g. VirtualClick", 2)
+    end
 
     -- Check if hidden: kept out, also of exposeRegistry() before or after this call
     if options.hidden then
@@ -844,6 +879,14 @@ function ExposedObjects:expose(obj, objType, options)
         end
     end
 
+    if objType == "click" and not self._clickHooked[obj] then
+        -- once per object: the handle is looked up at each click
+        self._clickHooked[obj] = true
+        for event, kind in pairs(TypeMap.clickEvents) do
+            obj:onEvent(event, function() ExposedObjects:_clicked(obj, kind) end)
+        end
+    end
+
     if Logger then
         Logger:getShared():info("[ExposedObjects] Exposed: %s (type=%s, name=%s)",
             path, objType, options.name or "unnamed")
@@ -871,6 +914,28 @@ function ExposedObjects:_handleOf(obj)
         return h
     end
     return nil
+end
+
+--- The kinds an exposed click has: the expose option kinds, else the object's CLICK_KINDS, else all
+-- @param handle ExposedHandle
+-- @return table List of kinds (single, double, long), nil for another type
+function ExposedObjects.clickKinds(handle)
+    if handle.type ~= "click" then return nil end
+    local o = handle.object
+    return handle.options.kinds or (type(o) == "table" and o.CLICK_KINDS) or TypeMap.clickKinds
+end
+
+-- A click of obj: to StateBus ("clicked" {path, kind}) when it is exposed as a click with that kind
+function ExposedObjects:_clicked(obj, kind)
+    local h = self:_handleOf(obj)
+    if not h or h.type ~= "click" then return end
+    local listed = false
+    for _, k in ipairs(ExposedObjects.clickKinds(h)) do
+        if k == kind then listed = true end
+    end
+    if not listed then return end
+    h._lastChanged = os.time()
+    if StateBus then StateBus:getShared():emit("clicked", { path = h.path, kind = kind }) end
 end
 
 --- Remove an exposed object by path
@@ -1340,6 +1405,12 @@ function ExposedObjects:toJSON(filter)
                     table.insert(fields, '"position":' .. JSON.encode(pos))
                 end
             end
+            if handle.type == "click" then
+                -- HomeKit: the valid values of its ProgrammableSwitchEvent
+                local kinds = {}
+                for i, k in ipairs(ExposedObjects.clickKinds(handle)) do kinds[i] = JSON._encodeString(k) end
+                table.insert(fields, '"kinds":[' .. table.concat(kinds, ",") .. ']')
+            end
             if handle.type == "climate" and type(o) == "table" and type(o.getTarget) == "function"
                 and type(o.setSetpoint) == "function" then
                 -- HomeKit: a Thermostat; another object exposed as climate has no accessory
@@ -1442,8 +1513,6 @@ end
 -- ==========================================================================
 -- Auto-expose registry objects
 -- ==========================================================================
-
-local TypeMap = require("TypeMap") -- central type mapping
 
 -- The type exposeRegistry() would give an object (nil: none)
 local function registryType(obj)
