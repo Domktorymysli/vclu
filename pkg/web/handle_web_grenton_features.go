@@ -52,15 +52,18 @@ func (s *Server) scheduleResubscribe() {
 	if r.timer != nil {
 		r.timer.Stop()
 	}
-	r.timer = time.AfterFunc(resubscribeDelay, func() {
-		mc, err := config.ReadMasterConfig(s.serverDir)
-		if err != nil || mc == nil || mc.Sync == nil || !mc.Sync.Enabled {
-			return
-		}
-		if _, err := s.luaExecutor.Execute("LuaAPI.autoSubscribe()"); err != nil {
-			log.Printf("[Grenton] subscribe after a user feature change: %v", err)
-		}
-	})
+	r.timer = time.AfterFunc(resubscribeDelay, s.resubscribeNow)
+}
+
+// resubscribeNow runs autoSubscribe when Sync is on.
+func (s *Server) resubscribeNow() {
+	mc, err := config.ReadMasterConfig(s.serverDir)
+	if err != nil || mc == nil || mc.Sync == nil || !mc.Sync.Enabled {
+		return
+	}
+	if _, err := s.luaExecutor.Execute("LuaAPI.autoSubscribe()"); err != nil {
+		log.Printf("[Grenton] subscribe after a user feature change: %v", err)
+	}
 }
 
 // handleAPIGrentonFeaturesKnown lists the user features of the imported projects
