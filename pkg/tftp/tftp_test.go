@@ -154,25 +154,30 @@ func TestStopWaitingForStalledUploadDoesNotBlock(t *testing.T) {
 		t.Fatalf("no ACK 0: n=%d err=%v", n, err)
 	}
 
-	go s.Stop() // waits for the stalled transfer
+	stopped := make(chan struct{})
+	go func() { s.Stop(); close(stopped) }() // waits for the stalled transfer
 	time.Sleep(200 * time.Millisecond)
 
+	// the stalled transfer keeps the port: a new Start reports it, without waiting
 	done := make(chan bool)
 	go func() {
 		running := s.IsRunning()
 		err := s.Start()
-		done <- !running && err == nil
+		done <- !running && err != nil
 	}()
 	select {
 	case ok := <-done:
 		if !ok {
-			t.Error("during the stop: want IsRunning false and a new Start to succeed")
+			t.Error("during the stop: want IsRunning false and Start to report the port taken")
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("IsRunning/Start blocked while Stop waited for a stalled upload")
 	}
-	// the restarted server; the first Stop still waits for the stalled client
-	t.Cleanup(func() { go s.Stop() })
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop blocked on a stalled upload")
+	}
 }
 
 // Object Manager gets a non-empty cloud certificate, so it skips the Grenton cloud setup and resets the CLU.
@@ -204,5 +209,83 @@ func TestReadCloudCertWithoutFile(t *testing.T) {
 	// Other missing files are still not found
 	if _, err := c.Receive(`a:\CLOUD-PUBLIC.CSR`, "octet"); err == nil {
 		t.Fatal("CLOUD-PUBLIC.CSR was served")
+	}
+}
+
+// rawRequest sends a TFTP request from a fresh socket and returns the first answer and its source.
+func rawRequest(t *testing.T, port int, opcode byte, file string) (*net.UDPConn, []byte, *net.UDPAddr) {
+	t.Helper()
+	cl, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	req := append([]byte{0, opcode}, []byte(file+"\x00octet\x00")...)
+	if _, err := cl.WriteToUDP(req, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 600)
+	_ = cl.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, from, err := cl.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("no answer to %s: %v", file, err)
+	}
+	return cl, buf[:n], from
+}
+
+// Every answer comes from the server port, as from a CLU: a reply from a random port is dropped
+// by firewalls and NAT without a TFTP helper, and Object Manager times out (#273).
+func TestAnswersComeFromServerPort(t *testing.T) {
+	port, blocker := takePort(t)
+	_ = blocker.Close()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", "config.txt"), []byte("00000000\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(root, "127.0.0.1", port, GetAndReplace)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer stopWithin(t, s)
+
+	// read: DATA 1 from the server port
+	rd, data, from := rawRequest(t, port, 1, `a:\config.txt`)
+	if from.Port != port {
+		t.Errorf("read answered from port %d, want %d", from.Port, port)
+	}
+	if len(data) < 4 || data[1] != 3 || string(data[4:]) != "00000000\n" {
+		t.Errorf("read answer = %q, want DATA 1 with the file", data)
+	}
+	if _, err := rd.WriteToUDP([]byte{0, 4, 0, 1}, from); err != nil {
+		t.Fatal(err)
+	}
+
+	// write of an empty file, as Object Manager clears SETTINGS.USR: ACK 0, DATA 1 of 0 bytes, ACK 1
+	cl, ack, from := rawRequest(t, port, 2, `a:\SETTINGS.USR`)
+	if from.Port != port || len(ack) < 4 || ack[1] != 4 || ack[3] != 0 {
+		t.Fatalf("write answered %q from port %d, want ACK 0 from %d", ack, from.Port, port)
+	}
+	if _, err := cl.WriteToUDP([]byte{0, 3, 0, 1}, from); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 16)
+	_ = cl.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, from, err := cl.ReadFromUDP(buf)
+	if err != nil || from.Port != port || n < 4 || buf[1] != 4 || buf[3] != 1 {
+		t.Fatalf("after the empty DATA: %q from %v (%v), want ACK 1 from port %d", buf[:n], from, err, port)
+	}
+	eventually := time.Now().Add(2 * time.Second)
+	for {
+		info, err := os.Stat(filepath.Join(root, "a", "SETTINGS.USR"))
+		if err == nil && info.Size() == 0 {
+			break
+		}
+		if time.Now().After(eventually) {
+			t.Fatalf("SETTINGS.USR not written empty: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
