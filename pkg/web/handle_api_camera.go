@@ -1,6 +1,7 @@
 package web
 
 import (
+	"log"
 	"net/http"
 	"time"
 
@@ -21,7 +22,10 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 
 	data, contentType, err := s.cameraManager.Snapshot(id, s.cameraMaxAge(c, fresh))
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		// the detail names the camera's address on the LAN: for the log, not for a viewer
+		// who may be outside, through the cloud
+		log.Printf("[CAMERA] snapshot %s: %v", id, err)
+		c.JSON(http.StatusBadGateway, gin.H{"error": "camera not available"})
 		return
 	}
 

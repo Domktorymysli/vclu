@@ -77,15 +77,16 @@ function Camera.register(id, opts)
         streamUsername, streamPassword = opts.streamUsername or "", opts.streamPassword or ""
     end
 
-    -- Store locally so _syncToGo can replay if bridge arrives later
-    Camera._registry[id] = {url = opts.url, auth = auth, username = username, password = password,
-        streams = streams, streamUsername = streamUsername, streamPassword = streamPassword}
-
+    -- Go first: a stream it refuses leaves the camera unregistered, not listed to the apps
     if __go_camera_register then
         __go_camera_register(id, opts.url, auth, username, password, streams, streamUsername, streamPassword)
     else
         Logger:getShared():warn("[CAMERA] Go bridge not available yet, queued: " .. id)
     end
+
+    -- Store locally so _syncToGo can replay if bridge arrives later
+    Camera._registry[id] = {url = opts.url, auth = auth, username = username, password = password,
+        streams = streams, streamUsername = streamUsername, streamPassword = streamPassword}
 end
 
 --- Re-register all cameras with Go bridge (called after SetCameraManager).

@@ -3904,6 +3904,8 @@ end
 --   :roles() against the person), nil for any remote one
 -- @return string JSON {used=bool, dashboards=[ids showing it]} (dashboards only when used)
 function DashboardAPI.remoteCamera(cam, role, onlyJSON)
+    -- only a camera Lua registers now: Go may still know one removed before a reload
+    if Camera == nil or Camera._registry[cam] == nil then return JSON.encode({ used = false }) end
     local only
     if onlyJSON ~= nil then
         local ok, list = pcall(JSON.decode, onlyJSON)

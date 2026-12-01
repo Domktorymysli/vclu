@@ -61,13 +61,14 @@ func TestCameraStreams(t *testing.T) {
 		{`{ main = 5 }`, "not an rtsp:// URL"},
 		{`{ main = "rtsp://admin:x@h/1" }`, "credentials in its URL"},
 		{`"rtsp://h/1"`, "streams is a table"},
+		{`{ main = "rtsp://h/a b%zz" }`, "not a valid URL"},
 	} {
 		_, err := engine.Execute("local _ = 1\n\nCamera.register('bad', { url = 'http://h/s', streams = " + tc.streams + " })")
 		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), ":3:") {
 			t.Errorf("%s: %v", tc.streams, err)
 		}
 	}
-	if _, ok := cm.StreamURL("bad", ""); ok {
+	if _, ok := cm.StreamURL("bad", ""); ok || luaOut(t, engine, `tostring(Camera._registry.bad)`) != "nil" {
 		t.Error("a refused camera registered")
 	}
 	// 16 characters is fine
@@ -135,6 +136,8 @@ func TestRemoteCameraDashboards(t *testing.T) {
 	defer engine.Close()
 	mustExec(t, engine, `
 		_dashboards = {}
+		Camera.register('gate', { url = 'http://h/gate' })
+		Camera.register('yard', { url = 'http://h/yard' })
 		Dashboard.new('a'):remote():section('S', 'i'):image('c', 'C', Camera.snapshotUrl('gate') .. '?x=1'):build()
 		Dashboard.new('b'):remote({ pin = true }):pin('1234'):section('S', 'i')
 			:image('c', 'C', 'https://example.com/x.jpg', { camera = 'gate' })
@@ -152,5 +155,30 @@ func TestRemoteCameraDashboards(t *testing.T) {
 	if err := json.Unmarshal([]byte(luaOut(t, engine, `Dashboard.API.remoteCamera("yard", "member", '["a"]')`)), &r); err != nil ||
 		r.Used || r.Dashboards != nil {
 		t.Errorf("yard only on b: %+v %v", r, err)
+	}
+}
+
+// A reload forgets the cameras Lua no longer registers: a removed one serves no snapshot and
+// hands out no stream, even while a dashboard still points at it.
+func TestCameraGoneAfterReload(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	cm := camera.NewManager()
+	engine.SetCameraManager(cm)
+	mustExec(t, engine, `Camera.register("gate", { url = "http://h/s", streams = { main = "rtsp://h/1" } })`)
+	if !cm.HasStreams("gate") {
+		t.Fatal("not registered")
+	}
+	if err := engine.Reinitialize("CLU"); err != nil {
+		t.Fatal(err)
+	}
+	if cm.HasStreams("gate") || len(cm.List()) != 0 {
+		t.Errorf("still registered after the reload: %v", cm.List())
+	}
+	mustExec(t, engine, `
+		_dashboards = {}
+		Dashboard.new('a'):remote():section('S', 'i'):image('c', 'C', Camera.snapshotUrl('gate')):build()`)
+	if got := luaOut(t, engine, `Dashboard.API.remoteCamera("gate", "member")`); !strings.Contains(got, `"used":false`) {
+		t.Errorf("an unregistered camera is used: %s", got)
 	}
 }

@@ -1363,7 +1363,8 @@ Displays an image from a URL. Optional auto-refresh (e.g. an IP camera).
 `/api/camera/<id>/snapshot` (cached 3 s for every viewer), also through vclu cloud for a
 camera an image widget of a remote dashboard shows. A double click (double tap) on an image
 widget showing a camera opens a quick view: fresh snapshots full screen, about 2 per second at
-home and 1 per second through the cloud, where vCLU stops it after 2 minutes until resumed.
+home and 1 per second through the cloud for 2 minutes at a time: then the view pauses, and vCLU
+gives that person fresh snapshots again after 30 s without asking for them.
 
 `streams` lists the camera's RTSP streams (name = URL without credentials). The apps play them
 at home, from the camera itself: vCLU only hands their address to the apps' LAN listener, for a
@@ -1396,8 +1397,9 @@ Camera.register('ogrod', {
 Dashboard.new('kamery'):name('Kamery'):icon('camera-video')
     :section('Wejście', 'camera-video')
     :image('brama', 'Brama', Camera.snapshotUrl('brama'), {refresh = 5})
-    -- a picture from elsewhere that shows a registered camera: say which
-    :image('ogrod', 'Ogród', 'http://192.168.0.204/small.jpg', {refresh = 10, camera = 'ogrod'})
+    -- a URL that is not Camera.snapshotUrl but shows a registered camera names it with
+    -- {camera = 'id'}; {camera = false} keeps a camera's widget a plain picture
+    :image('ogrod', 'Ogród', Camera.snapshotUrl('ogrod'), {refresh = 10})
     :build()
 ```
 

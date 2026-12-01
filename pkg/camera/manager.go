@@ -100,7 +100,11 @@ func (m *Manager) Register(cam *Camera) {
 	m.cameras[cam.ID] = cam
 	delete(m.cache, cam.ID) // invalidate cache
 	// never the URLs or credentials: a stream's address is the camera's
-	log.Printf("[CAMERA] registered: %s (%s auth, %d streams)", cam.ID, cam.Auth, len(cam.Streams))
+	auth := cam.Auth
+	if auth == "" {
+		auth = "no"
+	}
+	log.Printf("[CAMERA] registered: %s (%s auth, %d streams)", cam.ID, auth, len(cam.Streams))
 }
 
 // Unregister removes a camera.
@@ -162,21 +166,26 @@ func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, err
 	m.flights[id] = f
 	m.mu.Unlock()
 
-	data, contentType, err := m.fetchSnapshot(cam)
-
-	m.mu.Lock()
-	if m.flights[id] == f {
-		delete(m.flights, id)
-	}
-	if err == nil {
-		f.snap = &CachedSnapshot{Data: data, ContentType: contentType, FetchedAt: m.now()}
-		if m.cameras[id] == cam { // not re-registered or cleared meanwhile
-			m.cache[id] = f.snap
+	var data []byte
+	var contentType string
+	err := fmt.Errorf("camera %s: fetch did not finish", id)
+	// released even if the fetch panics: waiters and later requests must never hang on it
+	defer func() {
+		m.mu.Lock()
+		if m.flights[id] == f {
+			delete(m.flights, id)
 		}
-	}
-	f.err = err
-	m.mu.Unlock()
-	close(f.done)
+		if err == nil {
+			f.snap = &CachedSnapshot{Data: data, ContentType: contentType, FetchedAt: m.now()}
+			if m.cameras[id] == cam { // not re-registered or cleared meanwhile
+				m.cache[id] = f.snap
+			}
+		}
+		f.err = err
+		m.mu.Unlock()
+		close(f.done)
+	}()
+	data, contentType, err = m.fetchSnapshot(cam)
 	return data, contentType, err
 }
 

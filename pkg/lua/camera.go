@@ -1,6 +1,8 @@
 package lua
 
 import (
+	neturl "net/url"
+
 	"github.com/Domktorymysli/vclu/pkg/camera"
 	lua "github.com/yuin/gopher-lua"
 )
@@ -30,6 +32,11 @@ func registerCameraFunctions(L *lua.LState, cm *camera.Manager) {
 				name, _ := st.RawGetString("name").(lua.LString)
 				u, _ := st.RawGetString("url").(lua.LString)
 				if name != "" && u != "" {
+					// Camera.lua checks the scheme; what Go cannot parse would be listed to
+					// the apps and then never handed out
+					if _, err := neturl.Parse(string(u)); err != nil {
+						L.RaiseError("Camera.register(%q): stream %q is not a valid URL", id, string(name))
+					}
 					streams = append(streams, camera.Stream{Name: string(name), URL: string(u)})
 				}
 			}

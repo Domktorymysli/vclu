@@ -76,6 +76,10 @@ func TestReviewPluginDashboardBarsOwnSamples(t *testing.T) {
 // when the user lets the dashboard out of the house.
 func TestReviewPluginDashboardCameraNotRemote(t *testing.T) {
 	engine := accessEngine(t)
+	// registered, so only the plugin's dashboard can keep them from remote viewers
+	for _, cam := range []string{"garaz", "wejscie", "salon"} {
+		mustExec(t, engine, `Camera.register("`+cam+`", { url = "http://h/`+cam+`" })`)
+	}
 	mustExec(t, engine, `Dashboard.new("dom"):remote():section("S"):image("k", "K", "/api/camera/garaz/snapshot"):build()`)
 	if _, e := runPlugin(t, engine, "@jan/zakupy-dom", `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("b")
 		:section("S"):image("i", "I", "/api/camera/wejscie/snapshot")

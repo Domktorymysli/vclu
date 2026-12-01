@@ -288,6 +288,11 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 	registerMetricsFunctions(L, le.metricsCollector)
 	registerHistoryFunctions(L, le.historyStore)
 	registerCameraFunctions(L, le.cameraManager)
+	// the new state registers its cameras again: one removed from Lua must not keep serving
+	// its snapshot or handing out its stream (with its credentials) until a restart
+	if le.cameraManager != nil {
+		le.cameraManager.Clear()
+	}
 	registerCloudFunctions(L, le.cloud)
 	le.registerGateAlarmFunctions(L)
 
