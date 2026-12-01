@@ -2,7 +2,7 @@
 -- CLU<serial>.<name>. The Grenton page adds it; RemoteSubscription subscribes it (an entry
 -- "name" in clientRegister) and the CLU reports its changes.
 -- Events OnChange. Exposed read-only: a number as a number (Home Assistant shows a
--- sensor), a string as text, a boolean as a sensor.
+-- sensor), a string as text, a boolean as a sensor; not to HomeKit.
 -- @module objects.RemoteFeature
 -- @inherits RemoteObject
 
@@ -186,11 +186,13 @@ function RemoteFeature:_getExposeType()
 end
 
 --- Exposed read-only, whatever the options: Lua and dashboards write it with setValue.
+-- Not to HomeKit: a boolean would be a motion sensor there.
 -- @param options table Expose options
 function RemoteFeature:expose(options)
     local opts = {}
     for k, v in pairs(options or {}) do opts[k] = v end
     opts.readonly = true
+    opts.homekit = false
     return RemoteObject.expose(self, opts)
 end
 

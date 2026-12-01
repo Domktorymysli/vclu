@@ -509,3 +509,25 @@ return table.concat(out, " ")`)
 		t.Errorf("cut reports: %s", got)
 	}
 }
+
+// User features stay out of HomeKit (a boolean would be a motion sensor there), even when
+// asked for; MQTT keeps them.
+func TestFeatureNotExposedToHomeKit(t *testing.T) {
+	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "ok" VALUES.alarm = true`)
+	mustExec(t, engine, threeFeatures+`
+exposeRegistry()`)
+	got := mustExec(t, engine, `
+local out = {}
+_:get("CLU221000290.alarm"):expose({ homekit = true })
+for i, n in ipairs({"temp", "status", "alarm"}) do
+	local h = ExposedObjects:get("CLU221000290." .. n)
+	out[#out + 1] = n .. "=" .. tostring(h.options.homekit) .. ":" .. tostring(h.options.mqtt)
+end
+local hk = ExposedObjects:toJSON({ homekit = true })
+out[#out + 1] = tostring(hk:find("CLU221000290.alarm", 1, true) ~= nil)
+out[#out + 1] = tostring(ExposedObjects:toJSON({ mqtt = true }):find("CLU221000290.alarm", 1, true) ~= nil)
+return table.concat(out, " ")`)
+	if got != "temp=false:true status=false:true alarm=false:true false true" {
+		t.Errorf("got %s", got)
+	}
+}
