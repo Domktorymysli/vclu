@@ -334,3 +334,35 @@ func TestPluginActionRemotePinErrors(t *testing.T) {
 	r, e = runPlugin(t, engine, "@jan/zakupy-dom", `return Cloud._checkPin("action", "x", "1", "2")`)
 	wantRefused(t, "Cloud._checkPin from the plugin", r, e)
 }
+
+// A "*" grant made before a new version of the plugin adds an action: the new one stays out of
+// the cloud until the user allows it in the plugin's settings, then "*" reaches it (spec #317).
+func TestPluginActionRemoteStarAndNewAction(t *testing.T) {
+	engine := remoteEngine(t)
+	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):action("*"):remote()`); e != "" {
+		t.Fatal(e)
+	}
+	newVersion := func(allowed string) {
+		t.Helper()
+		perms := strings.Replace(appsDeclared, `later = {allowed = false, description = "Waits"},`,
+			`later = {allowed = false, description = "Waits"}, nowa = {allowed = `+allowed+`, description = "Nowa"},`, 1)
+		luaOut(t, engine, `PluginSandbox:create("@jan/zakupy-dom", `+perms+`)`)
+		if _, e := runPlugin(t, engine, "@jan/zakupy-dom", remotePlugin+`p:action("nowa", function() return "nowa" end)`); e != "nil" {
+			t.Fatalf("plugin: %s", e)
+		}
+	}
+	newVersion("false")
+	if got := grantedActions(t, engine); got != "add:,clear_all:,none:" {
+		t.Errorf("new action waiting: %s", got)
+	}
+	if got := callRemote(t, engine, "nowa", `{}`, `[]`, false); !strings.Contains(got, `"code":"forbidden"`) {
+		t.Errorf("call while waiting: %s", got)
+	}
+	newVersion("true")
+	if got := grantedActions(t, engine); got != "add:,clear_all:,none:,nowa:" {
+		t.Errorf("new action allowed: %s", got)
+	}
+	if got := callRemote(t, engine, "nowa", `{}`, `[]`, false); !strings.Contains(got, `{"result":"nowa"}`) {
+		t.Errorf("call once allowed: %s", got)
+	}
+}
