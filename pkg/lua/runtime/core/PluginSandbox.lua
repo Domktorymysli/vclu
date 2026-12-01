@@ -621,9 +621,12 @@ local HANDLE_FIELDS = { _type = true, _id = true, _name = true, _isPlugin = true
 local handleSeq = 0
 
 -- A handle of a stopped plugin (disabled, suspended, reloaded) does nothing
-local function stoppedCheck(inner, level)
+local function isStopped(inner)
     local sb = inner._sandbox
-    if (sb and sb.dead) or Plugin.instances[inner.id] ~= inner then
+    return (sb and sb.dead) or Plugin.instances[inner.id] ~= inner
+end
+local function stoppedCheck(inner, level)
+    if isStopped(inner) then
         error(tostring(inner.id) .. ": stopped", level or 3)
     end
 end
@@ -793,7 +796,10 @@ moduleHandle = function(obj, inner)
             end
             if HANDLE_FIELDS[key] then return val end
             if private then return nil end
-            stoppedCheck(inner)
+            -- a field of a stopped plugin's object reads as nil: the core looks at fields
+            -- (getBrightness, CLICK_KINDS) of every exposed object, and one stopped plugin must
+            -- not fail the registry's list; calling its methods still raises
+            if isStopped(inner) then return nil end
             return toModule(val, inner)
         end,
     })
