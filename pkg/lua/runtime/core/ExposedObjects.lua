@@ -922,7 +922,9 @@ end
 function ExposedObjects.clickKinds(handle)
     if handle.type ~= "click" then return nil end
     local o = handle.object
-    return handle.options.kinds or (type(o) == "table" and o.CLICK_KINDS) or TypeMap.clickKinds
+    -- pcall: a plugin's handle raises once the plugin has stopped
+    local ok, own = pcall(function() return type(o) == "table" and o.CLICK_KINDS end)
+    return handle.options.kinds or (ok and type(own) == "table" and own) or TypeMap.clickKinds
 end
 
 -- A click of obj: to StateBus ("clicked" {path, kind}) when it is exposed as a click with that kind
