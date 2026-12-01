@@ -96,10 +96,11 @@ end
 -- @param newValue any The new state value
 function VirtualObject:updateState(newValue)
     local old = self._state
+    -- set, even to the default: a value now
+    if newValue ~= nil then self._seeded = true end
     if old == newValue then return end
     local mark = StateChange and StateChange.mark(self)
     self._state = newValue
-    self._seeded = true
     self._rawChanges = (self._rawChanges or 0) + 1 -- also those the expose filter swallows
     if self._persistKey and storable(newValue) then persist(PERSIST_NS):set(self._persistKey, newValue) end
     if StateChange then

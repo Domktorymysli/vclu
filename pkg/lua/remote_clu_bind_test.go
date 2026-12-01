@@ -343,3 +343,57 @@ return table.concat(out, " | ")`)
 		t.Errorf("got %s", got)
 	}
 }
+
+// A virtual object at its default (a reload without persist) is not written over the CLU's
+// value: the CLU's value seeds it, a later change is written and rewritten after a restart.
+func TestCLUBindUnseededVirtualTakesCLUValue(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_t = 21.5`)
+	got := mustExec(t, engine, `
+local n = VirtualNumber:new("t")
+CLU221000290:bind("ha_t", n)
+flush()
+tick()
+local out = { "[" .. writes() .. "] " .. tostring(n:getValue()) }
+subscribe()
+tick()
+out[#out + 1] = "[" .. writes() .. "] " .. tostring(n:getValue()) .. " " .. tostring(VALUES.ha_t)
+n:setValue(22) flush()
+VALUES.ha_t = 0
+push("CLU221000290.ha_t")
+flush()
+out[#out + 1] = writes() .. " " .. tostring(VALUES.ha_t)
+return table.concat(out, "\n")`)
+	want := "[] 0\n[] 21.5 21.5\nsetVar(\"ha_t\", 22)\nsetVar(\"ha_t\", 22) 22"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// An object with a value (initial, persisted, set before the CLU answered) is written at
+// start as before; one the CLU has no value for waits for its own.
+func TestCLUBindSeededVirtualWritten(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_a = 1 VALUES.ha_b = 1 VALUES.ha_c = 1`)
+	got := mustExec(t, engine, `
+persist("virtual-objects"):set("b", 7)
+local a = VirtualNumber:new("a", { initial = 5 })
+local b = VirtualNumber:new("b", { persist = true })
+local c = VirtualSwitch:new("c")
+local d = VirtualNumber:new("d")
+CLU221000290:bind("ha_a", a)
+CLU221000290:bind("ha_b", b)
+CLU221000290:bind("ha_c", c, { type = "number" })
+CLU221000290:bind("ha_d", d)
+c:setValue(0)
+flush()
+tick()
+local out = { writes() }
+SENT = {}
+d:setValue(3) flush()
+out[#out + 1] = writes()
+return table.concat(out, "\n")`)
+	// c set to its default fires no change: the next read writes it
+	want := "(function() setVar(\"ha_a\", 5) setVar(\"ha_b\", 7) end)()\nsetVar(\"ha_c\", 0)\nsetVar(\"ha_d\", 3)"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
