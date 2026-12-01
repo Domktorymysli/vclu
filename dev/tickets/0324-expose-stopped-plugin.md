@@ -1,4 +1,4 @@
-# #XXXX: A stopped plugin's object fails the whole list of exposed objects
+# #324: A stopped plugin's object fails the whole list of exposed objects
 
 - **Type:** bug
 - **Area:** plugins
@@ -37,7 +37,7 @@ Decisions:
   other objects (`TestExposedPluginObjectAfterThePluginStopped`).
 - [ ] A field of the stopped handle is `nil`, a method call raises `stopped` (same test).
 - [ ] `go test ./...` and `go test -race ./pkg/lua/...` pass.
-- [ ] A changelog entry in `changelog.d/XXXX-expose-stopped-plugin.md`.
+- [ ] A changelog entry in `changelog.d/0324-expose-stopped-plugin.md`.
 
 ## Contract impact
 A module reading a field of a stopped plugin's object gets `nil` instead of an error; methods
