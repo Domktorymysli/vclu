@@ -958,6 +958,10 @@ local function moduleAction(inner, ...)
             if not s or #s < 4 or #s > 8 or not s:match("^%d+$") then
                 remote, roles, pin = false, nil, nil
                 store()
+                -- 0420 as a number is 420
+                if type(p) == "number" and s and #s < 4 then
+                    error('action:pin: the PIN is 4 to 8 digits; one starting with 0 goes as text, :pin("0420")', 2)
+                end
                 error("action:pin: the PIN is 4 to 8 digits", 2)
             end
             pin = s

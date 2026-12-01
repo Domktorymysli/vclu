@@ -264,12 +264,13 @@ func TestPluginActionRemotePin(t *testing.T) {
 		return luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "add", '{"item":"mleko"}', false, '["admin"]', nil, `+pin+`)`)
 	}
 	for what, c := range map[string]struct{ got, want string }{
-		"no PIN":         {add(`nil`), `"code":"pin_required"`},
-		"empty PIN":      {add(`""`), `"code":"pin_required"`},
-		"wrong PIN":      {add(`"1111"`), `"code":"pin_wrong"`},
-		"right PIN":      {add(`"0420"`), `"added":"mleko"`},
-		"a number PIN":   {callRemotePin(t, engine, "clear_all", `"4321"`), `{"result":"cleared"}`},
-		"without :pin()": {callRemotePin(t, engine, "none", `nil`), `{"result":null}`},
+		"no PIN":             {add(`nil`), `"code":"pin_required"`},
+		"empty PIN":          {add(`""`), `"code":"pin_required"`},
+		"wrong PIN":          {add(`"1111"`), `"code":"pin_wrong"`},
+		"right PIN":          {add(`"0420"`), `"added":"mleko"`},
+		"a number PIN":       {callRemotePin(t, engine, "clear_all", `"4321"`), `{"result":"cleared"}`},
+		"PIN before confirm": {luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "clear_all", "{}", false, "[]", nil, nil)`), `"code":"pin_required"`},
+		"without :pin()":     {callRemotePin(t, engine, "none", `nil`), `{"result":null}`},
 		// the role first: who is not let in learns nothing about the PIN
 		"role does not reach": {luaOut(t, engine, `PluginSandbox._callRemote("@jan/zakupy-dom", "add", "{}", false, "[]", nil, "1111")`), `"code":"forbidden"`},
 	} {
@@ -294,6 +295,15 @@ func TestPluginActionRemotePin(t *testing.T) {
 		t.Errorf("the other action: %s", got)
 	}
 
+	// a name wins over "*" whole: its line without :pin calls without a PIN
+	if e := module(t, engine, `local z = Plugin.getPlugin("@jan/zakupy-dom")
+		z:action("*"):remote():pin("9999")
+		z:action("none"):remote()`); e != "" {
+		t.Fatal(e)
+	}
+	if got := callRemotePin(t, engine, "none", `nil`); !strings.Contains(got, `{"result":null}`) {
+		t.Errorf("a name without :pin under a \"*\" with one: %s", got)
+	}
 	// :remote(false) drops the PIN with the roles; :remote() again opens without one
 	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):action("clear_all"):remote():pin("4321"):remote(false):remote()`); e != "" {
 		t.Fatal(e)
@@ -311,6 +321,7 @@ func TestPluginActionRemotePinErrors(t *testing.T) {
 		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin("12ab")`: `4 to 8 digits`,
 		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin()`:       `4 to 8 digits`,
 		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin(-1234)`:  `4 to 8 digits`,
+		`Plugin.getPlugin("@jan/zakupy-dom"):action("add"):remote():pin(0420)`:   `goes as text, :pin("0420")`,
 		`local b = Plugin.getPlugin("@jan/zakupy-dom"):action("add"); b.pin(1)`:  `as a method`,
 	} {
 		e := module(t, engine, code)

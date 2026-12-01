@@ -38,7 +38,8 @@ zakupy:action("clear_all"):remote():pin("0420")     -- each call from the cloud 
   lines. `:remote()` = reachable from the cloud, `:remote(false)` = not, `:roles(...)` = only
   these roles (as on dashboards), `:pin(p)` = each call needs this PIN (4 to 8 digits, as
   `expose:pin`; it stays in vclu, the list says only that one is needed, wrong ones lock the
-  action as they lock a device). Each call applies at once; a later chain for the same name
+  action as they lock a device). For an action the PIN is checked before the confirmation, and a
+  named line without `:pin` overrides a `"*"` line with one, as any name wins over `"*"`. Each call applies at once; a later chain for the same name
   replaces the earlier one.
 - An unknown name, or a name starting with `-`, is an error at the module's line (the message
   suggests `action("x"):remote(false)`).
