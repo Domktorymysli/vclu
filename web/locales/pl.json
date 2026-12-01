@@ -890,6 +890,7 @@
     "type_voltage": "napięcie",
     "type_current": "prąd",
     "type_button": "przycisk",
+    "type_click": "kliknięcia",
     "type_lock": "zamek",
     "type_fan": "wentylator",
     "type_garage_door": "brama",

@@ -635,6 +635,11 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 				"methods":     []string{"getValue()", "isActive()", "onSwitchOn(cb)", "onSwitchOff(cb)", "getReason()", "getRemaining()", "getDuration()", "trigger(sec?)", "setOverride(1|0|nil)", "setHold(sec)", "getHold()", "onChange(cb)"},
 				"note":        "Room presence: on while a trigger is active (1/true), or a keep source is active after a start, or the door (1 = open) is closed with someone seen inside after it closed (a trigger went 0->1, or one on at closing still on doorGrace s later; until it opens); off hold s after the last ends. keep never starts it. Starts empty, also after a reload. A light switched by the presence must not be its own keep source. expose(p, \"occupancy\", {...})",
 			},
+			"VirtualClick (CLICK)": map[string]any{
+				"constructor": "VirtualClick:new(name)",
+				"methods":     []string{"click(kind)", "getValue()"},
+				"note":        "A button's presses: click('single'|'double'|'long') fires OnClick, OnDoubleClick or OnLongPress; getValue() is the last kind. expose(btn, \"click\", {kinds={...}}) is an HA event entity and an Apple Home programmable switch. Any object firing those events can be exposed as click, e.g. a Grenton DIN whose OnClick/OnLongPress call _:event(\"CLU….DIN….OnClick\") on vCLU. Not the same as \"button\" (a button to press from HA)",
+			},
 			"PluginSensor": map[string]any{
 				"methods": []string{"get()", "onChange(cb)"},
 				"note":    "Created via plugin:sensor(). NOT getValue()!",
@@ -741,7 +746,7 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 			"getPlugin": "Plugin.getPlugin('@vclu/name')",
 			"sensors":   "plugin:get('id') → obj with :get()",
 			"controls":  "plugin:get('id') → obj with :get() and :set(value)",
-			"expose":    "expose(obj, type, { name, path, area, description }); a meter reading as power (W, kW), energy (kWh, Wh, MWh), voltage (V, mV, kV) or current (A, mA), unit = one of them, else the object's: a read-only HA sensor with device_class and state_class (the Energy dashboard), not in HomeKit",
+			"expose":    "expose(obj, type, { name, path, area, description }); a meter reading as power (W, kW), energy (kWh, Wh, MWh), voltage (V, mV, kV) or current (A, mA), unit = one of them, else the object's: a read-only HA sensor with device_class and state_class (the Energy dashboard), not in HomeKit; a button's presses as click (kinds = {'single','double','long'}, a subset): an HA event entity and an Apple Home programmable switch, no state, no commands",
 			"apps": "in a plugin (no permission): plugin:dashboard(id) → the builder of Dashboard.new at /d/<shortId>_<id> ('-' as '_'), " +
 				"id declared in plugin.json \"dashboards\" (API 2), auth 'session' or 'pin' only (no public, pin code, remote or roles: those are the user's, pluginDashboards), " +
 				"its callbacks run as the plugin, no area/floor/room/covers/calendar/schedule/chart/bars, an id taken by a module or another plugin is refused; " +
