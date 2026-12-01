@@ -53,12 +53,14 @@ Decisions:
 
 ## Files
 - `pkg/lua/runtime/core/ExposedObjects.lua`, `pkg/lua/runtime/utils/TypeMap.lua`
-- `pkg/lua/runtime/objects/VirtualClick.lua`, `pkg/lua/runtime/objects/RemoteSensor.lua`
+- `pkg/lua/runtime/objects/VirtualClick.lua`, `pkg/lua/runtime/objects/RemoteSensor.lua`,
+  `pkg/lua/runtime/objects/init.lua`, `pkg/lua/embed.go`, `pkg/lua/runtime/core/PluginAPI.lua`
 - `pkg/lua/runtime/integrations/homeassistant/StatePublisher.lua`, `.../Commands.lua`
 - `pkg/lua/runtime/bootstrap_go.lua`, `pkg/homekit/accessory_factory.go`, `pkg/homekit/server.go`
-- `pkg/lua/expose_click_test.go`, `pkg/homekit/click_test.go`
-- `docs/ai/examples.md`, `docs/integrating.md`, `pkg/lua/AGENTS.md`, `pkg/homekit/AGENTS.md`,
-  `web/static/js/lua-completions.json`, `web/locales/`, `pkg/mcp/tools_dev.go`
+- `pkg/lua/expose_click_test.go`, `pkg/lua/expose_click_plugin_test.go`, `pkg/homekit/click_test.go`
+- `docs/ai/examples.md`, `docs/ai/lua-api-reference.md`, `docs/integrating.md`,
+  `pkg/lua/AGENTS.md`, `pkg/homekit/AGENTS.md`, `CONTRIBUTING.md`, `web/locales/`,
+  `pkg/mcp/tools_dev.go`, `tools/generate-api-reference/main.go`
 
 ## Acceptance criteria
 - [ ] The discovery is an HA `event` with `event_types`, `device_class` and no `command_topic`;
