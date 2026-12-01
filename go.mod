@@ -14,7 +14,7 @@ require (
 	github.com/hashicorp/yamux v0.1.2
 	github.com/mark3labs/mcp-go v0.44.0
 	github.com/mochi-mqtt/server/v2 v2.7.9
-	github.com/pin/tftp/v3 v3.1.0
+	github.com/pin/tftp/v3 v3.2.0
 	github.com/stianeikeland/go-rpio/v4 v4.6.0
 	github.com/yuin/gopher-lua v1.1.1
 	golang.org/x/crypto v0.57.0

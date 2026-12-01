@@ -17,6 +17,8 @@ import (
 const (
 	DefaultPort    = 69
 	DefaultTimeout = 5 * time.Second
+	// how long Stop waits for the server to let go of the port
+	stopWait = 2 * time.Second
 )
 
 // Object Manager reads the Grenton cloud certificate from the CLU after sending a configuration.
@@ -37,9 +39,10 @@ const (
 
 // Server represents a TFTP server
 type Server struct {
-	mu        sync.Mutex // guards server, conn and running
+	mu        sync.Mutex // guards server, conn, served and running
 	server    *tftp.Server
 	conn      *net.UDPConn
+	served    chan struct{} // closed when Serve returns
 	rootDir   string
 	mode      ServerMode
 	localAddr string
@@ -89,8 +92,26 @@ func (s *Server) Start() error {
 	// Create new TFTP server instance (required after Shutdown)
 	srv := tftp.NewServer(s.readHandler, s.writeHandler)
 	srv.SetTimeout(DefaultTimeout)
+	// answers from port 69 like a CLU: a reply from a random port is dropped by firewalls
+	// and NAT without a TFTP helper (Synology, #273)
+	srv.EnableSinglePort()
 
+	served := make(chan struct{})
 	go func() {
+		defer close(served)
+		defer func() {
+			// single-port mode can panic on a packet racing the end of its transfer
+			if r := recover(); r != nil {
+				log.Printf("[TFTP] server stopped after a panic: %v", r)
+				_ = conn.Close()
+				s.mu.Lock()
+				if s.conn == conn {
+					s.conn = nil
+					s.running = false
+				}
+				s.mu.Unlock()
+			}
+		}()
 		if err := srv.Serve(conn); err != nil {
 			log.Printf("[TFTP] server error: %v", err)
 		}
@@ -98,6 +119,7 @@ func (s *Server) Start() error {
 
 	s.server = srv
 	s.conn = conn
+	s.served = served
 	s.running = true
 	return nil
 }
@@ -109,16 +131,30 @@ func (s *Server) Stop() {
 		s.mu.Unlock()
 		return
 	}
-	srv, conn := s.server, s.conn
+	srv, conn, served := s.server, s.conn, s.served
 	s.conn = nil
 	s.running = false
-	// closed here too: Shutdown misses the socket if Serve has not stored it yet
-	_ = conn.Close()
 	s.mu.Unlock()
 
-	// waits for transfers in progress (a stalled one up to ~30 s); outside the lock, so
-	// IsRunning and a new Start do not wait with it
+	// outside the lock, so IsRunning and a new Start do not wait with it. Without transfers the
+	// port is freed at once; a stalled one keeps it until it times out (~30 s), and a Start
+	// meanwhile reports the port taken. Closing the port under it would spin the server loop
 	srv.Shutdown()
+	wake := time.NewTicker(50 * time.Millisecond)
+	defer wake.Stop()
+	timeout := time.After(stopWait)
+	for {
+		select {
+		case <-served:
+			return
+		case <-wake.C:
+			// Shutdown misses a read loop that has not started yet
+			_ = conn.SetReadDeadline(time.Now())
+		case <-timeout:
+			log.Printf("[TFTP] stopping, a transfer still holds the port")
+			return
+		}
+	}
 }
 
 // IsRunning returns whether the server is running
