@@ -343,19 +343,25 @@ function CLU_REMOTE:_bindFeature(name, feature, obj, script, map)
     local st = {}
     local read, write = Bind.accessors(obj)
     -- a virtual object at its default (a reload without persist) is no value for the CLU:
-    -- nothing is written until it has one, and the CLU's value seeds it
+    -- nothing is written until it has one, and the CLU's value seeds it (not with map)
+    local function unset() return obj._seeded == false and not obj._set end
     local source = {
         _registryPath = obj._registryPath,
         _name = obj._name,
         getValue = function()
-            if obj._seeded == false and not st.started and not map and write then
-                local v = seedValue(feature:getValue(), read())
+            if unset() and not st.started and not map and write then
+                local reported, cur = feature:getValue(), read()
+                local v = seedValue(reported, cur)
                 if v ~= nil then
                     st.fromClu = true
                     pcall(write, v)
+                elseif reported ~= nil and not st.mismatch then
+                    st.mismatch = true
+                    Logger:getShared():debug("CLU_REMOTE %s: bind(%s): the CLU's %s does not fit a %s, not seeded",
+                        tostring(self.id), name, tostring(reported), type(cur))
                 end
             end
-            if obj._seeded == false then return nil end
+            if unset() then return nil end
             return read()
         end,
         onChange = function(_, cb) return obj:onChange(cb) end,
@@ -405,7 +411,8 @@ end
 -- feature is the one picked on the Grenton page, or added for this Lua state; Sync must be
 -- on for the CLU's reports, and a feature added after the start is subscribed 3 s later.
 -- A type changed on the Grenton page moves the binding to the new object. nil is not written,
--- nor a virtual object's default (no initial, nothing saved): the CLU's value seeds it.
+-- nor a virtual object's default (no initial, nothing saved, never set): the CLU's value seeds
+-- it; with map it is not seeded, and nothing is written until it is set.
 -- @api public
 -- @param name string Feature name, e.g. "ha_temp_balkon"
 -- @param obj table Object with onChange and a value (Remote*, Virtual*, a plugin sensor)

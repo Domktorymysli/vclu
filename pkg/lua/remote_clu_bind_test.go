@@ -397,3 +397,84 @@ return table.concat(out, "\n")`)
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Seeding from the CLU: at once when the feature's value is known at bind, 1/0 and true/false
+// either way, a text; a value of another type is not taken (nor written); nothing is written
+// back nor the script run, a later change is written with it; the CLU's own change after the
+// start does not change the object (one way), the object's value is written again.
+func TestCLUBindSeedCases(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_n = 4 VALUES.ha_b = true VALUES.ha_s = "ok" VALUES.ha_x = 5 VALUES.ha_d = 0`)
+	got := mustExec(t, engine, `
+DEBUG = {}
+Logger:getShared().debug = function(self, fmt, ...)
+	local ok, line = pcall(string.format, tostring(fmt), ...)
+	DEBUG[#DEBUG + 1] = ok and line or tostring(fmt)
+end
+SYNC.features = {
+	{ clu = "CLU221000290", name = "ha_n", type = "number" },
+	{ clu = "CLU221000290", name = "ha_b", type = "boolean" },
+	{ clu = "CLU221000290", name = "ha_s", type = "string" },
+	{ clu = "CLU221000290", name = "ha_x", type = "number" },
+	{ clu = "CLU221000290", name = "ha_d", type = "number" },
+}
+subscribe()
+local n = VirtualSwitch:new("n")
+local b = VirtualSwitch:new("b")
+local s = VirtualText:new("s")
+local x = VirtualText:new("x")
+local d = VirtualNumber:new("d")
+CLU221000290:bind("ha_n", n, { script = "Zmiana" })
+CLU221000290:bind("ha_b", b)
+CLU221000290:bind("ha_s", s)
+CLU221000290:bind("ha_x", x)
+CLU221000290:bind("ha_d", d)
+local out = { n:getValue() .. " " .. b:getValue() .. " " .. s:getValue() .. " [" .. x:getValue() .. "] " .. d:getValue() }
+flush() tick()
+out[#out + 1] = "[" .. writes() .. "] ran " .. #RAN
+-- the CLU's 0 is the default: taken, but no meter reading
+out[#out + 1] = tostring(d._seeded) .. " " .. tostring(d._set)
+n:setValue(0) flush()
+out[#out + 1] = writes() .. " ran " .. table.concat(RAN, ",")
+SENT = {}
+VALUES.ha_b = false
+push("CLU221000290.ha_b")
+flush()
+out[#out + 1] = b:getValue() .. " " .. writes() .. " " .. tostring(VALUES.ha_b)
+return table.concat(out, "\n")`)
+	want := strings.Join([]string{
+		"4 1 ok [] 0",
+		"[] ran 0",
+		"false true",
+		`(function() setVar("ha_n", 0) Zmiana() end)() ran Zmiana`,
+		`1 setVar("ha_b", true) true`,
+	}, "\n")
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	// once, though the start is read each second
+	debug := mustExec(t, engine, `
+tick() tick()
+local out = {}
+for i, l in ipairs(DEBUG) do if l:find("not seeded", 1, true) then out[#out + 1] = l end end
+return table.concat(out, "\n")`)
+	if debug != "CLU_REMOTE 221000290: bind(ha_x): the CLU's 5 does not fit a string, not seeded" {
+		t.Errorf("debug: %q", debug)
+	}
+}
+
+// With map the object is not seeded from the CLU: nothing is written until it is set.
+func TestCLUBindMapNotSeeded(t *testing.T) {
+	engine := newCLUBindEngine(t, `VALUES.ha_m = 50`)
+	got := mustExec(t, engine, `
+subscribe()
+local n = VirtualNumber:new("m")
+CLU221000290:bind("ha_m", n, { map = function(v) return v * 100 end })
+flush() tick()
+local out = { "[" .. writes() .. "] " .. n:getValue() }
+n:setValue(0.3) flush()
+out[#out + 1] = writes()
+return table.concat(out, "\n")`)
+	if got != "[] 0\nsetVar(\"ha_m\", 30)" {
+		t.Errorf("got:\n%s", got)
+	}
+}

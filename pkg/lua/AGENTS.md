@@ -300,8 +300,9 @@ reports another value: a restart or an OM configuration shows only as the next r
 answer (nothing else tells Lua), so a bound feature must be subscribed (one bind adds after
 the start is, by `RemoteFeatures.resubscribeSoon`). Its writes go through a
 per-CLU queue (`_writeBound`, one message per `BIND_FLUSH_MS`), since a restart puts every bound
-feature back at once and the CLU drops bursts. A virtual object at its default (`_seeded == false`,
-a reload without persist) is not written: the CLU's value seeds it. Contract: `remote_clu_bind_test.go`.
+feature back at once and the CLU drops bursts. A virtual object at its default (`_seeded == false` and
+never set, `_set`; a reload without persist) is not written: the CLU's value seeds it, except
+with `map`. `_set` is separate so a set to the default is no meter reading. Contract: `remote_clu_bind_test.go`.
 
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and
