@@ -10,6 +10,7 @@ RemoteFeature = setmetatable({}, {__index = RemoteObject})
 RemoteFeature.__index = RemoteFeature
 RemoteFeature._isFeature = true
 RemoteFeature._keepStrings = true
+RemoteFeature._noHomekit = true -- a boolean would be a motion sensor in HomeKit
 
 --- The object type for each value type the CLU can answer
 RemoteFeature.TYPES = {
@@ -186,13 +187,11 @@ function RemoteFeature:_getExposeType()
 end
 
 --- Exposed read-only, whatever the options: Lua and dashboards write it with setValue.
--- Not to HomeKit: a boolean would be a motion sensor there.
 -- @param options table Expose options
 function RemoteFeature:expose(options)
     local opts = {}
     for k, v in pairs(options or {}) do opts[k] = v end
     opts.readonly = true
-    opts.homekit = false
     return RemoteObject.expose(self, opts)
 end
 

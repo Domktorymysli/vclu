@@ -510,24 +510,31 @@ return table.concat(out, " ")`)
 	}
 }
 
-// User features stay out of HomeKit (a boolean would be a motion sensor there), even when
-// asked for; MQTT keeps them.
+// User features stay out of HomeKit (a boolean would be a motion sensor there) by every
+// way of exposing them; MQTT keeps them.
 func TestFeatureNotExposedToHomeKit(t *testing.T) {
 	engine, _ := newFeatureEngine(t, `VALUES.temp = 21.5 VALUES.status = "ok" VALUES.alarm = true`)
 	mustExec(t, engine, threeFeatures+`
 exposeRegistry()`)
 	got := mustExec(t, engine, `
 local out = {}
-_:get("CLU221000290.alarm"):expose({ homekit = true })
-for i, n in ipairs({"temp", "status", "alarm"}) do
-	local h = ExposedObjects:get("CLU221000290." .. n)
-	out[#out + 1] = n .. "=" .. tostring(h.options.homekit) .. ":" .. tostring(h.options.mqtt)
-end
-local hk = ExposedObjects:toJSON({ homekit = true })
-out[#out + 1] = tostring(hk:find("CLU221000290.alarm", 1, true) ~= nil)
-out[#out + 1] = tostring(ExposedObjects:toJSON({ mqtt = true }):find("CLU221000290.alarm", 1, true) ~= nil)
-return table.concat(out, " ")`)
-	if got != "temp=false:true status=false:true alarm=false:true false true" {
-		t.Errorf("got %s", got)
+local function inHomekit(path) return ExposedObjects:toJSON({ homekit = true }):find(path, 1, true) ~= nil end
+local alarm = _:get("CLU221000290.alarm")
+alarm:expose({ homekit = true })
+out[#out + 1] = "method " .. tostring(inHomekit("CLU221000290.alarm"))
+ExposedObjects:get("CLU221000290.temp"):update({ homekit = true })
+out[#out + 1] = "update " .. tostring(inHomekit("CLU221000290.temp"))
+ExposedObjects:get("CLU221000290.status"):homekitOnly()
+out[#out + 1] = "homekitOnly " .. tostring(inHomekit("CLU221000290.status"))
+alarm:unexpose()
+expose(alarm, "sensor", { path = "t:alarm", homekit = true })
+out[#out + 1] = "global " .. tostring(inHomekit("t:alarm"))
+expose(alarm, "sensor", { homekit = true })
+out[#out + 1] = "again " .. tostring(inHomekit("t:alarm")) .. " " .. tostring(ExposedObjects:get("t:alarm").options.homekit)
+out[#out + 1] = "mqtt " .. tostring(ExposedObjects:toJSON({ mqtt = true }):find("t:alarm", 1, true) ~= nil)
+return table.concat(out, "\n")`)
+	want := "method false\nupdate false\nhomekitOnly false\nglobal false\nagain false false\nmqtt true"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

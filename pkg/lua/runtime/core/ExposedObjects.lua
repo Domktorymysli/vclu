@@ -19,6 +19,16 @@ local climateRange -- defined after capabilities
 -- Counts changes of what is exposed and how; dashboards reuse their rooms until it moves.
 -- The cloud client is told too: it only marks its device list dirty and sends it later, so
 -- this never waits for Go.
+-- An object kept out of HomeKit whatever the options (_noHomekit: a CLU's user feature)
+local function noHomekit(obj)
+    return type(obj) == "table" and obj._noHomekit == true
+end
+
+-- Puts the handle's homekit option back to false when its object is kept out
+local function keepOutOfHomekit(handle)
+    if noHomekit(handle.object) then handle.options.homekit = false end
+end
+
 local function changed()
     if ExposedObjects then ExposedObjects._generation = (ExposedObjects._generation or 0) + 1 end
     if __go_cloud_objectsChanged then __go_cloud_objectsChanged() end
@@ -95,6 +105,7 @@ end
 -- @return ExposedHandle self for chaining
 function ExposedHandle:homekitOnly()
     self.options.mqtt = false
+    keepOutOfHomekit(self)
     changed()
     return self
 end
@@ -253,6 +264,7 @@ function ExposedHandle:update(opts)
     for k, v in pairs(opts) do
         self.options[k] = v
     end
+    keepOutOfHomekit(self)
     changed()
     if opts.filter ~= nil then StateChange.setFilter(self.object, opts.filter or nil) end
     if StateBus then
@@ -738,6 +750,7 @@ function ExposedObjects:expose(obj, objType, options)
                     existing.options[k] = v
                 end
             end
+            keepOutOfHomekit(existing)
             if options.filter ~= nil then StateChange.setFilter(obj, options.filter or nil) end
             changed()
             -- new options reach Home Assistant, as handle:update() does
@@ -792,6 +805,7 @@ function ExposedObjects:expose(obj, objType, options)
     -- Apply defaults
     if options.mqtt == nil then handle.options.mqtt = true end
     if options.homekit == nil then handle.options.homekit = true end
+    keepOutOfHomekit(handle)
 
     -- Store in ExposedObjects registry
     self._objects[path] = handle
@@ -1290,6 +1304,7 @@ function ExposedObjects:toJSON(filter)
         if filter.homekit ~= nil and handle.options.homekit ~= filter.homekit then
             include = false
         end
+        if filter.homekit == true and noHomekit(handle.object) then include = false end
 
         if include then
             local value = handle:getValue()
