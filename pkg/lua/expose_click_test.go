@@ -53,6 +53,7 @@ func TestHADiscoveryClick(t *testing.T) {
 		expose(VirtualClick:new("b"), "click", { path = "t:two", kinds = { "single", "long" } })
 		expose(RemoteSensor:new(clu, "DIN1", "wejscie"), "click", { path = "t:din" })
 		expose(VirtualClick:new("c"), "click", { path = "t:bell", device_class = "doorbell" })
+		expose(VirtualClick:new("d"), "click", { path = "t:odd", device_class = "temperature" })
 	`)
 	cases := []struct {
 		id, class string
@@ -62,6 +63,7 @@ func TestHADiscoveryClick(t *testing.T) {
 		{"t_two", "button", []any{"single", "long"}},
 		{"t_din", "button", []any{"single", "long"}}, // a Grenton input has no double click
 		{"t_bell", "doorbell", []any{"single", "double", "long"}},
+		{"t_odd", "button", []any{"single", "double", "long"}}, // HA refuses an event of another class
 	}
 	for _, c := range cases {
 		topic, p := discovery(t, engine, c.id)

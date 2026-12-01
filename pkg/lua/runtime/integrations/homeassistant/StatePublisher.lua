@@ -45,6 +45,7 @@ local HA_CLASSES = {
     cover = { awning = true, blind = true, curtain = true, damper = true, door = true, garage = true,
         gate = true, shade = true, shutter = true, window = true },
     light = {},
+    event = { button = true, doorbell = true, motion = true },
 }
 
 local function haClassFits(component, class)
