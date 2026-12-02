@@ -2,7 +2,9 @@ package web
 
 import (
 	"log"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/camera"
@@ -17,6 +19,7 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		return
 	}
 
+	c.Header("X-Content-Type-Options", "nosniff")
 	id := c.Param("id")
 	fresh := c.Query("fresh") == "1"
 
@@ -32,6 +35,11 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 	if contentType == "" {
 		contentType = "image/jpeg"
 	}
+	if !snapshotType(contentType) {
+		log.Printf("[CAMERA] snapshot %q: not an image (%.40q)", id, contentType)
+		c.JSON(http.StatusBadGateway, gin.H{"error": "camera not available"})
+		return
+	}
 
 	if fresh {
 		c.Header("Cache-Control", "no-store")
@@ -40,6 +48,13 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		c.Header("Cache-Control", "private, max-age=3")
 	}
 	c.Data(http.StatusOK, contentType, data)
+}
+
+// snapshotType is whether a camera's Content-Type may be passed on: an image, but not SVG,
+// which is a document with scripts.
+func snapshotType(ct string) bool {
+	mt, _, err := mime.ParseMediaType(ct)
+	return err == nil && strings.HasPrefix(mt, "image/") && mt != "image/svg+xml"
 }
 
 // cameraMaxAge is how old a snapshot this request may get: a fresh one (the quick view) at

@@ -333,3 +333,48 @@ func TestCameraSnapshotErrorLogsNoURL(t *testing.T) {
 		}
 	}
 }
+
+// A snapshot is passed on only as an image, never as a page the browser would run: anything
+// else from the camera is 502, and the browser is told not to guess the type.
+func TestCameraSnapshotType(t *testing.T) {
+	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/none":
+			w.Header()["Content-Type"] = nil
+		default:
+			w.Header().Set("Content-Type", strings.ReplaceAll(strings.TrimPrefix(r.URL.Path, "/"), "_", "/"))
+		}
+		_, _ = w.Write([]byte("<script>x()</script>"))
+	}))
+	t.Cleanup(cam.Close)
+	cm := camera.NewManager()
+	s := &Server{cameraManager: cm}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
+	for i, tc := range []struct {
+		path, want string
+		code       int
+	}{
+		{"/image_jpeg", "image/jpeg", http.StatusOK},
+		{"/image_png", "image/png", http.StatusOK},
+		{"/none", "image/jpeg", http.StatusOK},
+		{"/text_html", "", http.StatusBadGateway},
+		{"/image_svg+xml", "", http.StatusBadGateway},
+		{"/application_octet-stream", "", http.StatusBadGateway},
+	} {
+		id := fmt.Sprintf("c%d", i)
+		cm.Register(&camera.Camera{ID: id, URL: cam.URL + tc.path})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/camera/"+id+"/snapshot", nil))
+		if w.Code != tc.code || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: %d %v", tc.path, w.Code, w.Header())
+		}
+		if tc.code == http.StatusOK && w.Header().Get("Content-Type") != tc.want {
+			t.Errorf("%s: Content-Type %q", tc.path, w.Header().Get("Content-Type"))
+		}
+		if tc.code != http.StatusOK && strings.Contains(w.Body.String(), "script") {
+			t.Errorf("%s: %s", tc.path, w.Body)
+		}
+	}
+}
