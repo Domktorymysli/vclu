@@ -468,11 +468,11 @@ func TestBusyAutomationPaused(t *testing.T) {
 	if err := tc.core.start(Spec{ID: "ciezka", Code: code}, testInfos); err != nil {
 		t.Fatal(err)
 	}
-	for i := 1; i <= 40 && tc.core.autos["ciezka"] != nil; i++ {
+	for i := 1; i <= 40 && tc.autos["ciezka"] != nil; i++ {
 		tc.stateChanged("CLU1->DIN0001", float64(i))
 	}
-	if st := tc.core.status["ciezka"]; st != StatusPaused || !strings.Contains(tc.core.reason["ciezka"], "of the last minute") {
-		t.Fatalf("%s: %s", st, tc.core.reason["ciezka"])
+	if st := tc.status["ciezka"]; st != StatusPaused || !strings.Contains(tc.reason["ciezka"], "of the last minute") {
+		t.Fatalf("%s: %s", st, tc.reason["ciezka"])
 	}
 	if r := tc.lastRun("ciezka"); !strings.HasPrefix(r.Error, "paused:") {
 		t.Fatalf("the last run's log: %+v", r)
