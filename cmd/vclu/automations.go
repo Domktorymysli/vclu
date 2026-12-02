@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"log"
 	"path/filepath"
 	"strings"
@@ -16,17 +15,11 @@ import (
 
 // startAutomations runs sandboxed automations from <clu>/automations on their own goroutine,
 // fed by the main engine's state changes. It returns nil when they are switched off.
-func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontrol.Manager, roles memberRoles, hist *history.Store, stop <-chan struct{}) *automation.Engine {
+func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontrol.Manager, roles vclulua.MemberRoles, hist *history.Store, stop <-chan struct{}) *automation.Engine {
 	opts := automation.Options{
-		Dir:  filepath.Join(cluDir, "automations"),
-		Host: vclulua.AutomationHost{Engine: le},
-		Access: func(author, path string) string {
-			level := automationAccess(cluDir, access, author, path)
-			if !strings.HasPrefix(author, "cloud:") || level == automation.LevelHidden {
-				return level
-			}
-			return string(lower(accesscontrol.AccessLevel(level), accesscontrol.AccessLevel(memberLevel(le, roles, author, path))))
-		},
+		Dir:    filepath.Join(cluDir, "automations"),
+		Host:   vclulua.AutomationHost{Engine: le},
+		Access: vclulua.AutomationAccess{CluDir: cluDir, Access: access, Engine: le, Members: roles}.Level,
 		OnPause: func(ids []string, why string) {
 			log.Printf("[Automations] paused %v: %s", ids, why)
 		},
@@ -49,40 +42,6 @@ func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontro
 	le.SetAutomationStateHandler(engine.StateChanged)
 	go engine.Run(stop)
 	return engine
-}
-
-// automationAccess is the Automations column for path; an automation an agent wrote gets no
-// more than that agent may, and nothing once the agent is gone.
-func automationAccess(cluDir string, access *accesscontrol.Manager, author, path string) string {
-	if access == nil {
-		return automation.LevelHidden
-	}
-	level := access.GetAccess(accesscontrol.IntegrationAutomations, path)
-	botID, ok := strings.CutPrefix(author, "agent:")
-	if !ok || level == accesscontrol.AccessHidden {
-		return string(level)
-	}
-	mc, _ := config.ReadMasterConfig(cluDir)
-	if mc == nil || mc.MCP == nil {
-		return automation.LevelHidden
-	}
-	for _, bot := range mc.MCP.Bots {
-		if bot.ID == botID {
-			if len(bot.Profiles) == 0 {
-				return automation.LevelHidden
-			}
-			return string(lower(level, access.ResolveAccess(bot.Profiles, path)))
-		}
-	}
-	return automation.LevelHidden
-}
-
-func lower(a, b accesscontrol.AccessLevel) accesscontrol.AccessLevel {
-	order := map[accesscontrol.AccessLevel]int{accesscontrol.AccessHidden: 0, accesscontrol.AccessReadonly: 1, accesscontrol.AccessFull: 2}
-	if order[a] < order[b] {
-		return a
-	}
-	return b
 }
 
 // recordAutomationEvent puts who created, changed, switched or deleted an automation into the
@@ -118,35 +77,6 @@ func recordAutomationEvent(hist *history.Store, ev automation.Event) {
 		old, value = "paused", "running"
 	}
 	hist.RecordChange(history.Entry{Path: path, Value: value, Old: old, Origin: origin, Actor: ev.Actor})
-}
-
-// memberRoles are the home's roles of a cloud user from the members list the local tokens
-// keep (web.LocalAccess.MemberRoles); member is false for someone not in it.
-type memberRoles func(user string) (roles []string, member, known bool)
-
-// memberLevel is what user could do with path from the app (Cloud._memberLevel): hidden for
-// someone not in the last members list, and for everyone without one.
-func memberLevel(le *vclulua.LuaEngine, roles memberRoles, user, path string) string {
-	if roles == nil {
-		return automation.LevelHidden
-	}
-	rs, member, _ := roles(user)
-	if !member {
-		return automation.LevelHidden
-	}
-	if rs == nil {
-		rs = []string{}
-	}
-	raw, _ := json.Marshal(rs)
-	res, err := le.Call("Cloud._memberLevel", path, string(raw))
-	if err != nil {
-		return automation.LevelHidden
-	}
-	switch res {
-	case automation.LevelFull, automation.LevelReadonly:
-		return res
-	}
-	return automation.LevelHidden
 }
 
 // automationMembers has the automations check again what their authors may do after each

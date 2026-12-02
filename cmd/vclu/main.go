@@ -410,7 +410,7 @@ func main() {
 	srv.LoadInitialData()
 
 	automationsStop := make(chan struct{})
-	var roles memberRoles // without local access no list is kept: members' automations reach nothing
+	var roles func(string) ([]string, bool, bool) // without local access no list is kept: members' automations reach nothing
 	if localAccess != nil {
 		roles = localAccess.MemberRoles
 	}
