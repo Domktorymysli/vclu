@@ -596,6 +596,8 @@ type AppMetricsSnapshot struct {
 	HTTP     HTTPSnapshot     `json:"http"`
 	HomeKit  HomeKitSnapshot  `json:"homekit"`
 	MCP      MCPSnapshot      `json:"mcp"`
+
+	Automations *AutomationsSnapshot `json:"automations,omitempty"`
 }
 
 func (s AppMetricsSnapshot) MarshalJSON() ([]byte, error) {
@@ -642,6 +644,21 @@ type PluginsSnapshot struct {
 	Exposed       int                    `json:"exposed"`
 	LuaMemoryKB   float64                `json:"lua_memory_kb"`
 	Details       []PluginDetailSnapshot `json:"details,omitempty"`
+}
+
+// AutomationsSnapshot counts the sandboxed automations; the web server fills it in.
+type AutomationsSnapshot struct {
+	Total     int            `json:"total"`
+	Statuses  map[string]int `json:"statuses"`
+	Timers    int            `json:"timers"`
+	Devices   int            `json:"devices"`
+	Runs      int64          `json:"runs"`
+	RunErrors int64          `json:"run_errors"`
+	Effects   int64          `json:"effects"`
+	Refused   int64          `json:"refused"`
+	Failed    int64          `json:"failed"`
+	Dropped   int64          `json:"dropped"`
+	Paused    bool           `json:"paused"`
 }
 
 type PluginDetailSnapshot struct {

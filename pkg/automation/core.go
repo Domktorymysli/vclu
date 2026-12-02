@@ -99,6 +99,7 @@ type core struct {
 	code    map[string]string                           // the code each one was last started with
 	expired func() bool                                 // a simulation out of time: nothing runs any more
 	gen     int                                         // changes of the loaded set, for the engine's watched list
+	count   counts                                      // runs since vclu started, for the stats page
 }
 
 // sentValue is what an automation set and the device has not reported back yet.
@@ -350,6 +351,7 @@ func (c *core) log(id string, r Run) {
 		l = l[len(l)-maxRunLog:]
 	}
 	c.runLogs[id] = l
+	c.count.add(r)
 }
 
 // carryOut checks each intent again (access may have changed) and applies it.

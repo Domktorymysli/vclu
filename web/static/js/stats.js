@@ -103,6 +103,27 @@
         `).join('');
     }
 
+    // Update the automations card; hidden until the engine answers, then it keeps the last
+    // numbers while the engine is busy
+    function updateAutomations(a) {
+        const card = document.getElementById('automationsCard');
+        if (!card || !a) return;
+        card.style.display = 'block';
+        const st = a.statuses || {};
+        updateStat('automationsOn', `${st.on || 0}/${a.total || 0}`);
+        updateStat('automationsRuns', formatNumber(a.runs || 0));
+        updateStat('automationsEffects', formatNumber(a.effects || 0));
+        updateStat('automationsErrors', (a.run_errors || 0) + (a.failed || 0));
+        updateStat('automationsTimers', a.timers || 0);
+        updateStat('automationsDevices', a.devices || 0);
+        const paused = document.getElementById('automationsPaused');
+        if (paused) paused.style.display = a.paused ? 'inline-block' : 'none';
+        const extra = Object.keys(st).filter(k => k !== 'on').sort().map(k => `${k}: ${st[k]}`);
+        if (a.refused) extra.push(`refused: ${a.refused}`);
+        if (a.dropped) extra.push(`dropped events: ${a.dropped}`);
+        updateStat('automationsStatuses', extra.join(' · '));
+    }
+
     // Format timestamp for chart labels
     function formatTime(ts) {
         const d = new Date(ts);
@@ -234,6 +255,8 @@
 
             // Plugin details table
             updatePluginDetails(stats.plugins?.details || []);
+
+            updateAutomations(stats.automations);
 
             // MQTT — client counters from AppMetrics
             updateStat('mqttPublished', formatNumber(stats.mqtt?.published || 0));
