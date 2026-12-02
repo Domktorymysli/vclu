@@ -121,6 +121,10 @@ func (s *Server) handleAPIAutomations(c *gin.Context) {
 		return
 	}
 	list, err := s.automations.List()
+	if errors.Is(err, automation.ErrBusy) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

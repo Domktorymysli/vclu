@@ -382,6 +382,12 @@ func TestTunnelAutomationsOnHiddenDevices(t *testing.T) {
 		t.Fatalf("the author's details: %d", c)
 	}
 
+	for _, m := range []string{"PATCH", "DELETE"} {
+		if c := tunnelAs(t, tunnel, "cloud:7", m, proto.PathAutomations+"/X", `{"enabled": false}`, nil); c != http.StatusNotFound {
+			t.Errorf("%s of a bad id: %d", m, c)
+		}
+	}
+
 	e.s.SetAutomationViewer(nil)
 	list = proto.AutomationList{}
 	tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations, "", &list)

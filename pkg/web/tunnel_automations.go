@@ -265,8 +265,8 @@ func readErr(c *gin.Context, err error, status int, code string) {
 // authorOnly finds the automation, from what is saved, and lets only its author through.
 func (s *Server) authorOnly(c *gin.Context) (string, bool) {
 	en, err := s.automations.Stored(c.Param("id"))
-	if err != nil {
-		readErr(c, err, http.StatusInternalServerError, "internal")
+	if err != nil { // a bad id is not found, as for a read
+		readErr(c, err, http.StatusNotFound, proto.AutomationErrNotFound)
 		return "", false
 	}
 	if en.Author != c.GetString(ctxRemoteActor) {

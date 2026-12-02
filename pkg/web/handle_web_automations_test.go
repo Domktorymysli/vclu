@@ -366,7 +366,7 @@ func TestAutomationsBusy(t *testing.T) {
 	if codes[0] != http.StatusServiceUnavailable {
 		t.Errorf("details: %d", codes[0])
 	}
-	if codes[1] == http.StatusOK {
+	if codes[1] != http.StatusServiceUnavailable {
 		t.Errorf("list: %d", codes[1])
 	}
 	if codes[2] != http.StatusOK || strings.Contains(bodies[2], "ganek.lua") || !strings.Contains(bodies[2], `"path":"automations"`) {
