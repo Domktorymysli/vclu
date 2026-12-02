@@ -45,6 +45,9 @@ type DeviceInfo struct {
 	// AppMethods are the methods the app offers too (on, off, open, ...): an automation of a
 	// cloud member executes only these, no more than its author could do from the app.
 	AppMethods []string
+	// AppSet: the app sets its level, 0 to 100; AppSwitch: it switches it on and off. A cloud
+	// member's set() is held to that.
+	AppSet, AppSwitch bool
 	// Blocked: automations may read it but never control it (gates, locks, alarms, heating,
 	// scenes), whatever the Automations column says.
 	Blocked bool

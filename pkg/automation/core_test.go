@@ -38,7 +38,7 @@ func newTestCore(t *testing.T) *testCore {
 }
 
 var testInfos = map[string]DeviceInfo{
-	"CLU1->DOU0001": {Name: "lampa", Value: 0.0, Methods: []string{"switchOn", "switchOff", "toggle"}},
+	"CLU1->DOU0001": {Name: "lampa", Value: 0.0, Methods: []string{"switchOn", "switchOff", "toggle"}, AppSwitch: true},
 	"CLU1->DOU0002": {Value: 0.0, Methods: []string{"switchOn", "switchOff"}},
 	"CLU1->DIN0001": {Name: "czujnik", Value: 0.0},
 	"CLU1->ROL0001": {Name: "roleta", Value: 100.0, Methods: []string{"open", "close", "stop"}},
@@ -406,3 +406,54 @@ func TestCloudAuthorExecutesAppActions(t *testing.T) {
 		t.Fatalf("a bot's: %+v", r)
 	}
 }
+
+// A cloud member's set() is what the app could do: a level from 0 to 100 where the app sets
+// one, on and off where it switches, nothing where it does neither.
+func TestCloudAuthorSetsAppValues(t *testing.T) {
+	tc := newTestCore(t)
+	infos := map[string]DeviceInfo{}
+	for p, info := range testInfos {
+		infos[p] = info
+	}
+	l := infos["CLU1->DOU0001"]
+	l.AppSwitch = true
+	infos["CLU1->DOU0001"] = l
+	r := infos["CLU1->ROL0001"]
+	r.AppSet = true
+	infos["CLU1->ROL0001"] = r
+	start := func(id, code string) {
+		t.Helper()
+		code = lamp + roletaOnly + `on(czujnik, function() ` + code + ` end)`
+		if err := tc.core.start(Spec{ID: id, Code: code, Author: "cloud:7"}, infos); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start("on", `set(lampa, 1)`)
+	start("bool", `set(lampa, false)`)
+	start("dim", `set(lampa, 0.5)`)
+	start("level", `set(roleta, 40)`)
+	start("huge", `set(roleta, 1e9)`)
+	start("text", `set(roleta, "x")`)
+	tc.stateChanged("CLU1->DIN0001", 1.0)
+	for id, want := range map[string]string{
+		"on": "", "bool": "", "level": "",
+		"dim": "only switches", "huge": "0 to 100", "text": "0 to 100",
+	} {
+		r := tc.lastRun(id)
+		if (want == "") != (r.Error == "") || !strings.Contains(r.Error, want) {
+			t.Errorf("%s: %q", id, r.Error)
+		}
+	}
+	// Without either, the app does not set it.
+	if err := tc.core.start(Spec{ID: "none", Author: "cloud:7", Code: `local z, c = device("CLU1->DOU0002"), device("CLU1->DIN0001")
+on(c, function() set(z, 1) end)`}, infos); err != nil {
+		t.Fatal(err)
+	}
+	tc.stateChanged("CLU1->DIN0001", 2.0)
+	if r := tc.lastRun("none"); !strings.Contains(r.Error, "does not set it") {
+		t.Fatalf("none: %+v", r)
+	}
+}
+
+const roletaOnly = `local roleta = device("CLU1->ROL0001")
+`

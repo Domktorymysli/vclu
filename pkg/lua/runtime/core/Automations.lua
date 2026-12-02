@@ -33,26 +33,40 @@ local function result(ok, err)
     return JSON:encode({ ok = ok, error = err })
 end
 
---- Value and methods of each exposed path; others are left out. app is the methods the app
--- offers too: an automation of a cloud member executes only those.
+-- The methods behind each action of the app (Cloud.lua perform): an automation of a cloud
+-- member calls only these.
+local APP_METHODS = {
+    on = { on = true, switchOn = true }, off = { off = true, switchOff = true },
+    open = { open = true }, close = { close = true }, stop = { stop = true },
+}
+
+--- Value and methods of each exposed path; others are left out. app is the methods behind the
+-- app's actions, app_set whether the app sets a level (0-100), app_switch whether it switches
+-- on and off: an automation of a cloud member does only that.
 -- @param pathsJson string JSON array of paths
--- @return string JSON object path -> {name, value, methods, app, blocked}
+-- @return string JSON object path -> {name, value, methods, app, app_set, app_switch, blocked}
 function Automations.describe(pathsJson)
     local out = {}
     for _, path in ipairs(JSON:decode(pathsJson) or {}) do
         local h = handleOf(path)
         if h then
             local blocked = Automations.blocked(h)
-            local methods, app = {}, {}
+            local methods, app, offered = {}, {}, {}
             if not blocked and not h.options.readonly then
                 methods = MCP._methodsOf(h.object)
-                local offered = Cloud and Cloud._appActions and Cloud._appActions(h) or {}
+                offered = Cloud and Cloud._appActions and Cloud._appActions(h) or {}
                 for _, m in ipairs(methods) do
-                    if offered[m] then app[#app + 1] = m end
+                    for action in pairs(offered) do
+                        if APP_METHODS[action] and APP_METHODS[action][m] then
+                            app[#app + 1] = m
+                            break
+                        end
+                    end
                 end
             end
             out[path] = { name = h.options.name or path, value = h:getValue(), methods = methods,
-                app = app, blocked = blocked or nil }
+                app = app, app_set = offered.set or nil, app_switch = (offered.on or offered.off) or nil,
+                blocked = blocked or nil }
         end
     end
     return JSON:encode(out)

@@ -49,9 +49,12 @@ func TestAutomationHost(t *testing.T) {
 		t.Fatalf("app methods %v of %v", app, infos["virt.lampa"].Methods)
 	}
 	for _, m := range infos["virt.lampa"].AppMethods {
-		if m != "on" && m != "off" {
+		if m != "on" && m != "off" && m != "switchOn" && m != "switchOff" {
 			t.Fatalf("app method %s", m)
 		}
+	}
+	if l := infos["virt.lampa"]; !l.AppSwitch || l.AppSet {
+		t.Fatalf("a switch's app values: %+v", l)
 	}
 
 	if err := host.Apply("automation:ganek", automation.Intent{Kind: "set", Path: "virt.lampa", Value: true}); err != nil {

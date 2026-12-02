@@ -68,6 +68,8 @@ type handle struct {
 	name, path string // name is the device's own, for messages
 	methods    map[string]bool
 	app        map[string]bool // methods the app offers too
+	appSet     bool            // the app sets a level, 0-100
+	appSwitch  bool            // the app switches it on and off
 	blocked    bool
 }
 
@@ -142,7 +144,8 @@ func (c *core) load(spec Spec, infos map[string]DeviceInfo) (*automation, error)
 			missing = append(missing, path)
 			continue
 		}
-		h := &handle{name: info.Name, path: path, methods: map[string]bool{}, app: map[string]bool{}, blocked: info.Blocked}
+		h := &handle{name: info.Name, path: path, methods: map[string]bool{}, app: map[string]bool{}, blocked: info.Blocked,
+			appSet: info.AppSet, appSwitch: info.AppSwitch}
 		if h.name == "" {
 			h.name = path
 		}
@@ -331,6 +334,11 @@ func (a *automation) registerAPI() {
 		h := a.handleArg(L, 1)
 		v := fromLua(L, L.Get(2))
 		a.needControl(L, h)
+		if strings.HasPrefix(a.spec.Author, "cloud:") {
+			if why := h.appValue(v); why != "" {
+				L.RaiseError("%s: %s", h.name, why)
+			}
+		}
 		a.intent(L, Intent{Kind: "set", Path: h.path, Value: v})
 		a.remember(h.path, v)
 		return 0
@@ -541,6 +549,25 @@ func equal(a, b Value) bool {
 		}
 	}
 	return a == b
+}
+
+// appValue says why the app could not set h to v, or "" when it could: a level from 0 to 100,
+// or on and off.
+func (h *handle) appValue(v Value) string {
+	switch {
+	case h.appSet:
+		if f, ok := v.(float64); ok && f >= 0 && f <= 100 {
+			return ""
+		}
+		return "the app sets a level from 0 to 100"
+	case h.appSwitch:
+		switch v {
+		case true, false, 0.0, 1.0:
+			return ""
+		}
+		return "the app only switches it on (1) and off (0)"
+	}
+	return "the app does not set it"
 }
 
 // appActions lists what the app offers for h, for an error.
