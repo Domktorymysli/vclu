@@ -337,6 +337,8 @@ func (s *Server) handleDashboardPage(c *gin.Context) {
 		"app":     app,
 		"lang":    lang,
 		"texts":   i18n.Raw(lang, "dashboard"),
+		// through the cloud the quick view of a camera stops after camera.FreshWindow
+		"cloud": remoteRole(c) != "" && !c.GetBool(ctxLAN),
 	})
 }
 

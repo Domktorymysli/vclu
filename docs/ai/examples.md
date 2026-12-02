@@ -276,6 +276,36 @@ expose(meter_volt, "voltage", { name = "Napięcie L1", path = "licznik:napiecie"
 expose(net, "energy", { name = "Bilans", path = "licznik:bilans", state_class = "total" })
 ```
 
+## Button presses: click
+
+A wall button's single, double and long presses, for automations in Home Assistant (an `event`
+entity) and Apple Home (a programmable switch). `button` is something else: a button to press
+from Home Assistant. A click has no state and takes no commands; it leaves no history entry.
+
+The source is any object that fires `OnClick` (single), `OnDoubleClick` (double) or
+`OnLongPress` (long). `VirtualClick:new(name)` makes one, `:click(kind)` reports a press
+(`"single"` by default). `kinds` lists the presses the button has (Home Assistant's
+`event_types`, the presses Apple Home offers); without it a Grenton input has single and long,
+anything else all three.
+
+```lua
+-- a button from MQTT (e.g. Zigbee2MQTT's action)
+local btn = VirtualClick:new("przycisk_salon")
+expose(btn, "click", { name = "Przycisk salon", path = "salon:przycisk", area = "Salon" })
+MQTT:subscribe("zigbee2mqtt/przycisk_salon/action", function(topic, action)
+    local kinds = { single = "single", double = "double", hold = "long" }
+    if kinds[action] then btn:click(kinds[action]) end
+end)
+
+-- a doorbell: one kind, shown in HA as a doorbell
+local bell = VirtualClick:new("dzwonek")
+expose(bell, "click", { name = "Dzwonek", kinds = { "single" }, device_class = "doorbell" })
+
+-- a Grenton input: in Object Manager its OnClick and OnLongPress call a script on vCLU with
+-- _:event("CLU220000592.DIN0001.OnClick") and _:event("CLU220000592.DIN0001.OnLongPress")
+expose(_:get("CLU220000592.DIN0001"), "click", { name = "Włącznik hol" })
+```
+
 ## Expose with metadata
 
 Full metadata for the AI agent: area, group, tags, description.
@@ -1356,6 +1386,63 @@ Displays an image from a URL. Optional auto-refresh (e.g. an IP camera).
 -- The URL can also be a function (dynamic):
 :image('weather', 'Mapa pogody', function() return getWeatherMapUrl() end)
 ```
+
+### Camera: snapshot, quick view and streams
+
+`Camera.register` keeps a camera's credentials in vCLU: dashboards get its snapshot through
+`/api/camera/<id>/snapshot` (cached 3 s for every viewer), also through vclu cloud for a
+camera an image widget of a remote dashboard shows. A double click (double tap) on an image
+widget showing a camera opens a quick view: fresh snapshots full screen, about 2 per second at
+home and 1 per second through the cloud for 2 minutes at a time: then the view pauses, and vCLU
+gives that person fresh snapshots again after 30 s without asking for them.
+
+`streams` lists the camera's RTSP streams (name = URL without credentials). The apps play them
+at home, from the camera itself: vCLU only hands their address to the apps' LAN listener, for a
+camera on a dashboard the person sees (after its PIN). Video never goes through vCLU or the
+cloud; away from home the apps show the quick view.
+
+```lua
+-- Hikvision: channel x01 is the main stream (full resolution), x02 the substream, x03 a third
+Camera.register('brama', {
+    url = 'http://192.168.0.203/ISAPI/Streaming/channels/102/picture', auth = 'digest',
+    username = 'view', password = 'secret',
+    streams = {
+        main = 'rtsp://192.168.0.203:554/Streaming/channels/101',
+        sub  = 'rtsp://192.168.0.203:554/Streaming/channels/102',
+    },
+})
+
+-- Dahua: subtype=0 main, subtype=1 substream, subtype=2 third; separate credentials for the streams
+Camera.register('ogrod', {
+    url = 'http://192.168.0.204/cgi-bin/snapshot.cgi?channel=1', auth = 'digest',
+    username = 'admin', password = 'secret',
+    streamUsername = 'view', streamPassword = 'view-only',
+    streams = {
+        main  = 'rtsp://192.168.0.204:554/cam/realmonitor?channel=1&subtype=0',
+        sub   = 'rtsp://192.168.0.204:554/cam/realmonitor?channel=1&subtype=1',
+        third = 'rtsp://192.168.0.204:554/cam/realmonitor?channel=1&subtype=2',
+    },
+})
+
+Dashboard.new('kamery'):name('Kamery'):icon('camera-video')
+    :section('Wejście', 'camera-video')
+    :image('brama', 'Brama', Camera.snapshotUrl('brama'), {refresh = 5})
+    -- a URL that is not Camera.snapshotUrl but shows a registered camera names it with
+    -- {camera = 'id'}; {camera = false} keeps a camera's widget a plain picture
+    :image('ogrod', 'Ogród', Camera.snapshotUrl('ogrod'), {refresh = 10})
+    :build()
+```
+
+- Give the streams a **view-only camera user**: their address with its password reaches every
+  phone that plays them. `streamUsername`/`streamPassword` default to `username`/`password`.
+- Stream names are `[a-z0-9_]`, up to 16 characters. The apps know `main` (full resolution),
+  `sub` (substream: the better default on phones) and `third`; others show by their name.
+- The image widget's definition carries `camera` and, with streams, `streams` (their names, in
+  the order main, sub, third, then the rest by name).
+- vCLU does not verify a camera's TLS certificate (cameras usually have self-signed ones):
+  an `https://` snapshot URL is encrypted, but the camera is not authenticated.
+- The camera's password is in the module's code, so whoever reads the modules (Dev Mode
+  tools included) sees it. Give vCLU a camera user that only views.
 
 ### Group label (label/separator)
 

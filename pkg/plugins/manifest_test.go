@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -478,5 +479,23 @@ func TestGrantsMigratedOnFirstLoad(t *testing.T) {
 	zakupy.Actions = append(zakupy.Actions, ManifestAction{Name: "share"})
 	if perms, _, _, _ := l.effectivePermissions("@vclu/zakupy", zakupy); strings.Join(perms.Actions, ",") != "add,clear_all" {
 		t.Errorf("after an update: %v", perms.Actions)
+	}
+}
+
+// A subscription that reads every device's Home Assistant announcements is warned about; one
+// narrowed to a component or another family of topics is not.
+func TestMQTTDiscoveryAllWarning(t *testing.T) {
+	for _, c := range []struct {
+		sub  []string
+		want bool
+	}{
+		{[]string{"homeassistant/+/+/+/config"}, true}, {[]string{"homeassistant/#"}, true}, {[]string{"#"}, true},
+		{[]string{"homeassistant/+/+/config"}, true}, {nil, true}, {[]string{"boneio/#"}, false},
+		{[]string{"homeassistant/light/+/+/config"}, false}, {[]string{}, false},
+	} {
+		p := Permissions{MQTT: true, MQTTSubscribe: c.sub, MQTTPublish: []string{}}
+		if got := slices.Contains(p.Warnings(), "mqtt_discovery_all"); got != c.want {
+			t.Errorf("%v: warned %v", c.sub, got)
+		}
 	}
 }

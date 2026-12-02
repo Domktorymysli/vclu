@@ -803,6 +803,69 @@ body {
 .dash-image-label.align-right { flex-direction: row-reverse; text-align: right; }
 .dash-image-label.align-center .dash-tile-text { flex: 0 1 auto; }
 
+/* ---- Camera quick view ---- */
+.dash-cam-view {
+    position: fixed;
+    inset: 0;
+    z-index: 10001;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    cursor: zoom-out;
+}
+
+.dash-cam-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    color: #fff;
+    background: rgba(0,0,0,0.6);
+}
+
+.dash-cam-title {
+    flex: 1 1 auto;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dash-cam-time {
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+}
+
+.dash-cam-close {
+    background: none;
+    border: 0;
+    color: #fff;
+    font-size: 1.3rem;
+    line-height: 1;
+    padding: 4px;
+}
+
+.dash-cam-img {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+}
+
+.dash-cam-paused {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: #fff;
+    background: rgba(0,0,0,0.6);
+    cursor: default;
+}
+
 /* ---- Cover widget ---- */
 .dash-widget-cover,
 .dash-widget-covers {

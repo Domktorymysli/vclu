@@ -45,6 +45,7 @@ local HA_CLASSES = {
     cover = { awning = true, blind = true, curtain = true, damper = true, door = true, garage = true,
         gate = true, shade = true, shutter = true, window = true },
     light = {},
+    event = { button = true, doorbell = true, motion = true },
 }
 
 local function haClassFits(component, class)
@@ -405,6 +406,8 @@ local function publishExposedState(handle)
         publishClimate(handle)
         return
     end
+    -- a click has no state: only its clicks are published (onClicked)
+    if handle.type == "click" then return end
 
     local value = handle:getValue()
     local coverState
@@ -473,6 +476,19 @@ local function onStateChanged(data)
     -- an object not shared with expose() has nothing on MQTT
     local handle = ExposedObjects and ExposedObjects:get(data.path)
     if handle then publishExposedState(handle) end
+end
+
+-- A click of an exposed click: HA's event entity takes {"event_type": kind}; never retained,
+-- or HA would fire it again after its restart
+local function onClicked(data)
+    if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance then
+        return
+    end
+    local handle = ExposedObjects and ExposedObjects:get(data.path)
+    if not handle or handle.type ~= "click" or handle.options.mqtt == false then return end
+    if MqttAccess and MqttAccess.isHidden and MqttAccess.isHidden(handle.path) then return end
+    local payload = JSON.encode({ event_type = data.kind })
+    HAStatePublisher.mqttInstance:publish(buildExposedTopic(handle.path, handle.type), payload, 0, false)
 end
 
 -- Handle new ExposedObject (publish discovery)
@@ -655,6 +671,9 @@ local function onObjectExposed(data)
         discoveryPayload.device_class = "illuminance"
     elseif exposedType == "occupancy" then
         discoveryPayload.device_class = "occupancy"
+    elseif exposedType == "click" then
+        discoveryPayload.event_types = handle and ExposedObjects.clickKinds(handle) or options.kinds
+        discoveryPayload.device_class = "button"
     elseif METER_STATE_CLASS[exposedType] then
         -- the Energy dashboard and long-term statistics need both classes
         discoveryPayload.unit_of_measurement = handle and ExposedObjects.unitOf(handle) or options.unit
@@ -996,6 +1015,7 @@ function HAStatePublisher.setup(mqttInstance, options)
         bus:on("object_exposed", onObjectExposed)
         bus:on("object_unexposed", onObjectUnexposed)
         bus:on("object_updated", onObjectUpdated)
+        bus:on("clicked", onClicked)
 
         HAStatePublisher.enabled = true
 

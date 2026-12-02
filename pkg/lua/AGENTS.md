@@ -19,6 +19,12 @@ Keep shared mutable state in a table (`c.n = c.n + 1`), in tests and in modules.
 proxy had `__index = function(_, key) ... _[key]` and recursed into itself until #82. Name loop
 indexes `i` and parameters `self` in code that uses the registry.
 
+## Dashboard.lua is at Lua's 200 locals
+A main chunk holds at most 200 local variables; `Dashboard.lua` uses them all. One more `local`
+at its top level stops it compiling (`register overflow`), the bootstrap logs it and every test
+needing `Dashboard` fails with `attempt to index a nil value`. Put new helpers in an existing
+table (`TextW`) or in the module they serve (`Camera._ofImage` in `Camera.lua`, #310).
+
 ## Load order in the bootstrap matters
 `runtime/bootstrap_go.lua` loads files in a fixed order; later files use globals set by earlier
 ones. A wrong place shows as `attempt to index a nil value` at startup. After adding or moving a
@@ -329,6 +335,14 @@ expose option, else the object's (`VirtualNumber:getMeta`), else W/kWh/V/A, and 
 its default (`VirtualObject._seeded == false`) is not published: 0 after a restart is a meter
 reset to HA.
 Contract: `pkg/lua/expose_energy_test.go`.
+
+### Click: an event, not a state
+`click` listens to the source's named events (`TypeMap.clickEvents`: OnClick, OnDoubleClick,
+OnLongPress), hooked once per object in `expose()`; a press goes to StateBus as `clicked`, never
+as `state_changed`. The source's own value changes still are state changes with type `click`:
+the HomeKit hook in `bootstrap_go.lua` skips them and `publishExposedState` publishes nothing
+for a click, or a DIN going 1 would be taken for a press. The HA event is not retained.
+Contract: `pkg/lua/expose_click_test.go`, `pkg/homekit/click_test.go`.
 
 ### Scales
 Home Assistant sends brightness 0..100 (`brightness_scale`); a dimmer's value is 0..1; an on/off

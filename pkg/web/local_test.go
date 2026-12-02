@@ -321,13 +321,18 @@ func TestLocalCameraRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	lanApp := s.LocalHandler()
-	get := func(path string) int {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+	var cookies []*http.Cookie
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+g.Token)
+		for _, ck := range cookies {
+			req.AddCookie(ck)
+		}
 		w := httptest.NewRecorder()
 		lanApp.ServeHTTP(w, req)
-		return w.Code
+		return w
 	}
+	get := func(path string) int { return send(http.MethodGet, path, "").Code }
 	s.local.SetMembers(members(1, "member", install12))
 	if code := get("/api/camera/front/snapshot"); code != http.StatusNotFound {
 		t.Errorf("the alarm's camera without the alarm's role = %d", code)
@@ -335,9 +340,17 @@ func TestLocalCameraRoles(t *testing.T) {
 	withRole := members(2, "member", install12)
 	withRole.Members[0].Roles = []string{"owner"}
 	s.local.SetMembers(withRole)
+	if code := get("/api/camera/front/snapshot"); code != http.StatusNotFound {
+		t.Errorf("the alarm's camera with the role, without its PIN = %d", code)
+	}
+	auth := send(http.MethodPost, "/api/dashboard/alarm/auth", `{"pin":"1234"}`)
+	if auth.Code != http.StatusOK {
+		t.Fatalf("PIN: %d %s", auth.Code, auth.Body)
+	}
+	cookies = auth.Result().Cookies()
 	// no camera manager in the test: past the check it answers 503
 	if code := get("/api/camera/front/snapshot"); code != http.StatusServiceUnavailable {
-		t.Errorf("the alarm's camera with the role = %d", code)
+		t.Errorf("the alarm's camera with the role and its PIN = %d", code)
 	}
 
 	// through the tunnel, with the members list known, the same

@@ -557,5 +557,8 @@ func (s *Server) DashboardsReloaded() {
 	s.remoteRolesMu.Lock()
 	s.remoteRolesCache = nil // :roles() may have changed
 	s.remoteRolesMu.Unlock()
+	s.cameraDashMu.Lock()
+	s.cameraDash = nil
+	s.cameraDashMu.Unlock()
 	s.live.reloaded()
 }

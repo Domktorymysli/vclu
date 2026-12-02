@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -288,4 +289,143 @@ func TestAnswersComeFromServerPort(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// startServer starts a server on a free loopback port with a: holding file.
+func startServer(t *testing.T, file string, data []byte) (*Server, int, string) {
+	t.Helper()
+	port, blocker := takePort(t)
+	_ = blocker.Close()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", file), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(root, "127.0.0.1", port, GetAndReplace)
+	return s, port, root
+}
+
+// transfers uploads up and downloads down at once, as Object Manager with two CLUs.
+func transfers(t *testing.T, port int, root string, up, down []byte) {
+	t.Helper()
+	c, err := tftp.NewClient("127.0.0.1:" + strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	go func() {
+		rf, err := c.Send(`a:\OM.LUA`, "octet")
+		if err == nil {
+			_, err = rf.ReadFrom(bytes.NewReader(up))
+		}
+		errs <- err
+	}()
+	var got bytes.Buffer
+	go func() {
+		wt, err := c.Receive(`a:\config.txt`, "octet")
+		if err == nil {
+			_, err = wt.WriteTo(&got)
+		}
+		errs <- err
+	}()
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(got.Bytes(), down) {
+		t.Errorf("downloaded %d bytes, want %d", got.Len(), len(down))
+	}
+	if saved, err := os.ReadFile(filepath.Join(root, "a", "om.lua")); err != nil || !bytes.Equal(saved, up) {
+		t.Errorf("uploaded %d bytes (%v), want %d", len(saved), err, len(up))
+	}
+}
+
+// A multi-block upload and a download at once on the one port; run with -race.
+func TestConcurrentTransfers(t *testing.T) {
+	down := bytes.Repeat([]byte("config\n"), 700) // 9 blocks
+	s, port, root := startServer(t, "config.txt", down)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer stopWithin(t, s)
+	for i := range 3 {
+		transfers(t, port, root, bytes.Repeat([]byte{byte('a' + i)}, 5000), down)
+	}
+}
+
+// A late ACK of a finished download (its last block acknowledged twice) leaves the server
+// serving, also while another transfer goes on.
+func TestDuplicateFinalAck(t *testing.T) {
+	if raceEnabled {
+		t.Skip("hits pin/tftp's send/close race in single_port.go, which the race detector reports")
+	}
+	s, port, root := startServer(t, "config.txt", []byte("00000000\n"))
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer stopWithin(t, s)
+
+	for range 20 {
+		rd, data, from := rawRequest(t, port, 1, `a:\config.txt`)
+		if len(data) < 4 || data[1] != 3 {
+			t.Fatalf("read answer = %q, want DATA 1", data)
+		}
+		for range 3 {
+			if _, err := rd.WriteToUDP([]byte{0, 4, 0, 1}, from); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	transfers(t, port, root, bytes.Repeat([]byte("x"), 3000), []byte("00000000\n"))
+	if !s.IsRunning() {
+		t.Fatal("the server stopped")
+	}
+}
+
+// A panic of the server's read loop serves the port again; after maxRestarts in a minute the
+// server stops and lets go of the port, and Stop still returns.
+func TestServesAgainAfterPanic(t *testing.T) {
+	down := []byte("00000000\n")
+	s, port, root := startServer(t, "config.txt", down)
+	var calls atomic.Int32
+	s.serve = func(srv *tftp.Server, conn net.PacketConn) error {
+		if calls.Add(1) == 1 {
+			panic("send on closed channel")
+		}
+		return srv.Serve(conn)
+	}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	transfers(t, port, root, []byte("-- project\n"), down)
+	if !s.IsRunning() || calls.Load() != 2 {
+		t.Fatalf("running %v after %d serves", s.IsRunning(), calls.Load())
+	}
+	stopWithin(t, s)
+
+	calls.Store(0)
+	s.serve = func(*tftp.Server, net.PacketConn) error {
+		calls.Add(1)
+		panic("send on closed channel")
+	}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); s.IsRunning(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still running")
+		}
+	}
+	if got := calls.Load(); got != maxRestarts+1 {
+		t.Errorf("served %d times, want %d", got, maxRestarts+1)
+	}
+	stopWithin(t, s)
+	s.serve = nil
+	if err := s.Start(); err != nil {
+		t.Fatalf("Start() after the server stopped: %v", err)
+	}
+	stopWithin(t, s)
 }

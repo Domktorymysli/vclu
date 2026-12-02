@@ -155,8 +155,8 @@ end
 -- ============================================
 -- Listen for state changes and notify Go HomeKit server
 StateBus:getShared():on("state_changed", function(data)
-    -- Only call if Go handler is registered
-    if __go_homekit_notify then
+    -- Only call if Go handler is registered; the value of a click's source is no click
+    if __go_homekit_notify and data.type ~= "click" then
         local value = data.value
         -- Convert to number if possible
         if type(value) == "boolean" then
@@ -208,6 +208,15 @@ StateBus:getShared():on("object_exposed", function(data)
                 __go_homekit_notify(path, tonumber(cur:getValue()) or 0, cur.type)
             end
         end)
+    end
+end)
+
+-- A click reaches HomeKit as its ProgrammableSwitchEvent: 0 single, 1 double, 2 long
+StateBus:getShared():on("clicked", function(data)
+    local h = ExposedObjects:get(data.path)
+    if not __go_homekit_notify or not h or h.options.homekit == false then return end
+    for i, kind in ipairs(require("TypeMap").clickKinds) do
+        if kind == data.kind then __go_homekit_notify(data.path, i - 1, "click") end
     end
 end)
 

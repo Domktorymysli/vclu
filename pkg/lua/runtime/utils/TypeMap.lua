@@ -30,6 +30,8 @@ TypeMap.grentonToExpose = {
     AnalogOUT = "number",
     -- Text
     TEXT = "text",
+    -- A button's presses (VirtualClick)
+    CLICK = "click",
     -- Temperature
     ONE_WIRE = "temperature",
     PANELSENSTEMP = "temperature",
@@ -79,12 +81,18 @@ TypeMap.exposeToHA = {
     current = "sensor",
     text = "sensor",        -- HA has no text entity, display as sensor
     button = "button",
+    click = "event",        -- a button's presses, stateless
     -- Extended types
     lock = "lock",
     fan = "fan",
     climate = "climate",
     garage_door = "cover",  -- HA uses cover with device_class: garage
 }
+
+-- The kinds of a click, in HomeKit's order (ProgrammableSwitchEvent 0, 1, 2), and the named
+-- events of a click source that are each kind
+TypeMap.clickKinds = { "single", "double", "long" }
+TypeMap.clickEvents = { OnClick = "single", OnDoubleClick = "double", OnLongPress = "long" }
 
 --- Get expose type from Grenton type
 -- @param grentonType string The Grenton hardware type (e.g., "DOUT", "DIMMER")

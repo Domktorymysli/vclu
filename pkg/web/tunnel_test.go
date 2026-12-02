@@ -16,6 +16,8 @@ import (
 
 const tunnelDashboards = `
 st = { lamp = false, gate = 0 }
+-- served through the cloud only when Lua registers them (no camera manager here: only Lua's list)
+for _, id in ipairs({ 'back', 'front', 'yard' }) do Camera.register(id, { url = 'http://h/' .. id }) end
 Dashboard.new('home'):name('Dom'):remote()
   :section('S', 'house')
   :toggle('lamp', 'Lampa', 'lamp', function() return st.lamp end,

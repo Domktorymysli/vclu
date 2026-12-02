@@ -15,6 +15,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualObject](#objectsvirtualobject) (12 functions)
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
+- [objects.VirtualClick](#objectsvirtualclick) (3 functions)
 - [ExposedObjects](#exposedobjects) (26 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
@@ -22,6 +23,7 @@ Only public API is listed — internal/private functions are omitted.
 - [Dashboard](#dashboard) (89 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
+- [core.Camera](#corecamera) (2 functions)
 - [GPIO_DOUT](#gpio_dout) (1 functions)
 - [GPIO_DIN](#gpio_din) (1 functions)
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
@@ -759,6 +761,30 @@ Gets the hold time.
 
 ---
 
+## objects.VirtualClick
+
+### `VirtualClick:new(name) → VirtualClick The new virtual click instance`
+
+Creates a new VirtualClick instance.
+
+- `name` (string) — Optional name
+
+**Returns:** VirtualClick The new virtual click instance
+
+### `VirtualClick:click(kind)`
+
+Reports a press: fires OnClick, OnDoubleClick or OnLongPress.
+
+- `kind` (string) — "single" (default), "double" or "long"
+
+### `VirtualClick:getValue() → string|nil "single", "double", "long"; nil before the first`
+
+Gets the kind of the last press.
+
+**Returns:** string|nil "single", "double", "long"; nil before the first
+
+---
+
 ## ExposedObjects
 
 ### `ExposedHandle:name(n) → ExposedHandle self for chaining`
@@ -1363,7 +1389,7 @@ Add an image widget to this section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `url` (string) — |function Image URL string or function() -> string
-- `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), visible=function()->bool}
+- `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 
 ### `SectionHandle:group(label, icon, opts)`
 
@@ -1780,7 +1806,7 @@ Add an image widget to the current section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `url` (string) — |function Image URL string or function() -> string
-- `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), visible=function()->bool}
+- `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 
 ### `DashboardBuilder:group(label, icon, opts)`
 
@@ -2285,6 +2311,29 @@ Entry point for the CLU: every panel event in Object Manager calls click("<panel
 
 - `name` (string) — Panel object name or id
 - `input` (string) — Input (btn1..btn4, btn1:long, swipe:up, proximity, wake, ...)
+
+---
+
+## core.Camera
+
+### `Camera.register(id, opts)`
+
+Register a camera: its snapshot for dashboards (Camera.snapshotUrl), and its RTSP streams for the apps at home. Video never goes through vCLU or the cloud: the apps play a stream from the camera itself, on the LAN only.
+
+- `id` (string) — Unique camera ID (used in URL): [a-z0-9_-], up to 32 characters
+- `opts` (table) — {url = snapshot URL, auth = "digest"|"basic"|nil, username, password, streams = {name = RTSP URL without credentials} (names [a-z0-9_], up to 16 characters; the apps offer main, sub, third first, the rest by name), streamUsername, streamPassword (the streams' credentials, default username and password: they reach the phones that play them, so give the camera a view-only user)}
+
+```lua
+Camera.register("gate", {url = "http://192.168.0.203/ISAPI/Streaming/channels/102/picture", auth = "digest", username = "view", password = "secret", streams = {main = "rtsp://192.168.0.203:554/Streaming/channels/101", sub = "rtsp://192.168.0.203:554/Streaming/channels/102"}})
+```
+
+### `Camera.snapshotUrl(id) → string URL path for image widget`
+
+Get the snapshot URL for a registered camera.
+
+- `id` (string) — Camera ID
+
+**Returns:** string URL path for image widget
 
 ---
 

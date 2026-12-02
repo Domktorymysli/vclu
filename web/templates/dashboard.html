@@ -12,7 +12,7 @@
     {{if .theme}}<style>{{.theme}}</style>{{end}}
 </head>
 <body{{if .full}} class="dash-full"{{end}}>
-    <div id="dashboardApp" data-id="{{.id}}">
+    <div id="dashboardApp" data-id="{{.id}}"{{if .cloud}} data-cloud="1"{{end}}>
         <div class="dash-header">
             <h1><i class="bi bi-{{.icon}}"></i> {{.name}}</h1>
         </div>

@@ -849,8 +849,9 @@ func checkFormFile(dir string, m PluginManifest) error {
 }
 
 // Warnings name combinations the install dialog warns about: reading the house and reaching
-// the internet ("lan_internet", "mqtt_internet"), full control of a CLU ("clu_tftp"), and a CLU
-// with the internet ("clu_internet").
+// the internet ("lan_internet", "mqtt_internet"), full control of a CLU ("clu_tftp"), a CLU
+// with the internet ("clu_internet"), and every device's Home Assistant announcements
+// ("mqtt_discovery_all").
 func (p Permissions) Warnings() []string {
 	out := []string{}
 	internet := len(p.Internet) > 0
@@ -860,6 +861,9 @@ func (p Permissions) Warnings() []string {
 	if internet && p.MQTT {
 		out = append(out, "mqtt_internet")
 	}
+	if p.MQTT && (p.MQTTSubscribe == nil || slices.ContainsFunc(p.MQTTSubscribe, coversDiscovery)) {
+		out = append(out, "mqtt_discovery_all")
+	}
 	if p.CLU && p.TFTP {
 		out = append(out, "clu_tftp")
 	}
@@ -867,6 +871,12 @@ func (p Permissions) Warnings() []string {
 		out = append(out, "clu_internet")
 	}
 	return out
+}
+
+// coversDiscovery: a subscription filter that reads every device's announcements under
+// Home Assistant's default prefix.
+func coversDiscovery(f string) bool {
+	return filterCovers(f, "homeassistant/+/+/config") || filterCovers(f, "homeassistant/+/+/+/config")
 }
 
 // Risky lists the permissions only the user allows in the panel.
