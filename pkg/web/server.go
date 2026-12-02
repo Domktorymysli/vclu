@@ -186,6 +186,8 @@ type Server struct {
 	cameraManager    *camera.Manager
 	cameraFresh      *camera.FreshLimit // quick views through the cloud (cameraFreshLimit)
 	cameraFreshOnce  sync.Once
+	cameraLogMu      sync.Mutex
+	cameraLogs       map[string]cameraFailure // the last failure logged per camera (logCameraFailure)
 	mqttManager      *lua.MQTTManager
 	satelManager     *lua.SatelManager
 	cloudClient      *cloud.Client

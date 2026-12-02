@@ -378,3 +378,56 @@ func TestCameraSnapshotType(t *testing.T) {
 		}
 	}
 }
+
+// A camera that keeps failing the same way is logged once a minute, and again at once when the
+// error changes.
+func TestCameraSnapshotFailureLogOnceAMinute(t *testing.T) {
+	logs := &bytes.Buffer{}
+	log.SetOutput(logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	var html atomic.Bool
+	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if html.Load() {
+			w.Header().Set("Content-Type", "text/html")
+			return
+		}
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(cam.Close)
+	now := time.Unix(1_000_000, 0)
+	cm := camera.NewManager()
+	cm.Now = func() time.Time { return now }
+	cm.Register(&camera.Camera{ID: "a", URL: cam.URL})
+	cm.Register(&camera.Camera{ID: "b", URL: cam.URL})
+	s := &Server{cameraManager: cm}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
+	get := func(id string) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/camera/"+id+"/snapshot?fresh=1", nil))
+		if w.Code != http.StatusBadGateway {
+			t.Errorf("%s: %d", id, w.Code)
+		}
+	}
+	lines := func(id string) int { return strings.Count(logs.String(), `snapshot "`+id+`"`) }
+
+	for range 10 {
+		get("a")
+		now = now.Add(5 * time.Second)
+	}
+	get("b")
+	if lines("a") != 1 || lines("b") != 1 {
+		t.Fatalf("within 50 s: a %d, b %d lines: %s", lines("a"), lines("b"), logs)
+	}
+	now = now.Add(15 * time.Second)
+	get("a")
+	if lines("a") != 2 {
+		t.Errorf("after a minute: %d lines", lines("a"))
+	}
+	html.Store(true)
+	get("a")
+	if lines("a") != 3 || !strings.Contains(logs.String(), "not an image") {
+		t.Errorf("a new error: %d lines: %s", lines("a"), logs)
+	}
+}

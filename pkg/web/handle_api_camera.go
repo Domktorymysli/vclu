@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"log"
 	"mime"
 	"net/http"
@@ -27,7 +28,7 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 	if err != nil {
 		// the detail names the camera's address on the LAN: for the log, not for a viewer
 		// who may be outside, through the cloud (never its URL: camera.Manager drops it)
-		log.Printf("[CAMERA] snapshot %q: %v", id, err)
+		s.logCameraFailure(id, err.Error())
 		c.JSON(http.StatusBadGateway, gin.H{"error": "camera not available"})
 		return
 	}
@@ -36,7 +37,7 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		contentType = "image/jpeg"
 	}
 	if !snapshotType(contentType) {
-		log.Printf("[CAMERA] snapshot %q: not an image (%.40q)", id, contentType)
+		s.logCameraFailure(id, fmt.Sprintf("not an image (%.40q)", contentType))
 		c.JSON(http.StatusBadGateway, gin.H{"error": "camera not available"})
 		return
 	}
@@ -48,6 +49,36 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		c.Header("Cache-Control", "private, max-age=3")
 	}
 	c.Data(http.StatusOK, contentType, data)
+}
+
+// cameraLogEvery is how often a camera that keeps failing the same way is logged.
+const cameraLogEvery = time.Minute
+
+type cameraFailure struct {
+	at  time.Time
+	msg string
+}
+
+// logCameraFailure logs a camera's failed snapshot once per cameraLogEvery, or when the error
+// changes: an offline camera on an open dashboard would fill the log.
+func (s *Server) logCameraFailure(id, msg string) {
+	now := time.Now()
+	if s.cameraManager.Now != nil {
+		now = s.cameraManager.Now()
+	}
+	s.cameraLogMu.Lock()
+	last, seen := s.cameraLogs[id]
+	quiet := seen && last.msg == msg && now.Sub(last.at) < cameraLogEvery
+	if !quiet {
+		if s.cameraLogs == nil || (!seen && len(s.cameraLogs) >= 256) {
+			s.cameraLogs = map[string]cameraFailure{} // ids come from the URL: kept bounded
+		}
+		s.cameraLogs[id] = cameraFailure{at: now, msg: msg}
+	}
+	s.cameraLogMu.Unlock()
+	if !quiet {
+		log.Printf("[CAMERA] snapshot %q: %s", id, msg)
+	}
 }
 
 // snapshotType is whether a camera's Content-Type may be passed on: an image, but not SVG,
