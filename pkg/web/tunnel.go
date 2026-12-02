@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 	"github.com/gin-gonic/gin"
@@ -202,14 +203,39 @@ func (s *Server) viewerCameraDashboards(c *gin.Context, id string) []string {
 	// a client of the device API sees no dashboard naming no roles (clientMayView)
 	client := strings.HasPrefix(c.GetString(ctxRemoteActor), "client:")
 	only, _ := json.Marshal(s.remoteDashboardsFor(roles, client))
+	key := roleKey(c) + "\x00" + string(only) + "\x00" + id
+	s.cameraDashMu.Lock()
+	e, ok := s.cameraDash[key]
+	s.cameraDashMu.Unlock()
+	if ok && time.Since(e.at) < cameraDashFor {
+		return e.ids
+	}
 	out, err := s.luaExecutor.Execute(fmt.Sprintf(`Dashboard.API.remoteCamera("%s"%s, "%s")`,
 		luaEscape(id), roleArg(c), luaEscape(string(only))))
 	var r struct {
 		Used       bool     `json:"used"`
 		Dashboards []string `json:"dashboards"`
 	}
-	if err != nil || json.Unmarshal([]byte(out), &r) != nil || !r.Used {
+	if err != nil || json.Unmarshal([]byte(out), &r) != nil {
 		return nil
 	}
+	if !r.Used {
+		r.Dashboards = nil
+	}
+	s.cameraDashMu.Lock()
+	if s.cameraDash == nil || len(s.cameraDash) >= 256 {
+		s.cameraDash = map[string]cameraDashEntry{} // ids come from the URL: kept bounded
+	}
+	s.cameraDash[key] = cameraDashEntry{ids: r.Dashboards, at: time.Now()}
+	s.cameraDashMu.Unlock()
 	return r.Dashboards
+}
+
+// cameraDashFor is how long the dashboards showing a camera stay cached for a viewer's roles;
+// whether the viewer may open them (a PIN) is checked on every request.
+const cameraDashFor = 5 * time.Second
+
+type cameraDashEntry struct {
+	ids []string
+	at  time.Time
 }

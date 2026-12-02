@@ -431,3 +431,41 @@ func TestCameraSnapshotFailureLogOnceAMinute(t *testing.T) {
 		t.Errorf("a new error: %d lines: %s", lines("a"), logs)
 	}
 }
+
+// Which dashboards show a camera is cached for a few seconds and read again after a reload;
+// the PIN is checked on every request.
+func TestCameraDashboardsCached(t *testing.T) {
+	rig := newCameraRig(t)
+	const gate = "/api/camera/gate/snapshot"
+	if r := rig.viaTunnel("cloud:1", gate); r.code != http.StatusOK {
+		t.Fatalf("first: %d %s", r.code, r.raw)
+	}
+	if _, err := rig.s.luaExecutor.Execute(`Dashboard.new('cams'):name('Kamery'):remote():section('S', 'camera-video')
+  :image('still', 'Ogród', Camera.snapshotUrl('still')):build()`); err != nil {
+		t.Fatal(err)
+	}
+	if r := rig.viaTunnel("cloud:1", gate); r.code != http.StatusOK {
+		t.Errorf("cached: %d %s", r.code, r.raw)
+	}
+	rig.s.DashboardsReloaded()
+	if r := rig.viaTunnel("cloud:1", gate); r.code != http.StatusNotFound {
+		t.Errorf("after a reload: %d %s", r.code, r.raw)
+	}
+
+	// cached, the PIN dashboard's camera still asks for the PIN on each request
+	const vault = "/api/camera/vault/snapshot"
+	for range 2 {
+		if r := rig.viaTunnel("cloud:1", vault); r.code != http.StatusNotFound {
+			t.Errorf("without the PIN: %d %s", r.code, r.raw)
+		}
+	}
+	auth := rig.tunnelDo(http.MethodPost, "cloud:1", "/api/dashboard/vault/auth", `{"pin":"1234"}`)
+	rig.cookies = (&http.Response{Header: auth.hdr}).Cookies()
+	if r := rig.viaTunnel("cloud:1", vault); r.code != http.StatusOK {
+		t.Errorf("with the PIN: %d %s", r.code, r.raw)
+	}
+	rig.cookies = nil
+	if r := rig.viaTunnel("cloud:1", vault); r.code != http.StatusNotFound {
+		t.Errorf("the PIN dropped: %d %s", r.code, r.raw)
+	}
+}

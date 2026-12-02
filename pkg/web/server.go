@@ -205,6 +205,8 @@ type Server struct {
 	remoteRolesMu    sync.Mutex
 	remoteRolesCache map[string][]string
 	remoteRolesAt    time.Time // when the cache was made: roles from a function change on their own
+	cameraDashMu     sync.Mutex
+	cameraDash       map[string]cameraDashEntry // the dashboards showing a camera (viewerCameraDashboards)
 	backupState      backupSchedulerState
 	version          string
 	updateChecker    *updatecheck.Checker // nil: GET /api/update says enabled false
