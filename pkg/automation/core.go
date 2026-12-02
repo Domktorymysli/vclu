@@ -98,6 +98,7 @@ type core struct {
 	onEnded func(id, code, status string, at time.Time) // a one-off became done or missed
 	code    map[string]string                           // the code each one was last started with
 	expired func() bool                                 // a simulation out of time: nothing runs any more
+	gen     int                                         // changes of the loaded set, for the engine's watched list
 }
 
 // sentValue is what an automation set and the device has not reported back yet.
@@ -155,6 +156,7 @@ func (c *core) start(spec Spec, infos map[string]DeviceInfo) error {
 		return err
 	}
 	c.autos[spec.ID] = a
+	c.gen++
 	c.setStatus(spec.ID, StatusOn, "")
 	if spec.Ends.At > 0 && !c.now().Before(time.Unix(spec.Ends.At, 0)) {
 		c.finishTriggers(a)
@@ -167,6 +169,7 @@ func (c *core) remove(id string) {
 	if a, ok := c.autos[id]; ok {
 		a.stop()
 		delete(c.autos, id)
+		c.gen++
 	}
 }
 

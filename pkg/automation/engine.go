@@ -69,8 +69,9 @@ type Engine struct {
 	events chan stateEvent
 	access chan struct{} // access changed: one check waits, however many changes came
 
-	mu      sync.RWMutex
-	watched map[string]int // path → automations that use it
+	mu         sync.RWMutex
+	watched    map[string]int // path → automations that use it
+	watchedGen int            // the core's gen watched was made for; only the engine goroutine
 
 	dropped atomic.Int64
 	paused  *Pause                // all automations paused; only the engine goroutine touches it
@@ -338,6 +339,10 @@ func (e *Engine) Watches(path string) bool {
 }
 
 func (e *Engine) syncWatched() {
+	if e.watchedGen == e.core.gen && e.watched != nil {
+		return // the same automations: the same devices
+	}
+	e.watchedGen = e.core.gen
 	w := map[string]int{}
 	for _, a := range e.core.autos {
 		for _, h := range a.byPath {
