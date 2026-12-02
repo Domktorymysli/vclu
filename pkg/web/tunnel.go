@@ -177,13 +177,13 @@ func limitKey(c *gin.Context) string {
 }
 
 // handleTunnelCameraSnapshot serves a camera only when an image widget on a dashboard this
-// viewer sees shows it.
+// viewer sees and may open (its PIN given) shows it, as the stream.
 func (s *Server) handleTunnelCameraSnapshot(c *gin.Context) {
 	if s.luaExecutor == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Lua engine not ready"})
 		return
 	}
-	if len(s.viewerCameraDashboards(c, c.Param("id"))) == 0 {
+	if !s.cameraOpen(c, c.Param("id")) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "camera not found"})
 		return
 	}

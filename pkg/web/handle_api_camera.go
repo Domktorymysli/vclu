@@ -86,14 +86,7 @@ func (s *Server) handleLocalCameraStream(c *gin.Context) {
 		notFound()
 		return
 	}
-	open := false
-	for _, d := range s.viewerCameraDashboards(c, id) {
-		if st, _, _ := s.dashboardAccess(c, d); st == 0 {
-			open = true
-			break
-		}
-	}
-	if !open {
+	if !s.cameraOpen(c, id) {
 		notFound()
 		return
 	}
@@ -103,4 +96,15 @@ func (s *Server) handleLocalCameraStream(c *gin.Context) {
 		return
 	}
 	c.PureJSON(http.StatusOK, gin.H{"url": u}) // the & of a query as it is
+}
+
+// cameraOpen is whether this remote viewer may have camera id now: it is on a dashboard they
+// see and may open (its PIN given, as for its values).
+func (s *Server) cameraOpen(c *gin.Context, id string) bool {
+	for _, d := range s.viewerCameraDashboards(c, id) {
+		if st, _, _ := s.dashboardAccess(c, d); st == 0 {
+			return true
+		}
+	}
+	return false
 }

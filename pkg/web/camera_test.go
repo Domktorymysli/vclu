@@ -108,9 +108,17 @@ func (rig *cameraRig) serve(h http.Handler, req *http.Request) tunnelResp {
 
 // viaTunnel is a request through the cloud as actor (a member).
 func (rig *cameraRig) viaTunnel(actor, path string) tunnelResp {
-	req := httptest.NewRequest(http.MethodGet, path, nil)
+	return rig.tunnelDo(http.MethodGet, actor, path, "")
+}
+
+// tunnelDo is a request through the cloud as actor (a member) with the rig's cookies.
+func (rig *cameraRig) tunnelDo(method, actor, path, body string) tunnelResp {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set(proto.HeaderActor, actor)
 	req.Header.Set(proto.HeaderRole, "member")
+	for _, ck := range rig.cookies {
+		req.AddCookie(ck)
+	}
 	return rig.serve(rig.tunnel, req)
 }
 
@@ -246,6 +254,45 @@ func TestCameraStream(t *testing.T) {
 		if strings.Contains(rig.logs.String(), secret) {
 			t.Errorf("the log has %q", secret)
 		}
+	}
+}
+
+// A snapshot of a camera on a PIN dashboard, through the cloud or on the apps' LAN listener, is
+// served only with the dashboard's PIN given, as its stream; 404 before, as for the stream.
+func TestCameraSnapshotPIN(t *testing.T) {
+	for _, via := range []string{"tunnel", "lan"} {
+		t.Run(via, func(t *testing.T) {
+			rig := newCameraRig(t)
+			do := func(method, path, body string) tunnelResp {
+				if via == "tunnel" {
+					return rig.tunnelDo(method, "cloud:12", path, body)
+				}
+				return rig.onLAN(method, path, body)
+			}
+			paths := []string{"/api/camera/vault/snapshot", "/api/camera/vault/snapshot?fresh=1"}
+			for _, p := range paths {
+				if r := do(http.MethodGet, p, ""); r.code != http.StatusNotFound || strings.Contains(r.raw, "jpeg") {
+					t.Errorf("%s without the PIN: %d %s", p, r.code, r.raw)
+				}
+			}
+			if n := rig.hits.Load(); n != 0 {
+				t.Errorf("the camera was asked %d times without the PIN", n)
+			}
+			if r := do(http.MethodGet, "/api/camera/gate/snapshot", ""); r.code != http.StatusOK {
+				t.Errorf("a camera on a dashboard without a PIN: %d %s", r.code, r.raw)
+			}
+
+			auth := do(http.MethodPost, "/api/dashboard/vault/auth", `{"pin":"1234"}`)
+			if auth.code != http.StatusOK {
+				t.Fatalf("PIN: %d %s", auth.code, auth.raw)
+			}
+			rig.cookies = (&http.Response{Header: auth.hdr}).Cookies()
+			for _, p := range paths {
+				if r := do(http.MethodGet, p, ""); r.code != http.StatusOK || !strings.HasPrefix(r.raw, "jpeg") {
+					t.Errorf("%s with the PIN: %d %s", p, r.code, r.raw)
+				}
+			}
+		})
 	}
 }
 
