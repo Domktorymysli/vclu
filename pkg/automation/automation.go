@@ -72,7 +72,7 @@ type handle struct {
 	name, path string // name is the device's own, for messages
 	methods    map[string]bool
 	app        map[string]bool // methods the app offers too
-	appSet     bool            // the app sets a level, 0-100
+	appSetMax  float64         // the app sets a level, 0 to this
 	appSwitch  bool            // the app switches it on and off
 	blocked    bool
 }
@@ -151,7 +151,7 @@ func (c *core) load(spec Spec, infos map[string]DeviceInfo) (*automation, error)
 			continue
 		}
 		h := &handle{name: info.Name, path: path, methods: map[string]bool{}, app: map[string]bool{}, blocked: info.Blocked,
-			appSet: info.AppSet, appSwitch: info.AppSwitch}
+			appSetMax: info.AppSetMax, appSwitch: info.AppSwitch}
 		if h.name == "" {
 			h.name = path
 		}
@@ -566,11 +566,11 @@ func equal(a, b Value) bool {
 // or on and off.
 func (h *handle) appValue(v Value) string {
 	switch {
-	case h.appSet:
-		if f, ok := v.(float64); ok && f >= 0 && f <= 100 {
+	case h.appSetMax > 0:
+		if f, ok := v.(float64); ok && f >= 0 && f <= h.appSetMax {
 			return ""
 		}
-		return "the app sets a level from 0 to 100"
+		return fmt.Sprintf("the app sets a level from 0 to %g", h.appSetMax)
 	case h.appSwitch:
 		switch v {
 		case true, false, 0.0, 1.0:

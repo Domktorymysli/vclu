@@ -41,8 +41,9 @@ local APP_METHODS = {
 }
 
 --- Value and methods of each exposed path; others are left out. app is the methods behind the
--- app's actions, app_set whether the app sets a level (0-100), app_switch whether it switches
--- on and off: an automation of a cloud member does only that.
+-- app's actions, app_set the top of the device's own value where the app sets a level (1 for a
+-- dimmer, 100 for a position), app_switch whether it switches on and off: an automation of a cloud
+-- member does only that.
 -- @param pathsJson string JSON array of paths
 -- @return string JSON object path -> {name, value, methods, app, app_set, app_switch, blocked}
 function Automations.describe(pathsJson)
@@ -51,7 +52,7 @@ function Automations.describe(pathsJson)
         local h = handleOf(path)
         if h then
             local blocked = Automations.blocked(h)
-            local methods, app, offered = {}, {}, {}
+            local methods, app, offered, setMax = {}, {}, {}, nil
             if not blocked and not h.options.readonly then
                 methods = MCP._methodsOf(h.object)
                 offered = Cloud and Cloud._appActions and Cloud._appActions(h) or {}
@@ -63,9 +64,10 @@ function Automations.describe(pathsJson)
                         end
                     end
                 end
+                if offered.set then setMax = h.type == "dimmer" and 1 or 100 end
             end
             out[path] = { name = h.options.name or path, value = h:getValue(), methods = methods,
-                app = app, app_set = offered.set or nil, app_switch = (offered.on or offered.off) or nil,
+                app = app, app_set = setMax, app_switch = (offered.on or offered.off) or nil,
                 blocked = blocked or nil }
         end
     end

@@ -63,7 +63,7 @@ func (h AutomationHost) Describe(paths []string) map[string]automation.DeviceInf
 		Value   any      `json:"value"`
 		Methods []string `json:"methods"`
 		App     []string `json:"app"`
-		AppSet  bool     `json:"app_set"`
+		AppSet  float64  `json:"app_set"`
 		AppOn   bool     `json:"app_switch"`
 		Blocked bool     `json:"blocked"`
 	}
@@ -76,7 +76,7 @@ func (h AutomationHost) Describe(paths []string) map[string]automation.DeviceInf
 		default:
 			d.Value = nil
 		}
-		out[path] = automation.DeviceInfo{Name: d.Name, Value: d.Value, Methods: d.Methods, AppMethods: d.App, AppSet: d.AppSet, AppSwitch: d.AppOn, Blocked: d.Blocked}
+		out[path] = automation.DeviceInfo{Name: d.Name, Value: d.Value, Methods: d.Methods, AppMethods: d.App, AppSetMax: d.AppSet, AppSwitch: d.AppOn, Blocked: d.Blocked}
 	}
 	return out
 }

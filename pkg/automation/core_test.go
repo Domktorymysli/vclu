@@ -419,7 +419,7 @@ func TestCloudAuthorSetsAppValues(t *testing.T) {
 	l.AppSwitch = true
 	infos["CLU1->DOU0001"] = l
 	r := infos["CLU1->ROL0001"]
-	r.AppSet = true
+	r.AppSetMax = 100
 	infos["CLU1->ROL0001"] = r
 	start := func(id, code string) {
 		t.Helper()
@@ -437,7 +437,7 @@ func TestCloudAuthorSetsAppValues(t *testing.T) {
 	tc.stateChanged("CLU1->DIN0001", 1.0)
 	for id, want := range map[string]string{
 		"on": "", "bool": "", "level": "",
-		"dim": "only switches", "huge": "0 to 100", "text": "0 to 100",
+		"dim": "only switches", "huge": "from 0 to 100", "text": "from 0 to 100",
 	} {
 		r := tc.lastRun(id)
 		if (want == "") != (r.Error == "") || !strings.Contains(r.Error, want) {

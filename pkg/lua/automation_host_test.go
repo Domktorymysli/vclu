@@ -33,6 +33,9 @@ func TestAutomationHost(t *testing.T) {
 		local piec = VirtualSwitch:new("piec")
 		registerObject("virt.piec", piec)
 		expose(piec, "switch", { name = "Piec", path = "virt.piec", device_class = "Boiler" })
+		local dim = VirtualDimmer:new("salon")
+		registerObject("virt.salon", dim)
+		expose(dim, "dimmer", { name = "Salon", path = "virt.salon" })
 		_actors = {}
 		StateBus:getShared():on("state_changed", function(d) _actors[d.path] = d.actor end)`)
 
@@ -53,8 +56,12 @@ func TestAutomationHost(t *testing.T) {
 			t.Fatalf("app method %s", m)
 		}
 	}
-	if l := infos["virt.lampa"]; !l.AppSwitch || l.AppSet {
+	if l := infos["virt.lampa"]; !l.AppSwitch || l.AppSetMax != 0 {
 		t.Fatalf("a switch's app values: %+v", l)
+	}
+	// The app's level of a dimmer is its own 0..1, as the automation reads it.
+	if d := host.Describe([]string{"virt.salon"})["virt.salon"]; d.AppSetMax != 1 {
+		t.Fatalf("a dimmer's app values: %+v", d)
 	}
 
 	if err := host.Apply("automation:ganek", automation.Intent{Kind: "set", Path: "virt.lampa", Value: true}); err != nil {
