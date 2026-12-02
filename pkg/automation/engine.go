@@ -73,7 +73,8 @@ type Engine struct {
 	watched map[string]int // path → automations that use it
 
 	dropped atomic.Int64
-	paused  *Pause // all automations paused; only the engine goroutine touches it
+	paused  *Pause                // all automations paused; only the engine goroutine touches it
+	shown   atomic.Pointer[Pause] // a copy of paused for Paused, which never waits
 
 	saving  sync.Mutex    // one put at a time from reading the old one to its version
 	sims    chan struct{} // simulations running at once, each up to simMaxTime of CPU
@@ -127,6 +128,13 @@ func New(opts Options) (*Engine, error) {
 		work: make(chan func()), events: make(chan stateEvent, 4096), access: make(chan struct{}, 1),
 		watched: map[string]int{}, sims: make(chan struct{}, simMaxAtOnce), stopped: make(chan struct{}),
 	}
+	// A person's pause is known from the start, before Run.
+	if raw, err := os.ReadFile(filepath.Join(opts.Dir, pauseFile)); err == nil {
+		var p Pause
+		if json.Unmarshal(raw, &p) == nil && p.By != "" {
+			e.setPaused(&p)
+		}
+	}
 	e.core = e.newCore(opts.Now, e.applyHost)
 	e.core.onPause = opts.OnPause
 	e.core.onEnded = func(id, code, status string, at time.Time) {
@@ -152,12 +160,6 @@ func (e *Engine) applyHost(actor string, in Intent) error {
 
 // Run loads the enabled automations and serves until stop is closed.
 func (e *Engine) Run(stop <-chan struct{}) {
-	if raw, err := os.ReadFile(filepath.Join(e.opts.Dir, pauseFile)); err == nil {
-		var p Pause
-		if json.Unmarshal(raw, &p) == nil && p.By != "" {
-			e.paused = &p
-		}
-	}
 	e.loadAll()
 	e.syncWatched() // before the first event: a change right after the start counts
 	timer := time.NewTimer(time.Hour)
@@ -197,6 +199,30 @@ func (e *Engine) Run(stop <-chan struct{}) {
 			e.cleanUp()
 		}
 		e.syncWatched()
+	}
+}
+
+// ErrBusy: the engine did not take a question in time (a long run, the main Lua loop busy).
+var ErrBusy = errors.New("automations are busy: try again in a moment")
+
+// readWait is how long a read (List, Get) waits for the engine to take it.
+var readWait = 10 * time.Second
+
+// read is do for a question: it gives up with ErrBusy when the engine does not take it within
+// readWait, so the panel and agents never hang on a busy engine. Changes use do: once saved,
+// the engine must follow.
+func (e *Engine) read(f func()) error {
+	done := make(chan struct{})
+	t := time.NewTimer(readWait)
+	defer t.Stop()
+	select {
+	case e.work <- func() { f(); close(done) }:
+		<-done
+		return nil
+	case <-e.stopped:
+		return nil
+	case <-t.C:
+		return ErrBusy
 	}
 }
 
@@ -369,7 +395,7 @@ func (e *Engine) checkHeap() {
 	if e.paused != nil {
 		// vclu's own pause ends when memory is well under the limit again; a person's stays.
 		if e.paused.By == "vclu" && heap < e.opts.HeapLimit/4*3 {
-			e.paused = nil
+			e.setPaused(nil)
 			e.loadAll()
 			e.emit("", "resumed", "vclu", "")
 		}
@@ -394,7 +420,7 @@ func (p *Pause) reason() string {
 }
 
 func (e *Engine) pauseAll(p *Pause) {
-	e.paused = p
+	e.setPaused(p)
 	for _, id := range e.core.sortedIDs() {
 		e.core.remove(id)
 		e.core.setStatus(id, StatusPaused, p.reason())
@@ -436,23 +462,31 @@ func (e *Engine) PauseAll(on bool, actor string) error {
 			return
 		}
 		err = nil
-		e.paused = nil
+		e.setPaused(nil)
 		e.loadAll()
 		e.emit("", "resumed", actor, "")
 	})
 	return err
 }
 
-// Paused says who paused all automations and when; nil while they run.
+// Paused says who paused all automations and when; nil while they run. It does not wait for
+// the engine.
 func (e *Engine) Paused() *Pause {
-	var p *Pause
-	e.do(func() {
-		if e.paused != nil {
-			c := *e.paused
-			p = &c
-		}
-	})
-	return p
+	if p := e.shown.Load(); p != nil {
+		c := *p
+		return &c
+	}
+	return nil
+}
+
+func (e *Engine) setPaused(p *Pause) {
+	e.paused = p
+	if p == nil {
+		e.shown.Store(nil)
+		return
+	}
+	c := *p
+	e.shown.Store(&c)
 }
 
 // Put saves spec as actor after running it on a virtual clock; dryRun only simulates. A new
@@ -735,12 +769,12 @@ func (e *Engine) List() ([]Summary, error) {
 		return nil, err
 	}
 	out := make([]Summary, 0, len(list))
-	e.do(func() {
+	err = e.read(func() {
 		for _, en := range list {
 			out = append(out, e.summary(en))
 		}
 	})
-	return out, nil
+	return out, err
 }
 
 func (e *Engine) Get(id string) (Detail, error) {
@@ -749,10 +783,10 @@ func (e *Engine) Get(id string) (Detail, error) {
 		return Detail{}, err
 	}
 	var d Detail
-	e.do(func() {
+	err = e.read(func() {
 		d = Detail{Summary: e.summary(en), Code: en.Code, Runs: append([]Run(nil), e.core.runLogs[id]...)}
 	})
-	return d, nil
+	return d, err
 }
 
 func (e *Engine) summary(en Entry) Summary {

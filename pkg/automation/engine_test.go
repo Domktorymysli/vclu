@@ -707,3 +707,26 @@ func TestDefaultHeapLimit(t *testing.T) {
 		}
 	}
 }
+
+// A busy engine answers a question with ErrBusy instead of holding the panel; whether all are
+// paused is known without it.
+func TestEngineBusyRead(t *testing.T) {
+	old := readWait
+	readWait = 50 * time.Millisecond
+	t.Cleanup(func() { readWait = old })
+	e, _ := newTestEngine(t, noon)
+	release := make(chan struct{})
+	go e.do(func() { <-release })
+	time.Sleep(20 * time.Millisecond)
+	if _, err := e.List(); !errors.Is(err, ErrBusy) {
+		t.Fatalf("list on a busy engine: %v", err)
+	}
+	start := time.Now()
+	if e.Paused() != nil || time.Since(start) > 10*time.Millisecond {
+		t.Fatal("Paused waited")
+	}
+	close(release)
+	if _, err := e.List(); err != nil {
+		t.Fatal(err)
+	}
+}
