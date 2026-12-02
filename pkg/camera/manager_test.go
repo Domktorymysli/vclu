@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -216,11 +217,14 @@ func TestSnapshotSizeCap(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.URL.Query().Has("length") {
+			w.Header().Set("Content-Length", strconv.Itoa(size))
+		}
 		_, _ = w.Write(make([]byte, size))
 	}))
 	t.Cleanup(srv.Close)
 	m := NewManager()
-	for _, auth := range []string{"", "basic", "digest"} {
+	for _, auth := range []string{"", "basic", "digest", "?length"} {
 		m.Register(&Camera{ID: "cam", URL: srv.URL + "/" + auth, Auth: auth, Username: "u", Password: "p"})
 		size = MaxSnapshot
 		if data, _, err := m.Snapshot("cam", 0); err != nil || len(data) != MaxSnapshot {
@@ -229,6 +233,85 @@ func TestSnapshotSizeCap(t *testing.T) {
 		size = MaxSnapshot + 1
 		if data, _, err := m.Snapshot("cam", 0); err == nil || data != nil {
 			t.Errorf("%q over the cap: %d %v", auth, len(data), err)
+		}
+	}
+}
+
+// A snapshot no one asked for in SnapshotIdle leaves the cache: images stay in memory only while
+// someone watches.
+func TestSnapshotIdleLeavesCache(t *testing.T) {
+	srv, _ := camServer(t, nil)
+	now := time.Unix(1000, 0)
+	m := NewManager()
+	m.Now = func() time.Time { return now }
+	ids := []string{"a", "b", "c", "d"}
+	for _, id := range ids {
+		m.Register(&Camera{ID: id, URL: srv.URL})
+	}
+	for range 5 {
+		for _, id := range ids {
+			if _, _, err := m.Snapshot(id, CacheTTL); err != nil {
+				t.Fatal(err)
+			}
+		}
+		now = now.Add(time.Second)
+	}
+	if n := m.cached(); n != len(ids) {
+		t.Fatalf("cached %d", n)
+	}
+	// "a" is still watched; the others are not
+	now = now.Add(SnapshotIdle - 30*time.Second)
+	if _, _, err := m.Snapshot("a", CacheTTL); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(30 * time.Second)
+	_, _, _ = m.Snapshot("nope", CacheTTL)
+	if n := m.cached(); n != 1 {
+		t.Errorf("after the others' idle window: cached %d", n)
+	}
+	now = now.Add(SnapshotIdle)
+	_, _, _ = m.Snapshot("nope", CacheTTL)
+	if n := m.cached(); n != 0 {
+		t.Errorf("after the idle window: cached %d", n)
+	}
+}
+
+// A cached snapshot is served without copying it: every viewer gets the one image.
+func TestSnapshotCachedNoCopy(t *testing.T) {
+	big := make([]byte, 500<<10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(big)
+	}))
+	t.Cleanup(srv.Close)
+	m := NewManager()
+	m.Register(&Camera{ID: "cam", URL: srv.URL})
+	first, _, err := m.Snapshot("cam", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		data, _, _ := m.Snapshot("cam", time.Hour)
+		if &data[0] != &first[0] {
+			t.Fatal("a copy")
+		}
+	})
+	if allocs != 0 {
+		t.Errorf("%v allocations per cached snapshot", allocs)
+	}
+}
+
+func BenchmarkSnapshotCached(b *testing.B) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(make([]byte, 500<<10))
+	}))
+	b.Cleanup(srv.Close)
+	m := NewManager()
+	m.Register(&Camera{ID: "cam", URL: srv.URL})
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, _, err := m.Snapshot("cam", time.Hour); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

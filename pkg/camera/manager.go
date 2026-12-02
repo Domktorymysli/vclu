@@ -7,6 +7,7 @@
 package camera
 
 import (
+	"bytes"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -51,14 +52,19 @@ const (
 	FreshRemote = time.Second
 )
 
-// MaxSnapshot is the largest snapshot a camera may answer.
-const MaxSnapshot = 16 << 20
+// MaxSnapshot is the largest snapshot a camera may answer (a 4K JPEG is 1-2 MB).
+const MaxSnapshot = 4 << 20
+
+// SnapshotIdle is how long a cached snapshot no one asks for is kept: images stay in memory
+// only while someone watches.
+const SnapshotIdle = 2 * time.Minute
 
 // CachedSnapshot holds a fetched image with expiry.
 type CachedSnapshot struct {
-	Data        []byte
+	Data        []byte // shared by every viewer: never modified
 	ContentType string
 	FetchedAt   time.Time
+	ServedAt    time.Time // last asked for (SnapshotIdle)
 }
 
 // Manager manages camera registrations and snapshot fetching.
@@ -149,12 +155,19 @@ func (m *Manager) GetSnapshot(id string) ([]byte, string, error) {
 // Requests arriving while it is fetched wait for that fetch: the camera is asked once.
 func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, error) {
 	m.mu.Lock()
+	now := m.now()
+	for cid, c := range m.cache {
+		if now.Sub(c.ServedAt) >= SnapshotIdle {
+			delete(m.cache, cid)
+		}
+	}
 	cam, ok := m.cameras[id]
 	if !ok {
 		m.mu.Unlock()
 		return nil, "", fmt.Errorf("camera not found: %s", id)
 	}
-	if c, ok := m.cache[id]; ok && m.now().Sub(c.FetchedAt) < maxAge {
+	if c, ok := m.cache[id]; ok && now.Sub(c.FetchedAt) < maxAge {
+		c.ServedAt = now
 		m.mu.Unlock()
 		return c.Data, c.ContentType, nil
 	}
@@ -181,7 +194,8 @@ func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, err
 			delete(m.flights, id)
 		}
 		if err == nil {
-			f.snap = &CachedSnapshot{Data: data, ContentType: contentType, FetchedAt: m.now()}
+			at := m.now()
+			f.snap = &CachedSnapshot{Data: data, ContentType: contentType, FetchedAt: at, ServedAt: at}
 			if m.cameras[id] == cam { // not re-registered or cleared meanwhile
 				m.cache[id] = f.snap
 			}
@@ -193,6 +207,13 @@ func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, err
 	data, contentType, err = m.fetchSnapshot(cam)
 	err = withoutURL(err)
 	return data, contentType, err
+}
+
+// cached is how many snapshots the cache holds (tests).
+func (m *Manager) cached() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.cache)
 }
 
 // waiting is how many requests wait for the camera's fetch in progress (tests).
@@ -316,12 +337,18 @@ func (m *Manager) fetchDigest(cam *Camera) ([]byte, string, error) {
 	return readSnapshot(resp)
 }
 
-// readSnapshot reads the answer's image, MaxSnapshot at most.
+// readSnapshot reads the answer's image, MaxSnapshot at most, in one allocation when the
+// camera gives its length.
 func readSnapshot(resp *http.Response) ([]byte, string, error) {
-	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxSnapshot+1))
+	var buf bytes.Buffer
+	if n := resp.ContentLength; n > 0 && n <= MaxSnapshot {
+		buf.Grow(int(n) + bytes.MinRead) // ReadFrom wants MinRead free for its last read
+	}
+	_, err := buf.ReadFrom(io.LimitReader(resp.Body, MaxSnapshot+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("read body: %w", err)
 	}
+	data := buf.Bytes()
 	if len(data) > MaxSnapshot {
 		return nil, "", fmt.Errorf("snapshot larger than %d MB", MaxSnapshot>>20)
 	}

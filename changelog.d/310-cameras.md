@@ -4,4 +4,4 @@
 
 ### Lua runtime
 
-- **A camera removed from Lua is forgotten on reload** - until now its snapshot was still served until vCLU restarted; now a reload registers only what the scripts register again. A stream URL vCLU cannot parse fails `Camera.register` at its line, a camera id is `[a-z0-9_-]`, up to 32 characters, a snapshot is 16 MB at most, and a failed snapshot no longer shows the camera's address to the viewer, only in the log (without its URL) ([#310](https://github.com/Domktorymysli/vclu/issues/310)).
+- **A camera removed from Lua is forgotten on reload** - until now its snapshot was still served until vCLU restarted; now a reload registers only what the scripts register again. A stream URL vCLU cannot parse fails `Camera.register` at its line, a camera id is `[a-z0-9_-]`, up to 32 characters, a snapshot is 4 MB at most and is kept in memory only while someone watches (2 minutes after the last request), and a failed snapshot no longer shows the camera's address to the viewer, only in the log (without its URL) ([#310](https://github.com/Domktorymysli/vclu/issues/310)).

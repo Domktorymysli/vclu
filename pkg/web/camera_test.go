@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -467,5 +468,41 @@ func TestCameraDashboardsCached(t *testing.T) {
 	rig.cookies = nil
 	if r := rig.viaTunnel("cloud:1", vault); r.code != http.StatusNotFound {
 		t.Errorf("the PIN dropped: %d %s", r.code, r.raw)
+	}
+}
+
+// discardWriter is a ResponseWriter that keeps nothing of the body.
+type discardWriter struct{ h http.Header }
+
+func (w *discardWriter) Header() http.Header         { return w.h }
+func (w *discardWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (w *discardWriter) WriteHeader(int)             {}
+
+// Serving a cached snapshot does not copy the image per viewer.
+func TestCameraSnapshotServedWithoutCopy(t *testing.T) {
+	const size = 500 << 10
+	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(make([]byte, size))
+	}))
+	t.Cleanup(cam.Close)
+	cm := camera.NewManager()
+	cm.Register(&camera.Camera{ID: "c", URL: cam.URL})
+	s := &Server{cameraManager: cm}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
+	req := httptest.NewRequest(http.MethodGet, "/api/camera/c/snapshot", nil)
+	serve := func() { r.ServeHTTP(&discardWriter{h: http.Header{}}, req) }
+	serve()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	const n = 50
+	for range n {
+		serve()
+	}
+	runtime.ReadMemStats(&after)
+	if per := (after.TotalAlloc - before.TotalAlloc) / n; per > size/10 {
+		t.Errorf("%d bytes allocated per cached snapshot of %d", per, size)
 	}
 }
