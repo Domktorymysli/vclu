@@ -75,6 +75,7 @@ func (s *MCPServer) registerTools() {
 		}, []string{"path"})
 
 	s.registerAppActionTools()
+	s.registerAutomationTools()
 }
 
 // addTool is a helper to register a tool with schema.

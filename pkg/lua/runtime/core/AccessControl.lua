@@ -62,9 +62,9 @@ function AccessControl.get(integration, objectPath)
         return AccessControl.resolveAccess(assigned, objectPath)
     end
 
-    -- 3. Per-integration default override, then global default. vclu cloud is closed until
-    --    the owner opens objects on the Access page.
-    if integration == "cloud" then
+    -- 3. Per-integration default override, then global default. vclu cloud and automations are
+    --    closed until the owner opens objects on the Access page.
+    if integration == "cloud" or integration == "automations" then
         return "hidden"
     end
     if integration == "mqtt" and AccessControl.DEFAULT_MQTT then

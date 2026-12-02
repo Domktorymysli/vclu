@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/Domktorymysli/vclu/pkg/stats"
 )
 
 // handleStatsPage renders the statistics page
@@ -73,6 +75,13 @@ func (s *Server) handleAPIStats(c *gin.Context) {
 			case "runtime:loop_lag_ms":
 				snapshot.Lua.LoopLagMs = m.Latest
 			}
+		}
+	}
+
+	if s.automations != nil {
+		if a, ok := s.automations.Stats(); ok {
+			as := stats.AutomationsSnapshot(a)
+			snapshot.Automations = &as
 		}
 	}
 

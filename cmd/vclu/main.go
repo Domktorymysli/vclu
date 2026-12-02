@@ -12,9 +12,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/automation"
 	"github.com/Domktorymysli/vclu/pkg/camera"
 	"github.com/Domktorymysli/vclu/pkg/cloud"
 	"github.com/Domktorymysli/vclu/pkg/config"
@@ -315,6 +317,10 @@ func main() {
 	// Register pre-reset callback to block HomeKit callbacks BEFORE Lua reload
 	// Made below, before the first load; a reload tells it which dashboards are remote.
 	var cloudClient *cloud.Client
+	// Started after the first load, when the exposed devices exist.
+	var automations *automation.Engine
+	// automationsRef is automations for other goroutines (the cloud's), set once it started.
+	var automationsRef atomic.Pointer[automation.Engine]
 
 	srv.SetOnLuaPreReset(func() {
 		if homekitSrv != nil {
@@ -366,6 +372,9 @@ func main() {
 			go cloudClient.AppActionsChanged()
 			cloudClient.ObjectsRelease() // after exposeRegistry: the whole list, once
 		}
+		if automations != nil {
+			go automations.Refresh() // reads the devices again: not from the Lua loop
+		}
 	})
 
 	// The vCLU app at home connects here on the LAN with a token issued through the cloud.
@@ -383,14 +392,15 @@ func main() {
 		Presence:     cloudPresence(luaEngine),
 		Tunnel:       webSrv.TunnelHandler(),
 		Dashboards:   cloudDashboards(luaEngine),
-		Members:      cloudMembers(localAccess),
-		Forgotten:    cloudForgotten(localAccess),
+		Members:      automationMembers(cloudMembers(localAccess), automationsRef.Load),
+		Forgotten:    automationForgotten(cloudForgotten(localAccess), automationsRef.Load),
 		Objects:      cloudObjects(luaEngine),
 		Command:      cloudCommand(luaEngine, localAccess.NoteApp),
 		States:       cloudStates(luaEngine),
 		AppActions:   cloudAppActions(luaEngine),
 		AppAction:    cloudAppAction(luaEngine, localAccess.NoteApp),
 		Metrics:      metricsCollector,
+		Automations:  func() bool { return automationsRef.Load() != nil },
 	})
 	bridge := cloudBridge(cloudClient)
 	bridge.PINLocked = notifications.pinLocked
@@ -398,6 +408,20 @@ func main() {
 
 	// Load CLU data (plugins → user.lua → om.lua → MQTT → expose)
 	srv.LoadInitialData()
+
+	automationsStop := make(chan struct{})
+	var roles func(string) ([]string, bool, bool) // without local access no list is kept: members' automations reach nothing
+	if localAccess != nil {
+		roles = localAccess.MemberRoles
+	}
+	automations = startAutomations(cluDir, luaEngine, webSrv.GetAccessManager(), roles, historyStore, automationsStop)
+	if automations != nil {
+		automationsRef.Store(automations)
+		webSrv.OnAccessChange(automations.AccessChanged)
+		mcpSrv.SetAutomations(automations)
+		webSrv.SetAutomations(automations)
+		webSrv.SetAutomationViewer(automationViewer(luaEngine, roles))
+	}
 
 	// HomeKit after the first load: started earlier it published an empty bridge
 	if homekitSrv != nil {
@@ -450,6 +474,7 @@ func main() {
 
 	log.Println("Shutting down...")
 	stopUpdateCheck()
+	close(automationsStop)
 	// bye first: the cloud then waits longer before alerting the owner
 	cloudClient.Shutdown("shutdown", 2*time.Minute)
 	go historyStore.Flush() // early write in case a slow stop below runs into the systemd kill; Close bounds the wait

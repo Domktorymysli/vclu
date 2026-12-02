@@ -110,31 +110,32 @@ type ClientPushHandler func()
 
 // LuaEngine represents a Lua execution engine
 type LuaEngine struct {
-	state               *lua.LState
-	runtimePath         string
-	cluDataPath         string
-	timerManager        *TimerManager
-	httpManager         *HTTPManager
-	httpServerManager   *HTTPServerManager
-	mqttManager         *MQTTManager
-	modbusManager       *ModbusManager
-	pluginIO            *PluginIO
-	ownTCPPorts         func() []int  // vclu's listening ports, kept from plugins' HTTP
-	pluginBudget        *pluginBudget // plugin code's time per callback, kept across reloads
-	kvManager           *plugins.KVStoreManager
-	gpioManager         *GPIOManager
-	satelManager        *SatelManager
-	metricsCollector    *metrics.Collector
-	historyStore        *history.Store
-	cameraManager       *camera.Manager
-	commandSender       CommandSender
-	commandNoReply      CommandNoReplySender
-	homeKitStateHandler HomeKitStateHandler
-	clientPushHandler   ClientPushHandler
-	cloud               *CloudBridge
-	customGlobals       map[string]interface{}    // Globals to restore after Reinitialize
-	scriptCache         map[string]*lua.LFunction // compiled script cache (cleared on Reinitialize)
-	mu                  sync.RWMutex              // protects state in stateInit; unused in stateRunning
+	state                  *lua.LState
+	runtimePath            string
+	cluDataPath            string
+	timerManager           *TimerManager
+	httpManager            *HTTPManager
+	httpServerManager      *HTTPServerManager
+	mqttManager            *MQTTManager
+	modbusManager          *ModbusManager
+	pluginIO               *PluginIO
+	ownTCPPorts            func() []int  // vclu's listening ports, kept from plugins' HTTP
+	pluginBudget           *pluginBudget // plugin code's time per callback, kept across reloads
+	kvManager              *plugins.KVStoreManager
+	gpioManager            *GPIOManager
+	satelManager           *SatelManager
+	metricsCollector       *metrics.Collector
+	historyStore           *history.Store
+	cameraManager          *camera.Manager
+	commandSender          CommandSender
+	commandNoReply         CommandNoReplySender
+	homeKitStateHandler    HomeKitStateHandler
+	clientPushHandler      ClientPushHandler
+	automationStateHandler AutomationStateHandler
+	cloud                  *CloudBridge
+	customGlobals          map[string]interface{}    // Globals to restore after Reinitialize
+	scriptCache            map[string]*lua.LFunction // compiled script cache (cleared on Reinitialize)
+	mu                     sync.RWMutex              // protects state in stateInit; unused in stateRunning
 
 	// Outcome of the last LoadUserModules call, so reload/promote can report
 	// modules that failed to load instead of reporting a blanket success.
@@ -1918,6 +1919,10 @@ func (le *LuaEngine) reinitializeInner(cluName string) error {
 			handler(path, float64(value), objType)
 			return 0
 		}))
+	}
+
+	if le.automationStateHandler != nil {
+		registerAutomationState(le.state, le.automationStateHandler)
 	}
 
 	// Re-register __go_client_push_notify if clientPushHandler is set

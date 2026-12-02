@@ -140,10 +140,11 @@ func (s *Server) handleAPIEditorTree(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"system":  systemFiles,
-		"modules": modulesTree,
-		"proxy":   proxyFiles,
-		"plugins": pluginsTree,
+		"system":      systemFiles,
+		"modules":     modulesTree,
+		"proxy":       proxyFiles,
+		"plugins":     pluginsTree,
+		"automations": s.automationsTree(),
 	})
 }
 
@@ -242,6 +243,10 @@ func (s *Server) handleAPIEditorFile(c *gin.Context) {
 	}
 	// Strip leading slash from wildcard path
 	requestedPath = strings.TrimPrefix(requestedPath, "/")
+	if isAutomationPath(requestedPath) {
+		s.editorAutomation(c, http.MethodGet, requestedPath, "")
+		return
+	}
 
 	cluDir := filepath.Join(s.serverDir, "a")
 	readonly := false
@@ -375,6 +380,10 @@ func (s *Server) handleAPIEditorCreateFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 		return
 	}
+	if isAutomationPath(req.Path) {
+		s.editorAutomation(c, http.MethodPost, req.Path, req.Content)
+		return
+	}
 
 	// Validate path is in modules/
 	if !s.isModulePath(req.Path) {
@@ -448,6 +457,10 @@ func (s *Server) handleAPIEditorSaveFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 		return
 	}
+	if isAutomationPath(requestedPath) {
+		s.editorAutomation(c, http.MethodPut, requestedPath, req.Content)
+		return
+	}
 
 	// Only allow saving files in modules/
 	if !s.isModulePath(requestedPath) {
@@ -491,6 +504,10 @@ func (s *Server) handleAPIEditorSaveFile(c *gin.Context) {
 // handleAPIEditorDeleteFile deletes a file from modules/
 func (s *Server) handleAPIEditorDeleteFile(c *gin.Context) {
 	requestedPath := strings.TrimPrefix(c.Param("path"), "/")
+	if isAutomationPath(requestedPath) {
+		s.editorAutomation(c, http.MethodDelete, requestedPath, "")
+		return
+	}
 
 	// Only allow deleting files in modules/
 	if !s.isModulePath(requestedPath) {

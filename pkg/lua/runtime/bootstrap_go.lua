@@ -64,6 +64,7 @@ HAIntegration = require("Discovery")
 
 -- LAYER 5b: MCP (Model Context Protocol)
 MCP = require("MCP")
+Automations = require("Automations")
 
 -- LAYER 5c: GPIO
 gpio = require("GPIO")
@@ -164,6 +165,13 @@ StateBus:getShared():on("state_changed", function(data)
             value = tonumber(value) or 0
         end
         __go_homekit_notify(data.path, value, data.type or "")
+    end
+end)
+
+-- Sandboxed automations (pkg/automation) see changes of exposed devices
+StateBus:getShared():on("state_changed", function(data)
+    if __go_automation_state and data.path then
+        __go_automation_state(data.path, data.value)
     end
 end)
 

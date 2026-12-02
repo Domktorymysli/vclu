@@ -298,8 +298,17 @@ func (s *Server) handleAPIMCPBotUpdate(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save config"})
 		return
 	}
+	s.botsChanged()
 
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// botsChanged: an automation a bot wrote gets no more than the bot may, and nothing once it is
+// gone; its profiles changed, so they are checked again.
+func (s *Server) botsChanged() {
+	if s.onAccessChange != nil {
+		s.onAccessChange()
+	}
 }
 
 // handleAPIMCPBotDelete deletes a bot.
@@ -344,6 +353,7 @@ func (s *Server) handleAPIMCPBotDelete(c *gin.Context) {
 		_ = s.accessManager.DeleteProfile(autoProfileName)
 		_ = s.accessManager.Save()
 	}
+	s.botsChanged()
 
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }

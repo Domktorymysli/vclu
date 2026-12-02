@@ -414,6 +414,50 @@
                         </div>
                     </div>
 
+                    <!-- Automations -->
+                    <div class="card stats-section mb-3" style="display: none;" id="automationsCard">
+                        <div class="card-header d-flex align-items-center">
+                            <div class="section-header mb-0 pb-0 border-0">
+                                <i class="bi bi-lightning-charge text-warning"></i>
+                                <span>Automations</span>
+                            </div>
+                            <span class="badge bg-warning text-dark ms-2" style="display: none;" id="automationsPaused">Paused</span>
+                            <div class="section-tools ms-auto">
+                                <a class="btn-icon section-link" href="/automations" title="{{index $.t "stats.configure"}}" aria-label="{{index $.t "stats.configure"}}"><i class="bi bi-gear"></i></a>
+                                <button type="button" class="btn-icon section-toggle" aria-expanded="true" title="{{index $.t "stats.toggle"}}" aria-label="{{index $.t "stats.toggle"}}"><i class="bi bi-chevron-up"></i></button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="stats-grid">
+                                <div class="stat-card">
+                                    <div class="stat-value" id="automationsOn">--</div>
+                                    <div class="stat-label">Active</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-value" id="automationsRuns">--</div>
+                                    <div class="stat-label">Runs</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-value" id="automationsEffects">--</div>
+                                    <div class="stat-label">Actions</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-value" id="automationsErrors">--</div>
+                                    <div class="stat-label">Errors</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-value" id="automationsTimers">--</div>
+                                    <div class="stat-label">Timers</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-value" id="automationsDevices">--</div>
+                                    <div class="stat-label">Devices</div>
+                                </div>
+                            </div>
+                            <small class="text-muted d-block mt-2" id="automationsStatuses"></small>
+                        </div>
+                    </div>
+
                     {{with .storage}}
                     <!-- Storage (#196) -->
                     <div class="card stats-section mb-3" id="storage">

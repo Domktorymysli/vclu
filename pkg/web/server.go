@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
+	"github.com/Domktorymysli/vclu/pkg/automation"
 	"github.com/Domktorymysli/vclu/pkg/broker"
 	"github.com/Domktorymysli/vclu/pkg/camera"
 	"github.com/Domktorymysli/vclu/pkg/cloud"
@@ -178,6 +179,9 @@ type Server struct {
 	pluginController PluginController
 	accessManager    *accesscontrol.Manager
 	homekitServer    *homekit.Server
+	onAccessChange   func()
+	automations      *automation.Engine
+	automationViewer func(actor, path string) bool // see SetAutomationViewer
 	mcpServer        *mcppkg.MCPServer
 	logStream        *logstream.LogStream
 	metrics          *stats.AppMetrics
@@ -322,6 +326,9 @@ func (s *Server) syncAccessControlToLua() {
 // the HomeKit bridge (a hidden object leaves it, a visible one joins).
 func (s *Server) applyAccessChange() {
 	s.syncAccessControlToLua()
+	if s.onAccessChange != nil {
+		go s.onAccessChange()
+	}
 	if s.homekitServer != nil {
 		go func() {
 			if err := s.homekitServer.Sync(); err != nil {
@@ -575,6 +582,11 @@ func (s *Server) SetLuaReloader(reloader LuaReloader) {
 	s.luaReloader = reloader
 }
 
+// OnAccessChange is called after the panel changed access or a bot; it must not wait.
+func (s *Server) OnAccessChange(fn func()) {
+	s.onAccessChange = fn
+}
+
 // SetHomeKitServer sets the HomeKit server
 func (s *Server) SetHomeKitServer(server *homekit.Server) {
 	s.homekitServer = server
@@ -820,6 +832,7 @@ func (s *Server) setupRoutes() {
 
 	// Editor page
 	s.router.GET("/editor", s.handleEditor)
+	s.router.GET("/automations", s.handleAutomationsPage)
 
 	// Dashboard pages
 	// the device API for clients, with their own tokens (clients.go)
@@ -938,6 +951,14 @@ func (s *Server) setupRoutes() {
 		api.POST("/mcp/save", s.handleAPIMCPSave)
 		api.GET("/mcp/stats", s.handleAPIMCPStats)
 		api.GET("/mcp/activity", s.handleAPIMCPActivity)
+
+		// Sandboxed automations (handle_web_automations.go)
+		api.GET("/automations", s.handleAPIAutomations)
+		api.POST("/automations/pause", s.handleAPIAutomationsPause)
+		api.GET("/automations/:id", s.handleAPIAutomation)
+		api.POST("/automations/:id/toggle", s.handleAPIAutomationToggle)
+		api.DELETE("/automations/:id", s.handleAPIAutomationDelete)
+		api.POST("/automations/trash/:name/restore", s.handleAPIAutomationRestore)
 
 		// MCP Bot endpoints
 		api.GET("/clients", s.handleAPIClients)
