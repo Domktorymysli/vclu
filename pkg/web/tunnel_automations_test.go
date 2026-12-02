@@ -29,7 +29,7 @@ func tunnelAs(t *testing.T, h http.Handler, actor, method, path, body string, ou
 	return w.Code
 }
 
-// Through the tunnel everyone in the home sees every automation; only its author changes it;
+// Through the tunnel a member sees another's automation on devices they see; only its author changes it;
 // one person keeps at most 10 standing ones; a one-off gets an end of its own.
 func TestTunnelAutomations(t *testing.T) {
 	e := newHistoryEnv(t)
@@ -38,6 +38,7 @@ func TestTunnelAutomations(t *testing.T) {
 		t.Fatalf("without the engine: %d", code)
 	}
 	withAutomations(t, e)
+	e.s.SetAutomationViewer(func(string, string) bool { return true })
 	put := func(actor string, p proto.AutomationPut) (int, proto.AutomationPutResult) {
 		var res proto.AutomationPutResult
 		raw, _ := json.Marshal(p)
@@ -229,6 +230,7 @@ func TestTunnelAutomationLastRun(t *testing.T) {
 	e := newHistoryEnv(t)
 	tunnel := e.s.TunnelHandler()
 	withAutomations(t, e)
+	e.s.SetAutomationViewer(func(string, string) bool { return true })
 	raw, _ := json.Marshal(proto.AutomationPut{ID: "ganek", Code: lampCode + `on(czujnik, function(v) set(lampa, 1) end)`, Text: "Ganek", Kind: proto.AutomationStanding})
 	if code := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), nil); code != http.StatusOK {
 		t.Fatalf("put: %d", code)
@@ -341,5 +343,49 @@ func TestTunnelAutomationsBusy(t *testing.T) {
 		if codes[i] != http.StatusServiceUnavailable || errs[i].Error != proto.AutomationErrBusy {
 			t.Errorf("%s %s: %d %+v", r.method, r.path, codes[i], errs[i])
 		}
+	}
+}
+
+// Another member's automation on a device the member does not see is left out of their list,
+// counted in hidden, and its details and versions are 404; its author still sees it, and
+// without a viewer nobody sees another's.
+func TestTunnelAutomationsOnHiddenDevices(t *testing.T) {
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	e.s.SetAutomationViewer(func(actor, path string) bool { return actor != "cloud:8" || path != "CLU1->DOU0001" })
+	for id, code := range map[string]string{
+		"biuro": lampCode + `on(czujnik, function(v) set(lampa, 1) end)`,
+		"ganek": ganekCode,
+	} {
+		raw, _ := json.Marshal(proto.AutomationPut{ID: id, Code: code, Text: id, Kind: proto.AutomationStanding})
+		if c := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), nil); c != http.StatusOK {
+			t.Fatalf("put %s: %d", id, c)
+		}
+	}
+	var list proto.AutomationList
+	tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations, "", &list)
+	if len(list.Automations) != 1 || list.Automations[0].ID != "ganek" || list.Hidden != 1 {
+		t.Fatalf("the other member's list: %+v", list)
+	}
+	for _, p := range []string{"/biuro", "/biuro/versions", "/biuro/versions/1"} {
+		if c := tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations+p, "", nil); c != http.StatusNotFound {
+			t.Errorf("%s for the other member: %d", p, c)
+		}
+	}
+	list = proto.AutomationList{}
+	tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations, "", &list)
+	if len(list.Automations) != 2 || list.Hidden != 0 {
+		t.Fatalf("the author's list: %+v", list)
+	}
+	if c := tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations+"/biuro", "", nil); c != http.StatusOK {
+		t.Fatalf("the author's details: %d", c)
+	}
+
+	e.s.SetAutomationViewer(nil)
+	list = proto.AutomationList{}
+	tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations, "", &list)
+	if len(list.Automations) != 0 || list.Hidden != 2 {
+		t.Fatalf("without a viewer: %+v", list)
 	}
 }

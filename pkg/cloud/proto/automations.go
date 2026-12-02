@@ -3,7 +3,8 @@ package proto
 // Automations (protocol section 7b): sandboxed Lua that vCLU checks,
 // simulates, keeps and runs. vCLU is their only store; the cloud reaches them through the
 // tunnel on PathAutomations as the person (HeaderActor), only when vCLU offers CapAutomations.
-// Every member sees every automation, its runs and its code; only its author changes it.
+// A member sees their own automations and another's whose devices they all may see in the app,
+// with its runs and its code; only its author changes it.
 
 const (
 	CapAutomations = "automations"
@@ -40,6 +41,8 @@ type AutomationList struct {
 	// off for a while): none of them runs, and everyone sees who did it and when.
 	Paused      *AutomationsPaused `json:"paused,omitempty"`
 	Automations []Automation       `json:"automations"`
+	// Hidden counts the others' automations left out: on a device this member does not see.
+	Hidden int `json:"hidden,omitempty"`
 }
 
 // AutomationsPaused says who paused all automations in vCLU, and since when.

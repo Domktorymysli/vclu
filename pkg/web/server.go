@@ -181,6 +181,7 @@ type Server struct {
 	homekitServer    *homekit.Server
 	onAccessChange   func()
 	automations      *automation.Engine
+	automationViewer func(actor, path string) bool // see SetAutomationViewer
 	mcpServer        *mcppkg.MCPServer
 	logStream        *logstream.LogStream
 	metrics          *stats.AppMetrics

@@ -53,6 +53,9 @@ func (s *Server) tunnelAutomationVersions(c *gin.Context) {
 	if !s.tunnelAutomationsReady(c) {
 		return
 	}
+	if _, ok := s.tunnelVisible(c, c.Param("id")); !ok {
+		return
+	}
 	vs, err := s.automations.Versions(c.Param("id"))
 	if err != nil {
 		automationErr(c, http.StatusNotFound, proto.AutomationErrNotFound, "no such automation")
@@ -67,6 +70,9 @@ func (s *Server) tunnelAutomationVersions(c *gin.Context) {
 
 func (s *Server) tunnelAutomationVersion(c *gin.Context) {
 	if !s.tunnelAutomationsReady(c) {
+		return
+	}
+	if _, ok := s.tunnelVisible(c, c.Param("id")); !ok {
 		return
 	}
 	n, err := strconv.Atoi(c.Param("n"))
@@ -151,17 +157,62 @@ func (s *Server) automationNames(list ...automation.Summary) map[string]string {
 	return s.automations.Names(paths)
 }
 
+// SetAutomationViewer says whether a home member may see a device in the app. Through the
+// tunnel a member sees another's automation only when they may see each of its devices.
+func (s *Server) SetAutomationViewer(f func(actor, path string) bool) {
+	s.automationViewer = f
+}
+
+// automationVisible: to its author always, to another member when they see all its devices.
+func (s *Server) automationVisible(actor string, a automation.Summary) bool {
+	if a.Author == actor {
+		return true
+	}
+	if s.automationViewer == nil {
+		return false
+	}
+	for _, p := range a.Devices {
+		if !s.automationViewer(actor, p) {
+			return false
+		}
+	}
+	return true
+}
+
+// tunnelVisible reads automation id for the member asking, or answers 404 and returns false.
+func (s *Server) tunnelVisible(c *gin.Context, id string) (automation.Detail, bool) {
+	d, err := s.automations.Get(id)
+	if err != nil {
+		readErr(c, err, http.StatusNotFound, proto.AutomationErrNotFound)
+		return d, false
+	}
+	if !s.automationVisible(c.GetString(ctxRemoteActor), d.Summary) {
+		automationErr(c, http.StatusNotFound, proto.AutomationErrNotFound, "no such automation")
+		return d, false
+	}
+	return d, true
+}
+
 func (s *Server) tunnelAutomations(c *gin.Context) {
 	if !s.tunnelAutomationsReady(c) {
 		return
 	}
-	list, err := s.automations.List()
+	all, err := s.automations.List()
 	if err != nil {
 		readErr(c, err, http.StatusInternalServerError, "internal")
 		return
 	}
-	names := s.automationNames(list...)
+	actor := c.GetString(ctxRemoteActor)
 	out := proto.AutomationList{Automations: []proto.Automation{}}
+	var list []automation.Summary
+	for _, a := range all {
+		if s.automationVisible(actor, a) {
+			list = append(list, a)
+		} else {
+			out.Hidden++
+		}
+	}
+	names := s.automationNames(list...)
 	for _, a := range list {
 		out.Automations = append(out.Automations, s.toProtoAutomation(a, names))
 	}
@@ -175,9 +226,8 @@ func (s *Server) tunnelAutomation(c *gin.Context) {
 	if !s.tunnelAutomationsReady(c) {
 		return
 	}
-	d, err := s.automations.Get(c.Param("id"))
-	if err != nil {
-		readErr(c, err, http.StatusNotFound, proto.AutomationErrNotFound)
+	d, ok := s.tunnelVisible(c, c.Param("id"))
+	if !ok {
 		return
 	}
 	names := s.automationNames(d.Summary)

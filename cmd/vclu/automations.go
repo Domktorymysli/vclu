@@ -44,6 +44,13 @@ func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontro
 	return engine
 }
 
+// automationViewer is whether a home member may see path in the app: through the tunnel they
+// see another's automation only on devices they all see.
+func automationViewer(le *vclulua.LuaEngine, roles vclulua.MemberRoles) func(actor, path string) bool {
+	a := vclulua.AutomationAccess{Engine: le, Members: roles}
+	return func(actor, path string) bool { return a.MemberLevel(actor, path) != automation.LevelHidden }
+}
+
 // recordAutomationEvent puts who created, changed, switched or deleted an automation into the
 // house history, under automations/<id>.
 func recordAutomationEvent(hist *history.Store, ev automation.Event) {
