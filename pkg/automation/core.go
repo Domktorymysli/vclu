@@ -263,7 +263,17 @@ func (c *core) runOnce(a *automation, cause string, fn *lua.LFunction, args ...l
 	run := Run{At: c.now(), Cause: cause}
 	a.askLevels()
 	defer func() { a.levels = nil }()
+	began := time.Now()
 	err := a.call(fn, args...)
+	if busy := a.addBusy(began); busy > maxBusyPerMin {
+		why := fmt.Sprintf("its runs took %.1f s of the last minute", busy.Seconds())
+		c.halt(a, StatusPaused, why)
+		c.push(a, "Automatyzacja wstrzymana: za długo liczy", true)
+		if c.onPause != nil {
+			c.onPause([]string{a.spec.ID}, why)
+		}
+		return
+	}
 	if err != nil {
 		run.Error = err.Error()
 		a.errors++
@@ -285,6 +295,17 @@ func (c *core) runOnce(a *automation, cause string, fn *lua.LFunction, args ...l
 			c.push(a, done, false)
 		}
 	}
+}
+
+// addBusy counts a run that began at began, in real time (a simulation's clock is virtual), and
+// returns the time its runs took in the current minute.
+func (a *automation) addBusy(began time.Time) time.Duration {
+	now := time.Now()
+	if now.Sub(a.busyFrom) > time.Minute {
+		a.busy, a.busyFrom = 0, began
+	}
+	a.busy += now.Sub(began)
+	return a.busy
 }
 
 // push sends the author a notification from a, at most maxPushesPerDay a day unless always.

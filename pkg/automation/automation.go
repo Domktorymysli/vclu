@@ -24,6 +24,10 @@ const (
 	maxPushesPerDay   = 20
 )
 
+// maxBusyPerMin is the time one automation's runs may take in a minute, all together: a run
+// under maxRunTime is fine, but one that takes most of it on every change holds the others up.
+var maxBusyPerMin = 10 * time.Second
+
 // Value crosses the sandbox boundary: nil, bool, float64 or string.
 type Value = any
 
@@ -120,6 +124,8 @@ type automation struct {
 	runs      int
 	triggered bool // ends reached: no more triggers, only timers
 	errors    int
+	busy      time.Duration // its runs' time since busyFrom, a minute at most
+	busyFrom  time.Time
 
 	pushDay string // the day pushes counts, for maxPushesPerDay
 	pushes  int

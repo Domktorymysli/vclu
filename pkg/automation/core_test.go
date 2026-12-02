@@ -457,3 +457,21 @@ on(c, function() set(z, 1) end)`}, infos); err != nil {
 
 const roletaOnly = `local roleta = device("CLU1->ROL0001")
 `
+
+// One that takes too long on every change is paused, though each run is under the limit.
+func TestBusyAutomationPaused(t *testing.T) {
+	old := maxBusyPerMin
+	maxBusyPerMin = 300 * time.Millisecond
+	t.Cleanup(func() { maxBusyPerMin = old })
+	tc := newTestCore(t)
+	code := lamp + `on(czujnik, function() local x = 0 for i = 1, 3e6 do x = x + 1 end end)`
+	if err := tc.core.start(Spec{ID: "ciezka", Code: code}, testInfos); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 40 && tc.core.autos["ciezka"] != nil; i++ {
+		tc.stateChanged("CLU1->DIN0001", float64(i))
+	}
+	if st := tc.core.status["ciezka"]; st != StatusPaused || !strings.Contains(tc.core.reason["ciezka"], "of the last minute") {
+		t.Fatalf("%s: %s", st, tc.core.reason["ciezka"])
+	}
+}

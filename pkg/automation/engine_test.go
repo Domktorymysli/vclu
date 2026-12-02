@@ -693,3 +693,17 @@ func TestEngineAccessChangedBurst(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// A small board pauses automations at a quarter of its RAM; a large one at 512 MB.
+func TestDefaultHeapLimit(t *testing.T) {
+	for ram, want := range map[uint64]uint64{
+		0:         512 << 20,
+		1 << 30:   256 << 20,
+		8 << 30:   512 << 20,
+		128 << 20: 64 << 20,
+	} {
+		if got := defaultHeapLimit(ram); got != want {
+			t.Errorf("%d MB of RAM: %d MB", ram>>20, got>>20)
+		}
+	}
+}

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Domktorymysli/vclu/pkg/stats"
 )
 
 // Host is the house as automations reach it: the main engine, from outside its Lua state.
@@ -78,6 +80,16 @@ type Engine struct {
 	stopped chan struct{} // closed when Run returns: do no longer waits
 }
 
+// defaultHeapLimit is 512 MB, or a quarter of the RAM on smaller boards, so on a Pi the
+// automations pause well before the system runs out of memory; not below 64 MB.
+func defaultHeapLimit(ram uint64) uint64 {
+	limit := uint64(512 << 20)
+	if ram > 0 && ram/4 < limit {
+		limit = max(ram/4, 64<<20)
+	}
+	return limit
+}
+
 // Pause says who paused all automations and since when. A person's pause is kept across
 // restarts (<dir>/.paused.json), like turning the cloud off; a safety limit's (By "vclu") is not.
 type Pause struct {
@@ -101,7 +113,7 @@ func New(opts Options) (*Engine, error) {
 		opts.Loc = time.Local
 	}
 	if opts.HeapLimit == 0 {
-		opts.HeapLimit = 512 << 20
+		opts.HeapLimit = defaultHeapLimit(stats.TotalRAM())
 	}
 	if opts.Access == nil {
 		opts.Access = func(string, string) string { return LevelHidden }

@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"sort"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -20,6 +18,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/history"
 	vclulua "github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/stats"
 	"github.com/Domktorymysli/vclu/pkg/workspace"
 	lua "github.com/yuin/gopher-lua"
 	luaparse "github.com/yuin/gopher-lua/parse"
@@ -38,27 +37,10 @@ var sandboxMemoryLimit = defaultSandboxMemoryLimit()
 // (the peak can reach about twice the limit), but not below 64 MB.
 func defaultSandboxMemoryLimit() uint64 {
 	limit := uint64(256 << 20)
-	if total := totalRAM(); total > 0 && total*15/100 < limit {
+	if total := stats.TotalRAM(); total > 0 && total*15/100 < limit {
 		limit = max(total*15/100, 64<<20)
 	}
 	return limit
-}
-
-// totalRAM reads MemTotal from /proc/meminfo; 0 when unknown.
-func totalRAM() uint64 {
-	data, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return 0
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if f := strings.Fields(line); len(f) >= 2 && f[0] == "MemTotal:" {
-			kb, err := strconv.ParseUint(f[1], 10, 64)
-			if err == nil {
-				return kb << 10
-			}
-		}
-	}
-	return 0
 }
 
 var errSandboxMemory = errors.New("sandbox memory limit exceeded")
