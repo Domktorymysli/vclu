@@ -156,3 +156,24 @@ func TestSandboxEverydayCode(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A tail call would reuse its frame and run until the time limit, holding memory all along;
+// as a plain call it stops at the stack limit at once.
+func TestSandboxNoTailCalls(t *testing.T) {
+	for name, code := range map[string]string{
+		"tail":        "local function f(n) return f(n + 1) end f(1)",
+		"tail vararg": "local function f(...) return f(1, ...) end f()",
+		"mutual":      "local g local function f(n) return g(n) end g = function(n) return f(n + 1) end f(1)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			err := runCode(t, code)
+			if err == nil || !strings.Contains(err.Error(), "stack") {
+				t.Fatalf("not stopped by the stack: %v", err)
+			}
+			if d := time.Since(start); d > maxRunTime/2 {
+				t.Fatalf("took %s", d)
+			}
+		})
+	}
+}

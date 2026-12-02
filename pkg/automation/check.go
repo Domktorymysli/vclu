@@ -207,6 +207,13 @@ func (r *rewriter) stmt(s ast.Stmt) ast.Stmt {
 		return as
 	case *ast.ReturnStmt:
 		r.exprs(s.Exprs)
+		// return f() as return (f()): no tail call, so endless recursion hits the stack limit;
+		// it returns f's first value only
+		if len(s.Exprs) == 1 {
+			if c, ok := s.Exprs[0].(*ast.FuncCallExpr); ok {
+				c.AdjustRet = true
+			}
+		}
 	case *ast.BreakStmt:
 	default:
 		r.fail(s, "statement not allowed")
