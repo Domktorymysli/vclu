@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,8 +22,13 @@ import (
 // cloud. What an automation by cloud:<id> may touch is decided when it runs (cmd/vclu,
 // cloudPeople), not here.
 
-// maxStandingPerPerson is how many standing automations one person may keep.
-const maxStandingPerPerson = 10
+// maxStandingPerPerson is how many standing automations one person may keep; a one-off ends
+// within maxOnceAhead; its text and note are short.
+const (
+	maxStandingPerPerson = 10
+	maxOnceAhead         = 7 * 24 * time.Hour
+	maxAutomationText    = 500
+)
 
 func (s *Server) tunnelAutomationRoutes(r *gin.Engine) {
 	r.GET(proto.PathAutomations, s.tunnelAutomations)
@@ -239,10 +245,19 @@ func (s *Server) tunnelAutomationPut(c *gin.Context) {
 	}
 	spec := automation.Spec{ID: req.ID, Code: req.Code, Text: strings.TrimSpace(req.Text), NotifyOnRun: req.NotifyOnRun,
 		Note: strings.TrimSpace(req.Note), RestoredFrom: req.RestoredFrom}
+	if len([]rune(spec.Text)) > maxAutomationText || len([]rune(spec.Note)) > maxAutomationText {
+		automationErr(c, http.StatusBadRequest, proto.AutomationErrInvalid, fmt.Sprintf("text and note: at most %d characters", maxAutomationText))
+		return
+	}
 	if req.Kind == proto.AutomationOnce {
+		now := time.Now()
 		spec.Ends = automation.Ends{Runs: 1, At: req.EndsAt}
 		if spec.Ends.At == 0 {
-			spec.Ends.At = endOfNextDay(time.Now())
+			spec.Ends.At = endOfNextDay(now)
+		}
+		if spec.Ends.At <= now.Unix() || spec.Ends.At > now.Add(maxOnceAhead).Unix() {
+			automationErr(c, http.StatusBadRequest, proto.AutomationErrInvalid, "a one-off ends within a week")
+			return
 		}
 	}
 	sim, err := s.automations.PutOwn(spec, actor, maxStandingPerPerson, true, req.DryRun, nil)

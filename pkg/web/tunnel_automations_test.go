@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 )
@@ -134,5 +135,28 @@ func TestTunnelAutomations(t *testing.T) {
 	e.s.local.SetMembers(members(1, "member"))
 	if code := tunnelAs(t, tunnel, "cloud:99", "GET", proto.PathAutomations, "", nil); code != http.StatusNotFound {
 		t.Fatalf("a non-member: %d", code)
+	}
+}
+
+// A one-off from the app ends within a week; text and note stay short.
+func TestTunnelAutomationBounds(t *testing.T) {
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	now := time.Now()
+	for name, p := range map[string]proto.AutomationPut{
+		"a year ahead": {Code: ganekCode, Text: "raz", Kind: proto.AutomationOnce, EndsAt: now.Add(365 * 24 * time.Hour).Unix()},
+		"in the past":  {Code: ganekCode, Text: "raz", Kind: proto.AutomationOnce, EndsAt: now.Add(-time.Hour).Unix()},
+		"long text":    {Code: ganekCode, Text: strings.Repeat("ą", 501), Kind: proto.AutomationStanding},
+		"long note":    {Code: ganekCode, Text: "x", Note: strings.Repeat("x", 501), Kind: proto.AutomationStanding},
+	} {
+		raw, _ := json.Marshal(p)
+		if code := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), nil); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+	raw, _ := json.Marshal(proto.AutomationPut{Code: ganekCode, Text: "raz", Kind: proto.AutomationOnce, EndsAt: now.Add(48 * time.Hour).Unix(), DryRun: true})
+	if code := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), nil); code != http.StatusOK {
+		t.Errorf("two days ahead: %d", code)
 	}
 }

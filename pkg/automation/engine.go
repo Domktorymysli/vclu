@@ -76,9 +76,11 @@ type Engine struct {
 	paused  *Pause                // all automations paused; only the engine goroutine touches it
 	shown   atomic.Pointer[Pause] // a copy of paused for Paused, which never waits
 
-	saving  sync.Mutex    // one put at a time from reading the old one to its version
-	sims    chan struct{} // simulations running at once, each up to simMaxTime of CPU
-	stopped chan struct{} // closed when Run returns: do no longer waits
+	saving  sync.Mutex // one put at a time from reading the old one to its version
+	simsMu  sync.Mutex
+	simsBy  map[string][]time.Time // each actor's simulations in the last minute
+	sims    chan struct{}          // simulations running at once, each up to simMaxTime of CPU
+	stopped chan struct{}          // closed when Run returns: do no longer waits
 }
 
 // defaultHeapLimit is 512 MB, or a quarter of the RAM on smaller boards, so on a Pi the
@@ -89,6 +91,39 @@ func defaultHeapLimit(ram uint64) uint64 {
 		limit = max(ram/4, 64<<20)
 	}
 	return limit
+}
+
+// maxPerPerson is how many automations one person or agent who changes only their own may have,
+// one-offs included; maxSimsPerMin how many saves and tries (each a simulation) a minute.
+const (
+	maxPerPerson  = 20
+	maxSimsPerMin = 30
+)
+
+// simAllowed counts a simulation for actor, false past maxSimsPerMin in the last minute.
+func (e *Engine) simAllowed(actor string) bool {
+	e.simsMu.Lock()
+	defer e.simsMu.Unlock()
+	now := time.Now()
+	if e.simsBy == nil {
+		e.simsBy = map[string][]time.Time{}
+	}
+	for a, ts := range e.simsBy { // drop what is older than a minute, and actors with nothing left
+		i := 0
+		for i < len(ts) && now.Sub(ts[i]) > time.Minute {
+			i++
+		}
+		if i == len(ts) {
+			delete(e.simsBy, a)
+		} else {
+			e.simsBy[a] = ts[i:]
+		}
+	}
+	if len(e.simsBy[actor]) >= maxSimsPerMin {
+		return false
+	}
+	e.simsBy[actor] = append(e.simsBy[actor], now)
+	return true
 }
 
 // Pause says who paused all automations and since when. A person's pause is kept across
@@ -512,18 +547,25 @@ func (e *Engine) own(m Meta, actor string, wasNew bool, maxStanding int) func(ol
 		if (old == nil) != wasNew {
 			return ErrChanged
 		}
-		if maxStanding < 0 || m.Ends != (Ends{}) || (old != nil && old.Ends == (Ends{})) {
-			return nil
-		}
 		list, err := e.store.List()
 		if err != nil {
 			return err
 		}
-		n := 0
+		n, all := 0, 0
 		for _, en := range list {
-			if en.Author == actor && en.Ends == (Ends{}) && en.ID != m.ID {
-				n++
+			if en.Author == actor && en.ID != m.ID {
+				all++
+				if en.Ends == (Ends{}) {
+					n++
+				}
 			}
+		}
+		// One-offs count too: no one fills every place there is.
+		if old == nil && all >= maxPerPerson {
+			return fmt.Errorf("%w: at most %d automations per person", ErrLimit, maxPerPerson)
+		}
+		if maxStanding < 0 || m.Ends != (Ends{}) || (old != nil && old.Ends == (Ends{})) {
+			return nil
 		}
 		if n >= maxStanding {
 			return fmt.Errorf("%w: at most %d standing automations per person", ErrLimit, maxStanding)
@@ -535,6 +577,9 @@ func (e *Engine) own(m Meta, actor string, wasNew bool, maxStanding int) func(ol
 func (e *Engine) put(spec Spec, actor string, enable, dryRun bool, steps []SimStep, own bool, maxStanding int) (*Simulation, error) {
 	if err := ValidID(spec.ID); err != nil {
 		return nil, err
+	}
+	if !e.simAllowed(actor) {
+		return nil, fmt.Errorf("%w: at most %d tries a minute, wait a moment", ErrLimit, maxSimsPerMin)
 	}
 	if len(spec.Code) > maxCodeBytes {
 		return nil, fmt.Errorf("code is %d bytes, the limit is %d", len(spec.Code), maxCodeBytes)

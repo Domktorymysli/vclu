@@ -730,3 +730,36 @@ func TestEngineBusyRead(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// One person tries at most maxSimsPerMin times a minute and keeps at most maxPerPerson
+// automations, one-offs included; others are not held up by it.
+func TestEnginePerPersonLimits(t *testing.T) {
+	e, _ := newTestEngine(t, noon)
+	once := func(id string) Spec {
+		return Spec{ID: id, Code: lamp + `on(czujnik, function(v) end)`, Ends: Ends{Runs: 1, At: noon.Add(time.Hour).Unix()}}
+	}
+	for i := range maxPerPerson {
+		if _, err := e.PutOwn(once("raz"+strconv.Itoa(i)), "cloud:7", 10, true, false, nil); err != nil {
+			t.Fatalf("%d: %v", i, err)
+		}
+	}
+	if _, err := e.PutOwn(once("za-duzo"), "cloud:7", 10, true, false, nil); !errors.Is(err, ErrLimit) {
+		t.Fatalf("past %d: %v", maxPerPerson, err)
+	}
+	if _, err := e.PutOwn(once("raz0"), "cloud:7", 10, true, false, nil); err != nil {
+		t.Fatalf("changing one of theirs: %v", err)
+	}
+	var err error
+	for i := 0; i < maxSimsPerMin && err == nil; i++ {
+		_, err = e.PutOwn(once("proba"), "cloud:8", 10, true, true, nil)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.PutOwn(once("proba"), "cloud:8", 10, true, true, nil); !errors.Is(err, ErrLimit) {
+		t.Fatalf("past %d tries: %v", maxSimsPerMin, err)
+	}
+	if _, err := e.PutOwn(once("proba"), "cloud:9", 10, true, true, nil); err != nil {
+		t.Fatalf("someone else: %v", err)
+	}
+}
