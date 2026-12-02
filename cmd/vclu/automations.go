@@ -3,10 +3,8 @@ package main
 import (
 	"encoding/json"
 	"log"
-	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/automation"
@@ -18,7 +16,7 @@ import (
 
 // startAutomations runs sandboxed automations from <clu>/automations on their own goroutine,
 // fed by the main engine's state changes. It returns nil when they are switched off.
-func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontrol.Manager, people *cloudPeople, hist *history.Store, stop <-chan struct{}) *automation.Engine {
+func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontrol.Manager, roles memberRoles, hist *history.Store, stop <-chan struct{}) *automation.Engine {
 	opts := automation.Options{
 		Dir:  filepath.Join(cluDir, "automations"),
 		Host: vclulua.AutomationHost{Engine: le},
@@ -27,7 +25,7 @@ func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontro
 			if !strings.HasPrefix(author, "cloud:") || level == automation.LevelHidden {
 				return level
 			}
-			return string(lower(accesscontrol.AccessLevel(level), accesscontrol.AccessLevel(people.level(le, author, path))))
+			return string(lower(accesscontrol.AccessLevel(level), accesscontrol.AccessLevel(memberLevel(le, roles, author, path))))
 		},
 		OnPause: func(ids []string, why string) {
 			log.Printf("[Automations] paused %v: %s", ids, why)
@@ -122,78 +120,24 @@ func recordAutomationEvent(hist *history.Store, ev automation.Event) {
 	hist.RecordChange(history.Entry{Path: path, Value: value, Old: old, Origin: origin, Actor: ev.Actor})
 }
 
-// cloudPeople is the cloud's last members list, for automations written in the app: one by
-// cloud:<id> gets no more than that person could do from the app (Cloud._memberLevel), and
-// nothing once they are not in the list. Kept in cloud-members.json, so the automations go on
-// while the cloud is away.
-type cloudPeople struct {
-	file    string
-	mu      sync.RWMutex
-	saving  sync.Mutex // one set at a time, so an older list is never written last
-	version int64
-	roles   map[string][]string // user → the home's roles; absent: not a member
-}
+// memberRoles are the home's roles of a cloud user from the members list the local tokens
+// keep (web.LocalAccess.MemberRoles); member is false for someone not in it.
+type memberRoles func(user string) (roles []string, member, known bool)
 
-func loadCloudPeople(cluDir string) *cloudPeople {
-	p := &cloudPeople{file: filepath.Join(cluDir, "cloud-members.json")}
-	if raw, err := os.ReadFile(p.file); err == nil {
-		var ms proto.Members
-		if json.Unmarshal(raw, &ms) == nil {
-			p.apply(ms)
-		}
-	}
-	return p
-}
-
-// set takes a members list from the cloud; an older one than the last is ignored.
-func (p *cloudPeople) set(ms proto.Members) bool {
-	p.saving.Lock()
-	defer p.saving.Unlock()
-	p.mu.RLock()
-	stale := p.roles != nil && ms.Version < p.version
-	p.mu.RUnlock()
-	if stale {
-		return false
-	}
-	p.apply(ms)
-	if raw, err := json.Marshal(ms); err == nil {
-		if err := automation.WriteFile(p.file, raw, 0o600); err != nil {
-			log.Printf("[Automations] members: %v", err)
-		}
-	}
-	return true
-}
-
-func (p *cloudPeople) apply(ms proto.Members) {
-	roles := make(map[string][]string, len(ms.Members))
-	for _, m := range ms.Members {
-		r := m.Roles
-		if r == nil {
-			r = []string{}
-		}
-		roles[m.User] = r
-	}
-	p.mu.Lock()
-	p.roles, p.version = roles, ms.Version
-	p.mu.Unlock()
-}
-
-// forget drops the list with the pairing: no cloud member reaches anything.
-func (p *cloudPeople) forget() {
-	p.mu.Lock()
-	p.roles, p.version = nil, 0
-	p.mu.Unlock()
-	_ = os.Remove(p.file)
-}
-
-func (p *cloudPeople) level(le *vclulua.LuaEngine, user, path string) string {
-	p.mu.RLock()
-	roles, ok := p.roles[user]
-	p.mu.RUnlock()
-	if !ok {
+// memberLevel is what user could do with path from the app (Cloud._memberLevel): hidden for
+// someone not in the last members list, and for everyone without one.
+func memberLevel(le *vclulua.LuaEngine, roles memberRoles, user, path string) string {
+	if roles == nil {
 		return automation.LevelHidden
 	}
-	raw, _ := json.Marshal(roles)
+	rs, member, _ := roles(user)
+	if !member {
+		return automation.LevelHidden
+	}
+	if rs == nil {
+		rs = []string{}
+	}
+	raw, _ := json.Marshal(rs)
 	res, err := le.Call("Cloud._memberLevel", path, string(raw))
 	if err != nil {
 		return automation.LevelHidden
@@ -205,30 +149,27 @@ func (p *cloudPeople) level(le *vclulua.LuaEngine, user, path string) string {
 	return automation.LevelHidden
 }
 
-// automationMembers also gives each members list to the automations, which check again what
-// their authors may do; next is the local tokens' handler, or nil.
-func automationMembers(next func(proto.Members), people *cloudPeople, engine func() *automation.Engine) func(proto.Members) {
+// automationMembers has the automations check again what their authors may do after each
+// members list; next is the local tokens' handler, which keeps the list, or nil.
+func automationMembers(next func(proto.Members), engine func() *automation.Engine) func(proto.Members) {
 	return func(ms proto.Members) {
 		if next != nil {
 			next(ms)
 		}
-		if people.set(ms) {
-			if e := engine(); e != nil {
-				go e.AccessChanged() // not on the cloud's read loop: it waits for the engine
-			}
+		if e := engine(); e != nil {
+			e.AccessChanged()
 		}
 	}
 }
 
 // automationForgotten ends what cloud members' automations may do with the pairing.
-func automationForgotten(next func(), people *cloudPeople, engine func() *automation.Engine) func() {
+func automationForgotten(next func(), engine func() *automation.Engine) func() {
 	return func() {
 		if next != nil {
 			next()
 		}
-		people.forget()
 		if e := engine(); e != nil {
-			go e.AccessChanged()
+			e.AccessChanged()
 		}
 	}
 }

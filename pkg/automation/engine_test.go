@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -654,5 +655,41 @@ func TestEngineSimulatesAsAuthor(t *testing.T) {
 	}
 	if sim, _ := e.Put(spec, "user:test", true, true, nil); sim.Error != "" {
 		t.Fatalf("author's own access: %+v", sim)
+	}
+}
+
+// Access changes never wait for the engine, and a burst of them is one check.
+func TestEngineAccessChangedBurst(t *testing.T) {
+	var level atomic.Value
+	level.Store(LevelFull)
+	e, err := New(Options{Dir: t.TempDir(), Host: &fakeHost{applied: make(chan applied, 10)},
+		Access: func(string, string) string { return level.Load().(string) },
+		Now:    func() time.Time { return noon }, Loc: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { e.Run(stop); close(done) }()
+	t.Cleanup(func() { close(stop); <-done })
+	if _, err := e.Put(Spec{ID: "ganek", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}, "user:test", true, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	level.Store(LevelHidden)
+	start := time.Now()
+	for range 10000 {
+		e.AccessChanged()
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("access changes waited: %s", d)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if d, _ := e.Get("ganek"); d.Status == StatusNoAccess {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the change was not checked")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

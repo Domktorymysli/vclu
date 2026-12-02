@@ -7,6 +7,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 	"github.com/Domktorymysli/vclu/pkg/history"
 	vclulua "github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/web"
 )
 
 // Creating and switching an automation leaves a trace in the house history, with who did it.
@@ -35,7 +36,7 @@ func TestAutomationEventsInHistory(t *testing.T) {
 
 // An automation written in the app gets no more than its author could do from the app, from
 // the last members list, which survives a restart; a removed person reaches nothing.
-func TestCloudPeopleLevels(t *testing.T) {
+func TestMemberLevels(t *testing.T) {
 	le := vclulua.NewLuaEngine()
 	t.Cleanup(le.Close)
 	res, err := le.Execute(`local ok, err = pcall(function()
@@ -55,11 +56,17 @@ func TestCloudPeopleLevels(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	dir := t.TempDir()
-	people := loadCloudPeople(dir)
-	if got := people.level(le, "cloud:7", "virt.salon"); got != automation.LevelHidden {
+	la, _, err := web.NewLocalAccess(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := memberLevel(le, la.MemberRoles, "cloud:7", "virt.salon"); got != automation.LevelHidden {
 		t.Fatalf("before any list: %s", got)
 	}
-	people.set(proto.Members{Version: 2, Members: []proto.Member{
+	if got := memberLevel(le, nil, "cloud:7", "virt.salon"); got != automation.LevelHidden {
+		t.Fatalf("without local access: %s", got)
+	}
+	la.SetMembers(proto.Members{Version: 2, Members: []proto.Member{
 		{User: "cloud:7", Role: "member"},
 		{User: "cloud:8", Role: "member", Roles: []string{"dorosli"}},
 	}})
@@ -72,23 +79,23 @@ func TestCloudPeopleLevels(t *testing.T) {
 		{"cloud:7", "virt.lokalna", automation.LevelHidden},
 		{"cloud:9", "virt.salon", automation.LevelHidden},
 	} {
-		if got := people.level(le, c.user, c.path); got != c.want {
+		if got := memberLevel(le, la.MemberRoles, c.user, c.path); got != c.want {
 			t.Errorf("%s %s = %s, want %s", c.user, c.path, got, c.want)
 		}
 	}
-	if people.set(proto.Members{Version: 1}) {
-		t.Error("an older list was taken")
+	again, _, err := web.NewLocalAccess(dir, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	again := loadCloudPeople(dir)
-	if got := again.level(le, "cloud:8", "virt.gabinet"); got != automation.LevelFull {
+	if got := memberLevel(le, again.MemberRoles, "cloud:8", "virt.gabinet"); got != automation.LevelFull {
 		t.Errorf("after a restart: %s", got)
 	}
-	again.set(proto.Members{Version: 3, Members: []proto.Member{{User: "cloud:8", Roles: []string{"dorosli"}}}})
-	if got := again.level(le, "cloud:7", "virt.salon"); got != automation.LevelHidden {
+	again.SetMembers(proto.Members{Version: 3, Members: []proto.Member{{User: "cloud:8", Roles: []string{"dorosli"}}}})
+	if got := memberLevel(le, again.MemberRoles, "cloud:7", "virt.salon"); got != automation.LevelHidden {
 		t.Errorf("a removed member: %s", got)
 	}
-	again.forget()
-	if got := again.level(le, "cloud:8", "virt.gabinet"); got != automation.LevelHidden {
+	again.Revoke()
+	if got := memberLevel(le, again.MemberRoles, "cloud:8", "virt.gabinet"); got != automation.LevelHidden {
 		t.Errorf("after unpairing: %s", got)
 	}
 }

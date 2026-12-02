@@ -65,6 +65,7 @@ type Engine struct {
 
 	work   chan func()
 	events chan stateEvent
+	access chan struct{} // access changed: one check waits, however many changes came
 
 	mu      sync.RWMutex
 	watched map[string]int // path → automations that use it
@@ -111,7 +112,7 @@ func New(opts Options) (*Engine, error) {
 	}
 	e := &Engine{
 		opts: opts, store: store,
-		work: make(chan func()), events: make(chan stateEvent, 4096),
+		work: make(chan func()), events: make(chan stateEvent, 4096), access: make(chan struct{}, 1),
 		watched: map[string]int{}, sims: make(chan struct{}, simMaxAtOnce), stopped: make(chan struct{}),
 	}
 	e.core = e.newCore(opts.Now, e.applyHost)
@@ -172,6 +173,10 @@ func (e *Engine) Run(stop <-chan struct{}) {
 			f()
 		case ev := <-e.events:
 			e.core.stateChanged(ev.path, ev.value)
+		case <-e.access:
+			e.core.accessChanged()
+			// One that had no access may have it now.
+			e.retryNoAccess()
 		case <-due:
 			e.core.advance()
 		case <-heapTick.C:
@@ -292,6 +297,7 @@ func (e *Engine) Refresh() {
 				e.core.halt(a, StatusNoAccess, (&AccessError{Paths: missing, Missing: true}).Error())
 			}
 		}
+		e.core.accessChanged() // a reload may change who may do what, too
 		e.retryNoAccess()
 	})
 }
@@ -305,13 +311,14 @@ func (e *Engine) retryNoAccess() {
 	}
 }
 
-// AccessChanged re-checks loaded automations after the Automations column changed.
+// AccessChanged asks for loaded automations to be checked again after access changed (the
+// Automations column, a bot's profiles, the cloud's members). It does not wait: changes that
+// come while a check waits are covered by it.
 func (e *Engine) AccessChanged() {
-	e.do(func() {
-		e.core.accessChanged()
-		// One that had no access may have it now.
-		e.retryNoAccess()
-	})
+	select {
+	case e.access <- struct{}{}:
+	default:
+	}
 }
 
 // How long an ended one-off stays listed, and how long the trash keeps anything.

@@ -379,7 +379,6 @@ func main() {
 
 	// The vCLU app at home connects here on the LAN with a token issued through the cloud.
 	localAccess := startLocalAccess(webSrv, cluDir, masterConfig)
-	people := loadCloudPeople(cluDir)
 
 	// vclu cloud: connects only once paired in the panel (/cloud). Made before Lua loads, so
 	// Cloud.notify works from the first script; notifications wait for the connection.
@@ -393,8 +392,8 @@ func main() {
 		Presence:     cloudPresence(luaEngine),
 		Tunnel:       webSrv.TunnelHandler(),
 		Dashboards:   cloudDashboards(luaEngine),
-		Members:      automationMembers(cloudMembers(localAccess), people, automationsRef.Load),
-		Forgotten:    automationForgotten(cloudForgotten(localAccess), people, automationsRef.Load),
+		Members:      automationMembers(cloudMembers(localAccess), automationsRef.Load),
+		Forgotten:    automationForgotten(cloudForgotten(localAccess), automationsRef.Load),
 		Objects:      cloudObjects(luaEngine),
 		Command:      cloudCommand(luaEngine, localAccess.NoteApp),
 		States:       cloudStates(luaEngine),
@@ -411,7 +410,11 @@ func main() {
 	srv.LoadInitialData()
 
 	automationsStop := make(chan struct{})
-	automations = startAutomations(cluDir, luaEngine, webSrv.GetAccessManager(), people, historyStore, automationsStop)
+	var roles memberRoles // without local access no list is kept: members' automations reach nothing
+	if localAccess != nil {
+		roles = localAccess.MemberRoles
+	}
+	automations = startAutomations(cluDir, luaEngine, webSrv.GetAccessManager(), roles, historyStore, automationsStop)
 	if automations != nil {
 		automationsRef.Store(automations)
 		webSrv.OnAccessChange(automations.AccessChanged)

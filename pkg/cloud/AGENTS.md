@@ -51,7 +51,8 @@
   `CapAutomations` while the engine runs (`Options.Automations`). Everyone sees all of them; only
   the author (`X-Vclu-Actor`) changes theirs, checked here. One by `cloud:<id>` gets the lower of
   the Automations column and what that person reaches from the app (`Cloud._memberLevel`, roles
-  from the last members list kept in `cloud-members.json`, `cmd/vclu/automations.go`), so it
-  keeps running without the cloud and stops when the person leaves. Devices automations never
+  from the last members list the local tokens keep, `LocalAccess.MemberRoles`), so it keeps
+  running without the cloud and stops when the person leaves; with the LAN listener off no list
+  is kept and such automations reach nothing. Devices automations never
   control (gates, locks, alarms, heating, scenes, pulse switches) are `Automations.blocked` in Lua.
   Tests: `pkg/web/tunnel_automations_test.go`, `cmd/vclu/automations_test.go`.
