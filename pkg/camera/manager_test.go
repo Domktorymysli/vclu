@@ -315,3 +315,69 @@ func BenchmarkSnapshotCached(b *testing.B) {
 		}
 	}
 }
+
+// A watched camera's snapshot leaves the cache after the idle window with no further request.
+func TestSnapshotIdleWithoutRequests(t *testing.T) {
+	srv, _ := camServer(t, nil)
+	m := NewManager()
+	m.idleFor = 50 * time.Millisecond
+	m.Register(&Camera{ID: "gate", URL: srv.URL})
+	for range 3 {
+		if _, _, err := m.Snapshot("gate", 0); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if m.cached() != 1 {
+		t.Fatalf("while watched: cached %d", m.cached())
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for m.cached() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if m.cached() != 0 {
+		t.Fatalf("after the idle window: cached %d", m.cached())
+	}
+	m.mu.Lock()
+	armed := m.sweeper != nil
+	m.mu.Unlock()
+	if armed {
+		t.Error("the timer is armed with an empty cache")
+	}
+
+	// Clear stops it
+	if _, _, err := m.Snapshot("gate", 0); err != nil {
+		t.Fatal(err)
+	}
+	m.Clear()
+	m.mu.Lock()
+	armed = m.sweeper != nil
+	m.mu.Unlock()
+	if armed {
+		t.Error("the timer is armed after Clear")
+	}
+}
+
+// The timer's sweep keeps a snapshot asked for since and says when it goes idle (the manager's
+// clock).
+func TestSnapshotSweepNext(t *testing.T) {
+	srv, _ := camServer(t, nil)
+	now := time.Unix(1000, 0)
+	m := NewManager()
+	m.Now = func() time.Time { return now }
+	m.Register(&Camera{ID: "a", URL: srv.URL})
+	m.Register(&Camera{ID: "b", URL: srv.URL})
+	_, _, _ = m.Snapshot("a", CacheTTL)
+	_, _, _ = m.Snapshot("b", CacheTTL)
+	now = now.Add(SnapshotIdle - 10*time.Second)
+	_, _, _ = m.Snapshot("b", CacheTTL)
+	now = now.Add(10 * time.Second)
+	m.mu.Lock()
+	next := m.sweepLocked(now)
+	n := len(m.cache)
+	m.mu.Unlock()
+	if n != 1 || next != SnapshotIdle-10*time.Second {
+		t.Errorf("cached %d, next in %v", n, next)
+	}
+	m.Clear()
+}

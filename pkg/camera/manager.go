@@ -77,6 +77,8 @@ type Manager struct {
 	cache   map[string]*CachedSnapshot
 	flights map[string]*flight // a fetch in progress per camera: the others wait for it
 	client  *http.Client
+	sweeper *time.Timer   // armed while the cache holds a snapshot (sweepLater)
+	idleFor time.Duration // SnapshotIdle when 0 (tests shorten it)
 }
 
 // flight is one fetch of a camera's snapshot that every request arriving meanwhile shares.
@@ -133,6 +135,10 @@ func (m *Manager) Clear() {
 	m.cameras = make(map[string]*Camera)
 	m.cache = make(map[string]*CachedSnapshot)
 	m.flights = make(map[string]*flight)
+	if m.sweeper != nil {
+		m.sweeper.Stop()
+		m.sweeper = nil
+	}
 }
 
 // List returns all registered camera IDs.
@@ -156,11 +162,7 @@ func (m *Manager) GetSnapshot(id string) ([]byte, string, error) {
 func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, error) {
 	m.mu.Lock()
 	now := m.now()
-	for cid, c := range m.cache {
-		if now.Sub(c.ServedAt) >= SnapshotIdle {
-			delete(m.cache, cid)
-		}
-	}
+	m.sweepLocked(now)
 	cam, ok := m.cameras[id]
 	if !ok {
 		m.mu.Unlock()
@@ -198,6 +200,7 @@ func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, err
 			f.snap = &CachedSnapshot{Data: data, ContentType: contentType, FetchedAt: at, ServedAt: at}
 			if m.cameras[id] == cam { // not re-registered or cleared meanwhile
 				m.cache[id] = f.snap
+				m.sweepLater()
 			}
 		}
 		f.err = err
@@ -207,6 +210,45 @@ func (m *Manager) Snapshot(id string, maxAge time.Duration) ([]byte, string, err
 	data, contentType, err = m.fetchSnapshot(cam)
 	err = withoutURL(err)
 	return data, contentType, err
+}
+
+func (m *Manager) idle() time.Duration {
+	if m.idleFor > 0 {
+		return m.idleFor
+	}
+	return SnapshotIdle
+}
+
+// sweepLocked drops the snapshots no one asked for in idle(); it returns how soon the next
+// one goes idle (0: the cache is empty). m.mu held.
+func (m *Manager) sweepLocked(now time.Time) time.Duration {
+	var next time.Duration
+	for id, c := range m.cache {
+		left := m.idle() - now.Sub(c.ServedAt)
+		if left <= 0 {
+			delete(m.cache, id)
+		} else if next == 0 || left < next {
+			next = left
+		}
+	}
+	return next
+}
+
+// sweepLater arms the timer that drops idle snapshots when no request comes; it runs only
+// while the cache holds one. m.mu held.
+func (m *Manager) sweepLater() {
+	if m.sweeper == nil {
+		m.sweeper = time.AfterFunc(m.idle(), m.sweep)
+	}
+}
+
+func (m *Manager) sweep() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sweeper = nil
+	if next := m.sweepLocked(m.now()); next > 0 {
+		m.sweeper = time.AfterFunc(next, m.sweep)
+	}
 }
 
 // cached is how many snapshots the cache holds (tests).
