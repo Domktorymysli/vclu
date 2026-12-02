@@ -763,3 +763,33 @@ func TestEnginePerPersonLimits(t *testing.T) {
 		t.Fatalf("someone else: %v", err)
 	}
 }
+
+// Whoever changes only their own is checked as the change is saved, not before.
+func TestEngineOwnChanges(t *testing.T) {
+	e, _ := newTestEngine(t, noon)
+	spec := Spec{ID: "ganek", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}
+	if _, err := e.PutOwn(spec, "cloud:7", 10, true, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetEnabledOwn("ganek", false, "cloud:8"); !errors.Is(err, ErrNotAuthor) {
+		t.Fatalf("switched by another: %v", err)
+	}
+	if err := e.SetNotifyOnRunOwn("ganek", true, "cloud:8"); !errors.Is(err, ErrNotAuthor) {
+		t.Fatalf("notify by another: %v", err)
+	}
+	if err := e.DeleteOwn("ganek", "cloud:8"); !errors.Is(err, ErrNotAuthor) {
+		t.Fatalf("deleted by another: %v", err)
+	}
+	if d, err := e.Get("ganek"); err != nil || d.Status != StatusOn {
+		t.Fatalf("after others tried: %v %+v", err, d.Summary)
+	}
+	if err := e.SetEnabledOwn("ganek", false, "cloud:7"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.DeleteOwn("ganek", "cloud:7"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Get("ganek"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("after its author deleted it: %v", err)
+	}
+}

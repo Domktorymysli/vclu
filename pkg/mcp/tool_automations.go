@@ -248,7 +248,7 @@ func (s *MCPServer) handleAutomationSet(ctx context.Context, req mcplib.CallTool
 	if err := s.ownAutomation(ctx, id); err != nil {
 		return toolError(err.Error()), nil
 	}
-	err := s.automations.SetEnabled(id, on, botActor(ctx))
+	err := s.automations.SetEnabledOwn(id, on, botActor(ctx))
 	s.addAudit(ctx, "vclu_automation_set", "automations/"+id+".lua", nil, "runtime", err == nil, fmt.Sprintf("enabled=%v", on))
 	if err != nil {
 		return toolError(err.Error()), nil
@@ -265,7 +265,7 @@ func (s *MCPServer) handleAutomationDelete(ctx context.Context, req mcplib.CallT
 	if err := s.ownAutomation(ctx, id); err != nil {
 		return toolError(err.Error()), nil
 	}
-	err := s.automations.Delete(id, botActor(ctx))
+	err := s.automations.DeleteOwn(id, botActor(ctx))
 	s.addAudit(ctx, "vclu_automation_delete", "automations/"+id+".lua", nil, "runtime", err == nil, "")
 	if err != nil {
 		return toolError(err.Error()), nil

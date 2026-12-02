@@ -189,6 +189,16 @@ func (s *Server) tunnelAutomation(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// changeErr answers a failed change: another's automation (changed hands since authorOnly) is
+// forbidden, anything else status and code.
+func changeErr(c *gin.Context, err error, status int, code string) {
+	if errors.Is(err, automation.ErrNotAuthor) {
+		automationErr(c, http.StatusForbidden, proto.AutomationErrForbidden, err.Error())
+		return
+	}
+	automationErr(c, status, code, err.Error())
+}
+
 // authorOnly loads the automation and lets only its author through.
 func (s *Server) authorOnly(c *gin.Context) (automation.Detail, bool) {
 	d, err := s.automations.Get(c.Param("id"))
@@ -329,14 +339,14 @@ func (s *Server) tunnelAutomationPatch(c *gin.Context) {
 	}
 	actor := c.GetString(ctxRemoteActor)
 	if req.NotifyOnRun != nil {
-		if err := s.automations.SetNotifyOnRun(d.ID, *req.NotifyOnRun, actor); err != nil {
-			automationErr(c, http.StatusInternalServerError, "internal", err.Error())
+		if err := s.automations.SetNotifyOnRunOwn(d.ID, *req.NotifyOnRun, actor); err != nil {
+			changeErr(c, err, http.StatusInternalServerError, "internal")
 			return
 		}
 	}
 	if req.Enabled != nil {
-		if err := s.automations.SetEnabled(d.ID, *req.Enabled, actor); err != nil {
-			automationErr(c, http.StatusBadRequest, proto.AutomationErrInvalid, err.Error())
+		if err := s.automations.SetEnabledOwn(d.ID, *req.Enabled, actor); err != nil {
+			changeErr(c, err, http.StatusBadRequest, proto.AutomationErrInvalid)
 			return
 		}
 	}
@@ -352,8 +362,8 @@ func (s *Server) tunnelAutomationDelete(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := s.automations.Delete(d.ID, c.GetString(ctxRemoteActor)); err != nil {
-		automationErr(c, http.StatusInternalServerError, "internal", err.Error())
+	if err := s.automations.DeleteOwn(d.ID, c.GetString(ctxRemoteActor)); err != nil {
+		changeErr(c, err, http.StatusInternalServerError, "internal")
 		return
 	}
 	c.Status(http.StatusNoContent)

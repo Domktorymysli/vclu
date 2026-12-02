@@ -690,8 +690,20 @@ func (e *Engine) restart(id string) {
 
 // SetEnabled turns an automation on or off; on also accepts a file changed outside vclu.
 func (e *Engine) SetEnabled(id string, on bool, actor string) error {
+	return e.setEnabled(id, on, actor, false)
+}
+
+// SetEnabledOwn is SetEnabled for someone who changes only their own: checked as it is saved.
+func (e *Engine) SetEnabledOwn(id string, on bool, actor string) error {
+	return e.setEnabled(id, on, actor, true)
+}
+
+func (e *Engine) setEnabled(id string, on bool, actor string, own bool) error {
 	var text string
 	changed, err := e.store.Update(id, on, func(en *Entry) (bool, error) {
+		if own && en.Author != actor {
+			return false, ErrNotAuthor
+		}
 		if on && en.Changed {
 			if _, _, err := compile(en.Code, id); err != nil {
 				return false, err
@@ -717,7 +729,19 @@ func (e *Engine) SetEnabled(id string, on bool, actor string) error {
 
 // SetNotifyOnRun turns the push after each run on or off; the code and its state stay.
 func (e *Engine) SetNotifyOnRun(id string, on bool, actor string) error {
+	return e.setNotifyOnRun(id, on, actor, false)
+}
+
+// SetNotifyOnRunOwn is SetNotifyOnRun for someone who changes only their own.
+func (e *Engine) SetNotifyOnRunOwn(id string, on bool, actor string) error {
+	return e.setNotifyOnRun(id, on, actor, true)
+}
+
+func (e *Engine) setNotifyOnRun(id string, on bool, actor string, own bool) error {
 	changed, err := e.store.Update(id, false, func(en *Entry) (bool, error) {
+		if own && en.Author != actor {
+			return false, ErrNotAuthor
+		}
 		if en.NotifyOnRun == on {
 			return false, nil
 		}
@@ -756,11 +780,26 @@ func (e *Engine) Version(id string, n int) (Version, error) {
 
 // Delete moves an automation to the trash.
 func (e *Engine) Delete(id, actor string) error {
-	en, err := e.store.Get(id)
-	if err != nil {
-		return err
+	return e.delete(id, actor, false)
+}
+
+// DeleteOwn is Delete for someone who changes only their own: checked as it moves to the trash.
+func (e *Engine) DeleteOwn(id, actor string) error {
+	return e.delete(id, actor, true)
+}
+
+func (e *Engine) delete(id, actor string, own bool) error {
+	var guard func(Entry) error
+	if own {
+		guard = func(en Entry) error {
+			if en.Author != actor {
+				return ErrNotAuthor
+			}
+			return nil
+		}
 	}
-	if err := e.store.Trash(id, actor, e.opts.Now()); err != nil {
+	en, err := e.store.TrashIf(id, actor, e.opts.Now(), guard)
+	if err != nil {
 		return err
 	}
 	e.do(func() { e.core.forget(id) })

@@ -223,36 +223,47 @@ func (s *Store) MarkEnded(id, code, as string, at time.Time) error {
 // Trash moves an automation to .trash/, stamped so a later one with the same id fits; the
 // meta keeps who deleted it and when.
 func (s *Store) Trash(id, by string, at time.Time) error {
+	_, err := s.TrashIf(id, by, at, nil)
+	return err
+}
+
+// TrashIf is Trash when guard, under the lock, lets it (nil: always); it returns what it moved.
+func (s *Store) TrashIf(id, by string, at time.Time, guard func(Entry) error) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	en, err := s.Get(id)
 	if err != nil {
-		return err
+		return en, err
+	}
+	if guard != nil {
+		if err := guard(en); err != nil {
+			return en, err
+		}
 	}
 	trash := filepath.Join(s.dir, ".trash")
 	if err := os.MkdirAll(trash, 0o755); err != nil {
-		return err
+		return en, err
 	}
 	m := en.Meta
 	m.Enabled, m.Deleted, m.DeletedBy = false, at, by
 	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return err
+		return en, err
 	}
 	name := id + "." + at.UTC().Format("20060102-150405")
 	for i := 1; fileExists(filepath.Join(trash, name+".json")); i++ { // deleted twice in a second
 		name = id + "." + at.Add(time.Duration(i)*time.Second).UTC().Format("20060102-150405")
 	}
 	if err := writeFile(filepath.Join(trash, name+".json"), raw); err != nil {
-		return err
+		return en, err
 	}
 	if err := os.Rename(filepath.Join(s.dir, id+".lua"), filepath.Join(trash, name+".lua")); err != nil {
-		return err
+		return en, err
 	}
 	if err := s.moveVersions(s.versionsDir(id), filepath.Join(trash, name+".versions")); err != nil {
-		return err
+		return en, err
 	}
-	return os.Remove(filepath.Join(s.dir, id+".json"))
+	return en, os.Remove(filepath.Join(s.dir, id+".json"))
 }
 
 var trashName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}\.\d{8}-\d{6}$`)
