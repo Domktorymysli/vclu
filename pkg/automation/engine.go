@@ -425,6 +425,9 @@ func (e *Engine) cleanUp() {
 	}
 }
 
+// resumeAfter is the least time vclu's own memory pause lasts.
+const resumeAfter = 5 * time.Minute
+
 func (e *Engine) checkHeap() {
 	s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	metrics.Read(s)
@@ -434,7 +437,8 @@ func (e *Engine) checkHeap() {
 	heap := s[0].Value.Uint64()
 	if e.paused != nil {
 		// vclu's own pause ends when memory is well under the limit again; a person's stays.
-		if e.paused.By == "vclu" && heap < e.opts.HeapLimit/4*3 {
+		// Not sooner than resumeAfter, so automations that fill memory themselves do not flap.
+		if e.paused.By == "vclu" && heap < e.opts.HeapLimit/4*3 && e.opts.Now().Sub(e.paused.At) >= resumeAfter {
 			e.setPaused(nil)
 			e.loadAll()
 			e.emit("", "resumed", "vclu", "")

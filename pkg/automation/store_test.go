@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Saves from several places at once leave whole files and no temporary ones; an id deleted
@@ -45,5 +46,39 @@ func TestStoreWritesWhole(t *testing.T) {
 	}
 	if trash, _ := s.TrashList(); len(trash) != 2 {
 		t.Fatalf("trash %+v", trash)
+	}
+}
+
+// The trash keeps one author's latest maxTrashPerAuthor; another author's stay.
+func TestTrashPerAuthor(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	put := func(id, author string) {
+		t.Helper()
+		if err := s.Save(Meta{Spec: Spec{ID: id, Code: "every(60, function() end)", Author: author}}); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(time.Second)
+		if err := s.Trash(id, author, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("cudza", "cloud:8")
+	for i := range maxTrashPerAuthor + 5 {
+		put("a"+strconv.Itoa(i), "cloud:7")
+	}
+	list, _ := s.TrashList()
+	by := map[string]int{}
+	for _, t := range list {
+		by[t.Author]++
+	}
+	if by["cloud:7"] != maxTrashPerAuthor || by["cloud:8"] != 1 {
+		t.Fatalf("%v", by)
+	}
+	if list[0].ID != "a"+strconv.Itoa(maxTrashPerAuthor+4) {
+		t.Fatalf("newest %s", list[0].ID)
 	}
 }

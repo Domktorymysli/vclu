@@ -271,6 +271,9 @@ func (c *core) runOnce(a *automation, cause string, fn *lua.LFunction, args ...l
 	err := a.call(fn, args...)
 	if busy := a.addBusy(began); busy > maxBusyPerMin {
 		why := fmt.Sprintf("its runs took %.1f s of the last minute", busy.Seconds())
+		run.Error = "paused: " + why // the run's changes are not carried out
+		a.intents = nil
+		c.log(a.spec.ID, run)
 		c.halt(a, StatusPaused, why)
 		c.push(a, "Automatyzacja wstrzymana: za długo liczy", true)
 		if c.onPause != nil {

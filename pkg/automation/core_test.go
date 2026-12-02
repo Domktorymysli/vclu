@@ -474,4 +474,7 @@ func TestBusyAutomationPaused(t *testing.T) {
 	if st := tc.core.status["ciezka"]; st != StatusPaused || !strings.Contains(tc.core.reason["ciezka"], "of the last minute") {
 		t.Fatalf("%s: %s", st, tc.core.reason["ciezka"])
 	}
+	if r := tc.lastRun("ciezka"); !strings.HasPrefix(r.Error, "paused:") {
+		t.Fatalf("the last run's log: %+v", r)
+	}
 }

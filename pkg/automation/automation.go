@@ -379,6 +379,11 @@ func (a *automation) registerAPI() {
 			return 0
 		}
 		a.needControl(L, h)
+		if strings.HasPrefix(a.spec.Author, "cloud:") {
+			if why := h.appValue(before); why != "" {
+				L.RaiseError("%s: %s", h.name, why)
+			}
+		}
 		a.intent(L, Intent{Kind: "set", Path: h.path, Value: before})
 		a.overlay[h.path] = before
 		delete(a.before, h.path)

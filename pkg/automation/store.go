@@ -263,7 +263,10 @@ func (s *Store) TrashIf(id, by string, at time.Time, guard func(Entry) error) (E
 	if err := s.moveVersions(s.versionsDir(id), filepath.Join(trash, name+".versions")); err != nil {
 		return en, err
 	}
-	return en, os.Remove(filepath.Join(s.dir, id+".json"))
+	if err := os.Remove(filepath.Join(s.dir, id+".json")); err != nil {
+		return en, err
+	}
+	return en, s.trimTrash(en.Author)
 }
 
 var trashName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}\.\d{8}-\d{6}$`)
@@ -310,21 +313,49 @@ func (s *Store) PurgeTrash(before time.Time) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(s.dir, ".trash")
 	for _, t := range list {
 		if t.Deleted.IsZero() || !t.Deleted.Before(before) {
 			continue
 		}
-		for _, ext := range []string{".json", ".lua"} {
-			if err := os.Remove(filepath.Join(dir, t.Name+ext)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		}
-		if err := os.RemoveAll(filepath.Join(dir, t.Name+".versions")); err != nil {
+		if err := s.removeTrashed(t.Name); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// maxTrashPerAuthor is how many of one author's automations the trash keeps; older ones go
+// first, so creating and deleting in a loop never fills the card.
+const maxTrashPerAuthor = 20
+
+// trimTrash drops author's oldest from the trash past maxTrashPerAuthor. mu held.
+func (s *Store) trimTrash(author string) error {
+	list, err := s.TrashList() // newest first
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, t := range list {
+		if t.Author != author {
+			continue
+		}
+		if n++; n > maxTrashPerAuthor {
+			if err := s.removeTrashed(t.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) removeTrashed(name string) error {
+	dir := filepath.Join(s.dir, ".trash")
+	for _, ext := range []string{".json", ".lua"} {
+		if err := os.Remove(filepath.Join(dir, name+ext)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return os.RemoveAll(filepath.Join(dir, name+".versions"))
 }
 
 // Restore brings an automation back from the trash, turned off.

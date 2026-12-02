@@ -586,6 +586,10 @@ func TestSafetyPause(t *testing.T) {
 		t.Fatalf("a bot lifted it: %v", err)
 	}
 	e.do(func() { e.opts.HeapLimit = 1 << 50; e.checkHeap() })
+	if e.Paused() == nil {
+		t.Fatal("resumed at once: it would flap")
+	}
+	e.do(func() { e.paused.At = noon.Add(-resumeAfter); e.checkHeap() })
 	if p := e.Paused(); p != nil {
 		t.Fatalf("still paused: %+v", p)
 	}

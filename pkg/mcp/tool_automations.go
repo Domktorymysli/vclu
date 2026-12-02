@@ -178,7 +178,7 @@ func automationSpec(args map[string]any) (automation.Spec, error) {
 	code, _ := args["code"].(string)
 	text, _ := args["text"].(string)
 	spec := automation.Spec{ID: id, Code: code, Text: text}
-	if len(text) > 500 {
+	if len([]rune(text)) > 500 {
 		return spec, errors.New("text: at most 500 characters")
 	}
 	if v, ok := args["ends_runs"].(float64); ok {
