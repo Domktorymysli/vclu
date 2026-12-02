@@ -866,6 +866,12 @@ func (e *Engine) List() ([]Summary, error) {
 	return out, err
 }
 
+// Stored is what is saved for id (author, code, settings), read without the engine: for
+// whether it exists and whose it is, which never waits for a busy engine.
+func (e *Engine) Stored(id string) (Entry, error) {
+	return e.store.Get(id)
+}
+
 func (e *Engine) Get(id string) (Detail, error) {
 	en, err := e.store.Get(id)
 	if err != nil {

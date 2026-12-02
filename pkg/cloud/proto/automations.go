@@ -177,4 +177,5 @@ const (
 	AutomationErrLimit     = "limit"     // 409: 50 automations in the home, or 10 standing of this person
 	AutomationErrBlocked   = "blocked"   // 422: the code names a device automations may never touch
 	AutomationErrOff       = "off"       // 503: automations are switched off in vCLU's configuration
+	AutomationErrBusy      = "busy"      // 503: vCLU did not answer in time: try again in a moment
 )

@@ -157,7 +157,7 @@ func (s *Server) tunnelAutomations(c *gin.Context) {
 	}
 	list, err := s.automations.List()
 	if err != nil {
-		automationErr(c, http.StatusInternalServerError, "internal", err.Error())
+		readErr(c, err, http.StatusInternalServerError, "internal")
 		return
 	}
 	names := s.automationNames(list...)
@@ -177,7 +177,7 @@ func (s *Server) tunnelAutomation(c *gin.Context) {
 	}
 	d, err := s.automations.Get(c.Param("id"))
 	if err != nil {
-		automationErr(c, http.StatusNotFound, proto.AutomationErrNotFound, "no such automation")
+		readErr(c, err, http.StatusNotFound, proto.AutomationErrNotFound)
 		return
 	}
 	names := s.automationNames(d.Summary)
@@ -199,18 +199,31 @@ func changeErr(c *gin.Context, err error, status int, code string) {
 	automationErr(c, status, code, err.Error())
 }
 
-// authorOnly loads the automation and lets only its author through.
-func (s *Server) authorOnly(c *gin.Context) (automation.Detail, bool) {
-	d, err := s.automations.Get(c.Param("id"))
-	if err != nil {
+// readErr answers a failed read: a busy engine is 503 busy, anything else status and code.
+func readErr(c *gin.Context, err error, status int, code string) {
+	if errors.Is(err, automation.ErrBusy) {
+		automationErr(c, http.StatusServiceUnavailable, proto.AutomationErrBusy, err.Error())
+		return
+	}
+	if errors.Is(err, automation.ErrNotFound) {
 		automationErr(c, http.StatusNotFound, proto.AutomationErrNotFound, "no such automation")
-		return d, false
+		return
 	}
-	if d.Author != c.GetString(ctxRemoteActor) {
+	automationErr(c, status, code, err.Error())
+}
+
+// authorOnly finds the automation, from what is saved, and lets only its author through.
+func (s *Server) authorOnly(c *gin.Context) (string, bool) {
+	en, err := s.automations.Stored(c.Param("id"))
+	if err != nil {
+		readErr(c, err, http.StatusInternalServerError, "internal")
+		return "", false
+	}
+	if en.Author != c.GetString(ctxRemoteActor) {
 		automationErr(c, http.StatusForbidden, proto.AutomationErrForbidden, "only its author changes an automation")
-		return d, false
+		return "", false
 	}
-	return d, true
+	return en.ID, true
 }
 
 // newAutomationID is a random free id ("a" and 10 hex digits): two created at once never meet.
@@ -219,7 +232,7 @@ func (s *Server) newAutomationID() string {
 		b := make([]byte, 5)
 		rand.Read(b)
 		id := "a" + hex.EncodeToString(b)
-		if _, err := s.automations.Get(id); errors.Is(err, automation.ErrNotFound) {
+		if _, err := s.automations.Stored(id); errors.Is(err, automation.ErrNotFound) {
 			return id
 		}
 	}
@@ -247,7 +260,7 @@ func (s *Server) tunnelAutomationPut(c *gin.Context) {
 	} else if err := automation.ValidID(req.ID); err != nil {
 		automationErr(c, http.StatusBadRequest, proto.AutomationErrInvalid, err.Error())
 		return
-	} else if old, err := s.automations.Get(req.ID); err == nil {
+	} else if old, err := s.automations.Stored(req.ID); err == nil {
 		if old.Author != actor {
 			automationErr(c, http.StatusForbidden, proto.AutomationErrForbidden, "only its author changes an automation")
 			return
@@ -310,7 +323,7 @@ func (s *Server) tunnelAutomationPut(c *gin.Context) {
 		if t, err := time.Parse(time.RFC3339, cf.At); err == nil {
 			pc.At = t.Unix()
 		}
-		if o, err := s.automations.Get(cf.ID); err == nil {
+		if o, err := s.automations.Stored(cf.ID); err == nil {
 			pc.Author = o.Author
 		}
 		out.Simulation.Conflicts = append(out.Simulation.Conflicts, pc)
@@ -328,7 +341,7 @@ func (s *Server) tunnelAutomationPatch(c *gin.Context) {
 	if !s.tunnelAutomationsReady(c) {
 		return
 	}
-	d, ok := s.authorOnly(c)
+	id, ok := s.authorOnly(c)
 	if !ok {
 		return
 	}
@@ -339,18 +352,22 @@ func (s *Server) tunnelAutomationPatch(c *gin.Context) {
 	}
 	actor := c.GetString(ctxRemoteActor)
 	if req.NotifyOnRun != nil {
-		if err := s.automations.SetNotifyOnRunOwn(d.ID, *req.NotifyOnRun, actor); err != nil {
+		if err := s.automations.SetNotifyOnRunOwn(id, *req.NotifyOnRun, actor); err != nil {
 			changeErr(c, err, http.StatusInternalServerError, "internal")
 			return
 		}
 	}
 	if req.Enabled != nil {
-		if err := s.automations.SetEnabledOwn(d.ID, *req.Enabled, actor); err != nil {
+		if err := s.automations.SetEnabledOwn(id, *req.Enabled, actor); err != nil {
 			changeErr(c, err, http.StatusBadRequest, proto.AutomationErrInvalid)
 			return
 		}
 	}
-	d, _ = s.automations.Get(d.ID)
+	d, err := s.automations.Get(id)
+	if err != nil {
+		readErr(c, err, http.StatusInternalServerError, "internal")
+		return
+	}
 	c.JSON(http.StatusOK, s.toProtoAutomation(d.Summary, s.automationNames(d.Summary)))
 }
 
@@ -358,11 +375,11 @@ func (s *Server) tunnelAutomationDelete(c *gin.Context) {
 	if !s.tunnelAutomationsReady(c) {
 		return
 	}
-	d, ok := s.authorOnly(c)
+	id, ok := s.authorOnly(c)
 	if !ok {
 		return
 	}
-	if err := s.automations.DeleteOwn(d.ID, c.GetString(ctxRemoteActor)); err != nil {
+	if err := s.automations.DeleteOwn(id, c.GetString(ctxRemoteActor)); err != nil {
 		changeErr(c, err, http.StatusInternalServerError, "internal")
 		return
 	}

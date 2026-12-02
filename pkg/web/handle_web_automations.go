@@ -46,8 +46,8 @@ func (s *Server) automationsTree() *FileTreeNode {
 	}
 	for _, a := range list {
 		var size int64
-		if d, err := s.automations.Get(a.ID); err == nil {
-			size = int64(len(d.Code))
+		if en, err := s.automations.Stored(a.ID); err == nil {
+			size = int64(len(en.Code))
 		}
 		node.Children = append(node.Children, &FileTreeNode{Name: a.ID + ".lua", Path: automationsDirName + "/" + a.ID + ".lua", Type: "file", Size: size})
 	}
@@ -65,19 +65,19 @@ func (s *Server) editorAutomation(c *gin.Context, method, p, content string) {
 	_, actor := s.requestActor(c, "user:local")
 	switch method {
 	case http.MethodGet:
-		d, err := s.automations.Get(id)
+		en, err := s.automations.Stored(id)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"path": p, "content": d.Code, "size": len(d.Code), "readonly": false})
+		c.JSON(http.StatusOK, gin.H{"path": p, "content": en.Code, "size": len(en.Code), "readonly": false})
 	case http.MethodPost, http.MethodPut:
 		if method == http.MethodPost {
-			if _, err := s.automations.Get(id); err == nil {
+			if _, err := s.automations.Stored(id); err == nil {
 				c.JSON(http.StatusConflict, gin.H{"error": "File already exists"})
 				return
 			}
-		} else if _, err := s.automations.Get(id); err != nil {
+		} else if _, err := s.automations.Stored(id); err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
 			return
 		}
@@ -151,6 +151,10 @@ func (s *Server) handleAPIAutomation(c *gin.Context) {
 		return
 	}
 	d, err := s.automations.Get(c.Param("id"))
+	if errors.Is(err, automation.ErrBusy) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
