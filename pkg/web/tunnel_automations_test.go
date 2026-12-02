@@ -224,7 +224,7 @@ func TestTunnelAutomationSimulation(t *testing.T) {
 	}
 }
 
-// What an automation did shows in the list and its details, with the devices' names.
+// What an automation did shows in its author's list and details, with the devices' names.
 func TestTunnelAutomationLastRun(t *testing.T) {
 	e := newHistoryEnv(t)
 	tunnel := e.s.TunnelHandler()
@@ -239,14 +239,14 @@ func TestTunnelAutomationLastRun(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("no run")
 		}
-		tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations+"/ganek", "", &one)
+		tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations+"/ganek", "", &one)
 		time.Sleep(10 * time.Millisecond)
 	}
 	if len(one.Runs) == 0 || len(one.LastRun.Effects) == 0 || one.LastRun.Effects[0].Name != "CLU1->DOU0001" || one.LastRun.At == 0 {
 		t.Fatalf("run %+v", one)
 	}
 	var list proto.AutomationList
-	if tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations, "", &list); len(list.Automations) != 1 || list.Automations[0].LastRun == nil {
+	if tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations, "", &list); len(list.Automations) != 1 || list.Automations[0].LastRun == nil {
 		t.Fatalf("list %+v", list)
 	}
 }
@@ -288,7 +288,7 @@ func TestTunnelAutomationChangeRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	var list proto.AutomationList
-	if tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations, "", &list); list.Paused == nil || list.Paused.By != "user:tytus" || list.Paused.At == 0 {
+	if tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations, "", &list); list.Paused == nil || list.Paused.By != "user:tytus" || list.Paused.At == 0 {
 		t.Fatalf("paused %+v", list.Paused)
 	}
 }
