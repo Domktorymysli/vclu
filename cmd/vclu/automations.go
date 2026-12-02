@@ -214,7 +214,7 @@ func automationMembers(next func(proto.Members), people *cloudPeople, engine fun
 		}
 		if people.set(ms) {
 			if e := engine(); e != nil {
-				e.AccessChanged()
+				go e.AccessChanged() // not on the cloud's read loop: it waits for the engine
 			}
 		}
 	}
@@ -228,7 +228,7 @@ func automationForgotten(next func(), people *cloudPeople, engine func() *automa
 		}
 		people.forget()
 		if e := engine(); e != nil {
-			e.AccessChanged()
+			go e.AccessChanged()
 		}
 	}
 }

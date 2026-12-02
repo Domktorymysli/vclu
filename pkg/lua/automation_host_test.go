@@ -44,6 +44,15 @@ func TestAutomationHost(t *testing.T) {
 	if len(infos["virt.lampa"].Methods) == 0 || len(infos["virt.czujnik"].Methods) != 0 || infos["virt.lampa"].Name != "Lampa" {
 		t.Fatalf("methods %+v", infos)
 	}
+	// A cloud member's automation gets the app's switch actions, not every method.
+	if app := infos["virt.lampa"].AppMethods; len(app) == 0 || len(app) >= len(infos["virt.lampa"].Methods) {
+		t.Fatalf("app methods %v of %v", app, infos["virt.lampa"].Methods)
+	}
+	for _, m := range infos["virt.lampa"].AppMethods {
+		if m != "on" && m != "off" {
+			t.Fatalf("app method %s", m)
+		}
+	}
 
 	if err := host.Apply("automation:ganek", automation.Intent{Kind: "set", Path: "virt.lampa", Value: true}); err != nil {
 		t.Fatal(err)

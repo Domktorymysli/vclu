@@ -42,6 +42,9 @@ type DeviceInfo struct {
 	Name    string
 	Value   Value
 	Methods []string
+	// AppMethods are the methods the app offers too (on, off, open, ...): an automation of a
+	// cloud member executes only these, no more than its author could do from the app.
+	AppMethods []string
 	// Blocked: automations may read it but never control it (gates, locks, alarms, heating,
 	// scenes), whatever the Automations column says.
 	Blocked bool
@@ -75,7 +78,7 @@ type core struct {
 	apply       applier
 
 	states map[string]Value
-	sent   map[string]Value
+	sent   map[string]sentValue
 	autos  map[string]*automation
 	timers timerHeap
 	seq    int
@@ -91,7 +94,18 @@ type core struct {
 	onPause func(ids []string, why string)
 	onEnded func(id, code, status string, at time.Time) // a one-off became done or missed
 	code    map[string]string                           // the code each one was last started with
+	expired func() bool                                 // a simulation out of time: nothing runs any more
 }
+
+// sentValue is what an automation set and the device has not reported back yet.
+type sentValue struct {
+	v  Value
+	at time.Time
+}
+
+// sentFor is how long a value sent and not reported back counts as the device's: after that the
+// command was lost (the CLU offline, the object never reports) and the next set sends it again.
+const sentFor = 5 * time.Second
 
 type actionMark struct {
 	at time.Time
@@ -101,7 +115,7 @@ type actionMark struct {
 func newCore(now func() time.Time, access func(author, path string) string, apply applier) *core {
 	return &core{
 		now: now, loc: time.Local, access: access, apply: apply,
-		states: map[string]Value{}, sent: map[string]Value{}, autos: map[string]*automation{},
+		states: map[string]Value{}, sent: map[string]sentValue{}, autos: map[string]*automation{},
 		status: map[string]string{}, reason: map[string]string{}, runLogs: map[string][]Run{},
 		doneAt:  map[string]time.Time{},
 		actions: map[string][]actionMark{}, code: map[string]string{},
@@ -110,8 +124,8 @@ func newCore(now func() time.Time, access func(author, path string) string, appl
 
 // current is the device value, or what was last sent to it and not yet reported back.
 func (c *core) current(path string) Value {
-	if v, ok := c.sent[path]; ok {
-		return v
+	if s, ok := c.sent[path]; ok && c.now().Sub(s.at) < sentFor {
+		return s.v
 	}
 	return c.states[path]
 }
@@ -200,7 +214,7 @@ func (c *core) stateChanged(path string, value Value) {
 				continue
 			}
 			c.runTrigger(a, "change: "+s.h.name, s.fn, toLua(a.sb.L, value), toLua(a.sb.L, old))
-			if c.autos[id] == nil {
+			if c.autos[id] != a || a.triggered { // gone, or its ends reached: no more triggers
 				break
 			}
 		}
@@ -240,7 +254,12 @@ func (c *core) runTrigger(a *automation, cause string, fn *lua.LFunction, args .
 }
 
 func (c *core) runOnce(a *automation, cause string, fn *lua.LFunction, args ...lua.LValue) {
+	if c.expired != nil && c.expired() {
+		return
+	}
 	run := Run{At: c.now(), Cause: cause}
+	a.askLevels()
+	defer func() { a.levels = nil }()
 	err := a.call(fn, args...)
 	if err != nil {
 		run.Error = err.Error()
@@ -332,7 +351,7 @@ func (c *core) carryOut(a *automation, intents []Intent) []Effect {
 			if err := c.apply(actor, in); err != nil {
 				e.Result = "failed: " + err.Error()
 			} else if in.Kind == "set" {
-				c.sent[in.Path] = in.Value
+				c.sent[in.Path] = sentValue{in.Value, c.now()}
 			}
 		case "notify":
 			if !a.pushAllowed(c) {

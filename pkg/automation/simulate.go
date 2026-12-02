@@ -12,7 +12,8 @@ const (
 	simMaxWindow     = 8 * 24 * time.Hour
 	simMaxRuns       = 500
 	simTriggerRuns   = 2
-	simMaxAtOnce     = 2 // more wait for a free one
+	simMaxAtOnce     = 2  // more wait for a free one
+	simMaxNeighbours = 10 // automations sharing a device loaded with it
 )
 
 // simMaxTime is the real time a whole simulation may take (a variable for the tests).
@@ -66,6 +67,8 @@ func (e *Engine) Simulate(spec Spec, steps []SimStep) (*Simulation, error) {
 		}
 	}
 	sim := &Simulation{From: start}
+	// Checked before every run, not only between steps: one change may run many callbacks.
+	c.expired = func() bool { return time.Since(began) > simMaxTime }
 
 	infos := e.describe(spec)
 	if err := c.start(spec, infos); err != nil {
@@ -73,7 +76,13 @@ func (e *Engine) Simulate(spec Spec, steps []SimStep) (*Simulation, error) {
 		return sim, nil
 	}
 	others := e.neighbours(spec)
+	if len(others) > simMaxNeighbours {
+		others = others[:simMaxNeighbours]
+	}
 	for _, o := range others {
+		if c.expired() {
+			break
+		}
 		_ = c.start(o.Spec, e.describe(o.Spec))
 	}
 

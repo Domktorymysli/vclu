@@ -72,6 +72,7 @@ type Engine struct {
 	dropped atomic.Int64
 	paused  *Pause // all automations paused; only the engine goroutine touches it
 
+	saving  sync.Mutex    // one put at a time from reading the old one to its version
 	sims    chan struct{} // simulations running at once, each up to simMaxTime of CPU
 	stopped chan struct{} // closed when Run returns: do no longer waits
 }
@@ -145,6 +146,7 @@ func (e *Engine) Run(stop <-chan struct{}) {
 		}
 	}
 	e.loadAll()
+	e.syncWatched() // before the first event: a change right after the start counts
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	heapTick := time.NewTicker(10 * time.Second)
@@ -339,12 +341,22 @@ func (e *Engine) cleanUp() {
 }
 
 func (e *Engine) checkHeap() {
-	if e.paused != nil {
-		return
-	}
 	s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	metrics.Read(s)
-	if s[0].Value.Kind() != metrics.KindUint64 || s[0].Value.Uint64() < e.opts.HeapLimit {
+	if s[0].Value.Kind() != metrics.KindUint64 {
+		return
+	}
+	heap := s[0].Value.Uint64()
+	if e.paused != nil {
+		// vclu's own pause ends when memory is well under the limit again; a person's stays.
+		if e.paused.By == "vclu" && heap < e.opts.HeapLimit/4*3 {
+			e.paused = nil
+			e.loadAll()
+			e.emit("", "resumed", "vclu", "")
+		}
+		return
+	}
+	if heap < e.opts.HeapLimit {
 		return
 	}
 	why := fmt.Sprintf("vclu uses more than %d MB of memory", e.opts.HeapLimit>>20)
@@ -381,7 +393,8 @@ func (e *Engine) PauseAll(on bool, actor string) error {
 	var err error
 	e.do(func() {
 		if on {
-			if e.paused != nil && e.paused.By != "vclu" {
+			// A person may turn a safety pause into their own; a bot never takes one over.
+			if e.paused != nil && (e.paused.By != "vclu" || strings.HasPrefix(actor, "agent:")) {
 				return
 			}
 			p := &Pause{By: actor, At: e.opts.Now()}
@@ -477,11 +490,16 @@ func (e *Engine) put(spec Spec, actor string, enable, dryRun bool, steps []SimSt
 	if err != nil || dryRun {
 		return sim, err
 	}
+	e.saving.Lock()
+	defer e.saving.Unlock()
 	now := e.opts.Now()
 	m := Meta{Spec: spec, Enabled: enable && sim.Error == "", Created: now, Updated: now, UpdatedBy: actor, Problem: sim.Error}
 	old, err := e.store.Get(spec.ID)
 	isNew := errors.Is(err, ErrNotFound)
 	newVersion := isNew
+	if isNew || m.RestoredFrom < 0 || (err == nil && m.RestoredFrom > old.Version) {
+		m.RestoredFrom = 0 // only a version it had
+	}
 	if isNew {
 		m.Author, m.Version = actor, 1
 	} else if err == nil {
@@ -537,7 +555,7 @@ func (e *Engine) SaveCode(id, code, actor string) (*Simulation, error) {
 	spec, enable := Spec{ID: id, Code: code}, false
 	if old, err := e.store.Get(id); err == nil {
 		spec.Ends, spec.Text, spec.NotifyOnRun = old.Ends, old.Text, old.NotifyOnRun
-		enable = old.Enabled || old.Changed
+		enable = old.Enabled
 	}
 	return e.Put(spec, actor, enable, false, nil)
 }

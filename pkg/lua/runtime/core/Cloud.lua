@@ -496,6 +496,13 @@ function Cloud._memberLevel(path, rolesJSON)
     return 'readonly'
 end
 
+--- The actions the app offers for h (on, off, open, ...): what an automation written by a cloud
+-- member may execute(), no more than the person could do from the app.
+function Cloud._appActions(h)
+    if h.options and h.options.pulse then return PULSE_ACTIONS end
+    return ACTIONS[h.type] or {}
+end
+
 --- The same command for a client of the device API (pkg/web/clients.go, as the client): any
 -- exposed device, level the client's access profiles give it ("full" or "readonly"; Go
 -- answers not_found for hidden ones). The device's PIN and confirmation hold here too.

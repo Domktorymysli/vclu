@@ -33,21 +33,26 @@ local function result(ok, err)
     return JSON:encode({ ok = ok, error = err })
 end
 
---- Value and methods of each exposed path; others are left out.
+--- Value and methods of each exposed path; others are left out. app is the methods the app
+-- offers too: an automation of a cloud member executes only those.
 -- @param pathsJson string JSON array of paths
--- @return string JSON object path -> {name, value, methods}
+-- @return string JSON object path -> {name, value, methods, app, blocked}
 function Automations.describe(pathsJson)
     local out = {}
     for _, path in ipairs(JSON:decode(pathsJson) or {}) do
         local h = handleOf(path)
         if h then
             local blocked = Automations.blocked(h)
-            local methods = {}
+            local methods, app = {}, {}
             if not blocked and not h.options.readonly then
                 methods = MCP._methodsOf(h.object)
+                local offered = Cloud and Cloud._appActions and Cloud._appActions(h) or {}
+                for _, m in ipairs(methods) do
+                    if offered[m] then app[#app + 1] = m end
+                end
             end
             out[path] = { name = h.options.name or path, value = h:getValue(), methods = methods,
-                blocked = blocked or nil }
+                app = app, blocked = blocked or nil }
         end
     end
     return JSON:encode(out)

@@ -520,3 +520,104 @@ func TestEngineStoppedAndOwn(t *testing.T) {
 		t.Fatal("a call after the stop hangs")
 	}
 }
+
+// A simulation stops on time even when the automations sharing its device each take long.
+func TestSimulationTimeLimitWithNeighbours(t *testing.T) {
+	e, _ := newTestEngine(t, noon)
+	busy := lamp + strings.Repeat(`on(czujnik, function() for i = 1, 1e9 do end end)
+`, 5)
+	for i := 0; i < 6; i++ {
+		if _, err := e.Put(Spec{ID: "busy" + strconv.Itoa(i), Code: busy}, "user:test", true, false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func(d time.Duration) { simMaxTime = d }(simMaxTime)
+	simMaxTime = 300 * time.Millisecond
+	began := time.Now()
+	sim, err := e.Simulate(Spec{ID: "nowa", Code: lamp + `on(czujnik, function() set(lampa, 1) end)`},
+		[]SimStep{{After: time.Minute, Path: "CLU1->DIN0001", Value: 1.0}})
+	if err != nil || !strings.Contains(sim.Error, "took more than") {
+		t.Fatalf("%v %+v", err, sim)
+	}
+	if d := time.Since(began); d > simMaxTime+3*maxRunTime {
+		t.Fatalf("took %s", d)
+	}
+}
+
+// Automations watch their devices from the start, not only after the first event.
+func TestWatchesRightAfterTheStart(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{Dir: dir, Host: &fakeHost{applied: make(chan applied, 10)}, Access: func(string, string) string { return LevelFull },
+		Now: func() time.Time { return noon }, Loc: time.UTC}
+	store, _ := NewStore(dir)
+	if err := store.Save(Meta{Spec: Spec{ID: "ganek", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { e.Run(stop); close(done) }()
+	t.Cleanup(func() { close(stop); <-done })
+	for end := time.Now().Add(2 * time.Second); !e.Watches("CLU1->DIN0001"); {
+		if time.Now().After(end) {
+			t.Fatal("not watched after the start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// vclu's own pause: a bot cannot take it over to lift it, and it ends when memory is back.
+func TestSafetyPause(t *testing.T) {
+	e, _ := newTestEngine(t, noon)
+	if _, err := e.Put(Spec{ID: "ganek", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}, "user:test", true, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.do(func() { e.pauseAll(&Pause{By: "vclu", At: noon, Reason: "memory"}) })
+	if err := e.PauseAll(true, "agent:bot1"); err != nil {
+		t.Fatal(err)
+	}
+	if p := e.Paused(); p == nil || p.By != "vclu" {
+		t.Fatalf("a bot took the pause over: %+v", p)
+	}
+	if err := e.PauseAll(false, "agent:bot1"); !errors.Is(err, ErrNotYourPause) {
+		t.Fatalf("a bot lifted it: %v", err)
+	}
+	e.do(func() { e.opts.HeapLimit = 1 << 50; e.checkHeap() })
+	if p := e.Paused(); p != nil {
+		t.Fatalf("still paused: %+v", p)
+	}
+	if list, _ := e.List(); list[0].Status != StatusOn {
+		t.Fatalf("status %s", list[0].Status)
+	}
+	if err := e.PauseAll(true, "user:test"); err != nil {
+		t.Fatal(err)
+	}
+	e.do(e.checkHeap)
+	if p := e.Paused(); p == nil {
+		t.Fatal("a person's pause ended by itself")
+	}
+}
+
+// Saving from the editor keeps an automation that was off off, also after an outside edit; a
+// version it never had is not where the code came from.
+func TestEditorSaveKeepsOff(t *testing.T) {
+	e, _ := newTestEngine(t, noon)
+	code := lamp + `on(czujnik, function(v) set(lampa, v) end)`
+	if _, err := e.Put(Spec{ID: "ganek", Code: code, RestoredFrom: 7}, "user:test", false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if vs, _ := e.Versions("ganek"); vs[0].RestoredFrom != 0 {
+		t.Fatalf("restored from %d", vs[0].RestoredFrom)
+	}
+	if err := os.WriteFile(filepath.Join(e.opts.Dir, "ganek.lua"), []byte(code+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.SaveCode("ganek", code+"\n-- changed\n", "user:test"); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := e.Get("ganek"); d.Enabled {
+		t.Fatal("an editor save turned it on")
+	}
+}

@@ -3,6 +3,8 @@ package automation
 import (
 	"fmt"
 	"math"
+	"sort"
+	"strings"
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
@@ -65,6 +67,7 @@ type Intent struct {
 type handle struct {
 	name, path string // name is the device's own, for messages
 	methods    map[string]bool
+	app        map[string]bool // methods the app offers too
 	blocked    bool
 }
 
@@ -106,6 +109,7 @@ type automation struct {
 	// one run
 	intents []Intent
 	overlay map[string]Value
+	levels  map[string]string // access to each device, asked before the run's deadline
 
 	// restore(): the value before this automation first changed a device, and what it set
 	before  map[string]Value
@@ -138,12 +142,15 @@ func (c *core) load(spec Spec, infos map[string]DeviceInfo) (*automation, error)
 			missing = append(missing, path)
 			continue
 		}
-		h := &handle{name: info.Name, path: path, methods: map[string]bool{}, blocked: info.Blocked}
+		h := &handle{name: info.Name, path: path, methods: map[string]bool{}, app: map[string]bool{}, blocked: info.Blocked}
 		if h.name == "" {
 			h.name = path
 		}
 		for _, m := range info.Methods {
 			h.methods[m] = true
+		}
+		for _, m := range info.AppMethods {
+			h.app[m] = true
 		}
 		a.byPath[path] = h
 	}
@@ -151,6 +158,7 @@ func (c *core) load(spec Spec, infos map[string]DeviceInfo) (*automation, error)
 		a.sb.close()
 		return nil, &AccessError{Paths: missing, Missing: true}
 	}
+	a.askLevels()
 	if denied := a.denied(); len(denied) > 0 {
 		a.sb.close()
 		return nil, &AccessError{Paths: denied}
@@ -159,6 +167,7 @@ func (c *core) load(spec Spec, infos map[string]DeviceInfo) (*automation, error)
 	a.loading = true
 	err = a.call(a.sb.L.NewFunctionFromProto(proto))
 	a.loading = false
+	a.levels = nil
 	if err == nil && len(a.subs) == 0 && len(a.timers) == 0 {
 		err = fmt.Errorf("the automation waits for nothing: use on(), at(), every() or after()")
 	}
@@ -197,7 +206,19 @@ func (a *automation) denied() []string {
 
 // level is the automation's access to path, which may depend on who wrote it.
 func (a *automation) level(path string) string {
+	if l, ok := a.levels[path]; ok {
+		return l
+	}
 	return a.core.access(a.spec.Author, path)
+}
+
+// askLevels asks the access to every device once, before a run: the host may need the main
+// Lua loop for it, which must not count against the run's time.
+func (a *automation) askLevels() {
+	a.levels = make(map[string]string, len(a.byPath))
+	for path := range a.byPath {
+		a.levels[path] = a.core.access(a.spec.Author, path)
+	}
 }
 
 func (a *automation) stop() {
@@ -321,6 +342,9 @@ func (a *automation) registerAPI() {
 			L.RaiseError("%s has no method %s", h.name, m)
 		}
 		a.needControl(L, h)
+		if strings.HasPrefix(a.spec.Author, "cloud:") && !h.app[m] {
+			L.RaiseError("%s: only what the app offers (%s), not %s", h.name, appActions(h), m)
+		}
 		var args []Value
 		for i := 3; i <= L.GetTop(); i++ {
 			args = append(args, fromLua(L, L.Get(i)))
@@ -517,4 +541,17 @@ func equal(a, b Value) bool {
 		}
 	}
 	return a == b
+}
+
+// appActions lists what the app offers for h, for an error.
+func appActions(h *handle) string {
+	ms := make([]string, 0, len(h.app))
+	for m := range h.app {
+		ms = append(ms, m)
+	}
+	if len(ms) == 0 {
+		return "nothing"
+	}
+	sort.Strings(ms)
+	return strings.Join(ms, ", ")
 }

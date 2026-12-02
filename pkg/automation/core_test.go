@@ -315,3 +315,94 @@ func TestSunAndBetween(t *testing.T) {
 		t.Fatalf("sun without a location: %v", err)
 	}
 }
+
+// Asking for access may wait for the main Lua loop: that happens before a run, not within its
+// time, and once per device, however many times the run sets it.
+func TestAccessAskedBeforeTheRun(t *testing.T) {
+	tc := newTestCore(t)
+	asked := 0
+	tc.access = func(string, string) string {
+		asked++
+		time.Sleep(maxRunTime + 50*time.Millisecond)
+		return LevelFull
+	}
+	tc.mustStart("a", lamp+`on(czujnik, function() set(lampa, 1) set(lampa, 0) set(lampa, 1) end)`)
+	asked = 0
+	tc.stateChanged("CLU1->DIN0001", 1.0)
+	if r := tc.lastRun("a"); r.Error != "" || len(r.Effects) != 3 {
+		t.Fatalf("run %+v", r)
+	}
+	if asked != 2 {
+		t.Fatalf("asked %d times for 2 devices", asked)
+	}
+}
+
+// A value the device never reported back counts as its own only for a while: a lost command
+// is sent again.
+func TestSentValueExpires(t *testing.T) {
+	tc := newTestCore(t)
+	tc.mustStart("a", lamp+`on(czujnik, function(v) if v == 1 then set(lampa, 1) end end)`)
+	tc.stateChanged("CLU1->DIN0001", 1.0)
+	tc.stateChanged("CLU1->DIN0001", 0.0)
+	tc.stateChanged("CLU1->DIN0001", 1.0)
+	if r := tc.lastRun("a"); r.Effects[0].Result != "unchanged" {
+		t.Fatalf("right after: %+v", r)
+	}
+	tc.to(sentFor + time.Second)
+	tc.stateChanged("CLU1->DIN0001", 0.0)
+	tc.stateChanged("CLU1->DIN0001", 1.0)
+	if r := tc.lastRun("a"); r.Effects[0].Result != "ok" || len(tc.applied) != 2 {
+		t.Fatalf("never reported back: %+v, applied %d", r, len(tc.applied))
+	}
+}
+
+// ends.runs counts every on() a change runs, also while an after() keeps it loaded.
+func TestEndsRunsWithSeveralOn(t *testing.T) {
+	tc := newTestCore(t)
+	code := lamp + `on(czujnik, function() after(5, function() set(lampa, 1) end) end)
+on(czujnik, function() set(lampa, 0.5) end)`
+	if err := tc.core.start(Spec{ID: "a", Code: code, Ends: Ends{Runs: 1}}, testInfos); err != nil {
+		t.Fatal(err)
+	}
+	tc.stateChanged("CLU1->DIN0001", 1.0)
+	if n := len(tc.runLogs["a"]); n != 1 || len(tc.applied) != 0 {
+		t.Fatalf("%d runs, applied %+v", n, tc.applied)
+	}
+	tc.to(6 * time.Second)
+	if tc.status["a"] != StatusDone || len(tc.applied) != 1 {
+		t.Fatalf("status %s, applied %+v", tc.status["a"], tc.applied)
+	}
+}
+
+// An automation of a cloud member executes only what the app offers for the device; others
+// whatever methods it has.
+func TestCloudAuthorExecutesAppActions(t *testing.T) {
+	tc := newTestCore(t)
+	infos := map[string]DeviceInfo{}
+	for p, info := range testInfos {
+		infos[p] = info
+	}
+	r := infos["CLU1->ROL0001"]
+	r.AppMethods = []string{"close", "open"}
+	infos["CLU1->ROL0001"] = r
+	start := func(id, author, method string) {
+		t.Helper()
+		code := roleta + `on(czujnik, function() execute(roleta, "` + method + `") end)`
+		if err := tc.core.start(Spec{ID: id, Code: code, Author: author}, infos); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start("app", "cloud:7", "close")
+	start("more", "cloud:7", "stop")
+	start("bot", "agent:bot1", "stop")
+	tc.stateChanged("CLU1->DIN0001", 1.0)
+	if r := tc.lastRun("app"); r.Error != "" {
+		t.Fatalf("an app action: %+v", r)
+	}
+	if r := tc.lastRun("more"); !strings.Contains(r.Error, "only what the app offers (close, open)") {
+		t.Fatalf("more than the app: %+v", r)
+	}
+	if r := tc.lastRun("bot"); r.Error != "" {
+		t.Fatalf("a bot's: %+v", r)
+	}
+}

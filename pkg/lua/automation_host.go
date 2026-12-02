@@ -62,6 +62,7 @@ func (h AutomationHost) Describe(paths []string) map[string]automation.DeviceInf
 		Name    string   `json:"name"`
 		Value   any      `json:"value"`
 		Methods []string `json:"methods"`
+		App     []string `json:"app"`
 		Blocked bool     `json:"blocked"`
 	}
 	if err := json.Unmarshal([]byte(res), &decoded); err != nil {
@@ -73,7 +74,7 @@ func (h AutomationHost) Describe(paths []string) map[string]automation.DeviceInf
 		default:
 			d.Value = nil
 		}
-		out[path] = automation.DeviceInfo{Name: d.Name, Value: d.Value, Methods: d.Methods, Blocked: d.Blocked}
+		out[path] = automation.DeviceInfo{Name: d.Name, Value: d.Value, Methods: d.Methods, AppMethods: d.App, Blocked: d.Blocked}
 	}
 	return out
 }

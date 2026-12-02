@@ -34,7 +34,9 @@ func (s *MCPServer) registerAutomationTools() {
 			"id": map[string]any{"type": "string", "description": "One automation (optional)"},
 		}, nil)
 
-	s.addTool("vclu_automation_put", "Creates or replaces a sandboxed automation you wrote, after running it on a virtual "+
+	s.addTool("vclu_automation_put", "Only when the owner asks for an automation or a short-lived rule of their own; the "+
+		"house's logic goes in modules (see the instructions, point 9). "+
+		"Creates or replaces a sandboxed automation you wrote, after running it on a virtual "+
 		"clock (24 h, or until its time triggers fired twice, at most 8 days; steps feed device changes). Returns the "+
 		"simulation: runs with what each would do, waits (changes it waits for), conflicts (another automation setting "+
 		"a device the other way). dry_run only simulates. A device needs the Automations column on the Access page: "+
