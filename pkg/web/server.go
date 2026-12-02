@@ -186,6 +186,8 @@ type Server struct {
 	cameraManager    *camera.Manager
 	cameraFresh      *camera.FreshLimit // quick views through the cloud (cameraFreshLimit)
 	cameraFreshOnce  sync.Once
+	cameraLogMu      sync.Mutex
+	cameraLogs       map[string]cameraFailure // the last failure logged per camera (logCameraFailure)
 	mqttManager      *lua.MQTTManager
 	satelManager     *lua.SatelManager
 	cloudClient      *cloud.Client
@@ -203,6 +205,8 @@ type Server struct {
 	remoteRolesMu    sync.Mutex
 	remoteRolesCache map[string][]string
 	remoteRolesAt    time.Time // when the cache was made: roles from a function change on their own
+	cameraDashMu     sync.Mutex
+	cameraDash       map[string]cameraDashEntry // the dashboards showing a camera (viewerCameraDashboards)
 	backupState      backupSchedulerState
 	version          string
 	updateChecker    *updatecheck.Checker // nil: GET /api/update says enabled false
@@ -826,7 +830,8 @@ func (s *Server) setupRoutes() {
 	s.router.GET("/d/:id/manifest.webmanifest", s.handleDashboardManifest)
 	s.router.GET("/dashboards", s.handleDashboards)
 
-	// Camera snapshot proxy (public — used by dashboard image widgets)
+	// Camera snapshot proxy for the panel's dashboards: behind the panel's login when it has
+	// one; the cloud and the apps get a camera by its dashboard (handleTunnelCameraSnapshot)
 	s.router.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
 
 	// Debug page

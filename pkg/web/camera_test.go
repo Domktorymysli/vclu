@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -108,9 +109,17 @@ func (rig *cameraRig) serve(h http.Handler, req *http.Request) tunnelResp {
 
 // viaTunnel is a request through the cloud as actor (a member).
 func (rig *cameraRig) viaTunnel(actor, path string) tunnelResp {
-	req := httptest.NewRequest(http.MethodGet, path, nil)
+	return rig.tunnelDo(http.MethodGet, actor, path, "")
+}
+
+// tunnelDo is a request through the cloud as actor (a member) with the rig's cookies.
+func (rig *cameraRig) tunnelDo(method, actor, path, body string) tunnelResp {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set(proto.HeaderActor, actor)
 	req.Header.Set(proto.HeaderRole, "member")
+	for _, ck := range rig.cookies {
+		req.AddCookie(ck)
+	}
 	return rig.serve(rig.tunnel, req)
 }
 
@@ -249,6 +258,45 @@ func TestCameraStream(t *testing.T) {
 	}
 }
 
+// A snapshot of a camera on a PIN dashboard, through the cloud or on the apps' LAN listener, is
+// served only with the dashboard's PIN given, as its stream; 404 before, as for the stream.
+func TestCameraSnapshotPIN(t *testing.T) {
+	for _, via := range []string{"tunnel", "lan"} {
+		t.Run(via, func(t *testing.T) {
+			rig := newCameraRig(t)
+			do := func(method, path, body string) tunnelResp {
+				if via == "tunnel" {
+					return rig.tunnelDo(method, "cloud:12", path, body)
+				}
+				return rig.onLAN(method, path, body)
+			}
+			paths := []string{"/api/camera/vault/snapshot", "/api/camera/vault/snapshot?fresh=1"}
+			for _, p := range paths {
+				if r := do(http.MethodGet, p, ""); r.code != http.StatusNotFound || strings.Contains(r.raw, "jpeg") {
+					t.Errorf("%s without the PIN: %d %s", p, r.code, r.raw)
+				}
+			}
+			if n := rig.hits.Load(); n != 0 {
+				t.Errorf("the camera was asked %d times without the PIN", n)
+			}
+			if r := do(http.MethodGet, "/api/camera/gate/snapshot", ""); r.code != http.StatusOK {
+				t.Errorf("a camera on a dashboard without a PIN: %d %s", r.code, r.raw)
+			}
+
+			auth := do(http.MethodPost, "/api/dashboard/vault/auth", `{"pin":"1234"}`)
+			if auth.code != http.StatusOK {
+				t.Fatalf("PIN: %d %s", auth.code, auth.raw)
+			}
+			rig.cookies = (&http.Response{Header: auth.hdr}).Cookies()
+			for _, p := range paths {
+				if r := do(http.MethodGet, p, ""); r.code != http.StatusOK || !strings.HasPrefix(r.raw, "jpeg") {
+					t.Errorf("%s with the PIN: %d %s", p, r.code, r.raw)
+				}
+			}
+		})
+	}
+}
+
 // A camera that does not answer is logged by its id and the error, never by its URL: neither a
 // password in its query nor a user in it.
 func TestCameraSnapshotErrorLogsNoURL(t *testing.T) {
@@ -284,5 +332,177 @@ func TestCameraSnapshotErrorLogsNoURL(t *testing.T) {
 		if !strings.Contains(out, "snapshot "+id) {
 			t.Errorf("the log lacks %s: %s", id, out)
 		}
+	}
+}
+
+// A snapshot is passed on only as an image, never as a page the browser would run: anything
+// else from the camera is 502, and the browser is told not to guess the type.
+func TestCameraSnapshotType(t *testing.T) {
+	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/none":
+			w.Header()["Content-Type"] = nil
+		default:
+			w.Header().Set("Content-Type", strings.ReplaceAll(strings.TrimPrefix(r.URL.Path, "/"), "_", "/"))
+		}
+		_, _ = w.Write([]byte("<script>x()</script>"))
+	}))
+	t.Cleanup(cam.Close)
+	cm := camera.NewManager()
+	s := &Server{cameraManager: cm}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
+	for i, tc := range []struct {
+		path, want string
+		code       int
+	}{
+		{"/image_jpeg", "image/jpeg", http.StatusOK},
+		{"/image_png", "image/png", http.StatusOK},
+		{"/none", "image/jpeg", http.StatusOK},
+		{"/text_html", "", http.StatusBadGateway},
+		{"/image_svg+xml", "", http.StatusBadGateway},
+		{"/application_octet-stream", "", http.StatusBadGateway},
+	} {
+		id := fmt.Sprintf("c%d", i)
+		cm.Register(&camera.Camera{ID: id, URL: cam.URL + tc.path})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/camera/"+id+"/snapshot", nil))
+		if w.Code != tc.code || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: %d %v", tc.path, w.Code, w.Header())
+		}
+		if tc.code == http.StatusOK && w.Header().Get("Content-Type") != tc.want {
+			t.Errorf("%s: Content-Type %q", tc.path, w.Header().Get("Content-Type"))
+		}
+		if tc.code != http.StatusOK && strings.Contains(w.Body.String(), "script") {
+			t.Errorf("%s: %s", tc.path, w.Body)
+		}
+	}
+}
+
+// A camera that keeps failing the same way is logged once a minute, and again at once when the
+// error changes.
+func TestCameraSnapshotFailureLogOnceAMinute(t *testing.T) {
+	logs := &bytes.Buffer{}
+	log.SetOutput(logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	var html atomic.Bool
+	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if html.Load() {
+			w.Header().Set("Content-Type", "text/html")
+			return
+		}
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(cam.Close)
+	now := time.Unix(1_000_000, 0)
+	cm := camera.NewManager()
+	cm.Now = func() time.Time { return now }
+	cm.Register(&camera.Camera{ID: "a", URL: cam.URL})
+	cm.Register(&camera.Camera{ID: "b", URL: cam.URL})
+	s := &Server{cameraManager: cm}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
+	get := func(id string) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/camera/"+id+"/snapshot?fresh=1", nil))
+		if w.Code != http.StatusBadGateway {
+			t.Errorf("%s: %d", id, w.Code)
+		}
+	}
+	lines := func(id string) int { return strings.Count(logs.String(), `snapshot "`+id+`"`) }
+
+	for range 10 {
+		get("a")
+		now = now.Add(5 * time.Second)
+	}
+	get("b")
+	if lines("a") != 1 || lines("b") != 1 {
+		t.Fatalf("within 50 s: a %d, b %d lines: %s", lines("a"), lines("b"), logs)
+	}
+	now = now.Add(15 * time.Second)
+	get("a")
+	if lines("a") != 2 {
+		t.Errorf("after a minute: %d lines", lines("a"))
+	}
+	html.Store(true)
+	get("a")
+	if lines("a") != 3 || !strings.Contains(logs.String(), "not an image") {
+		t.Errorf("a new error: %d lines: %s", lines("a"), logs)
+	}
+}
+
+// Which dashboards show a camera is cached for a few seconds and read again after a reload;
+// the PIN is checked on every request.
+func TestCameraDashboardsCached(t *testing.T) {
+	rig := newCameraRig(t)
+	const gate = "/api/camera/gate/snapshot"
+	if r := rig.viaTunnel("cloud:1", gate); r.code != http.StatusOK {
+		t.Fatalf("first: %d %s", r.code, r.raw)
+	}
+	if _, err := rig.s.luaExecutor.Execute(`Dashboard.new('cams'):name('Kamery'):remote():section('S', 'camera-video')
+  :image('still', 'Ogród', Camera.snapshotUrl('still')):build()`); err != nil {
+		t.Fatal(err)
+	}
+	if r := rig.viaTunnel("cloud:1", gate); r.code != http.StatusOK {
+		t.Errorf("cached: %d %s", r.code, r.raw)
+	}
+	rig.s.DashboardsReloaded()
+	if r := rig.viaTunnel("cloud:1", gate); r.code != http.StatusNotFound {
+		t.Errorf("after a reload: %d %s", r.code, r.raw)
+	}
+
+	// cached, the PIN dashboard's camera still asks for the PIN on each request
+	const vault = "/api/camera/vault/snapshot"
+	for range 2 {
+		if r := rig.viaTunnel("cloud:1", vault); r.code != http.StatusNotFound {
+			t.Errorf("without the PIN: %d %s", r.code, r.raw)
+		}
+	}
+	auth := rig.tunnelDo(http.MethodPost, "cloud:1", "/api/dashboard/vault/auth", `{"pin":"1234"}`)
+	rig.cookies = (&http.Response{Header: auth.hdr}).Cookies()
+	if r := rig.viaTunnel("cloud:1", vault); r.code != http.StatusOK {
+		t.Errorf("with the PIN: %d %s", r.code, r.raw)
+	}
+	rig.cookies = nil
+	if r := rig.viaTunnel("cloud:1", vault); r.code != http.StatusNotFound {
+		t.Errorf("the PIN dropped: %d %s", r.code, r.raw)
+	}
+}
+
+// discardWriter is a ResponseWriter that keeps nothing of the body.
+type discardWriter struct{ h http.Header }
+
+func (w *discardWriter) Header() http.Header         { return w.h }
+func (w *discardWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (w *discardWriter) WriteHeader(int)             {}
+
+// Serving a cached snapshot does not copy the image per viewer.
+func TestCameraSnapshotServedWithoutCopy(t *testing.T) {
+	const size = 500 << 10
+	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(make([]byte, size))
+	}))
+	t.Cleanup(cam.Close)
+	cm := camera.NewManager()
+	cm.Register(&camera.Camera{ID: "c", URL: cam.URL})
+	s := &Server{cameraManager: cm}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
+	req := httptest.NewRequest(http.MethodGet, "/api/camera/c/snapshot", nil)
+	serve := func() { r.ServeHTTP(&discardWriter{h: http.Header{}}, req) }
+	serve()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	const n = 50
+	for range n {
+		serve()
+	}
+	runtime.ReadMemStats(&after)
+	if per := (after.TotalAlloc - before.TotalAlloc) / n; per > size/10 {
+		t.Errorf("%d bytes allocated per cached snapshot of %d", per, size)
 	}
 }

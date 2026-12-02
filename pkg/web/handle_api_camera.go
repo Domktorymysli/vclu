@@ -1,8 +1,11 @@
 package web
 
 import (
+	"fmt"
 	"log"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/camera"
@@ -17,6 +20,7 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		return
 	}
 
+	c.Header("X-Content-Type-Options", "nosniff")
 	id := c.Param("id")
 	fresh := c.Query("fresh") == "1"
 
@@ -24,13 +28,18 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 	if err != nil {
 		// the detail names the camera's address on the LAN: for the log, not for a viewer
 		// who may be outside, through the cloud (never its URL: camera.Manager drops it)
-		log.Printf("[CAMERA] snapshot %q: %v", id, err)
+		s.logCameraFailure(id, err.Error())
 		c.JSON(http.StatusBadGateway, gin.H{"error": "camera not available"})
 		return
 	}
 
 	if contentType == "" {
 		contentType = "image/jpeg"
+	}
+	if !snapshotType(contentType) {
+		s.logCameraFailure(id, fmt.Sprintf("not an image (%.40q)", contentType))
+		c.JSON(http.StatusBadGateway, gin.H{"error": "camera not available"})
+		return
 	}
 
 	if fresh {
@@ -40,6 +49,43 @@ func (s *Server) handleAPICameraSnapshot(c *gin.Context) {
 		c.Header("Cache-Control", "private, max-age=3")
 	}
 	c.Data(http.StatusOK, contentType, data)
+}
+
+// cameraLogEvery is how often a camera that keeps failing the same way is logged.
+const cameraLogEvery = time.Minute
+
+type cameraFailure struct {
+	at  time.Time
+	msg string
+}
+
+// logCameraFailure logs a camera's failed snapshot once per cameraLogEvery, or when the error
+// changes: an offline camera on an open dashboard would fill the log.
+func (s *Server) logCameraFailure(id, msg string) {
+	now := time.Now()
+	if s.cameraManager.Now != nil {
+		now = s.cameraManager.Now()
+	}
+	s.cameraLogMu.Lock()
+	last, seen := s.cameraLogs[id]
+	quiet := seen && last.msg == msg && now.Sub(last.at) < cameraLogEvery
+	if !quiet {
+		if s.cameraLogs == nil || (!seen && len(s.cameraLogs) >= 256) {
+			s.cameraLogs = map[string]cameraFailure{} // ids come from the URL: kept bounded
+		}
+		s.cameraLogs[id] = cameraFailure{at: now, msg: msg}
+	}
+	s.cameraLogMu.Unlock()
+	if !quiet {
+		log.Printf("[CAMERA] snapshot %q: %s", id, msg)
+	}
+}
+
+// snapshotType is whether a camera's Content-Type may be passed on: an image, but not SVG,
+// which is a document with scripts.
+func snapshotType(ct string) bool {
+	mt, _, err := mime.ParseMediaType(ct)
+	return err == nil && strings.HasPrefix(mt, "image/") && mt != "image/svg+xml"
 }
 
 // cameraMaxAge is how old a snapshot this request may get: a fresh one (the quick view) at
@@ -86,14 +132,7 @@ func (s *Server) handleLocalCameraStream(c *gin.Context) {
 		notFound()
 		return
 	}
-	open := false
-	for _, d := range s.viewerCameraDashboards(c, id) {
-		if st, _, _ := s.dashboardAccess(c, d); st == 0 {
-			open = true
-			break
-		}
-	}
-	if !open {
+	if !s.cameraOpen(c, id) {
 		notFound()
 		return
 	}
@@ -103,4 +142,15 @@ func (s *Server) handleLocalCameraStream(c *gin.Context) {
 		return
 	}
 	c.PureJSON(http.StatusOK, gin.H{"url": u}) // the & of a query as it is
+}
+
+// cameraOpen is whether this remote viewer may have camera id now: it is on a dashboard they
+// see and may open (its PIN given, as for its values).
+func (s *Server) cameraOpen(c *gin.Context, id string) bool {
+	for _, d := range s.viewerCameraDashboards(c, id) {
+		if st, _, _ := s.dashboardAccess(c, d); st == 0 {
+			return true
+		}
+	}
+	return false
 }

@@ -20,7 +20,9 @@ RUN CGO_ENABLED=0 go build \
 # ── Runtime stage ────────────────────────────────────────────
 FROM alpine:3.21
 
-RUN apk add --no-cache ca-certificates tzdata su-exec \
+# Packages of the base image are brought up to date: its fixes reach the image before a new tag
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ca-certificates tzdata su-exec \
  && addgroup -g 1000 vclu \
  && adduser -D -H -u 1000 -G vclu -s /sbin/nologin vclu \
  && mkdir -p /data /opt/vclu/data \

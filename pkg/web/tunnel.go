@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 	"github.com/gin-gonic/gin"
@@ -177,13 +178,13 @@ func limitKey(c *gin.Context) string {
 }
 
 // handleTunnelCameraSnapshot serves a camera only when an image widget on a dashboard this
-// viewer sees shows it.
+// viewer sees and may open (its PIN given) shows it, as the stream.
 func (s *Server) handleTunnelCameraSnapshot(c *gin.Context) {
 	if s.luaExecutor == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Lua engine not ready"})
 		return
 	}
-	if len(s.viewerCameraDashboards(c, c.Param("id"))) == 0 {
+	if !s.cameraOpen(c, c.Param("id")) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "camera not found"})
 		return
 	}
@@ -202,14 +203,39 @@ func (s *Server) viewerCameraDashboards(c *gin.Context, id string) []string {
 	// a client of the device API sees no dashboard naming no roles (clientMayView)
 	client := strings.HasPrefix(c.GetString(ctxRemoteActor), "client:")
 	only, _ := json.Marshal(s.remoteDashboardsFor(roles, client))
+	key := roleKey(c) + "\x00" + string(only) + "\x00" + id
+	s.cameraDashMu.Lock()
+	e, ok := s.cameraDash[key]
+	s.cameraDashMu.Unlock()
+	if ok && time.Since(e.at) < cameraDashFor {
+		return e.ids
+	}
 	out, err := s.luaExecutor.Execute(fmt.Sprintf(`Dashboard.API.remoteCamera("%s"%s, "%s")`,
 		luaEscape(id), roleArg(c), luaEscape(string(only))))
 	var r struct {
 		Used       bool     `json:"used"`
 		Dashboards []string `json:"dashboards"`
 	}
-	if err != nil || json.Unmarshal([]byte(out), &r) != nil || !r.Used {
+	if err != nil || json.Unmarshal([]byte(out), &r) != nil {
 		return nil
 	}
+	if !r.Used {
+		r.Dashboards = nil
+	}
+	s.cameraDashMu.Lock()
+	if s.cameraDash == nil || len(s.cameraDash) >= 256 {
+		s.cameraDash = map[string]cameraDashEntry{} // ids come from the URL: kept bounded
+	}
+	s.cameraDash[key] = cameraDashEntry{ids: r.Dashboards, at: time.Now()}
+	s.cameraDashMu.Unlock()
 	return r.Dashboards
+}
+
+// cameraDashFor is how long the dashboards showing a camera stay cached for a viewer's roles;
+// whether the viewer may open them (a PIN) is checked on every request.
+const cameraDashFor = 5 * time.Second
+
+type cameraDashEntry struct {
+	ids []string
+	at  time.Time
 }
