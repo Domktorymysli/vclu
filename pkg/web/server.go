@@ -575,12 +575,12 @@ func (s *Server) SetLuaReloader(reloader LuaReloader) {
 	s.luaReloader = reloader
 }
 
-// SetHomeKitServer sets the HomeKit server
 // OnAccessChange is called after the panel changed access or a bot; it must not wait.
 func (s *Server) OnAccessChange(fn func()) {
 	s.onAccessChange = fn
 }
 
+// SetHomeKitServer sets the HomeKit server
 func (s *Server) SetHomeKitServer(server *homekit.Server) {
 	s.homekitServer = server
 }

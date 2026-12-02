@@ -388,7 +388,7 @@ func (a *automation) registerAPI() {
 	s.set("notify", func(L *lua.LState) int {
 		text := toString(L.CheckAny(1))
 		if len(text) > 500 {
-			text = text[:500]
+			text = strings.ToValidUTF8(text[:500], "")
 		}
 		a.intent(L, Intent{Kind: "notify", Text: text})
 		return 0
