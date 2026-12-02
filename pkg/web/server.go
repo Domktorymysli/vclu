@@ -830,7 +830,8 @@ func (s *Server) setupRoutes() {
 	s.router.GET("/d/:id/manifest.webmanifest", s.handleDashboardManifest)
 	s.router.GET("/dashboards", s.handleDashboards)
 
-	// Camera snapshot proxy (public — used by dashboard image widgets)
+	// Camera snapshot proxy for the panel's dashboards: behind the panel's login when it has
+	// one; the cloud and the apps get a camera by its dashboard (handleTunnelCameraSnapshot)
 	s.router.GET("/api/camera/:id/snapshot", s.handleAPICameraSnapshot)
 
 	// Debug page

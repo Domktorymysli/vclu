@@ -1439,6 +1439,10 @@ Dashboard.new('kamery'):name('Kamery'):icon('camera-video')
   `sub` (substream: the better default on phones) and `third`; others show by their name.
 - The image widget's definition carries `camera` and, with streams, `streams` (their names, in
   the order main, sub, third, then the rest by name).
+- vCLU does not verify a camera's TLS certificate (cameras usually have self-signed ones):
+  an `https://` snapshot URL is encrypted, but the camera is not authenticated.
+- The camera's password is in the module's code, so whoever reads the modules (Dev Mode
+  tools included) sees it. Give vCLU a camera user that only views.
 
 ### Group label (label/separator)
 
