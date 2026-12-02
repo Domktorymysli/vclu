@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -158,5 +159,187 @@ func TestTunnelAutomationBounds(t *testing.T) {
 	raw, _ := json.Marshal(proto.AutomationPut{Code: ganekCode, Text: "raz", Kind: proto.AutomationOnce, EndsAt: now.Add(48 * time.Hour).Unix(), DryRun: true})
 	if code := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), nil); code != http.StatusOK {
 		t.Errorf("two days ahead: %d", code)
+	}
+}
+
+const lampCode = `local lampa, czujnik = device("CLU1->DOU0001"), device("CLU1->DIN0001")
+`
+
+// A put needs JSON, code, text, a known kind and a valid id; each refusal is 400 invalid.
+func TestTunnelAutomationPutInvalid(t *testing.T) {
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	for name, raw := range map[string]string{
+		"not JSON": `{"code":`,
+		"no code":  `{"text":"x","kind":"standing"}`,
+		"no text":  `{"code":"-- x","text":"  ","kind":"standing"}`,
+		"no kind":  `{"code":"-- x","text":"x"}`,
+		"bad kind": `{"code":"-- x","text":"x","kind":"weekly"}`,
+		"bad id":   `{"id":"../x","code":"-- x","text":"x","kind":"standing"}`,
+		"upper id": `{"id":"Ganek","code":"-- x","text":"x","kind":"standing"}`,
+		"too long": body(map[string]any{"code": strings.Repeat("-- x\n", 4000), "text": "x", "kind": "standing"}),
+	} {
+		var bad proto.AutomationError
+		if code := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, raw, &bad); code != http.StatusBadRequest || bad.Error != proto.AutomationErrInvalid {
+			t.Errorf("%s: %d %+v", name, code, bad)
+		}
+	}
+	var list proto.AutomationList
+	if tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations, "", &list); len(list.Automations) != 0 {
+		t.Fatalf("saved %+v", list.Automations)
+	}
+}
+
+// A dry run shows what would happen with the devices' names, and whose automation it would
+// fight; a code that fails is saved off with the reason.
+func TestTunnelAutomationSimulation(t *testing.T) {
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	put := func(actor string, p proto.AutomationPut) (int, proto.AutomationPutResult) {
+		var res proto.AutomationPutResult
+		raw, _ := json.Marshal(p)
+		return tunnelAs(t, tunnel, actor, "POST", proto.PathAutomations, string(raw), &res), res
+	}
+	if code, res := put("cloud:7", proto.AutomationPut{ID: "ania", Code: lampCode + `at("22:00", function() set(lampa, 1) end)`, Text: "Lampa o 22", Kind: proto.AutomationStanding}); code != http.StatusOK || !res.Accepted {
+		t.Fatalf("put: %d %+v", code, res)
+	}
+	code, res := put("cloud:8", proto.AutomationPut{Code: lampCode + `at("22:00", function() set(lampa, 0) end) at("21:59", function() set(lampa, 1) end)`,
+		Text: "Lampa wyłączona o 22", Kind: proto.AutomationStanding, DryRun: true})
+	if code != http.StatusOK || !res.Accepted || len(res.Simulation.Runs) < 2 {
+		t.Fatalf("dry run: %d %+v", code, res)
+	}
+	eff := res.Simulation.Runs[0].Effects
+	if len(eff) == 0 || eff[0].Name != "CLU1->DOU0001" || eff[0].Result != "simulated" {
+		t.Fatalf("effects %+v", eff)
+	}
+	if cf := res.Simulation.Conflicts; len(cf) != 1 || cf[0].ID != "ania" || cf[0].Author != "cloud:7" || cf[0].At == 0 {
+		t.Fatalf("conflicts %+v", cf)
+	}
+
+	code, res = put("cloud:8", proto.AutomationPut{Code: lampCode + `at("sunset", function() end)`, Text: "Zachód", Kind: proto.AutomationStanding})
+	if code != http.StatusOK || res.Accepted || res.Error == "" || res.Automation == nil || res.Automation.Enabled {
+		t.Fatalf("a failing one: %d %+v", code, res)
+	}
+}
+
+// What an automation did shows in the list and its details, with the devices' names.
+func TestTunnelAutomationLastRun(t *testing.T) {
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	raw, _ := json.Marshal(proto.AutomationPut{ID: "ganek", Code: lampCode + `on(czujnik, function(v) set(lampa, 1) end)`, Text: "Ganek", Kind: proto.AutomationStanding})
+	if code := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), nil); code != http.StatusOK {
+		t.Fatalf("put: %d", code)
+	}
+	e.s.automations.StateChanged("CLU1->DIN0001", 1.0)
+	var one proto.Automation
+	for deadline := time.Now().Add(5 * time.Second); one.LastRun == nil; {
+		if time.Now().After(deadline) {
+			t.Fatal("no run")
+		}
+		tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations+"/ganek", "", &one)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(one.Runs) == 0 || len(one.LastRun.Effects) == 0 || one.LastRun.Effects[0].Name != "CLU1->DOU0001" || one.LastRun.At == 0 {
+		t.Fatalf("run %+v", one)
+	}
+	var list proto.AutomationList
+	if tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations, "", &list); len(list.Automations) != 1 || list.Automations[0].LastRun == nil {
+		t.Fatalf("list %+v", list)
+	}
+}
+
+// Patch and delete answer a missing automation with 404 and bad JSON with 400; a patch of
+// nothing changes nothing; paused automations show who paused them.
+func TestTunnelAutomationChangeRefusals(t *testing.T) {
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	var res proto.AutomationPutResult
+	raw, _ := json.Marshal(proto.AutomationPut{Code: ganekCode, Text: "Ganek", Kind: proto.AutomationStanding})
+	tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), &res)
+	id := res.ID
+
+	var bad proto.AutomationError
+	for _, c := range []struct{ method, path, body string }{
+		{"PATCH", "/a0000000000", `{"enabled":false}`},
+		{"DELETE", "/a0000000000", ""},
+		{"GET", "/a0000000000", ""},
+		{"GET", "/a0000000000/versions", ""},
+		{"GET", "/" + id + "/versions/abc", ""},
+		{"GET", "/" + id + "/versions/0", ""},
+	} {
+		bad = proto.AutomationError{}
+		if code := tunnelAs(t, tunnel, "cloud:7", c.method, proto.PathAutomations+c.path, c.body, &bad); code != http.StatusNotFound || bad.Error != proto.AutomationErrNotFound {
+			t.Errorf("%s %s: %d %+v", c.method, c.path, code, bad)
+		}
+	}
+	if code := tunnelAs(t, tunnel, "cloud:7", "PATCH", proto.PathAutomations+"/"+id, `{"enabled":`, &bad); code != http.StatusBadRequest || bad.Error != proto.AutomationErrInvalid {
+		t.Fatalf("bad JSON: %d %+v", code, bad)
+	}
+	var one proto.Automation
+	if code := tunnelAs(t, tunnel, "cloud:7", "PATCH", proto.PathAutomations+"/"+id, `{}`, &one); code != http.StatusOK || !one.Enabled || one.NotifyOnRun {
+		t.Fatalf("an empty patch: %d %+v", code, one)
+	}
+
+	if err := e.s.automations.PauseAll(true, "user:tytus"); err != nil {
+		t.Fatal(err)
+	}
+	var list proto.AutomationList
+	if tunnelAs(t, tunnel, "cloud:8", "GET", proto.PathAutomations, "", &list); list.Paused == nil || list.Paused.By != "user:tytus" || list.Paused.At == 0 {
+		t.Fatalf("paused %+v", list.Paused)
+	}
+}
+
+// A member the last list names sees the automations.
+func TestTunnelAutomationsMember(t *testing.T) {
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	e.s.SetLocalAccess(newLocal(t, t.TempDir()))
+	e.s.local.SetMembers(members(1, "member"))
+	if code := tunnelAs(t, tunnel, "cloud:12", "GET", proto.PathAutomations, "", nil); code != http.StatusOK {
+		t.Fatalf("a member: %d", code)
+	}
+	if code := tunnelAs(t, tunnel, "cloud:99", "GET", proto.PathAutomations+"/x/versions", "", nil); code != http.StatusNotFound {
+		t.Fatalf("a non-member's versions: %d", code)
+	}
+}
+
+// A busy engine answers the app's reads with 503 busy instead of holding the tunnel.
+func TestTunnelAutomationsBusy(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits for the engine's read timeout")
+	}
+	e := newHistoryEnv(t)
+	tunnel := e.s.TunnelHandler()
+	withAutomations(t, e)
+	var res proto.AutomationPutResult
+	raw, _ := json.Marshal(proto.AutomationPut{Code: ganekCode, Text: "Ganek", Kind: proto.AutomationStanding})
+	tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, string(raw), &res)
+	busyAutomations(t, e)
+
+	reqs := []struct{ method, path, body string }{
+		{"GET", proto.PathAutomations, ""},
+		{"GET", proto.PathAutomations + "/" + res.ID, ""},
+		{"PATCH", proto.PathAutomations + "/" + res.ID, `{}`},
+	}
+	errs := make([]proto.AutomationError, len(reqs))
+	codes := make([]int, len(reqs))
+	var wg sync.WaitGroup
+	for i, r := range reqs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i] = tunnelAs(t, tunnel, "cloud:7", r.method, r.path, r.body, &errs[i])
+		}()
+	}
+	wg.Wait()
+	for i, r := range reqs {
+		if codes[i] != http.StatusServiceUnavailable || errs[i].Error != proto.AutomationErrBusy {
+			t.Errorf("%s %s: %d %+v", r.method, r.path, codes[i], errs[i])
+		}
 	}
 }
