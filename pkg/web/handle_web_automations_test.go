@@ -152,3 +152,34 @@ func TestAutomationsPageAPI(t *testing.T) {
 		t.Fatalf("anonymous: %d", w.Code)
 	}
 }
+
+// Changing or deleting a bot has its automations checked again.
+func TestBotChangeChecksAutomations(t *testing.T) {
+	e := newHistoryEnv(t)
+	calls := 0
+	e.s.OnAccessChange(func() { calls++ })
+	w := e.do(t, "POST", "/api/mcp/bots", `{"name":"Agent","profiles":["full-access"]}`, "session")
+	if w.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	var created struct {
+		Bot struct {
+			ID string `json:"id"`
+		} `json:"bot"`
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	id := created.Bot.ID
+	if id == "" {
+		id = created.ID
+	}
+	if w := e.do(t, "PUT", "/api/mcp/bots/"+id, `{"name":"Agent","profiles":[]}`, "session"); w.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", w.Code, w.Body)
+	}
+	if w := e.do(t, "DELETE", "/api/mcp/bots/"+id, "", "session"); w.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if calls != 2 {
+		t.Fatalf("checks: %d", calls)
+	}
+}

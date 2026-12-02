@@ -111,7 +111,15 @@ func TestAutomationToolsSetAndDelete(t *testing.T) {
 	if out := callTool(t, srv.handleAutomationSet, map[string]any{"id": "ganek", "enabled": false}); out["status"] != "off" {
 		t.Fatalf("set: %v", out)
 	}
-	callTool(t, srv.handleAutomationSet, map[string]any{"pause_all": true})
+	// Pausing everyone's automations needs a bot trusted with the sandbox.
+	if r, _ := srv.handleAutomationSet(botCtx(), makeCallRequest(map[string]any{"pause_all": true})); !r.IsError {
+		t.Fatal("paused without Dev Mode")
+	}
+	srv.config.(*mockConfigProvider).devMode = true
+	dev := context.WithValue(context.Background(), botKey, &config.MCPBot{ID: "test-bot", Profiles: []string{"full-access"}, DevMode: true})
+	if r, _ := srv.handleAutomationSet(dev, makeCallRequest(map[string]any{"pause_all": true})); r.IsError {
+		t.Fatalf("pause: %s", extractText(t, r))
+	}
 	if out := callTool(t, srv.handleAutomations, nil); out["paused_all"] != true {
 		t.Fatalf("pause: %v", out)
 	}
@@ -134,5 +142,27 @@ func TestAutomationToolsBadInput(t *testing.T) {
 		if !r.IsError && !strings.Contains(out, `"error"`) {
 			t.Errorf("%s accepted: %s", name, out)
 		}
+	}
+}
+
+// A bot sees its own automations and those whose devices it may all read.
+func TestAutomationToolsListByAccess(t *testing.T) {
+	srv := newAutomationServer(t)
+	callTool(t, srv.handleAutomationPut, ganek)
+	hidden := map[string]any{"id": "ukryta", "code": `local z = device("CLU.HIDDEN")
+on(z, function(v) end)`}
+	callTool(t, srv.handleAutomationPut, hidden)
+
+	other := context.WithValue(context.Background(), botKey, &config.MCPBot{ID: "inny", Profiles: []string{"full-access"}})
+	r, _ := srv.handleAutomations(other, makeCallRequest(nil))
+	text := extractText(t, r)
+	if !strings.Contains(text, `"ganek"`) || strings.Contains(text, "ukryta") {
+		t.Fatalf("another bot's list: %s", text)
+	}
+	if r, _ := srv.handleAutomations(other, makeCallRequest(map[string]any{"id": "ukryta"})); !r.IsError {
+		t.Fatalf("detail of one it may not see: %s", extractText(t, r))
+	}
+	if list := callTool(t, srv.handleAutomations, nil)["automations"].([]any); len(list) != 2 {
+		t.Fatalf("its author's list: %v", list)
 	}
 }

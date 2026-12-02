@@ -576,7 +576,7 @@ func (s *Server) SetLuaReloader(reloader LuaReloader) {
 }
 
 // SetHomeKitServer sets the HomeKit server
-// OnAccessChange is called after the panel changed access, off the request goroutine.
+// OnAccessChange is called after the panel changed access or a bot; it must not wait.
 func (s *Server) OnAccessChange(fn func()) {
 	s.onAccessChange = fn
 }

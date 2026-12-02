@@ -60,7 +60,7 @@ func (s *MCPServer) registerAutomationTools() {
 		}, []string{"id", "code"})
 
 	s.addTool("vclu_automation_set", "Turns one automation you wrote on or off, or pauses / resumes all automations "+
-		"(pause_all); you resume only a pause you made.",
+		"(pause_all, needs Dev Mode); you resume only a pause you made.",
 		s.handleAutomationSet,
 		map[string]any{
 			"id":        map[string]any{"type": "string"},
@@ -98,12 +98,28 @@ func (s *MCPServer) ownAutomation(ctx context.Context, id string) error {
 	return nil
 }
 
+// automationVisible: a bot sees its own automations and those whose devices it all may read.
+func (s *MCPServer) automationVisible(ctx context.Context, a automation.Summary) bool {
+	if a.Author == botActor(ctx) {
+		return true
+	}
+	for _, path := range a.Devices {
+		if !s.botCanRead(ctx, path) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *MCPServer) handleAutomations(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	if res := s.automationsReady(ctx); res != nil {
 		return res, nil
 	}
 	if id, _ := req.GetArguments()["id"].(string); id != "" {
 		d, err := s.automations.Get(id)
+		if err == nil && !s.automationVisible(ctx, d.Summary) {
+			err = automation.ErrNotFound
+		}
 		if err != nil {
 			return toolError(err.Error()), nil
 		}
@@ -113,7 +129,13 @@ func (s *MCPServer) handleAutomations(ctx context.Context, req mcplib.CallToolRe
 	if err != nil {
 		return toolError(err.Error()), nil
 	}
-	return toolJSON(map[string]any{"automations": list, "paused_all": s.automations.Paused() != nil})
+	seen := list[:0]
+	for _, a := range list {
+		if s.automationVisible(ctx, a) {
+			seen = append(seen, a)
+		}
+	}
+	return toolJSON(map[string]any{"automations": seen, "paused_all": s.automations.Paused() != nil})
 }
 
 func (s *MCPServer) handleAutomationPut(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -208,6 +230,10 @@ func (s *MCPServer) handleAutomationSet(ctx context.Context, req mcplib.CallTool
 	}
 	args := req.GetArguments()
 	if p, ok := args["pause_all"].(bool); ok {
+		// It stops everyone's automations: only a bot trusted with the sandbox.
+		if res := s.requireDevMode(ctx); res != nil {
+			return res, nil
+		}
 		if err := s.automations.PauseAll(p, botActor(ctx)); err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil
 		}
