@@ -621,3 +621,38 @@ func TestEditorSaveKeepsOff(t *testing.T) {
 		t.Fatal("an editor save turned it on")
 	}
 }
+
+// A dry run sees only what its author may: a member without access to a device learns
+// nothing about it from the simulation.
+func TestEngineSimulatesAsAuthor(t *testing.T) {
+	e, err := New(Options{Dir: t.TempDir(), Host: &fakeHost{applied: make(chan applied, 10)},
+		Access: func(author, path string) string {
+			if author == "cloud:9" {
+				return LevelHidden
+			}
+			return LevelFull
+		},
+		Now: func() time.Time { return noon }, Loc: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { e.Run(stop); close(done) }()
+	t.Cleanup(func() { close(stop); <-done })
+
+	spec := Spec{ID: "sonda", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}
+	sim, err := e.PutOwn(spec, "cloud:9", -1, true, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sim.Error == "" || sim.Status == StatusOn {
+		t.Fatalf("member simulated with the owner's access: %+v", sim)
+	}
+	// The panel simulates an existing one as its author, not as whoever edits it.
+	if _, err := e.Put(spec, "user:test", true, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if sim, _ := e.Put(spec, "user:test", true, true, nil); sim.Error != "" {
+		t.Fatalf("author's own access: %+v", sim)
+	}
+}

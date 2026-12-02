@@ -486,6 +486,12 @@ func (e *Engine) put(spec Spec, actor string, enable, dryRun bool, steps []SimSt
 	if len(spec.Code) > maxCodeBytes {
 		return nil, fmt.Errorf("code is %d bytes, the limit is %d", len(spec.Code), maxCodeBytes)
 	}
+	// The simulation sees what the author may: whoever changes only their own simulates as
+	// themselves, a person in the panel as the one who wrote it.
+	spec.Author = actor
+	if old, err := e.store.Get(spec.ID); err == nil && !own {
+		spec.Author = old.Author
+	}
 	sim, err := e.Simulate(spec, steps)
 	if err != nil || dryRun {
 		return sim, err
