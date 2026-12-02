@@ -1717,6 +1717,29 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     return count
 end
 
+--- Objects imported from Object Manager that nothing exposes (a thermostat, or all when
+-- exposeRegistry() is not called), by path. Left out: those a module hid or unexposed and
+-- those the panel's access closes for every integration.
+-- @return table Array of { path, class, type, name }; type nil: nothing to expose it as
+function ExposedObjects:notExposed()
+    local result = {}
+    for path, obj in pairs(_registry or {}) do
+        if type(path) == "string" and type(obj) == "table" and not obj._isPlugin
+            and obj._clu ~= nil and obj._objId ~= nil
+            and not self:_handleOf(obj) and not self._hidden[obj] and not self._dropped[obj] then
+            local objType = registryType(obj)
+            local closed = objType ~= nil and not explicitOnly(obj) and AccessControl ~= nil
+                and AccessControl.isHidden("mqtt", path) and AccessControl.isHidden("homekit", path)
+                and panelCloud(path) == 'hidden'
+            if not closed then
+                table.insert(result, { path = path, class = obj._type, type = objType, name = obj._name })
+            end
+        end
+    end
+    table.sort(result, function(a, b) return a.path < b.path end)
+    return result
+end
+
 -- ==========================================================================
 -- State history (kept by the Go history store)
 -- ==========================================================================

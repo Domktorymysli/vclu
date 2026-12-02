@@ -130,6 +130,19 @@ func (p *DeviceProviderImpl) ListScenes(_ context.Context) ([]Scene, error) {
 	return scenes, nil
 }
 
+func (p *DeviceProviderImpl) ListNotExposed(_ context.Context) ([]NotExposed, error) {
+	result, err := p.lua.Call("MCP.list_not_exposed")
+	if err != nil {
+		return nil, fmt.Errorf("MCP.list_not_exposed failed: %w", err)
+	}
+
+	var list []NotExposed
+	if err := json.Unmarshal([]byte(result), &list); err != nil {
+		return nil, fmt.Errorf("failed to parse not exposed JSON: %w", err)
+	}
+	return list, nil
+}
+
 func (p *DeviceProviderImpl) ExecuteScene(ctx context.Context, path string) error {
 	result, err := p.callAsBot(ctx, "MCP.execute_scene", path)
 	if err != nil {

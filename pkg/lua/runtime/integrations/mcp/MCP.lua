@@ -135,6 +135,14 @@ function MCP.list_devices(filterJson)
     return JSON:encode(results)
 end
 
+--- Objects imported from Object Manager that nothing exposes (ExposedObjects:notExposed).
+-- @return string JSON array of { path, class, type, name }
+function MCP.list_not_exposed()
+    local list = ExposedObjects and ExposedObjects:notExposed() or {}
+    if #list == 0 then return "[]" end
+    return JSON:encode(list)
+end
+
 --- Get a single device's state and details.
 -- @param path string Device path
 -- @return string JSON object with device details, or error
