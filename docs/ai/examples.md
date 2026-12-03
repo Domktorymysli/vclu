@@ -218,6 +218,25 @@ end
 -- :auth("off"): not served (404) and not listed; without :roles() every member sees it in the app
 ```
 
+## Devices in the cloud app and in automations
+
+What the app reaches and what automations may use can be set in code instead of the Access page
+(the page then shows a LUA badge and cannot change it). Without `:automations()` the page's
+Automations column decides, hidden until opened there.
+
+```lua
+expose(_:get("CLU1.DOU0001"), "light", { id = "biuro_led", name = "LED", area = "Biuro" })
+    :remote():roles("domownicy")   -- the app: only the "domownicy" role
+    :automations()                 -- automations may react to it and switch it
+expose(_:get("CLU1.DIN0001"), "motion", { id = "biuro_ruch", name = "Ruch", area = "Biuro" })
+    :automations({ readonly = true }) -- only a trigger
+expose(_:get("CLU1.LED0001"), "light", { id = "biuro_tasma", name = "Taśma LED", area = "Biuro" })
+    :remote():automations(false)     -- in the app, never in an automation
+```
+
+An automation written in the app gets no more than its author: a device behind `:roles()` only
+for those roles, a device with a PIN or a confirmation only as a trigger.
+
 ## Noisy sensor: reporting threshold
 
 A 1-Wire thermometer jumps 22.1 <-> 22.2. `filter` passes to history,

@@ -171,7 +171,9 @@
                                                     data-lua-off="{{index .t "access.cloud_lua_off"}}" data-page-kept="{{index .t "access.cloud_page_kept"}}">
                                                     <i class="bi bi-cloud"></i> {{index .t "access.cloud"}} <i class="bi bi-info-circle text-muted"></i>
                                                 </th>
-                                                <th class="text-center" title="{{index .t "access.automations_hint"}}">
+                                                <th class="text-center" id="automationsHeader" title="{{index .t "access.automations_hint"}}"
+                                                    data-readonly="{{index .t "access.automations_readonly"}}" data-lua="{{index .t "access.automations_lua"}}"
+                                                    data-lua-off="{{index .t "access.automations_lua_off"}}" data-page-kept="{{index .t "access.automations_page_kept"}}">
                                                     <i class="bi bi-lightning-charge"></i> {{index .t "access.automations"}} <i class="bi bi-info-circle text-muted"></i>
                                                 </th>
                                                 <!-- Bot columns rendered dynamically by JS -->

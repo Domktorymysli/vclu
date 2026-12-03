@@ -35,10 +35,7 @@ func (a AutomationAccess) Level(author, path string) string {
 // column is the Automations column for path; an automation an agent wrote gets no more than
 // that agent may, and nothing once the agent is gone.
 func (a AutomationAccess) column(author, path string) accesscontrol.AccessLevel {
-	if a.Access == nil {
-		return accesscontrol.AccessHidden
-	}
-	level := a.Access.GetAccess(accesscontrol.IntegrationAutomations, path)
+	level := a.Column(path)
 	botID, ok := strings.CutPrefix(author, "agent:")
 	if !ok || level == accesscontrol.AccessHidden {
 		return level
@@ -56,6 +53,23 @@ func (a AutomationAccess) column(author, path string) accesscontrol.AccessLevel 
 		}
 	}
 	return accesscontrol.AccessHidden
+}
+
+// Column is path's level for automations: what Lua's expose(...):automations() says, else the
+// Automations column of the Access page (hidden without one).
+func (a AutomationAccess) Column(path string) accesscontrol.AccessLevel {
+	if a.Engine != nil {
+		if res, err := a.Engine.Call("Automations.luaLevel", path); err == nil {
+			switch l := accesscontrol.AccessLevel(res); l {
+			case accesscontrol.AccessFull, accesscontrol.AccessReadonly, accesscontrol.AccessHidden:
+				return l
+			}
+		}
+	}
+	if a.Access == nil {
+		return accesscontrol.AccessHidden
+	}
+	return a.Access.GetAccess(accesscontrol.IntegrationAutomations, path)
 }
 
 // MemberLevel is what user could do with path from the app (Cloud._memberLevel): hidden for

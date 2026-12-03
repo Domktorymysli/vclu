@@ -16,7 +16,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
 - [objects.VirtualClick](#objectsvirtualclick) (3 functions)
-- [ExposedObjects](#exposedobjects) (26 functions)
+- [ExposedObjects](#exposedobjects) (27 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (47 functions)
@@ -856,6 +856,14 @@ Make the device reachable from the vclu cloud app: :remote() (or true) lets ever
 ### `ExposedHandle:roles(...) → ExposedHandle self for chaining`
 
 Who reaches the remote device in vclu cloud: people given one of these roles there (e.g. 'domownicy', 'gosia'). Call :remote() first. Without it every member of the home does.
+
+**Returns:** ExposedHandle self for chaining
+
+### `ExposedHandle:automations(spec) → ExposedHandle self for chaining`
+
+Let automations use the device, as the Automations column of the panel's Access page does: :automations() (or true) lets them react to it and control it, {readonly = true} only react to it and read it, :automations(false) keeps them away whatever the page says. Without it the page decides (hidden until opened there). Who may write such an automation from the cloud app still follows :remote() and :roles(); devices that open the house, arm it or heat it stay out of automations anyway.
+
+- `spec` (table) — nothing, true, false or {readonly}
 
 **Returns:** ExposedHandle self for chaining
 

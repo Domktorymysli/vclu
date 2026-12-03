@@ -103,7 +103,7 @@ func (s *Server) handleAPIAccessList(c *gin.Context) {
 		bots = masterConfig.MCP.Bots
 	}
 
-	remote := s.luaCloud()
+	remote, autos := s.luaAccess()
 
 	// Build response with access levels from manager
 	var response []map[string]interface{}
@@ -153,6 +153,9 @@ func (s *Server) handleAPIAccessList(c *gin.Context) {
 		if share, ok := remote[obj.Path]; ok {
 			entry["cloudLua"] = share
 		}
+		if level, ok := autos[obj.Path]; ok {
+			entry["automationsLua"] = level
+		}
 
 		response = append(response, entry)
 	}
@@ -179,33 +182,41 @@ type cloudShare struct {
 	Roles  []string `json:"roles,omitempty"`
 }
 
-// luaCloud is what Lua's :remote() says about vclu cloud, per path: false for :remote(false),
-// else a cloudShare. For these devices Lua decides, not the Access page.
-func (s *Server) luaCloud() map[string]any {
-	remote := map[string]any{}
+// luaAccess is what Lua's :remote() and :automations() say, per path: for vclu cloud false for
+// :remote(false), else a cloudShare; for automations full, readonly or hidden. For these devices
+// Lua decides, not the Access page.
+func (s *Server) luaAccess() (cloud map[string]any, automations map[string]string) {
+	cloud, automations = map[string]any{}, map[string]string{}
 	if s.luaExecutor == nil {
-		return remote
+		return cloud, automations
 	}
 	out, err := s.luaExecutor.Execute("JSON.encode(ExposedObjects:luaRemoteList())")
 	if err != nil {
-		return remote
+		return cloud, automations
 	}
 	var list []struct {
-		Path   string          `json:"path"`
-		Remote json.RawMessage `json:"remote"`
+		Path        string          `json:"path"`
+		Remote      json.RawMessage `json:"remote"`
+		Automations string          `json:"automations"`
 	}
 	if json.Unmarshal([]byte(out), &list) != nil {
-		return remote
+		return cloud, automations
 	}
 	for _, o := range list {
+		if o.Automations != "" {
+			automations[o.Path] = o.Automations
+		}
+		if len(o.Remote) == 0 {
+			continue
+		}
 		var share cloudShare
 		if json.Unmarshal(o.Remote, &share) == nil && share.Access != "" {
-			remote[o.Path] = share
+			cloud[o.Path] = share
 		} else {
-			remote[o.Path] = false
+			cloud[o.Path] = false
 		}
 	}
-	return remote
+	return cloud, automations
 }
 
 // handleAPIAccessSet sets access level for an object and integration
@@ -255,9 +266,14 @@ func (s *Server) handleAPIAccessSet(c *gin.Context) {
 
 	// A level kept for a device Lua decides about would take over, unseen, once Lua stops
 	// naming it; hiding it is always allowed
-	if integration == accesscontrol.IntegrationCloud && access != accesscontrol.AccessHidden {
-		if _, ok := s.luaCloud()[req.Path]; ok {
+	if access != accesscontrol.AccessHidden {
+		cloud, autos := s.luaAccess()
+		if _, ok := cloud[req.Path]; ok && integration == accesscontrol.IntegrationCloud {
 			c.JSON(http.StatusConflict, gin.H{"error": "Lua decides about this device in the cloud (:remote())"})
+			return
+		}
+		if _, ok := autos[req.Path]; ok && integration == accesscontrol.IntegrationAutomations {
+			c.JSON(http.StatusConflict, gin.H{"error": "Lua decides about this device for automations (:automations())"})
 			return
 		}
 	}

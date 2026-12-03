@@ -188,6 +188,65 @@ func TestAccessListShowsCloudShare(t *testing.T) {
 	}
 }
 
+// The access page shows, read-only, what Lua's :automations() says, as for :remote(): the
+// page refuses to open such a device for automations, and the cloud's list carries the level.
+func TestAccessListShowsAutomationsLua(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	t.Cleanup(engine.Close)
+	if _, err := engine.Execute(`
+		expose(VirtualObject:new("a1", { value = 0 }), "light", { name = "Lampa" }):remote():automations()
+		expose(VirtualObject:new("a2", { value = 0 }), "binary_sensor", { name = "Czujnik" }):automations({ readonly = true })
+		expose(VirtualObject:new("a3", { value = 0 }), "light", { name = "Nigdy" }):remote():automations(false)
+		expose(VirtualObject:new("a4", { value = 0 }), "light", { name = "Strona" }):remote()
+	`); err != nil {
+		t.Fatal(err)
+	}
+	e := newHistoryEnv(t)
+	e.s.luaExecutor = engine
+	e.s.accessManager = accesscontrol.NewManager(t.TempDir())
+	var resp struct {
+		Objects []struct {
+			Path           string            `json:"path"`
+			Name           string            `json:"name"`
+			Access         map[string]string `json:"access"`
+			CloudLua       json.RawMessage   `json:"cloudLua"`
+			AutomationsLua string            `json:"automationsLua"`
+		} `json:"objects"`
+	}
+	if err := json.Unmarshal(e.do(t, "GET", "/api/access", "", "session").Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]string{}
+	for _, o := range resp.Objects {
+		paths[o.Name] = o.Path
+		want := map[string]string{"a1": "full", "a2": "readonly", "a3": "hidden", "a4": ""}[o.Name]
+		if o.AutomationsLua != want {
+			t.Errorf("%s: automationsLua = %q, want %q", o.Name, o.AutomationsLua, want)
+		}
+		if o.Name == "a2" && len(o.CloudLua) != 0 {
+			t.Errorf("a2 without :remote() got cloudLua %s", o.CloudLua)
+		}
+	}
+	set := func(name, level string) int {
+		return e.do(t, "POST", "/api/access", fmt.Sprintf(`{"path":%q,"integration":"automations","access":%q}`, paths[name], level), "session").Code
+	}
+	if code := set("a3", "full"); code != http.StatusConflict {
+		t.Errorf("opening a3, closed by Lua: %d", code)
+	}
+	if code := set("a3", "hidden"); code != http.StatusOK {
+		t.Errorf("hiding a3: %d", code)
+	}
+	if code := set("a4", "full"); code != http.StatusOK {
+		t.Errorf("opening a4 on the page: %d", code)
+	}
+	out, err := engine.Execute(`local s = {}
+		for _, d in ipairs(ExposedObjects:remoteList()) do s[#s + 1] = d.name .. "=" .. (d.automations or "-") end
+		return table.concat(s, " ")`)
+	if err != nil || out != "Lampa=full Nigdy=hidden Strona=-" {
+		t.Errorf("remoteList = %q (%v)", out, err)
+	}
+}
+
 // The roles card joins who has a role with what Lua opens with it, and keeps a role nobody has.
 func TestCloudPageHomeRoles(t *testing.T) {
 	members := []proto.Member{

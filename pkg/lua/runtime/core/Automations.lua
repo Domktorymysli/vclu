@@ -27,6 +27,14 @@ function Automations.blocked(h)
     return class ~= nil and BLOCKED_CLASSES[class] == true
 end
 
+--- What Lua's expose(...):automations() says about path: "full", "readonly" or "hidden", or ""
+-- when it says nothing and the panel's Access page decides.
+function Automations.luaLevel(path)
+    local h = handleOf(path)
+    if h == nil or not h._exposed or h._hidden then return "" end
+    return h._automations or ""
+end
+
 local pushSeq = 0
 
 local function result(ok, err)

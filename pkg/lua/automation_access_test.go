@@ -2,8 +2,10 @@ package lua_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
@@ -113,5 +115,49 @@ func TestMemberLevels(t *testing.T) {
 	again.Revoke()
 	if got := (vclulua.AutomationAccess{Engine: le, Members: again.MemberRoles}).MemberLevel("cloud:8", "virt.gabinet"); got != automation.LevelHidden {
 		t.Errorf("after unpairing: %s", got)
+	}
+}
+
+// Lua's :automations() decides before the Access page: it opens, makes a trigger only, or
+// closes a device whatever the page says; the page decides the rest.
+func TestAutomationAccessFromLua(t *testing.T) {
+	le := vclulua.NewLuaEngine()
+	t.Cleanup(le.Close)
+	res, err := le.Execute(`local ok, err = pcall(function()
+		local function sw(path, f)
+			local o = VirtualSwitch:new(path)
+			registerObject(path, o)
+			return f(expose(o, "switch", { name = path, path = path }))
+		end
+		sw("virt.salon", function(h) return h:automations() end)
+		sw("virt.czujnik", function(h) return h:automations({ readonly = true }) end)
+		sw("virt.sejf", function(h) return h:automations(false) end)
+		sw("virt.strona", function(h) return h end)
+	end)
+	return ok and "ok" or tostring(err)`)
+	if err != nil || res != "ok" {
+		t.Fatal(res, err)
+	}
+	access := accesscontrol.NewManager(t.TempDir())
+	access.SetAccess(accesscontrol.IntegrationAutomations, "virt.sejf", accesscontrol.AccessFull)
+	access.SetAccess(accesscontrol.IntegrationAutomations, "virt.strona", accesscontrol.AccessReadonly)
+	a := vclulua.AutomationAccess{Access: access, Engine: le}
+	for path, want := range map[string]string{
+		"virt.salon": automation.LevelFull, "virt.czujnik": automation.LevelReadonly,
+		"virt.sejf": automation.LevelHidden, "virt.strona": automation.LevelReadonly, "virt.brak": automation.LevelHidden,
+	} {
+		if got := a.Level("user:admin", path); got != want {
+			t.Errorf("%s = %s, want %s", path, got, want)
+		}
+	}
+
+	for i, bad := range []string{`{ readonly = 1 }`, `{ pin = true }`, `"tak"`} {
+		res, _ := le.Execute(fmt.Sprintf(`local ok, err = pcall(function()
+			expose(VirtualSwitch:new("virt.x%d"), "switch", { path = "virt.x%d" }):automations(%s)
+		end)
+		return ok and "ok" or tostring(err)`, i, i, bad))
+		if !strings.HasPrefix(res, "<string>:2: expose:automations") {
+			t.Errorf(":automations(%s) = %q", bad, res)
+		}
 	}
 }

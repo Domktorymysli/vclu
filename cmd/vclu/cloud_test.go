@@ -32,6 +32,18 @@ func TestCloudObjectsAndCommand(t *testing.T) {
 		t.Errorf("object %+v", o)
 	}
 
+	// Lua's :automations() goes to the cloud before the page's level
+	if _, err := engine.Execute(`
+		local h = { _lastState = 0, get = function(s) return s._lastState end, set = function() end, onChange = function() return function() end end }
+		expose(h, "light", { id = "led", name = "LED" }):remote():automations({ readonly = true })
+	`); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = cloudObjects(engine, func(path string) string { return "hidden" })()
+	if len(list) != 2 || list[1].Path != "vclu:led" || list[1].Automations != "readonly" || list[0].Automations != "hidden" {
+		t.Errorf("objects with :automations() %+v", list)
+	}
+
 	run := cloudCommand(engine, nil)
 	cmd := proto.Cmd{ID: "c1", Path: "vclu:lamp", Action: proto.ActionOn, Pin: "0420",
 		Actor: proto.Actor{User: "cloud:7", Roles: []string{"domownicy"}}}
