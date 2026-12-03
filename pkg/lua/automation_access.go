@@ -56,14 +56,17 @@ func (a AutomationAccess) column(author, path string) accesscontrol.AccessLevel 
 }
 
 // Column is path's level for automations: what Lua's expose(...):automations() says, else the
-// Automations column of the Access page (hidden without one).
+// Automations column of the Access page (hidden without one). Hidden when Lua cannot be asked: it
+// may be closing what the page opens.
 func (a AutomationAccess) Column(path string) accesscontrol.AccessLevel {
 	if a.Engine != nil {
-		if res, err := a.Engine.Call("Automations.luaLevel", path); err == nil {
-			switch l := accesscontrol.AccessLevel(res); l {
-			case accesscontrol.AccessFull, accesscontrol.AccessReadonly, accesscontrol.AccessHidden:
-				return l
-			}
+		res, err := a.Engine.Call("Automations.luaLevel", path)
+		if err != nil {
+			return accesscontrol.AccessHidden
+		}
+		switch l := accesscontrol.AccessLevel(res); l {
+		case accesscontrol.AccessFull, accesscontrol.AccessReadonly, accesscontrol.AccessHidden:
+			return l
 		}
 	}
 	if a.Access == nil {

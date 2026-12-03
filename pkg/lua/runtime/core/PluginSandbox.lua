@@ -501,14 +501,20 @@ local INSTANCE_CORE_ONLY = { init = true, cleanup = true }
 -- The plugin's own instance as the plugin holds it. The real instance (in
 -- Plugin.instances, for modules) stays out of its reach: methods are called on it,
 -- and its identity cannot be changed to act as another plugin.
--- On API 2 who reaches a plugin's device from the cloud is set by the user's module
-local HANDLE_USER_ONLY = {}
-for _, name in ipairs({ "remote", "roles", "pin", "confirm" }) do
-    HANDLE_USER_ONLY[name] = function()
-        error("expose:" .. name .. " is the user's to set, not the plugin's: a module calls it on the handle "
-            .. "(Plugin.getPlugin(id):getExposed() or its own expose of the plugin's object)", 2)
+-- On API 2 who reaches a plugin's device from the cloud is set by the user's module; what
+-- automations may use, on every API (:automations() came after API 1)
+local function userOnly(names)
+    local t = {}
+    for _, name in ipairs(names) do
+        t[name] = function()
+            error("expose:" .. name .. " is the user's to set, not the plugin's: a module calls it on the handle "
+                .. "(Plugin.getPlugin(id):getExposed() or its own expose of the plugin's object)", 2)
+        end
     end
+    return t
 end
+local HANDLE_USER_ONLY = userOnly({ "remote", "roles", "pin", "confirm", "automations" })
+local HANDLE_USER_ONLY_API1 = userOnly({ "automations" })
 
 local function instanceProxy(inner)
     local proxy = {}
@@ -516,7 +522,7 @@ local function instanceProxy(inner)
     local methods = {}
     local function handleFacade(h)
         local api2 = not inner._sandbox or inner._sandbox.apiVersion >= 2
-        return boundFacade(h, api2 and HANDLE_USER_ONLY or nil, inner.id)
+        return boundFacade(h, api2 and HANDLE_USER_ONLY or HANDLE_USER_ONLY_API1, inner.id)
     end
     local function out(r)
         if r == inner then return proxy end

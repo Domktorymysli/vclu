@@ -165,15 +165,18 @@ local function warn(fmt, ...)
 end
 
 -- The spec of :remote() and :automations(): nothing or true is {}, else a table of keys (in
--- order, for the message), each true or false. Errors point at the caller's line.
+-- order, for the message), each true or false: unknown keys first, then the values in the keys'
+-- order. Errors point at the caller's line.
 local function accessSpec(where, spec, keys)
     if spec == nil or spec == true then return {} end
     if type(spec) ~= 'table' then error(where .. ': expects nothing, true, false or a table', 3) end
-    for k, v in pairs(spec) do
-        local known = false
-        for _, key in ipairs(keys) do known = known or k == key end
-        if not known then error(where .. ': unknown option "' .. tostring(k) .. '" (' .. table.concat(keys, ', ') .. ')', 3) end
-        if type(v) ~= 'boolean' then error(where .. ': ' .. k .. ' must be true or false', 3) end
+    local known = {}
+    for _, key in ipairs(keys) do known[key] = true end
+    for k in pairs(spec) do
+        if not known[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (' .. table.concat(keys, ', ') .. ')', 3) end
+    end
+    for _, k in ipairs(keys) do
+        if spec[k] ~= nil and type(spec[k]) ~= 'boolean' then error(where .. ': ' .. k .. ' must be true or false', 3) end
     end
     return spec
 end

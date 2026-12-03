@@ -161,3 +161,50 @@ func TestAutomationAccessFromLua(t *testing.T) {
 		}
 	}
 }
+
+// Lua's :automations() opens no more for a cloud member than the app gives them, and when Lua
+// cannot be asked the device is closed, whatever the page says.
+func TestAutomationAccessFromLuaCapped(t *testing.T) {
+	le := vclulua.NewLuaEngine()
+	res, err := le.Execute(`local ok, err = pcall(function()
+		local function sw(path, f)
+			local o = VirtualSwitch:new(path)
+			registerObject(path, o)
+			return f(expose(o, "switch", { name = path, path = path }))
+		end
+		sw("virt.dom", function(h) return h:remote(false):automations() end)
+		sw("virt.dorosli", function(h) return h:remote():roles("dorosli"):automations() end)
+		sw("virt.zamkniete", function(h) return h:remote():automations(false) end)
+	end)
+	return ok and "ok" or tostring(err)`)
+	if err != nil || res != "ok" {
+		t.Fatal(res, err)
+	}
+	la, _, err := web.NewLocalAccess(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	la.SetMembers(proto.Members{Version: 2, Members: []proto.Member{{User: "cloud:7", Role: "member"}, {User: "cloud:8", Role: "member", Roles: []string{"dorosli"}}}})
+	access := accesscontrol.NewManager(t.TempDir())
+	access.SetAccess(accesscontrol.IntegrationAutomations, "virt.zamkniete", accesscontrol.AccessFull)
+	a := vclulua.AutomationAccess{Access: access, Engine: le, Members: la.MemberRoles}
+	for _, c := range []struct{ author, path, want string }{
+		{"cloud:7", "virt.dom", automation.LevelHidden},     // kept out of the cloud
+		{"user:admin", "virt.dom", automation.LevelFull},    // a local author is not a member
+		{"cloud:7", "virt.dorosli", automation.LevelHidden}, // without the role
+		{"cloud:8", "virt.dorosli", automation.LevelFull},
+		{"user:admin", "virt.zamkniete", automation.LevelHidden},
+	} {
+		if got := a.Level(c.author, c.path); got != c.want {
+			t.Errorf("%s %s = %s, want %s", c.author, c.path, got, c.want)
+		}
+	}
+	le.Close()
+	access.SetAccess(accesscontrol.IntegrationAutomations, "virt.dom", accesscontrol.AccessFull)
+	if got := a.Level("user:admin", "virt.zamkniete"); got != automation.LevelHidden {
+		t.Errorf("Lua gone, the page full: %s", got)
+	}
+	if got := a.Level("user:admin", "virt.dom"); got != automation.LevelHidden {
+		t.Errorf("Lua gone: %s", got)
+	}
+}

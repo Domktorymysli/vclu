@@ -243,3 +243,46 @@ func TestHARemoteDoesNotRepublish(t *testing.T) {
 		t.Errorf("published / events: %q", out)
 	}
 }
+
+// Contract: :automations() takes nothing, true, false or {readonly}, raises at the caller's line,
+// does nothing on a hidden handle, and the panel's list carries it beside :remote() (a device
+// with only :automations() has no remote entry).
+func TestContract_Expose_Automations(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	mustExec(t, engine, remoteDevices)
+
+	for script, want := range map[string]string{
+		`mk():automations({ pin = true })`:             `expose:automations: unknown option "pin" (readonly)`,
+		`mk():automations({ readonly = "yes" })`:       `expose:automations: readonly must be true or false`,
+		`mk():automations(1)`:                          `expose:automations: expects nothing, true, false or a table`,
+		`mk():remote({ readonly = true, pin = true })`: `expose:remote: readonly cannot be combined with confirm or pin`,
+		`mk():remote({ foo = 1, confirm = "x" })`:      `expose:remote: unknown option "foo" (confirm, pin, readonly)`,
+		`mk():remote({ pin = "x", confirm = "x" })`:    `expose:remote: confirm must be true or false`,
+	} {
+		out := mustExec(t, engine, `local ok, err = pcall(function()
+`+script+`
+end)
+return tostring(err)`)
+		if !strings.HasPrefix(out, `<string>:2: `+want) {
+			t.Errorf("%s: %s, want %s at the caller's line", script, out, want)
+		}
+	}
+
+	mustExec(t, engine, `
+		mk(nil, { id = "a1" }):automations()
+		mk(nil, { id = "a2" }):automations({ readonly = true }):remote()
+		mk(nil, { id = "a3" }):remote(false):automations(false)
+		mk(nil, { id = "a4", hidden = true }):automations()
+	`)
+	out := mustExec(t, engine, `local s = {}
+		for _, e in ipairs(ExposedObjects:luaRemoteList()) do
+			if e.path:find("^vclu:a") then
+				s[#s + 1] = e.path .. "=" .. tostring(e.automations) .. "/" .. (e.remote == nil and "-" or e.remote == false and "off" or e.remote.access)
+			end
+		end
+		return table.concat(s, " ") .. "|" .. Automations.luaLevel("vclu:a4") .. "|" .. Automations.luaLevel("vclu:a2")`)
+	if out != "vclu:a1=full/- vclu:a2=readonly/full vclu:a3=hidden/off||readonly" {
+		t.Errorf("luaRemoteList = %s", out)
+	}
+}
