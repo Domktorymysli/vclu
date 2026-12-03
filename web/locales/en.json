@@ -1148,6 +1148,7 @@
       "internet_any_short": "Internet: any",
       "internet_connects_to": "Internet: connects to: {0}",
       "udp_broadcast_to": "Broadcast to ports: {0}",
+      "udp_listen_on": "Listen on ports (devices on the network): {0}",
       "tcp_ports": "Ports: {0}",
       "ports_waiting": "New ports wait for your permission: {0}.",
       "suspended": "Suspended: over its time limit",

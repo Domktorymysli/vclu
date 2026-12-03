@@ -324,7 +324,10 @@ func (p *PluginIO) recheckWS(plugin string) {
 }
 
 func registerPluginWSFunctions(L *lua.LState, p *PluginIO, hm *HTTPManager) {
-	hm.SetOnPolicy(p.recheckWS)
+	hm.SetOnPolicy(func(plugin string) {
+		p.recheckWS(plugin)
+		p.recheckMQTT(plugin)
+	})
 	// __go_pluginio_ws_open(pluginId, url, headers, protocols, timeoutSeconds) -> id | nil, err
 	L.SetGlobal("__go_pluginio_ws_open", L.NewFunction(func(L *lua.LState) int {
 		plugin := L.CheckString(1)

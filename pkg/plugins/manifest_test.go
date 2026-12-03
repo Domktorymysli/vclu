@@ -54,6 +54,10 @@ func TestManifestPermissions(t *testing.T) {
 		{`{"udp": {"ports": [69]}}`, "belongs to the tftp permission"},
 		{`{"udp": true}`, `{"ports": [7000]}`},
 		{`{"udp": {"broadcast": [7000]}}`, "at least one port"},
+		{`{"udp": {"listen": [6666, 6667]}}`, ""},
+		{`{"udp": {"listen": [1234]}}`, "belongs to the clu permission"},
+		{`{"udp": {"listen": [67]}}`, "67 is below 1024"},
+		{`{"udp": {"ports": [7000], "listen": [6667, 6667]}}`, "twice"},
 		{`{"tcp": {"ports": [23, 6668]}}`, ""},
 		{`{"tcp": {"ports": [502]}}`, "port 502 belongs to the modbus permission"},
 		{`{"tcp": {"ports": [23, 23]}}`, "twice"},
@@ -325,6 +329,41 @@ func TestUDPPortsInTheGrant(t *testing.T) {
 	}
 	if err := ValidateGrants(config.PluginGrants{UDP: &config.HostsGrant{Hosts: []string{"gree.local"}}}); err == nil || !strings.Contains(err.Error(), "udp") {
 		t.Errorf("a name in udp hosts: %v", err)
+	}
+}
+
+// udp listen ports (#341): recorded on install, shown back as declared; one an update adds,
+// or any on a grant from before listen ports, waits.
+func TestUDPListenPortsInTheGrant(t *testing.T) {
+	m, err := readManifest(t, manifestWith(`{"udp": {"listen": [6666, 6667]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := *m.Permissions
+	if !reflect.DeepEqual(p.ListenPorts, []int{6666, 6667}) {
+		t.Fatalf("read: %+v", p)
+	}
+	if b, _ := p.MarshalJSON(); !strings.Contains(string(b), `"listen":[6666,6667]`) {
+		t.Errorf("written: %s", b)
+	}
+	g := p.Grants()
+	if !reflect.DeepEqual(g.UDP.Listen, ports(6666, 6667)) {
+		t.Fatalf("install: %+v", g.UDP)
+	}
+	allowed, pending := Permissions{UDP: true, ListenPorts: []int{6666, 6667, 7000}}.allowedBy(g)
+	if !reflect.DeepEqual(allowed.ListenPorts, []int{6666, 6667}) || !reflect.DeepEqual(pending.ListenPorts, []int{7000}) || !pending.UDP {
+		t.Errorf("an update adding 7000: allowed %v, pending %+v", allowed.ListenPorts, pending)
+	}
+	old := config.PluginGrants{UDP: &config.HostsGrant{Ports: ports(7000), Broadcast: ports()}}
+	allowed, pending = Permissions{UDP: true, UDPPorts: []int{7000}, ListenPorts: []int{6667}}.allowedBy(&old)
+	if len(allowed.ListenPorts) > 0 || !reflect.DeepEqual(pending.ListenPorts, []int{6667}) {
+		t.Errorf("a grant from before listen ports: allowed %v, pending %v", allowed.ListenPorts, pending.ListenPorts)
+	}
+	if s := SeenOf(p, 2); !reflect.DeepEqual(p.OnlySeen(Seen{}).ListenPorts, []int{}) || !reflect.DeepEqual(p.OnlySeen(s).ListenPorts, []int{6666, 6667}) {
+		t.Errorf("seen: %+v", s)
+	}
+	if got := WithinRequest(config.PluginGrants{UDP: &config.HostsGrant{Listen: ports(6667, 9999)}}, p); !reflect.DeepEqual(got.UDP.Listen, ports(6667)) {
+		t.Errorf("a port plugin.json does not ask for kept: %v", *got.UDP.Listen)
 	}
 }
 

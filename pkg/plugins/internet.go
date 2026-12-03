@@ -194,6 +194,7 @@ type Seen struct {
 	LANPorts       *[]int   `json:"lanPorts"` // nil: any port was shown
 	UDPPorts       []int    `json:"udpPorts"`
 	BroadcastPorts []int    `json:"broadcastPorts"`
+	ListenPorts    []int    `json:"listenPorts"`
 	TCPPorts       []int    `json:"tcpPorts"`
 	MQTTSubscribe  []string `json:"mqttSubscribe"` // nil: any topic was shown
 	MQTTPublish    []string `json:"mqttPublish"`
@@ -226,6 +227,7 @@ func (p Permissions) OnlySeen(s Seen) Permissions {
 		p.LANPorts = slices.Clone(*s.LANPorts) // any port asked, some shown: only those
 	}
 	p.UDPPorts, p.BroadcastPorts, p.TCPPorts = keep(p.UDPPorts, s.UDPPorts), keep(p.BroadcastPorts, s.BroadcastPorts), keep(p.TCPPorts, s.TCPPorts)
+	p.ListenPorts = keep(p.ListenPorts, s.ListenPorts)
 	topics := func(asked, seen []string) []string {
 		if seen == nil {
 			return asked
@@ -263,7 +265,8 @@ func (p Permissions) OnlySeen(s Seen) Permissions {
 // SeenOf is what a confirmation showing p shows: the panel sends it back with the install.
 func SeenOf(p Permissions, api int) Seen {
 	s := Seen{Internet: nonNilStrings([]string(p.Internet)), UDPPorts: nonNilInts(p.UDPPorts), BroadcastPorts: nonNilInts(p.BroadcastPorts),
-		TCPPorts: nonNilInts(p.TCPPorts), MQTTSubscribe: p.MQTTSubscribe, MQTTPublish: p.MQTTPublish, Actions: nonNilStrings(p.Actions),
+		ListenPorts: nonNilInts(p.ListenPorts),
+		TCPPorts:    nonNilInts(p.TCPPorts), MQTTSubscribe: p.MQTTSubscribe, MQTTPublish: p.MQTTPublish, Actions: nonNilStrings(p.Actions),
 		ConfirmActions: nonNilStrings(p.ConfirmActions), API: api}
 	if p.LANPorts != nil {
 		ports := slices.Clone(p.LANPorts)

@@ -51,6 +51,20 @@ func TestCryptoDigestVectors(t *testing.T) {
 	}
 }
 
+// CRC-32 IEEE check values (zlib); the number prints as Tuya 3.3 needs it, without a sign.
+func TestCryptoCrc32(t *testing.T) {
+	engine := cryptoEngine(t)
+	for expr, want := range map[string]string{
+		`string.format("%d", Crypto.crc32("123456789"))`:                                     "3421780262",
+		`tostring(Crypto.crc32("123456789"))`:                                                "3421780262",
+		`Crypto.crc32("") == 0`:                                                              "true",
+		`string.format("%08x", Crypto.crc32("The quick brown fox jumps over the lazy dog"))`: "414fa339",
+		`string.format("%d", Crypto.crc32(Crypto.fromHex("00ff")))`:                          "1826356594",
+	} {
+		mustLua(t, engine, expr, want)
+	}
+}
+
 // GCM test cases 1, 2, 4 and 16 from McGrew & Viega's GCM specification (submitted to NIST).
 func TestCryptoAesGcmVectors(t *testing.T) {
 	engine := cryptoEngine(t)

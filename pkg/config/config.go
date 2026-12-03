@@ -458,12 +458,13 @@ type ModbusGrant struct {
 }
 
 // HostsGrant: hosts (IP addresses or CIDR prefixes) of the local network the plugin may
-// reach; without the list any, never vclu's own addresses. Ports (udp and tcp) and Broadcast
-// (udp): those of plugin.json the user allowed.
+// reach; without the list any, never vclu's own addresses. Ports (udp and tcp), Broadcast and
+// Listen (udp): those of plugin.json the user allowed.
 type HostsGrant struct {
 	Hosts     []string `json:"hosts,omitzero"`
 	Ports     *[]int   `json:"ports,omitempty"`
 	Broadcast *[]int   `json:"broadcast,omitempty"`
+	Listen    *[]int   `json:"listen,omitempty"`
 }
 
 // CLUGrant: the CLUs a plugin with clu reaches; a list of hosts stops broadcasts unless

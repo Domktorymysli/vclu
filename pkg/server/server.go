@@ -288,7 +288,7 @@ func NewServer(serverDir string, localIP net.IP, macAddr net.HardwareAddr) (*Ser
 
 	// Create Lua engine
 	luaEngine := lua.NewLuaEngine()
-	luaEngine.PluginIO().ReserveUDPPorts(CommandPort, ClientReportPort, tftp.DefaultPort)
+	luaEngine.PluginIO().ReserveUDPPorts(CommandPort, ClientReportPort, tftp.DefaultPort, 5353) // 5353: mDNS of HomeKit
 	luaEngine.PluginIO().SetTCPTaken(func() map[netip.AddrPort]string { return mqttBrokerAddr(serverDir) })
 
 	// Inject GPIO manager into Lua engine

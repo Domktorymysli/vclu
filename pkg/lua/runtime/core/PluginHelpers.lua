@@ -1533,6 +1533,7 @@ PluginHelpers.KNOWN = {
     ["permission:internet"] = true, ["permission:internet.hosts"] = true,
     ["permission:lan"] = true, ["permission:lan.ports"] = true,
     ["permission:udp"] = true, ["permission:udp.ports"] = true, ["permission:udp.broadcast"] = true,
+    ["permission:udp.listen"] = true,
     ["permission:tcp"] = true, ["permission:tcp.ports"] = true,
     ["permission:mqtt"] = true, ["permission:mqtt.subscribe"] = true, ["permission:mqtt.publish"] = true,
     ["permission:modbus"] = true, ["permission:clu"] = true, ["permission:tftp"] = true, ["permission:serial"] = true,

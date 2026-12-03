@@ -3,6 +3,7 @@ package lua
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -47,6 +48,8 @@ type PluginIO struct {
 	// tcpTaken: addresses vclu itself talks to with another permission (its MQTT broker)
 	tcpTaken func() map[netip.AddrPort]string
 	dialTCP  func(ctx context.Context, addr string) (net.Conn, error)
+	// mqttRoots: the CAs a plugin's MQTT broker is checked against; nil the system's (tests set it)
+	mqttRoots *x509.CertPool
 }
 
 // pluginIOGrant: what the user allowed a plugin; nil host lists allow any local host.
@@ -60,6 +63,7 @@ type pluginIOGrant struct {
 	udpHosts       []netip.Prefix
 	udpPorts       []int // udp: the ports it sends to, from plugin.json
 	broadcastPorts []int // udp: the ports it broadcasts to, among udpPorts
+	listenPorts    []int // udp: the ports its sockets may bind, hearing the local network
 	tcp            bool
 	tcpHosts       []netip.Prefix
 	tcpPorts       []int // tcp: from plugin.json
@@ -70,26 +74,29 @@ type pluginIOGrant struct {
 type ioHandle struct {
 	id     int
 	plugin string
-	kind   string // "udp", "tcp", "ws", "serial", "tftp"
+	kind   string // "udp", "tcp", "ws", "mqtt", "serial", "tftp"
 	perm   string // udp: the permission it was opened under, "udp" or "clu"
 	path   string // serial: resolved path
 	conn   *net.UDPConn
 	port   io.ReadWriteCloser
 	tcp    *tcpConn
 	ws     *wsConn
+	mq     *mqttRemote
 	// ws: the close frame the plugin asked for; 0 sends 1001 (going away: reload, unload)
 	wsCode   int
 	wsReason string
-	// udp: who may answer, under PluginIO.mu: addresses it sent to, ports it broadcast to
-	peers map[netip.Addr]bool
-	bcast map[int]time.Time
-	q     ioQueue
-	done  chan struct{}
-	once  sync.Once
+	// udp: who may answer, under PluginIO.mu: addresses it sent to, ports it broadcast to;
+	// listen: a port of permissions.udp.listen, any local host within the udp hosts
+	listen int
+	peers  map[netip.Addr]bool
+	bcast  map[int]time.Time
+	q      ioQueue
+	done   chan struct{}
+	once   sync.Once
 }
 
 type ioEvent struct {
-	what string // tcp: "connect" once it is up; ws: "open" (data: protocol), "message"
+	what string // tcp, mqtt: "connect" once it is up; ws: "open" (data: protocol); ws, mqtt: "message" (mqtt: ip is the topic)
 	data []byte
 	// ws: a binary message; port is the close code with err
 	binary bool
@@ -108,18 +115,28 @@ type ioQueue struct {
 	wake    chan struct{}
 }
 
-// push queues e; past pluginIOQueueBytes data is dropped, unless whole (a transfer's answer).
-func (q *ioQueue) push(e ioEvent, merge bool) {
-	q.push2(e, merge, false)
+// ioEventCost: what one queued event counts for beside its bytes, so empty ones are not free.
+const ioEventCost = 64
+
+// push queues e; past pluginIOQueueBytes it is dropped (false), unless whole (a transfer's answer).
+func (q *ioQueue) push(e ioEvent, merge bool) bool {
+	return q.push2(e, merge, false)
 }
 
-func (q *ioQueue) push2(e ioEvent, merge, whole bool) {
+func (q *ioQueue) push2(e ioEvent, merge, whole bool) bool {
 	q.mu.Lock()
-	if !whole && q.size+len(e.data) > pluginIOQueueBytes {
+	n := len(q.events)
+	merge = merge && n > 0 && q.events[n-1].err == "" && e.err == "" && q.events[n-1].what == "" && e.what == ""
+	cost := len(e.data) + len(e.ip) + len(e.err)
+	if !merge {
+		cost += ioEventCost
+	}
+	accepted := whole || q.size+cost <= pluginIOQueueBytes
+	if !accepted {
 		q.dropped += len(e.data)
 	} else {
-		q.size += len(e.data)
-		if n := len(q.events); merge && n > 0 && q.events[n-1].err == "" && e.err == "" && q.events[n-1].what == "" && e.what == "" {
+		q.size += cost
+		if merge {
 			q.events[n-1].data = append(q.events[n-1].data, e.data...)
 		} else {
 			q.events = append(q.events, e)
@@ -130,6 +147,7 @@ func (q *ioQueue) push2(e ioEvent, merge, whole bool) {
 	case q.wake <- struct{}{}:
 	default:
 	}
+	return accepted
 }
 
 func (q *ioQueue) take() ([]ioEvent, int) {
@@ -269,6 +287,9 @@ func handleAllowed(p *PluginIO, g pluginIOGrant, h *ioHandle) bool {
 	case "tcp":
 		return h.tcp == nil || p.tcpAllowed(g, h.tcp.remote) == nil
 	case "udp":
+		if h.listen != 0 && !slices.Contains(g.listenPorts, h.listen) {
+			return false
+		}
 		return h.perm == "" || (h.perm == "udp" && g.udp) || (h.perm == "clu" && g.clu)
 	case "tftp":
 		return g.tftp
@@ -312,7 +333,7 @@ func (p *PluginIO) close(h *ioHandle) {
 	h.once.Do(func() {
 		p.mu.Lock()
 		close(h.done)
-		conn, port, tc, wc := h.conn, h.port, h.tcp, h.ws
+		conn, port, tc, wc, mq := h.conn, h.port, h.tcp, h.ws, h.mq
 		code, reason := h.wsCode, h.wsReason
 		if conn != nil {
 			p.markSent(conn.LocalAddr().(*net.UDPAddr).Port)
@@ -330,6 +351,9 @@ func (p *PluginIO) close(h *ioHandle) {
 		}
 		if tc != nil {
 			tc.close()
+		}
+		if mq != nil {
+			mq.close()
 		}
 		if wc != nil {
 			if code == 0 {
@@ -474,6 +498,17 @@ func callIO(L *lua.LState, h *ioHandle, e ioEvent) error {
 		return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true},
 			lua.LNumber(h.id), lua.LString(h.kind), data, lua.LString(e.what), lua.LBool(e.binary))
 	}
+	if h.kind == "mqtt" { // (id, "mqtt", payload | reason, "connect" | "message" | "close", topic)
+		what, topic := e.what, lua.LValue(lua.LNil)
+		switch {
+		case e.err != "":
+			what, data = "close", lua.LString(e.err)
+		case what == "message":
+			topic = lua.LString(e.ip)
+		}
+		return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true},
+			lua.LNumber(h.id), lua.LString(h.kind), data, lua.LString(what), topic)
+	}
 	if h.kind == "tcp" { // (id, "tcp", bytes | reason, "connect" | "data" | "close")
 		what := "data"
 		switch {
@@ -512,8 +547,8 @@ func (p *PluginIO) openUDP(plugin string, port int, perm string) (int, error) {
 	if port < 0 || port > 65535 {
 		return 0, fmt.Errorf("port %d out of range", port)
 	}
-	// a plugin does not listen: its socket takes a free port and hears only answers
-	if port != 0 {
+	// a socket takes a free port and hears only answers; a udp one may bind a listen port
+	if port != 0 && perm != "udp" {
 		return 0, fmt.Errorf("port %d: a plugin socket takes a free port, it does not listen on a chosen one", port)
 	}
 	h, err := p.add(plugin, "udp", func(g pluginIOGrant) error {
@@ -524,8 +559,17 @@ func (p *PluginIO) openUDP(plugin string, port int, perm string) (int, error) {
 		if err := needs(allowed, plugin, name); err != nil {
 			return err
 		}
+		if port == grentonPort || port == tftpPort {
+			return fmt.Errorf("refused port %d: a CLU port", port)
+		}
 		if p.reserved[port] {
-			return fmt.Errorf("port %d is vCLU's own", port)
+			return fmt.Errorf("refused port %d: a port vclu listens on", port)
+		}
+		if port != 0 && port < 1024 {
+			return fmt.Errorf("refused port %d: below 1024 the system's services listen", port)
+		}
+		if port != 0 && !slices.Contains(g.listenPorts, port) {
+			return fmt.Errorf("refused port %d: not in plugin.json's permissions.udp.listen", port)
 		}
 		return nil
 	})
@@ -545,6 +589,7 @@ func (p *PluginIO) openUDP(plugin string, port int, perm string) (int, error) {
 	}
 	h.conn = conn
 	h.perm = perm
+	h.listen = port
 	h.peers, h.bcast = map[netip.Addr]bool{}, map[int]time.Time{}
 	p.markSent(conn.LocalAddr().(*net.UDPAddr).Port)
 	p.mu.Unlock()
@@ -641,13 +686,20 @@ func (p *PluginIO) SendUDP(id int, plugin, host string, port int, data []byte) e
 const maxUDPPeers = 4096
 
 // answer: a datagram from an address the socket sent to, or from the port it broadcast to on
-// the local network; anything else is dropped, so a socket is not a listener.
+// the local network; anything else is dropped, so a socket is not a listener. A listen
+// socket hears any host on the local network within the udp hosts, not this machine.
 func (p *PluginIO) answer(h *ioHandle, from *net.UDPAddr) bool {
 	ip, ok := netip.AddrFromSlice(from.IP)
 	if !ok {
 		return false
 	}
 	ip = ip.Unmap()
+	if h.listen != 0 {
+		p.mu.Lock()
+		hosts := p.grants[h.plugin].udpHosts
+		p.mu.Unlock()
+		return p.checkTarget(ip, hosts) == nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if h.peers[ip] {
@@ -838,7 +890,8 @@ func pushResult(L *lua.LState, v lua.LValue, err error) int {
 
 func registerPluginIOFunctions(L *lua.LState, p *PluginIO) {
 	// __go_pluginio_grant(pluginId, clu, tftp, serial, cluHosts, tftpHosts, serialPorts,
-	//   udp, udpHosts, broadcastPorts, tcp, tcpHosts, tcpPorts, lanPorts (nil any), udpPorts, cluDiscovery)
+	//   udp, udpHosts, broadcastPorts, tcp, tcpHosts, tcpPorts, lanPorts (nil any), udpPorts, cluDiscovery,
+	//   listenPorts)
 	L.SetGlobal("__go_pluginio_grant", L.NewFunction(func(L *lua.LState) int {
 		id := L.CheckString(1)
 		g := pluginIOGrant{clu: L.ToBool(2), tftp: L.ToBool(3), serial: L.ToBool(4), udp: L.ToBool(8)}
@@ -857,6 +910,7 @@ func registerPluginIOFunctions(L *lua.LState, p *PluginIO) {
 		}
 		g.udpPorts = portsArg(L, 15)
 		g.cluDiscovery = L.ToBool(16)
+		g.listenPorts = portsArg(L, 17)
 		p.SetGrant(id, g)
 		return 0
 	}))

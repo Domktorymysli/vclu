@@ -28,7 +28,9 @@ func ParseHosts(hosts []string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// validTopicFilter: an MQTT topic filter, + for one whole level, # only as the last one.
+// ValidTopicFilter: an MQTT topic filter, + for one whole level, # only as the last one.
+func ValidTopicFilter(f string) bool { return validTopicFilter(f) }
+
 func validTopicFilter(f string) bool {
 	if f == "" {
 		return false
@@ -101,7 +103,7 @@ func ValidateGrants(g config.PluginGrants) error {
 			continue
 		}
 		hosts[name] = h.Hosts
-		for _, ports := range []*[]int{h.Broadcast, h.Ports} {
+		for _, ports := range []*[]int{h.Broadcast, h.Listen, h.Ports} {
 			if err := validPorts(name, ports); err != nil {
 				return err
 			}
@@ -165,6 +167,7 @@ func WithinRequest(g config.PluginGrants, requested Permissions) config.PluginGr
 	}
 	if g.UDP != nil {
 		g.UDP.Ports, g.UDP.Broadcast = keep(g.UDP.Ports, requested.UDPPorts), keep(g.UDP.Broadcast, requested.BroadcastPorts)
+		g.UDP.Listen = keep(g.UDP.Listen, requested.ListenPorts)
 	}
 	if g.TCP != nil {
 		g.TCP.Ports = keep(g.TCP.Ports, requested.TCPPorts)

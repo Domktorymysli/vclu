@@ -16,7 +16,7 @@ PluginSandbox.ioHandles = {}  -- Go handle id -> {call} of a plugin's socket, po
 function __vclu_plugin_io(id, kind, data, second, port)
     local h = PluginSandbox.ioHandles[id]
     if not h then return end
-    if kind == "tcp" or kind == "ws" then
+    if kind == "tcp" or kind == "ws" or kind == "mqtt" then
         if second == "close" then
             PluginSandbox.ioHandles[id] = nil
             h.sandbox.ioHandles[id] = nil
@@ -1451,14 +1451,14 @@ function PluginSandbox:create(pluginId, permissions)
         __go_http_set_internet(pluginId, sandbox.limits.internetHosts)
     end
     if type(__go_pluginio_grant) == "function" then
-        -- the ports of plugin.json's permissions: udp sends and broadcasts, tcp connects, lan's
-        -- WebSockets reach (nil: any local port)
+        -- the ports of plugin.json's permissions: udp sends, broadcasts and listens, tcp
+        -- connects, lan's WebSockets reach (nil: any local port)
         __go_pluginio_grant(pluginId, sandbox.permissions.clu, sandbox.permissions.tftp,
             sandbox.permissions.serial, sandbox.limits.cluHosts, sandbox.limits.tftpHosts,
             sandbox.limits.serialPorts, sandbox.permissions.udp, sandbox.limits.udpHosts,
             list(permissions.udpBroadcastPorts) or {}, sandbox.permissions.tcp, sandbox.limits.tcpHosts,
             list(permissions.tcpPorts) or {}, sandbox.limits.lanPorts, list(permissions.udpPorts) or {},
-            sandbox.limits.cluDiscovery)
+            sandbox.limits.cluDiscovery, list(permissions.udpListenPorts) or {})
     end
 
     -- Build wrapped API with automatic tracking
@@ -1751,7 +1751,8 @@ function PluginSandbox:buildAPI(sandbox)
         return socket
     end
 
-    -- Devices on the local network; broadcast only to the ports in plugin.json's "udp"
+    -- Devices on the local network; broadcast only to the ports in plugin.json's "udp", a port
+    -- of its "listen" hears the local network
     api.udpSocket = function(opts)
         requireIO("udp", "udp")
         return udpSocket(opts, "udp")
@@ -1834,6 +1835,54 @@ function PluginSandbox:buildAPI(sandbox)
             return true
         end
         return ws
+    end
+
+    -- An MQTT client of a broker on the internet host list (permissions.internet), over TLS
+    -- only; it connects (or fails) in the callbacks, nil, err when refused
+    api.mqttClient = function(url, opts)
+        if type(url) ~= "string" then
+            error("plugin:mqttClient: url is an mqtts://host:port string", 2)
+        end
+        if opts ~= nil and type(opts) ~= "table" then
+            error("plugin:mqttClient: opts is a table {clientId = ..., username = ..., password = ..., keepAlive = seconds, timeout = seconds}", 2)
+        end
+        opts = opts or {}
+        local function str(v) return v ~= nil and tostring(v) or nil end
+        local id, err = __go_pluginio_mqtt_open(pluginId, url, str(opts.clientId), str(opts.username),
+            str(opts.password), tonumber(opts.keepAlive) or 0, tonumber(opts.timeout) or 0)
+        if not id then return nil, err end
+        local on, state = {}, "connecting"
+        track(id).call = function(what, data, topic)
+            if what == "connect" then
+                state = "open"
+                if on.connect then on.connect() end
+            elseif what == "close" then
+                state = "closed"
+                if on.close then on.close(data) end
+            elseif on.message then
+                on.message(topic, data)
+            end
+        end
+        local client = {}
+        function client:subscribe(topic, qos)
+            return __go_pluginio_mqtt_sub(id, pluginId, tostring(topic), tonumber(qos) or 0, true)
+        end
+        function client:unsubscribe(topic)
+            return __go_pluginio_mqtt_sub(id, pluginId, tostring(topic), 0, false)
+        end
+        function client:publish(topic, payload, qos, retain)
+            if type(payload) == "table" then payload = JSON:encode(plain(payload, nil, {})) end
+            return __go_pluginio_mqtt_pub(id, pluginId, tostring(topic), tostring(payload), tonumber(qos) or 0, retain == true)
+        end
+        function client:onConnect(fn) on.connect = ioCallback("MQTT", fn) end
+        function client:onMessage(fn) on.message = ioCallback("MQTT", fn) end
+        function client:onClose(fn) on.close = ioCallback("MQTT", fn) end
+        function client:isOpen() return state == "open" end
+        function client:close()
+            state = "closed"
+            closeIO(id)
+        end
+        return client
     end
 
     -- Frames to CLUs: their port, broadcast for discovery

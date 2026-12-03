@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
+	"hash/crc32"
 	"math"
 	"strings"
 
@@ -36,6 +37,7 @@ func registerCryptoFunctions(L *lua.LState) {
 		"sha1":          cryptoDigest("sha1"),
 		"md5":           cryptoDigest("md5"),
 		"hmac":          cryptoHmac,
+		"crc32":         cryptoCrc32,
 		"aesGcmEncrypt": cryptoGcmEncrypt,
 		"aesGcmDecrypt": cryptoGcmDecrypt,
 		"aesEcbEncrypt": cryptoBlockMode("aesEcbEncrypt", false, true),
@@ -75,6 +77,12 @@ func cryptoDigest(alg string) lua.LGFunction {
 		L.Push(lua.LString(h.Sum(nil)))
 		return 1
 	}
+}
+
+// cryptoCrc32: CRC-32 IEEE (zlib, Ethernet) as a number, as local Tuya 3.3 frames end with.
+func cryptoCrc32(L *lua.LState) int {
+	L.Push(lua.LNumber(crc32.ChecksumIEEE([]byte(L.CheckString(1)))))
+	return 1
 }
 
 func cryptoHmac(L *lua.LState) int {
