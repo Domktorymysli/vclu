@@ -6,6 +6,7 @@
 .editor-layout {
     display: flex;
     height: calc(100vh - var(--topbar-height));
+    height: calc(100dvh - var(--topbar-height));
     overflow: hidden;
 }
 
@@ -667,4 +668,48 @@
 
 .editor-tab.backup-tab.active {
     border-bottom-color: var(--bs-warning);
+}
+
+/* Phones: files above the editor, toolbar scrolls sideways */
+@media (max-width: 768px) {
+    .editor-layout {
+        flex-direction: column;
+    }
+
+    .file-explorer {
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        max-height: 30%;
+        border-right: none;
+        border-bottom: 1px solid var(--border-color, var(--bs-border-color));
+    }
+
+    .editor-container {
+        min-height: 0;
+    }
+
+    .editor-toolbar {
+        overflow-x: auto;
+    }
+
+    .editor-breadcrumbs {
+        display: none;
+    }
+
+    .editor-toolbar .btn {
+        white-space: nowrap;
+    }
+
+    #monacoContainer,
+    #monacoDiffContainer {
+        min-height: 0;
+    }
+}
+
+/* iOS zooms into inputs under 16 px; Monaco's hidden textarea is one */
+@media (pointer: coarse) {
+    .monaco-editor .inputarea {
+        font-size: 16px !important;
+    }
 }
