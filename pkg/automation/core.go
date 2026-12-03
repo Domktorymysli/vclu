@@ -457,8 +457,9 @@ func (c *core) finishTriggers(a *automation) {
 	c.maybeDone(a)
 }
 
+// maybeDone halts a with nothing left to run: its triggers finished, or it had only after().
 func (c *core) maybeDone(a *automation) {
-	if a.triggered && len(a.timers) == 0 && c.autos[a.spec.ID] == a {
+	if (a.triggered || len(a.subs) == 0) && len(a.timers) == 0 && c.autos[a.spec.ID] == a {
 		c.halt(a, StatusDone, "")
 	}
 }

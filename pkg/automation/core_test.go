@@ -374,6 +374,23 @@ on(czujnik, function() set(lampa, 0.5) end)`
 	}
 }
 
+// An automation with only an after() (the app's "in 10 minutes") is done once it ran.
+func TestEndsAfterOnlyTimer(t *testing.T) {
+	tc := newTestCore(t)
+	code := lamp + `after(600, function() set(lampa, 1) end)`
+	if err := tc.core.start(Spec{ID: "a", Code: code, Ends: Ends{Runs: 1}}, testInfos); err != nil {
+		t.Fatal(err)
+	}
+	tc.to(599 * time.Second)
+	if tc.status["a"] == StatusDone {
+		t.Fatal("done before its timer")
+	}
+	tc.to(601 * time.Second)
+	if tc.status["a"] != StatusDone || len(tc.applied) != 1 || tc.autos["a"] != nil {
+		t.Fatalf("status %s, applied %+v", tc.status["a"], tc.applied)
+	}
+}
+
 // An automation of a cloud member executes only what the app offers for the device; others
 // whatever methods it has.
 func TestCloudAuthorExecutesAppActions(t *testing.T) {
