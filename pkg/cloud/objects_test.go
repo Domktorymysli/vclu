@@ -489,3 +489,14 @@ func TestStatesChecksAndAnswer(t *testing.T) {
 		t.Errorf("States got %v, roles %v", asked, roles)
 	}
 }
+
+// A device's Automations column is part of the list: changing it sends the list again.
+func TestSnapshotHashAutomations(t *testing.T) {
+	open := []proto.Object{{Path: "CLU1.DOU0001", Type: "light", Automations: "full"}}
+	closed := []proto.Object{{Path: "CLU1.DOU0001", Type: "light", Automations: "hidden"}}
+	_, a := snapshotObjects(open)
+	_, b := snapshotObjects(closed)
+	if a == b {
+		t.Error("the same list after the Automations column changed")
+	}
+}
