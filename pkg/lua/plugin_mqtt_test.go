@@ -373,7 +373,9 @@ func TestPluginMQTTClientQueueFullCloses(t *testing.T) {
 		}
 		return append(head, body...)
 	}
+	flood := make(chan struct{}) // after stallClient saw the connection open, or it may close first
 	pio, id := stallClient(t, func(c net.Conn) {
+		<-flood
 		for range 6 {
 			if _, err := c.Write(publish("smart/x", bytes.Repeat([]byte{'x'}, 900<<10))); err != nil {
 				return
@@ -381,6 +383,7 @@ func TestPluginMQTTClientQueueFullCloses(t *testing.T) {
 		}
 		select {}
 	})
+	close(flood)
 	h, _ := pio.handle(id, "@t/s") // no Lua: nothing takes the queue after the first events
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		h.q.mu.Lock()
