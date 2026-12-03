@@ -20,7 +20,7 @@ import (
 //	"permissions": {
 //	  "internet": {"hosts": ["api.example.com"], "why": "..."},
 //	  "lan":      {"ports": [80]},                 // without ports: any port, and a why
-//	  "udp":      {"ports": [7000], "broadcast": [7000]},
+//	  "udp":      {"ports": [7000], "broadcast": [7000], "listen": [6667]},
 //	  "tcp":      {"ports": [23]},
 //	  "mqtt":     {"subscribe": ["zigbee2mqtt/#"], "publish": ["zigbee2mqtt/+/set"]},
 //	  "modbus":   true,
@@ -365,10 +365,11 @@ func (p *Permissions) readUDP(where string, v json.RawMessage) error {
 	var o struct {
 		Ports     []int      `json:"ports"`
 		Broadcast []int      `json:"broadcast"`
+		Listen    []int      `json:"listen"`
 		Why       *LocalText `json:"why"`
 	}
 	if isJSON(v, "true") {
-		return fmt.Errorf(`%s: {"ports": [7000]}, with "broadcast": [7000] to broadcast`, where)
+		return fmt.Errorf(`%s: {"ports": [7000]}, with "broadcast": [7000] to broadcast, "listen": [6667] to listen`, where)
 	}
 	if err := decodeStrict(where, v, &o); err != nil {
 		return err
@@ -376,8 +377,8 @@ func (p *Permissions) readUDP(where string, v json.RawMessage) error {
 	if err := checkWhy(where, o.Why); err != nil {
 		return err
 	}
-	if len(o.Ports) == 0 {
-		return fmt.Errorf("%s.ports: at least one port", where)
+	if len(o.Ports) == 0 && len(o.Listen) == 0 {
+		return fmt.Errorf("%s.ports: at least one port, or one in listen", where)
 	}
 	if err := checkPorts(where+".ports", o.Ports, udpReserved); err != nil {
 		return err
@@ -385,15 +386,20 @@ func (p *Permissions) readUDP(where string, v json.RawMessage) error {
 	if err := checkPorts(where+".broadcast", o.Broadcast, udpReserved); err != nil {
 		return err
 	}
+	if err := checkPorts(where+".listen", o.Listen, udpReserved); err != nil {
+		return err
+	}
+	for _, l := range o.Listen {
+		if l < 1024 {
+			return fmt.Errorf("%s.listen: %d is below 1024, where the system's services listen", where, l)
+		}
+	}
 	for _, b := range o.Broadcast {
 		if !slices.Contains(o.Ports, b) {
 			return fmt.Errorf("%s.broadcast: %d is not among its ports", where, b)
 		}
 	}
-	p.UDP, p.UDPPorts, p.BroadcastPorts = true, slices.Clone(o.Ports), slices.Clone(o.Broadcast)
-	if p.BroadcastPorts == nil {
-		p.BroadcastPorts = []int{}
-	}
+	p.UDP, p.UDPPorts, p.BroadcastPorts, p.ListenPorts = true, nonNilInts(o.Ports), nonNilInts(o.Broadcast), nonNilInts(o.Listen)
 	p.setWhy("udp", o.Why)
 	return nil
 }
@@ -517,6 +523,9 @@ func (p Permissions) MarshalJSON() ([]byte, error) {
 	if p.UDP {
 		m := obj("udp")
 		m["ports"], m["broadcast"] = nonNilInts(p.UDPPorts), nonNilInts(p.BroadcastPorts)
+		if len(p.ListenPorts) > 0 {
+			m["listen"] = p.ListenPorts
+		}
 		out["udp"] = m
 	}
 	if p.TCP {

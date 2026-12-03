@@ -149,7 +149,7 @@ skip it until `Resume` (POST `/api/plugins/:id/resume`); runtime only, a restart
 `plugin.json` declares what a plugin reaches (`manifest.go`), each permission an object with its
 parameters, `true` short for one without any where that does not mean "everything", `why` (a
 `LocalText`) required for a wide one:
-`"permissions": {"internet": {"hosts": ["api.example.com"]}, "lan": {"ports": [80]}, "udp": {"ports": [7000], "broadcast": [7000]}, "tcp": {"ports": [23]}, "mqtt": {"subscribe": ["z2m/#"], "publish": ["z2m/+/set"]}, "modbus": true, "clu": {"why": "..."}, "tftp": {"why": "..."}, "serial": {"why": "..."}}`.
+`"permissions": {"internet": {"hosts": ["api.example.com"]}, "lan": {"ports": [80]}, "udp": {"ports": [7000], "broadcast": [7000], "listen": [6667]}, "tcp": {"ports": [23]}, "mqtt": {"subscribe": ["z2m/#"], "publish": ["z2m/+/set"]}, "modbus": true, "clu": {"why": "..."}, "tftp": {"why": "..."}, "serial": {"why": "..."}}`.
 Every object decodes with unknown fields refused (`decodeStrict`: a field spelled in another case
 or written twice counts as unknown, in dashboards and the form file too); an unknown permission,
 field, action field or form field type refuses the plugin as `ErrNewerVclu` (at download and at
@@ -218,7 +218,10 @@ conditioner's: granted on install like `lan`, narrowed like `clu` (`{"udp": {"ho
 limits `udpHosts`). `plugin:udpSocket` opens the same handle as `grentonSocket` but marked `udp`:
 `SendUDP` refuses the CLU ports 1234 and 69 (those need `clu` or `tftp`) and the ports vclu
 listens on, sends only to `udp.ports` and broadcasts only to `udp.broadcast` (at most 8, never 1234
-or 69), and never with a host list. A `clu` socket keeps its rules.
+or 69), and never with a host list. A port of `udp.listen` (#341, at most 8, also without `ports`)
+may be bound with `plugin:udpSocket{port = n}`: that socket hears any host on the local network
+within the udp hosts, never this machine (`answer`), and closes when a grant drops its port; a
+grant from before listen ports (`HostsGrant.Listen` nil) allows none. A `clu` socket keeps its rules.
 
 `tcp` (API 2) is a TCP client to devices on the local network (a local Tuya socket, telnet):
 granted on install like `udp`, narrowed by hosts (limits `tcpHosts`). plugin.json lists the ports in
@@ -241,3 +244,10 @@ addresses and, for a local address, `wsLANPort`: only `lan.ports` (any without t
 port of another permission or the MQTT broker's host, and gorilla/websocket does TLS after that dial. The handle lives in `PluginIO` like a
 `tcp` connection (queue, writer, 16 handles); `HTTPManager.SetOnPolicy` lets a changed `lan` or
 internet list close the connections it no longer allows.
+
+`plugin:mqttClient` (`pkg/lua/plugin_mqtt.go`, #341) is a paho client of a broker on the
+internet list, also without a permission of its own: TLS only (`mqtts://`, `ssl://`, system CAs,
+`PluginIO.mqttRoots` in tests), dialed through the plugin's `dialPolicy` with `noLAN` forced, so
+a local address or this machine is refused before and after DNS. `mqttLimitConn` ends a packet
+announced over 1 MiB before paho allocates it. It does not reconnect; subscriptions are kept and
+sent on connect. `SetOnPolicy` closes it with the WebSockets (`recheckMQTT`).

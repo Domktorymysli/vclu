@@ -34,7 +34,7 @@ type Permissions struct {
 	// Internet hosts (API 2; API 1 reaches any): nil none, ["*"] any
 	Internet InternetHosts
 	LAN      bool // HTTP and WebSockets to local addresses (the house's devices)
-	UDP      bool // UDP to local devices, on UDPPorts, broadcast on BroadcastPorts
+	UDP      bool // UDP to local devices, on UDPPorts, broadcast on BroadcastPorts, listening on ListenPorts
 	TCP      bool // TCP to local devices, on TCPPorts
 	MQTT     bool // subscribe and publish on the broker
 	Modbus   bool // Modbus requests, reads and writes
@@ -46,6 +46,7 @@ type Permissions struct {
 	LANPorts       []int    // with lan: the local ports; nil any
 	UDPPorts       []int    // with udp
 	BroadcastPorts []int    // with udp, among UDPPorts
+	ListenPorts    []int    // with udp: ports its sockets bind, hearing the local network
 	TCPPorts       []int    // with tcp
 	MQTTSubscribe  []string // with mqtt: topic filters; nil (both) any topic
 	MQTTPublish    []string //
@@ -105,6 +106,7 @@ func (p Permissions) clone() Permissions {
 	c := p
 	c.Internet = slices.Clone(p.Internet)
 	c.LANPorts, c.UDPPorts, c.BroadcastPorts, c.TCPPorts = slices.Clone(p.LANPorts), slices.Clone(p.UDPPorts), slices.Clone(p.BroadcastPorts), slices.Clone(p.TCPPorts)
+	c.ListenPorts = slices.Clone(p.ListenPorts)
 	c.MQTTSubscribe, c.MQTTPublish, c.Actions = slices.Clone(p.MQTTSubscribe), slices.Clone(p.MQTTPublish), slices.Clone(p.Actions)
 	c.ConfirmActions = slices.Clone(p.ConfirmActions)
 	return c
@@ -157,7 +159,7 @@ func (p Permissions) Only(names []string) Permissions {
 		out.LANPorts = nil
 	}
 	if !out.UDP {
-		out.UDPPorts, out.BroadcastPorts = nil, nil
+		out.UDPPorts, out.BroadcastPorts, out.ListenPorts = nil, nil, nil
 	}
 	if !out.TCP {
 		out.TCPPorts = nil
@@ -300,9 +302,16 @@ func (p Permissions) allowedBy(g *config.PluginGrants) (allowed, pending Permiss
 	if allowed.UDP {
 		allowed.UDPPorts, pending.UDPPorts = splitPorts(p.UDPPorts, g.UDP.Ports)
 		allowed.BroadcastPorts, pending.BroadcastPorts = splitPorts(p.BroadcastPorts, g.UDP.Broadcast)
-		pending.UDP = len(pending.UDPPorts) > 0 || len(pending.BroadcastPorts) > 0
+		// a grant from before listen ports allowed none of them
+		listen := g.UDP.Listen
+		if listen == nil {
+			listen = &[]int{}
+		}
+		allowed.ListenPorts, pending.ListenPorts = splitPorts(p.ListenPorts, listen)
+		pending.UDP = len(pending.UDPPorts) > 0 || len(pending.BroadcastPorts) > 0 || len(pending.ListenPorts) > 0
 	} else if pending.UDP {
 		pending.UDPPorts, pending.BroadcastPorts = slices.Clone(p.UDPPorts), slices.Clone(p.BroadcastPorts)
+		pending.ListenPorts = slices.Clone(p.ListenPorts)
 	}
 	if allowed.TCP {
 		allowed.TCPPorts, pending.TCPPorts = splitPorts(p.TCPPorts, g.TCP.Ports)
@@ -377,8 +386,8 @@ func (p Permissions) Grants() *config.PluginGrants {
 		}
 	}
 	if p.UDP {
-		ports, broadcast := append([]int{}, p.UDPPorts...), append([]int{}, p.BroadcastPorts...)
-		g.UDP = &config.HostsGrant{Ports: &ports, Broadcast: &broadcast}
+		ports, broadcast, listen := append([]int{}, p.UDPPorts...), append([]int{}, p.BroadcastPorts...), append([]int{}, p.ListenPorts...)
+		g.UDP = &config.HostsGrant{Ports: &ports, Broadcast: &broadcast, Listen: &listen}
 	}
 	if p.TCP {
 		ports := append([]int{}, p.TCPPorts...)
@@ -523,6 +532,9 @@ func (p Permissions) moreThanAllowed(allowed Permissions) string {
 	}
 	if allowed.UDP && len(p.BroadcastPorts) > 0 {
 		parts = append(parts, fmt.Sprintf("udp broadcast ports %v", p.BroadcastPorts))
+	}
+	if allowed.UDP && len(p.ListenPorts) > 0 {
+		parts = append(parts, fmt.Sprintf("udp listen ports %v", p.ListenPorts))
 	}
 	if allowed.TCP && len(p.TCPPorts) > 0 {
 		parts = append(parts, fmt.Sprintf("tcp ports %v", p.TCPPorts))

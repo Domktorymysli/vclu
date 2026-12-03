@@ -282,6 +282,7 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 	registerModbusFunctions(L, le.modbusManager)
 	registerPluginIOFunctions(L, le.pluginIO)
 	registerPluginWSFunctions(L, le.pluginIO, le.httpManager)
+	registerPluginMQTTFunctions(L, le.pluginIO, le.httpManager)
 	registerParserFunctions(L)
 	registerKVFunctions(L, le.kvManager)
 	registerGPIOFunctions(L, le.gpioManager)

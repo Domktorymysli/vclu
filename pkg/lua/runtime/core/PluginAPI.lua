@@ -507,7 +507,8 @@ end
 -- ============================================
 
 --- A UDP socket for devices on the local network (permission udp); not to the CLU's ports
--- @param opts table|nil {port = 0}: 0 for any free port
+-- @param opts table|nil {port = 0}: 0 for any free port, hearing only answers; a port of
+--   plugin.json's permissions.udp.listen hears any device on the local network
 -- @return table|nil socket:send(ip, port, bytes) to a port in plugin.json's permissions.udp.ports,
 --   socket:broadcast(port, bytes) to one in udp.broadcast, socket:onReceive(function(bytes, ip, port) end),
 --   socket:close(); nil, err if not bound
@@ -537,6 +538,20 @@ end
 -- @usage local ws = plugin:websocket("wss://example.com/events") ws:onMessage(function(m) end)
 function Plugin:websocket(url, opts)
     return sandboxAPI(self, "websocket").websocket(url, opts)
+end
+
+--- An MQTT client of a broker on the internet (mqtts://, ssl://), on the permissions.internet
+-- list; TLS only, never a local address; no permission of its own. It does not reconnect:
+-- after onClose the plugin opens a new one
+-- @param url string "mqtts://m1.tuyaeu.com:8883"
+-- @param opts table|nil {clientId = "...", username = "...", password = "...", keepAlive = 60, timeout = 10}
+-- @return table|nil client:subscribe(filter, qos?) (also before onConnect, sent again on each
+--   connect), client:unsubscribe(filter), client:publish(topic, payload, qos?, retain?) after
+--   onConnect, client:onConnect(function() end), client:onMessage(function(topic, payload) end),
+--   client:onClose(function(reason) end), client:isOpen(), client:close(); nil, err if refused
+-- @usage local mq = plugin:mqttClient("mqtts://m1.tuyaeu.com:8883", {clientId = id, username = u, password = p})
+function Plugin:mqttClient(url, opts)
+    return sandboxAPI(self, "mqttClient").mqttClient(url, opts)
 end
 
 --- A UDP socket of the plugin's own (permission clu)

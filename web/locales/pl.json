@@ -1148,6 +1148,7 @@
       "internet_any_short": "Internet: dowolny",
       "internet_connects_to": "Internet: łączy się z: {0}",
       "udp_broadcast_to": "Rozgłaszanie na porty: {0}",
+      "udp_listen_on": "Nasłuch na portach (urządzenia w sieci): {0}",
       "tcp_ports": "Porty: {0}",
       "ports_waiting": "Nowe porty czekają na zgodę: {0}.",
       "suspended": "Zawieszony: przekraczał limit czasu",

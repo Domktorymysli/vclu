@@ -767,7 +767,7 @@ PluginsManager.prototype.toggle = function(id, enabled) {
 /**
  * Save what the user allows a plugin and re-render
  * @param {string} id - Plugin ID
- * @param {Object} grants - {internet: {hosts}, lan: {hosts, ports | anyPort}, udp: {hosts, ports, broadcast}, tcp: {hosts, ports},
+ * @param {Object} grants - {internet: {hosts}, lan: {hosts, ports | anyPort}, udp: {hosts, ports, broadcast, listen}, tcp: {hosts, ports},
  *   mqtt: {subscribe, publish}, modbus: {hosts}, clu: {hosts, discovery}, tftp: {hosts}, serial: {ports}, actions: [names]};
  *   a missing key is not allowed
  */
@@ -897,6 +897,7 @@ function permissionScope(name, perm) {
     if (name === 'lan') parts.push(perm.ports ? pt('tcp_ports', perm.ports.join(', ')) : pt('lan_any_port'));
     if (name === 'udp' || name === 'tcp') parts.push(pt('tcp_ports', (perm.ports || []).join(', ')));
     if (name === 'udp' && perm.broadcast && perm.broadcast.length) parts.push(pt('udp_broadcast_to', perm.broadcast.join(', ')));
+    if (name === 'udp' && perm.listen && perm.listen.length) parts.push(pt('udp_listen_on', perm.listen.join(', ')));
     if (name === 'mqtt') {
         if (!perm.subscribe && !perm.publish) parts.push(pt('mqtt_any'));
         if (perm.subscribe && perm.subscribe.length) parts.push(pt('mqtt_reads', perm.subscribe.join(', ')));
@@ -914,6 +915,7 @@ function permissionSentence(name, perm) {
     if (name === 'udp') {
         s += '. ' + pt('tcp_ports', (perm.ports || []).join(', '));
         if (perm.broadcast && perm.broadcast.length) s += '. ' + pt('udp_broadcast_to', perm.broadcast.join(', '));
+        if (perm.listen && perm.listen.length) s += '. ' + pt('udp_listen_on', perm.listen.join(', '));
     }
     if (name === 'tcp') s += '. ' + pt('tcp_ports', (perm.ports || []).join(', '));
     if (name === 'mqtt') {
@@ -938,7 +940,7 @@ function asksMore(name, asked, had, installed) {
     var more = function(a, b) { return (a || []).some(function(x) { return (b || []).indexOf(x) < 0; }); };
     if (name === 'internet') return (installed.internet || []).indexOf('*') < 0 && more(asked.hosts, had.hosts);
     if (name === 'lan') return had.ports && (!asked.ports || more(asked.ports, had.ports));
-    if (name === 'udp') return more(asked.ports, had.ports) || more(asked.broadcast, had.broadcast);
+    if (name === 'udp') return more(asked.ports, had.ports) || more(asked.broadcast, had.broadcast) || more(asked.listen, had.listen);
     if (name === 'tcp') return more(asked.ports, had.ports);
     if (name === 'mqtt') return (had.subscribe || had.publish) && (!asked.subscribe && !asked.publish ||
         more(asked.subscribe, had.subscribe) || more(asked.publish, had.publish));
@@ -952,7 +954,7 @@ function grantFor(name, plugin, previous) {
     if (name === 'lan') {
         if (perm.ports) { g.ports = perm.ports.slice(); delete g.anyPort; } else { g.anyPort = true; delete g.ports; }
     } else if (name === 'udp') {
-        g.ports = (perm.ports || []).slice(); g.broadcast = (perm.broadcast || []).slice();
+        g.ports = (perm.ports || []).slice(); g.broadcast = (perm.broadcast || []).slice(); g.listen = (perm.listen || []).slice();
     } else if (name === 'tcp') {
         g.ports = (perm.ports || []).slice();
     } else if (name === 'mqtt') {
@@ -969,7 +971,7 @@ function grantFor(name, plugin, previous) {
 function portsHtml(plugin, name) {
     var perm = (plugin.permissions || {})[name] || {};
     var waiting = (plugin.pending || {})[name] || {};
-    var lists = name === 'udp' ? [['ports', 'tcp_ports'], ['broadcast', 'udp_broadcast_to']] : [['ports', 'tcp_ports']];
+    var lists = name === 'udp' ? [['ports', 'tcp_ports'], ['broadcast', 'udp_broadcast_to'], ['listen', 'udp_listen_on']] : [['ports', 'tcp_ports']];
     var html = '';
     lists.forEach(function(l) {
         var list = perm[l[0]] || [];
