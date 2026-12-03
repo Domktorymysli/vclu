@@ -123,7 +123,7 @@ func (s *MCPServer) registerDevTools() {
 			"cursor": map[string]any{"type": "string", "description": "The next value of the previous page"},
 		}, nil)
 
-	s.addTool("vclu_registry", "Get full device registry with metadata (area, group, tags, description)", s.handleRegistry,
+	s.addTool("vclu_registry", "Get full device registry with metadata (area, group, tags, description); not_exposed lists objects imported from Object Manager that nothing exposes (a thermostat), each with a line of Lua that exposes it", s.handleRegistry,
 		map[string]any{
 			"filter": map[string]any{
 				"type":        "object",
@@ -593,7 +593,7 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 			},
 			"RemoteThermostat (THERMOSTAT)": map[string]any{
 				"methods": []string{"getValue()", "getTarget()", "getSetpoint()", "setSetpoint(v)", "getState()", "getMode()", "onChange(cb)"},
-				"note":    "A CLU's Thermostat (class 18, THE…): value = temperature at its sensor, getTarget() = target in effect (with auto/holiday mode), setSetpoint writes PointValue; mode 0 set point, 1 holiday, 2 auto, 3 heat-up. In the registry (add it to Grenton → Sync for values); exposeRegistry() leaves it out, expose(th, \"climate\", {name=...}) shows it in Home Assistant and Apple Home",
+				"note":    "A CLU's Thermostat (class 18, THE…): value = temperature at its sensor, getTarget() = target in effect (with auto/holiday mode), setSetpoint writes PointValue; mode 0 set point, 1 holiday, 2 auto, 3 heat-up. In the registry (add it to Grenton → Sync for values); the OM import and exposeRegistry() do not expose it (vclu_registry lists it under not_exposed): expose(_:get(\"CLU….THE…\"), \"climate\", {name=..., area=...}) shows it in Home Assistant and Apple Home",
 			},
 			"VirtualSwitch (DOUT)": map[string]any{
 				"constructor": "VirtualSwitch:new(name, {initial=0, persist=true|'key'})",
@@ -877,12 +877,72 @@ func (s *MCPServer) handleRegistry(ctx context.Context, req mcplib.CallToolReque
 		}
 	}
 
-	s.recordActivity("vclu_registry", "", true, start, "", ctx)
-	return toolJSON(map[string]any{
+	out := map[string]any{
 		"env":     "runtime",
 		"devices": visible,
 		"count":   len(visible),
-	})
+	}
+	if list, n := s.notExposed(ctx, args["filter"]); n > 0 {
+		out["not_exposed"] = list
+		out["not_exposed_count"] = n
+	}
+
+	s.recordActivity("vclu_registry", "", true, start, "", ctx)
+	return toolJSON(out)
+}
+
+// maxNotExposed caps vclu_registry's not_exposed list; not_exposed_count gives them all.
+const maxNotExposed = 100
+
+// notExposed lists the OM objects nothing exposes that the bot may read, with a line of Lua
+// exposing each, and their count. Filtered like the devices: area, group and tag match none.
+func (s *MCPServer) notExposed(ctx context.Context, filterArg any) ([]NotExposed, int) {
+	filter, _ := filterArg.(map[string]any)
+	if strArg(filter["area"]) != "" || strArg(filter["group"]) != "" || strArg(filter["tag"]) != "" {
+		return nil, 0
+	}
+	all, err := s.devices.ListNotExposed(ctx)
+	if err != nil {
+		return nil, 0
+	}
+	typ, text := strArg(filter["type"]), strings.ToLower(strArg(filter["text"]))
+	var list []NotExposed
+	n := 0
+	for _, o := range all {
+		if typ != "" && o.Type != typ {
+			continue
+		}
+		if text != "" && !strings.Contains(strings.ToLower(o.Path+" "+o.Name), text) {
+			continue
+		}
+		// the path it will have once exposed: the profile judges it as it will then
+		if !s.botCanRead(ctx, o.Path) {
+			continue
+		}
+		n++
+		if len(list) < maxNotExposed {
+			o.Hint = exposeHint(o)
+			list = append(list, o)
+		}
+	}
+	return list, n
+}
+
+// exposeHint is a line of Lua that exposes o under its registry path.
+func exposeHint(o NotExposed) string {
+	if o.Type == "" {
+		return fmt.Sprintf("no expose type; use it from a module: _:get(%q)", o.Path)
+	}
+	name := o.Name
+	if name == "" {
+		name = o.Path
+	}
+	return fmt.Sprintf(`expose(_:get(%q), %q, { name = %q, area = "<room>" })`, o.Path, o.Type, name)
+}
+
+func strArg(v any) string {
+	s, _ := v.(string)
+	return s
 }
 
 // luaNotifySources are the sources Notifications.on handlers get, as 'a'|'b'.

@@ -20,8 +20,9 @@ import (
 // --- Mock implementations for server tests ---
 
 type mockDeviceProvider struct {
-	devices []Device
-	scenes  []Scene
+	devices    []Device
+	scenes     []Scene
+	notExposed []NotExposed
 }
 
 func (m *mockDeviceProvider) ListDevices(_ context.Context, _ string) ([]Device, error) {
@@ -61,6 +62,9 @@ func (m *mockDeviceProvider) ListScenes(_ context.Context) ([]Scene, error) {
 }
 func (m *mockDeviceProvider) ExecuteScene(_ context.Context, _ string) error {
 	return nil
+}
+func (m *mockDeviceProvider) ListNotExposed(_ context.Context) ([]NotExposed, error) {
+	return m.notExposed, nil
 }
 
 type mockAccessChecker struct {

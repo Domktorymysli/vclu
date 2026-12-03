@@ -26,6 +26,7 @@ type DeviceProvider interface {
 	ExecuteMethod(ctx context.Context, path, method string, args []any) (*ExecResult, error)
 	ListScenes(ctx context.Context) ([]Scene, error)
 	ExecuteScene(ctx context.Context, path string) error
+	ListNotExposed(ctx context.Context) ([]NotExposed, error)
 }
 
 // AccessChecker provides access control checks for the MCP integration.
@@ -67,6 +68,15 @@ type Device struct {
 	Group       string   `json:"group,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 	Description string   `json:"description,omitempty"`
+}
+
+// NotExposed is an object imported from Object Manager that nothing exposes (vclu_registry).
+type NotExposed struct {
+	Path  string `json:"path"`
+	Class string `json:"class"`
+	Type  string `json:"type,omitempty"` // the expose type; empty: nothing to expose it as
+	Name  string `json:"name,omitempty"`
+	Hint  string `json:"hint"`
 }
 
 // DeviceDetail represents a device with full details.
