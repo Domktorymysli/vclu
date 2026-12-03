@@ -874,3 +874,14 @@ func TestAutomationsHiddenByDefault(t *testing.T) {
 		t.Errorf("after reset: automations = %s", got)
 	}
 }
+
+// A save tells whoever listens (the cloud resends its device list with the new column).
+func TestOnSave(t *testing.T) {
+	m := NewManager(t.TempDir())
+	saved := 0
+	m.OnSave(func() { saved++ })
+	m.SetAccess(IntegrationAutomations, "CLU1.DOU0001", AccessFull)
+	if err := m.Save(); err != nil || saved != 1 {
+		t.Fatalf("saved %d, err %v", saved, err)
+	}
+}

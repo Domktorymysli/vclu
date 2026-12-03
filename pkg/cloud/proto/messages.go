@@ -301,6 +301,9 @@ type Object struct {
 	// Class: what the device is, expose's device_class in Home Assistant's words ("gate",
 	// "garage", "shutter", "awning", ...), for assistants that tell a gate from a blind
 	Class string `json:"class,omitempty"`
+	// Automations: the Automations column of the access page for it (full, readonly or hidden),
+	// so the cloud's assistant offers only devices automations may use
+	Automations string `json:"automations,omitempty"`
 }
 
 // Object.Access. The cloud reads anything else as AccessReadonly.

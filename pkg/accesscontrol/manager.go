@@ -102,6 +102,15 @@ type Manager struct {
 	// Failed load (unreadable/malformed YAML) — deny everything until fixed.
 	// A missing file is not a failure; Load() handles that as a fresh install.
 	loadErr error
+
+	onSave func() // after every save, outside the lock
+}
+
+// OnSave calls f after each Save that wrote the file.
+func (m *Manager) OnSave(f func()) {
+	m.mu.Lock()
+	m.onSave = f
+	m.mu.Unlock()
 }
 
 // NewManager creates a new access control manager
@@ -235,6 +244,19 @@ func (m *Manager) migrateLegacy() {
 
 // Save writes the config to disk
 func (m *Manager) Save() error {
+	if err := m.save(); err != nil {
+		return err
+	}
+	m.mu.RLock()
+	f := m.onSave
+	m.mu.RUnlock()
+	if f != nil {
+		f()
+	}
+	return nil
+}
+
+func (m *Manager) save() error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

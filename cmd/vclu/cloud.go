@@ -14,6 +14,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/cloud"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/homekit"
@@ -91,8 +92,14 @@ func cloudBridge(c *cloud.Client) lua.CloudBridge {
 	}
 }
 
-// cloudObjects lists the devices exposed with :remote() in Lua, for the cloud's snapshot.
-func cloudObjects(engine *lua.LuaEngine) func() ([]proto.Object, error) {
+// automationsLevel is a device's Automations column, sent with it to the cloud.
+func automationsLevel(m *accesscontrol.Manager) func(path string) string {
+	return func(path string) string { return string(m.GetAccess(accesscontrol.IntegrationAutomations, path)) }
+}
+
+// cloudObjects lists the devices exposed with :remote() in Lua, for the cloud's snapshot, each
+// with its level for automations when automations is set.
+func cloudObjects(engine *lua.LuaEngine, automations func(path string) string) func() ([]proto.Object, error) {
 	return func() ([]proto.Object, error) {
 		out, err := engine.Execute("JSON.encode(ExposedObjects:remoteList())")
 		if err != nil {
@@ -101,6 +108,11 @@ func cloudObjects(engine *lua.LuaEngine) func() ([]proto.Object, error) {
 		var list []proto.Object
 		if err := json.Unmarshal([]byte(out), &list); err != nil {
 			return nil, fmt.Errorf("remoteList: %w", err)
+		}
+		if automations != nil {
+			for i := range list {
+				list[i].Automations = automations(list[i].Path)
+			}
 		}
 		return list, nil
 	}
