@@ -131,7 +131,8 @@ end
 
 -- Format state value for MQTT based on exposed type
 local function formatExposedState(value, exposedType)
-    if exposedType == "switch" or exposedType == "sensor" or exposedType == "motion" or exposedType == "occupancy" then
+    if exposedType == "switch" or exposedType == "sensor" or exposedType == "binary_sensor"
+        or exposedType == "motion" or exposedType == "occupancy" then
         -- a negative value is unknown (a GATE Alarm's zone reports -1): HA's "None"
         if type(value) == "number" and value < 0 then
             return "None"
@@ -657,6 +658,13 @@ local function onObjectExposed(data)
             discoveryPayload.tilt_closed_value = 0
             discoveryPayload.tilt_opened_value = 100
         end
+    end
+
+    -- drop the sensor an earlier version announced for a binary_sensor (and its state)
+    if exposedType == "binary_sensor" then
+        local mqtt = HAStatePublisher.mqttInstance
+        mqtt:publish(string.format("homeassistant/sensor/%s/config", uniqueId), "", 0, true)
+        mqtt:publish((stateTopic:gsub("/binary_sensor/([^/]+)/state$", "/sensor/%1/state")), "", 0, true)
     end
 
     -- Add unit for sensors

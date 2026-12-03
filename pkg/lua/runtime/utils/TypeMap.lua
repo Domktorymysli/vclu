@@ -67,6 +67,7 @@ TypeMap.exposeToHA = {
     light = "light",
     dimmer = "light",       -- HA uses light with brightness
     sensor = "binary_sensor",
+    binary_sensor = "binary_sensor",
     motion = "binary_sensor",
     occupancy = "binary_sensor",
     temperature = "sensor",
