@@ -23,12 +23,12 @@ func TestCloudObjectsAndCommand(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	list, err := cloudObjects(engine)()
+	list, err := cloudObjects(engine, func(path string) string { return "hidden:" + path })()
 	if err != nil || len(list) != 1 {
 		t.Fatalf("objects %+v %v", list, err)
 	}
 	if o := list[0]; o.Path != "vclu:lamp" || o.Type != "light" || o.Name != "Lampa" || o.Area != "Salon" ||
-		o.Access != proto.AccessPin || len(o.Roles) != 1 || o.Roles[0] != "domownicy" {
+		o.Access != proto.AccessPin || len(o.Roles) != 1 || o.Roles[0] != "domownicy" || o.Automations != "hidden:vclu:lamp" {
 		t.Errorf("object %+v", o)
 	}
 
@@ -94,7 +94,7 @@ func TestHomeAppCommandInHistory(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	list, err := cloudObjects(engine)()
+	list, err := cloudObjects(engine, nil)()
 	if err != nil || len(list) != 1 {
 		t.Fatalf("objects %+v %v", list, err)
 	}

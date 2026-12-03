@@ -394,7 +394,7 @@ func main() {
 		Dashboards:   cloudDashboards(luaEngine),
 		Members:      automationMembers(cloudMembers(localAccess), automationsRef.Load),
 		Forgotten:    automationForgotten(cloudForgotten(localAccess), automationsRef.Load),
-		Objects:      cloudObjects(luaEngine),
+		Objects:      cloudObjects(luaEngine, automationsLevel(webSrv.GetAccessManager())),
 		Command:      cloudCommand(luaEngine, localAccess.NoteApp),
 		States:       cloudStates(luaEngine),
 		AppActions:   cloudAppActions(luaEngine),
@@ -402,6 +402,7 @@ func main() {
 		Metrics:      metricsCollector,
 		Automations:  func() bool { return automationsRef.Load() != nil },
 	})
+	webSrv.GetAccessManager().OnSave(cloudClient.ObjectsChanged) // the Automations column goes with the devices
 	bridge := cloudBridge(cloudClient)
 	bridge.PINLocked = notifications.pinLocked
 	luaEngine.SetCloud(bridge)
