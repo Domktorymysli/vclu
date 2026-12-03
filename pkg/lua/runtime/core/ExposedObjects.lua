@@ -156,13 +156,29 @@ end
 -- API clients, Cloud.lua's command).
 -- Kept on the handle, not in options: options are merged by a re-expose and by update(),
 -- which would skip the checks below. The PIN never leaves the handle.
-local REMOTE_KEYS = { confirm = true, pin = true, readonly = true }
 local ROLE_PATTERN = '^[a-z0-9][a-z0-9_%-]*$'
 local nameWarned = {} -- paths already warned about a path taken from the name
 local pinWarned = {}  -- paths already warned about remote{pin = true} without a PIN
 
 local function warn(fmt, ...)
     if Logger then Logger:getShared():warn(fmt, ...) end
+end
+
+-- The spec of :remote() and :automations(): nothing or true is {}, else a table of keys (in
+-- order, for the message), each true or false: unknown keys first, then the values in the keys'
+-- order. Errors point at the caller's line.
+local function accessSpec(where, spec, keys)
+    if spec == nil or spec == true then return {} end
+    if type(spec) ~= 'table' then error(where .. ': expects nothing, true, false or a table', 3) end
+    local known = {}
+    for _, key in ipairs(keys) do known[key] = true end
+    for k in pairs(spec) do
+        if not known[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (' .. table.concat(keys, ', ') .. ')', 3) end
+    end
+    for _, k in ipairs(keys) do
+        if spec[k] ~= nil and type(spec[k]) ~= 'boolean' then error(where .. ': ' .. k .. ' must be true or false', 3) end
+    end
+    return spec
 end
 
 --- Make the device reachable from the vclu cloud app: :remote() (or true) lets every member of the home control it, :remote(false) keeps it home whatever the panel's Access page says (and drops its roles), or a table {confirm = true (the person confirms each command), pin = true (each command needs the PIN set with :pin()), readonly = true (seen, never commanded)}. With :roles(...) only people given one of those roles in the cloud reach it. Without it the panel's Access page decides (hidden until opened there). Give the object an id (expose(obj, type, {id = "..."})): the cloud names the device by its path.
@@ -177,14 +193,7 @@ function ExposedHandle:remote(spec)
         changed()
         return self
     end
-    if spec == nil or spec == true then spec = {} end
-    if type(spec) ~= 'table' then error(where .. ': expects nothing, true, false or a table', 2) end
-    for k in pairs(spec) do
-        if not REMOTE_KEYS[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (confirm, pin, readonly)', 2) end
-    end
-    for _, k in ipairs({ 'confirm', 'pin', 'readonly' }) do
-        if spec[k] ~= nil and type(spec[k]) ~= 'boolean' then error(where .. ': ' .. k .. ' must be true or false', 2) end
-    end
+    spec = accessSpec(where, spec, { 'confirm', 'pin', 'readonly' })
     if spec.readonly and (spec.confirm or spec.pin) then
         error(where .. ': readonly cannot be combined with confirm or pin', 2)
     end
@@ -216,6 +225,22 @@ function ExposedHandle:roles(...)
         end
     end
     self._remote.roles = list
+    changed()
+    return self
+end
+
+--- Let automations use the device, as the Automations column of the panel's Access page does: :automations() (or true) lets them react to it and control it, {readonly = true} only react to it and read it, :automations(false) keeps them away whatever the page says. Without it the page decides (hidden until opened there). Who may write such an automation from the cloud app still follows :remote() and :roles(); devices that open the house, arm it or heat it stay out of automations anyway.
+-- @param spec table nothing, true, false or {readonly}
+-- @return ExposedHandle self for chaining
+-- @api public
+function ExposedHandle:automations(spec)
+    if self._hidden then return self end
+    if spec == false then
+        self._automations = 'hidden'
+    else
+        spec = accessSpec('expose:automations', spec, { 'readonly' })
+        self._automations = spec.readonly and 'readonly' or 'full'
+    end
     changed()
     return self
 end
@@ -1167,7 +1192,8 @@ local function deviceEntry(path, h, access, roles)
 end
 
 --- The devices the cloud gets (exposed with :remote(), or opened on the panel's Access page), for
--- its snapshot: sorted by path, each {path, type, name, area, floor, access, roles, class}, never the PIN
+-- its snapshot: sorted by path, each {path, type, name, area, floor, access, roles, class,
+-- automations}, never the PIN
 -- @return table Array of plain tables
 function ExposedObjects:remoteList()
     local out = {}
@@ -1178,7 +1204,9 @@ function ExposedObjects:remoteList()
                 warn("[ExposedObjects] %s: remote{pin = true} without :pin(...), not offered to the cloud", tostring(path))
             end
         elseif self:_remoteHandle(path) then
-            out[#out + 1] = deviceEntry(path, h, ExposedObjects._remoteAccess(h), ExposedObjects._remoteRoles(h))
+            local e = deviceEntry(path, h, ExposedObjects._remoteAccess(h), ExposedObjects._remoteRoles(h))
+            e.automations = h._automations -- Lua's :automations(); Go fills the page's level otherwise
+            out[#out + 1] = e
         end
     end
     table.sort(out, function(a, b) return a.path < b.path end)
@@ -1204,19 +1232,22 @@ function ExposedObjects:accessChanged()
     changed()
 end
 
---- What Lua's :remote() says, for the panel's Access page: sorted by path, each {path, remote}
--- with remote false (:remote(false), kept home) or {access, roles}. Devices it says nothing
--- about are left to the page.
+--- What Lua's :remote() and :automations() say, for the panel's Access page: sorted by path, each
+-- {path, remote, automations} with remote false (:remote(false), kept home) or {access, roles}, and
+-- automations "full", "readonly" or "hidden"; either is left out when Lua says nothing about it,
+-- and the page decides.
 -- @return table Array of plain tables
 function ExposedObjects:luaRemoteList()
     local out = {}
     for path, h in pairs(self._objects) do
-        if h._exposed and not h._hidden and h._remote ~= nil then
-            local e = { path = tostring(path), remote = false }
+        if h._exposed and not h._hidden and (h._remote ~= nil or h._automations ~= nil) then
+            local e = { path = tostring(path), automations = h._automations }
             if h._remote then
                 local roles = {}
                 for i = 1, #h._remote.roles do roles[i] = h._remote.roles[i] end
                 e.remote = { access = ExposedObjects._remoteAccess(h), roles = roles }
+            elseif h._remote == false then
+                e.remote = false
             end
             out[#out + 1] = e
         end

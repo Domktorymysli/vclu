@@ -243,9 +243,7 @@ AccessControl.prototype._createRow = function(obj) {
             this._createSelect(obj.path, 'homekit', obj.access.homekit) +
         '</td>' +
         '<td class="text-center">' + this._createCloudCell(obj) + '</td>' +
-        '<td class="text-center">' +
-            this._createSelect(obj.path, 'automations', obj.access.automations || 'hidden') +
-        '</td>';
+        '<td class="text-center">' + this._createAutomationsCell(obj) + '</td>';
 
     // Single "Bots" column with popover
     if (this.bots.length > 0) {
@@ -425,26 +423,58 @@ AccessControl.prototype._createCloudCell = function(obj) {
     if (cloud === undefined || cloud === null) {
         return this._createSelect(obj.path, 'cloud', (obj.access && obj.access.cloud) || 'hidden');
     }
-    var head = document.getElementById('cloudHeader');
-    var t = function(key) { return (head && head.dataset[key]) || key; };
-    // a level the page still keeps for it takes over once Lua stops naming the device: show it,
-    // with a select to hide it
-    var kept = (obj.access && obj.access.cloud) || 'hidden';
-    var keptHTML = kept === 'hidden' ? '' :
-        '<div class="small text-warning mt-1" title="' + VCLU.esc(t('pageKept')) + '"><i class="bi bi-exclamation-triangle"></i> ' +
-        this._createSelect(obj.path, 'cloud', kept, [kept, 'hidden']) + '</div>';
-    // One yellow LUA badge; who reaches the device and how is in its tooltip.
-    var badge = function(title, cls) {
-        return '<span class="badge ' + cls + '" style="cursor: help" title="' + VCLU.esc(title) + '">LUA</span>';
-    };
+    var t = headerText('cloudHeader');
+    var keptHTML = this._keptLevel(obj, 'cloud', t('pageKept'));
     if (cloud === false) {
-        return badge(t('luaOff'), 'text-bg-secondary') + keptHTML;
+        return luaBadge(t('luaOff'), 'text-bg-secondary') + keptHTML;
     }
     var roles = cloud.roles || [];
     var who = roles.length ? roles.join(', ') : t('everyone');
     var mode = { pin: 'PIN', confirm: t('confirm'), readonly: t('readonly') }[cloud.access];
     return '<span class="d-inline-flex flex-wrap justify-content-center gap-1" style="max-width: 16rem">' +
-        badge(t('lua') + '\n' + who + (mode ? ' (' + mode + ')' : ''), 'text-bg-warning') + this._roleBadges(roles) + '</span>' + keptHTML;
+        luaBadge(t('lua') + '\n' + who + (mode ? ' (' + mode + ')' : ''), 'text-bg-warning') + this._roleBadges(roles) + '</span>' + keptHTML;
+};
+
+/**
+ * Cell for automations: the page's own level (hidden until opened), or, when Lua's
+ * expose(...):automations() names the object, a LUA badge with the level in its tooltip (grey for
+ * :automations(false))
+ * @param {Object} obj - an object from /api/access (access.automations, automationsLua)
+ * @returns {string} HTML
+ */
+AccessControl.prototype._createAutomationsCell = function(obj) {
+    var level = obj.automationsLua;
+    if (!level) {
+        return this._createSelect(obj.path, 'automations', (obj.access && obj.access.automations) || 'hidden');
+    }
+    var t = headerText('automationsHeader');
+    var keptHTML = this._keptLevel(obj, 'automations', t('pageKept'));
+    if (level === 'hidden') {
+        return luaBadge(t('luaOff'), 'text-bg-secondary') + keptHTML;
+    }
+    return luaBadge(t('lua') + '\n' + (level === 'readonly' ? t('readonly') : 'Full'), 'text-bg-warning') + keptHTML;
+};
+
+// The header's data-* texts for a cell, by key (the key itself when missing).
+function headerText(id) {
+    var head = document.getElementById(id);
+    return function(key) { return (head && head.dataset[key]) || key; };
+}
+
+// One LUA badge; what Lua says is in its tooltip.
+function luaBadge(title, cls) {
+    return '<span class="badge ' + cls + '" style="cursor: help" title="' + VCLU.esc(title) + '">LUA</span>';
+}
+
+/**
+ * A level the page still keeps for a device Lua decides about takes over once Lua stops naming
+ * it: shown, with a select to hide it
+ */
+AccessControl.prototype._keptLevel = function(obj, integration, title) {
+    var kept = (obj.access && obj.access[integration]) || 'hidden';
+    return kept === 'hidden' ? '' :
+        '<div class="small text-warning mt-1" title="' + VCLU.esc(title) + '"><i class="bi bi-exclamation-triangle"></i> ' +
+        this._createSelect(obj.path, integration, kept, [kept, 'hidden']) + '</div>';
 };
 
 // How many roles the cloud cell shows before folding the rest into "+N".
