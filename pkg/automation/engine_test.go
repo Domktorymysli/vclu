@@ -87,6 +87,25 @@ func TestEnginePutRunsAndLists(t *testing.T) {
 	}
 }
 
+func TestEngineWatchesOnceSaved(t *testing.T) {
+	e, _ := newTestEngine(t, noon)
+	spec := Spec{ID: "ganek", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}
+	for i := range 20 { // under the limit of saves a minute
+		if _, err := e.Put(spec, "user:test", true, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !e.Watches("CLU1->DIN0001") {
+			t.Fatalf("round %d: not watched right after the save", i)
+		}
+		if err := e.SetEnabled("ganek", false, "user:test"); err != nil {
+			t.Fatal(err)
+		}
+		if e.Watches("CLU1->DIN0001") {
+			t.Fatalf("round %d: still watched right after switching off", i)
+		}
+	}
+}
+
 func TestEngineFileChangedOutside(t *testing.T) {
 	e, _ := newTestEngine(t, noon)
 	spec := Spec{ID: "a", Code: lamp + `on(czujnik, function() end)`}
