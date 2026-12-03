@@ -115,18 +115,28 @@ type ioQueue struct {
 	wake    chan struct{}
 }
 
-// push queues e; past pluginIOQueueBytes data is dropped, unless whole (a transfer's answer).
-func (q *ioQueue) push(e ioEvent, merge bool) {
-	q.push2(e, merge, false)
+// ioEventCost: what one queued event counts for beside its bytes, so empty ones are not free.
+const ioEventCost = 64
+
+// push queues e; past pluginIOQueueBytes it is dropped (false), unless whole (a transfer's answer).
+func (q *ioQueue) push(e ioEvent, merge bool) bool {
+	return q.push2(e, merge, false)
 }
 
-func (q *ioQueue) push2(e ioEvent, merge, whole bool) {
+func (q *ioQueue) push2(e ioEvent, merge, whole bool) bool {
 	q.mu.Lock()
-	if !whole && q.size+len(e.data) > pluginIOQueueBytes {
+	n := len(q.events)
+	merge = merge && n > 0 && q.events[n-1].err == "" && e.err == "" && q.events[n-1].what == "" && e.what == ""
+	cost := len(e.data) + len(e.ip) + len(e.err)
+	if !merge {
+		cost += ioEventCost
+	}
+	accepted := whole || q.size+cost <= pluginIOQueueBytes
+	if !accepted {
 		q.dropped += len(e.data)
 	} else {
-		q.size += len(e.data)
-		if n := len(q.events); merge && n > 0 && q.events[n-1].err == "" && e.err == "" && q.events[n-1].what == "" && e.what == "" {
+		q.size += cost
+		if merge {
 			q.events[n-1].data = append(q.events[n-1].data, e.data...)
 		} else {
 			q.events = append(q.events, e)
@@ -137,6 +147,7 @@ func (q *ioQueue) push2(e ioEvent, merge, whole bool) {
 	case q.wake <- struct{}{}:
 	default:
 	}
+	return accepted
 }
 
 func (q *ioQueue) take() ([]ioEvent, int) {

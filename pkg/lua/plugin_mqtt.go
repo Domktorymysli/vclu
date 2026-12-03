@@ -1,6 +1,7 @@
 package lua
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -27,6 +28,9 @@ const (
 	mqttPayloadMax        = 1 << 20 // one message the plugin publishes
 	mqttMaxSubscriptions  = 64
 	mqttFieldMax          = 1024 // client id, user, password, topic
+	mqttWriteTimeout      = 2 * time.Second
+	mqttPendingMax        = 32      // publishes queued or not yet acknowledged
+	mqttPendingBytes      = 1 << 20 // their payloads
 )
 
 // mqttRemote: a plugin's client of a broker on the internet (#341), over TLS only; it does not
@@ -40,16 +44,78 @@ type mqttRemote struct {
 	remote netip.Addr
 	open   bool
 	ended  bool
+	// sends queue here and a writer hands them to paho, which may wait on a slow broker
+	out          []mqttOut
+	wake         chan struct{}
+	pending      int // publishes queued or in flight (QoS 1: until the broker acknowledges)
+	pendingBytes int
+}
+
+type mqttOut struct {
+	sub, unsub bool
+	topic      string
+	payload    []byte
+	qos        byte
+	retain     bool
+}
+
+// queue adds a send for the writer. Caller holds m.mu.
+func (m *mqttRemote) queue(o mqttOut) {
+	m.out = append(m.out, o)
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+// write sends what the plugin queued; a publish counts as pending until its token is done.
+func (m *mqttRemote) write(h *ioHandle) {
+	for {
+		select {
+		case <-h.done:
+			return
+		case <-m.wake:
+		}
+		m.mu.Lock()
+		out := m.out
+		m.out = nil
+		m.mu.Unlock()
+		for _, o := range out {
+			switch {
+			case o.sub:
+				m.client.Subscribe(o.topic, o.qos, nil)
+			case o.unsub:
+				m.client.Unsubscribe(o.topic)
+			default:
+				t := m.client.Publish(o.topic, o.qos, o.retain, o.payload)
+				go func(n int) {
+					select {
+					case <-t.Done():
+					case <-h.done:
+					}
+					m.mu.Lock()
+					m.pending--
+					m.pendingBytes -= n
+					m.mu.Unlock()
+				}(len(o.payload))
+			}
+		}
+	}
 }
 
 // end reports, once, how the connection ended.
-func (m *mqttRemote) end(h *ioHandle, why string) {
+func (m *mqttRemote) end(h *ioHandle, why string) { m.endOnce(h, why, false) }
+
+// endWhole is end with the queue full: the close goes in all the same.
+func (m *mqttRemote) endWhole(h *ioHandle, why string) { m.endOnce(h, why, true) }
+
+func (m *mqttRemote) endOnce(h *ioHandle, why string, whole bool) {
 	m.mu.Lock()
 	first := !m.ended
 	m.ended, m.open = true, false
 	m.mu.Unlock()
 	if first && !h.closed() {
-		h.q.push(ioEvent{err: why}, false)
+		h.q.push2(ioEvent{err: why}, false, whole)
 	}
 }
 
@@ -127,8 +193,9 @@ func (c *mqttLimitConn) Read(b []byte) (int, error) {
 func mqttBrokerURL(rawURL string) (host string, port int, err error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return "", 0, fmt.Errorf("%q is not an mqtts://host:port URL", rawURL)
+		return "", 0, fmt.Errorf("not an mqtts://host:port URL")
 	}
+	rawURL = u.Redacted() // a password in it stays out of errors and logs
 	switch u.Scheme {
 	case "mqtts", "ssl", "tls":
 	case "mqtt", "tcp", "ws", "wss":
@@ -184,7 +251,7 @@ func (p *PluginIO) OpenMQTT(plugin, rawURL string, o mqttOptions, policy func() 
 	if err := pol.checkURL(&url.URL{Host: host}); err != nil {
 		return 0, err
 	}
-	m := &mqttRemote{host: host, subs: map[string]byte{}}
+	m := &mqttRemote{host: host, subs: map[string]byte{}, wake: make(chan struct{}, 1)}
 	m.policy = func() dialPolicy {
 		q := internetOnly(policy())
 		q.own = p.own
@@ -204,7 +271,8 @@ func (p *PluginIO) OpenMQTT(plugin, rawURL string, o mqttOptions, policy func() 
 		SetConnectTimeout(o.timeout).
 		SetCleanSession(true).
 		SetAutoReconnect(false).
-		SetConnectRetry(false)
+		SetConnectRetry(false).
+		SetWriteTimeout(mqttWriteTimeout)
 	opts.SetCustomOpenConnectionFn(func(*url.URL, mqtt.ClientOptions) (net.Conn, error) {
 		q := m.policy()
 		if err := q.checkURL(&url.URL{Host: host}); err != nil {
@@ -251,14 +319,19 @@ func (p *PluginIO) OpenMQTT(plugin, rawURL string, o mqttOptions, policy func() 
 		}
 		m.end(h, "connection lost: "+err.Error())
 	})
-	opts.SetDefaultPublishHandler(func(_ mqtt.Client, msg mqtt.Message) {
-		h.q.push(ioEvent{what: "message", data: msg.Payload(), ip: msg.Topic()}, false)
+	opts.SetDefaultPublishHandler(func(c mqtt.Client, msg mqtt.Message) {
+		if !h.q.push(ioEvent{what: "message", data: msg.Payload(), ip: msg.Topic()}, false) {
+			// dropping would lose state changes silently: the plugin gets a close and reconnects
+			m.endWhole(h, fmt.Sprintf("messages over %d bytes wait for the plugin", pluginIOQueueBytes))
+			go c.Disconnect(0)
+		}
 	})
 	m.client = mqtt.NewClient(opts)
 	p.mu.Lock()
 	h.mq = m
 	p.mu.Unlock()
 	go p.pump(h)
+	go m.write(h)
 	go func() {
 		t := m.client.Connect()
 		if !t.WaitTimeout(o.timeout + 5*time.Second) {
@@ -307,15 +380,10 @@ func (p *PluginIO) SubscribeMQTT(id int, plugin, topic string, qos int, on bool)
 	} else {
 		delete(m.subs, topic)
 	}
-	open := m.open
-	m.mu.Unlock()
-	if open {
-		if on {
-			m.client.Subscribe(topic, byte(qos), nil)
-		} else if had {
-			m.client.Unsubscribe(topic)
-		}
+	if m.open && (on || had) {
+		m.queue(mqttOut{sub: on, unsub: !on, topic: topic, qos: byte(qos)})
 	}
+	m.mu.Unlock()
 	return nil
 }
 
@@ -342,12 +410,16 @@ func (p *PluginIO) PublishMQTT(id int, plugin, topic string, payload []byte, qos
 		return err
 	}
 	m.mu.Lock()
-	open := m.open
-	m.mu.Unlock()
-	if !open {
+	defer m.mu.Unlock()
+	switch {
+	case !m.open:
 		return fmt.Errorf("not connected: publish after onConnect")
+	case m.pending >= mqttPendingMax || m.pendingBytes+len(payload) > mqttPendingBytes:
+		return fmt.Errorf("refused: %d messages (%d bytes) not sent or acknowledged yet, the broker does not take them", m.pending, m.pendingBytes)
 	}
-	m.client.Publish(topic, byte(qos), retain, payload)
+	m.pending++
+	m.pendingBytes += len(payload)
+	m.queue(mqttOut{topic: topic, payload: bytes.Clone(payload), qos: byte(qos), retain: retain})
 	return nil
 }
 

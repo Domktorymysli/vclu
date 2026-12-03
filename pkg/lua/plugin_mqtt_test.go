@@ -217,6 +217,7 @@ func TestPluginMQTTClientClosedWhileConnecting(t *testing.T) {
 	port, roots, b := mqttTLSBrokerOf(t)
 	io, hm := NewPluginIO(), NewHTTPManager()
 	io.mqttRoots = roots
+	io.own = func(netip.Addr) bool { return false }
 	hm.isLocal = func(netip.Addr) bool { return false }
 	hm.testResolve = map[string]string{"example.com": "127.0.0.1"}
 	for i := range 5 {
@@ -242,5 +243,184 @@ func TestPluginMQTTClientClosedWhileConnecting(t *testing.T) {
 	time.Sleep(300 * time.Millisecond) // a connect that was still on its way
 	if n := connected(); n > 0 {
 		t.Errorf("%d connections closed while connecting stayed up", n)
+	}
+}
+
+// stallBroker: a TLS broker that accepts the connection and then does what serve says, never
+// acknowledging a publish (#341 review).
+func stallBroker(t *testing.T, serve func(c net.Conn)) (string, *x509.CertPool) {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(nil)
+	srv.StartTLS()
+	certs, cert := srv.TLS.Certificates, srv.Certificate()
+	srv.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: certs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = c.Close() })
+			go func() {
+				// CONNECT: type byte, length, body
+				var b [1]byte
+				if _, err := io.ReadFull(c, b[:]); err != nil {
+					return
+				}
+				n, shift := 0, 0
+				for {
+					if _, err := io.ReadFull(c, b[:]); err != nil {
+						return
+					}
+					n |= int(b[0]&0x7f) << shift
+					shift += 7
+					if b[0]&0x80 == 0 {
+						break
+					}
+				}
+				if _, err := io.CopyN(io.Discard, c, int64(n)); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte{0x20, 0x02, 0x00, 0x00}) // CONNACK accepted
+				serve(c)
+			}()
+		}
+	}()
+	return strconv.Itoa(ln.Addr().(*net.TCPAddr).Port), roots
+}
+
+func stallClient(t *testing.T, serve func(c net.Conn)) (*PluginIO, int) {
+	t.Helper()
+	port, roots := stallBroker(t, serve)
+	pio, hm := NewPluginIO(), NewHTTPManager()
+	t.Cleanup(pio.CloseAll)
+	pio.mqttRoots = roots
+	pio.own = func(netip.Addr) bool { return false }
+	hm.isLocal = func(netip.Addr) bool { return false }
+	hm.testResolve = map[string]string{"example.com": "127.0.0.1"}
+	id, err := pio.OpenMQTT("@t/s", "mqtts://example.com:"+port, mqttOptions{clientID: "s"}, func() dialPolicy { return hm.policy("@t/s") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := pio.mqttHandle(id, "@t/s")
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		m.mu.Lock()
+		open := m.open
+		m.mu.Unlock()
+		if open {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not connected")
+		}
+	}
+	return pio, id
+}
+
+// A broker that takes nothing does not hold the caller: publishes queue, at most
+// mqttPendingMax or mqttPendingBytes of them not acknowledged, the rest refused at once.
+func TestPluginMQTTClientPendingLimit(t *testing.T) {
+	pio, id := stallClient(t, func(c net.Conn) { select {} })
+	start := time.Now()
+	for i := range mqttPendingMax {
+		if err := pio.PublishMQTT(id, "@t/s", "a/b", []byte("x"), 1, false); err != nil {
+			t.Fatalf("publish %d: %v", i, err)
+		}
+	}
+	if err := pio.PublishMQTT(id, "@t/s", "a/b", []byte("x"), 1, false); err == nil || !strings.Contains(err.Error(), "not sent or acknowledged") {
+		t.Errorf("publish past the limit: %v", err)
+	}
+	if err := pio.SubscribeMQTT(id, "@t/s", "c/#", 1, true); err != nil {
+		t.Errorf("subscribe: %v", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the caller waited %s", d)
+	}
+
+	pio2, id2 := stallClient(t, func(c net.Conn) { select {} })
+	big := bytes.Repeat([]byte{'x'}, 600<<10)
+	if err := pio2.PublishMQTT(id2, "@t/s", "a/b", big, 1, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := pio2.PublishMQTT(id2, "@t/s", "a/b", big, 1, false); err == nil || !strings.Contains(err.Error(), "not sent or acknowledged") {
+		t.Errorf("past %d pending bytes: %v", mqttPendingBytes, err)
+	}
+}
+
+// Messages the plugin does not take in time end the connection with a reason instead of
+// being dropped one by one.
+func TestPluginMQTTClientQueueFullCloses(t *testing.T) {
+	publish := func(topic string, payload []byte) []byte {
+		body := append([]byte{byte(len(topic) >> 8), byte(len(topic))}, topic...)
+		body = append(body, payload...)
+		head := []byte{0x30}
+		for n := len(body); ; {
+			b := byte(n & 0x7f)
+			n >>= 7
+			if n > 0 {
+				head = append(head, b|0x80)
+				continue
+			}
+			head = append(head, b)
+			break
+		}
+		return append(head, body...)
+	}
+	pio, id := stallClient(t, func(c net.Conn) {
+		for range 6 {
+			if _, err := c.Write(publish("smart/x", bytes.Repeat([]byte{'x'}, 900<<10))); err != nil {
+				return
+			}
+		}
+		select {}
+	})
+	h, _ := pio.handle(id, "@t/s") // no Lua: nothing takes the queue after the first events
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		h.q.mu.Lock()
+		var why string
+		for _, e := range h.q.events {
+			why += e.err
+		}
+		h.q.mu.Unlock()
+		if strings.Contains(why, "wait for the plugin") {
+			return
+		}
+	}
+	t.Error("a full queue did not end the connection")
+}
+
+// The queue counts a message's topic and each event, so empty or topic-only events are not free.
+func TestPluginIOQueueCountsEvents(t *testing.T) {
+	var q ioQueue
+	q.wake = make(chan struct{}, 1)
+	if q.push(ioEvent{what: "message", ip: strings.Repeat("t", pluginIOQueueBytes)}, false) {
+		t.Error("a topic over the limit queued")
+	}
+	n := 0
+	for q.push(ioEvent{what: "connect"}, false) {
+		n++
+	}
+	if n != pluginIOQueueBytes/ioEventCost {
+		t.Errorf("%d empty events queued, want %d", n, pluginIOQueueBytes/ioEventCost)
+	}
+	if !q.push2(ioEvent{err: "closed"}, false, true) {
+		t.Error("a whole event refused")
+	}
+}
+
+// A password in the URL never reaches an error (or the log it goes to).
+func TestPluginMQTTClientURLRedacted(t *testing.T) {
+	for _, u := range []string{"mqtt://u:hunter2@example.com", "mqtts://u:hunter2@example.com", "mqtts://u:hunter2@example.com:99999", "mqtts://u:hunter2@exa mple.com:%zz"} {
+		_, _, err := mqttBrokerURL(u)
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", u, err)
+		}
 	}
 }
