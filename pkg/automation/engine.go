@@ -263,11 +263,12 @@ func (e *Engine) read(f func()) error {
 }
 
 // do runs f on the engine goroutine and waits; after Run returned, f does not run (vclu is
-// shutting down: a late call from the cloud or the panel must not hang it).
+// shutting down: a late call from the cloud or the panel must not hang it). The watched
+// devices follow before it returns: an event right after a save reaches the automation.
 func (e *Engine) do(f func()) {
 	done := make(chan struct{})
 	select {
-	case e.work <- func() { f(); close(done) }:
+	case e.work <- func() { f(); e.syncWatched(); close(done) }:
 		<-done
 	case <-e.stopped:
 	}
