@@ -233,8 +233,8 @@ AccessControl.prototype._createRow = function(obj) {
 
     var html =
         '<td><input type="checkbox" class="form-check-input row-checkbox"></td>' +
-        '<td><i class="bi ' + typeIcon + '"></i> ' + VCLU.esc(displayName) +
-            '<br><code class="small text-muted">' + VCLU.esc(obj.path) + '</code></td>' +
+        '<td class="access-name"><i class="bi ' + typeIcon + '"></i> ' + VCLU.escWrap(displayName) +
+            '<br><code class="small text-muted">' + VCLU.escWrap(obj.path) + '</code></td>' +
         '<td><small>' + VCLU.esc(obj.type) + '</small></td>' +
         '<td class="text-center">' +
             this._createSelect(obj.path, 'mqtt', obj.access.mqtt) +

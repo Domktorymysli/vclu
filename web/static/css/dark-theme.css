@@ -1193,3 +1193,6 @@ html, body {
     .pw-step .pw-label { display: none; }
     .pw-step.active .pw-label { display: inline; }
 }
+
+/* Access tables: a long object name wraps instead of pushing the selects aside */
+.access-name { min-width: 12rem; overflow-wrap: anywhere; }
