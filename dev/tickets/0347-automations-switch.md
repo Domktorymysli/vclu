@@ -1,4 +1,4 @@
-# #NNNN: Automations: one switch for the home, and who may write them
+# #347: Automations: one switch for the home, and who may write them
 
 - **Type:** feature
 - **Area:** access-control
@@ -72,7 +72,7 @@ Defaults:
 - [ ] With the app off, the tunnel refuses put, and a patch other than turning one's own off, with a new error `not_allowed` (403). It still serves the list, which carries `app_off` (missing from older vclu means allowed).
 - [ ] Turning a source off moves its automations to `no_access`; allowed again, they run again.
 - [ ] `go test ./...` and `go test -race ./...` pass.
-- [ ] A changelog entry in `changelog.d/NNNN-automations-switch.md`.
+- [ ] A changelog entry in `changelog.d/347-automations-switch.md`.
 
 ## Contract impact
 - `.vclu.json`: a new key `automations.app` and a bot field `automations`. The meaning of a missing `automations` section changes (see Defaults).

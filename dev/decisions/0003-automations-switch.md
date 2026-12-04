@@ -7,7 +7,7 @@
 
 Sandboxed automations ran wherever vclu ran: every MCP bot with a key got the tools and every
 home member could write them from the app. The owner had no single place to say "not in this
-home", and no way to keep a bot to automations without also letting it control devices (#NNNN).
+home", and no way to keep a bot to automations without also letting it control devices (#347).
 
 ## Decision
 
