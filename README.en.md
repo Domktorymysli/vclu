@@ -112,6 +112,7 @@ cd vclu && sudo ./install.sh
 
 ```bash
 docker run -d --name vclu \
+  --restart unless-stopped \
   --network host \
   -v vclu-data:/data \
   --log-opt max-size=10m --log-opt max-file=3 \
@@ -120,7 +121,7 @@ docker run -d --name vclu \
 
 `--log-opt` caps the container log at 3 files of 10 MB. vclu writes messages from info up; `"log": { "level": "debug" }` in `.vclu.json` adds debug ones (`warn`, `error`: only warnings and errors). The panel's log page and `vclu_logs` always have them.
 
-`--network host` is needed for UDP broadcast (Grenton discovery) and mDNS (HomeKit).
+`--restart unless-stopped` is needed because vclu ends its process at the end of the wizard to start again. `--network host` is needed for UDP broadcast (Grenton discovery) and mDNS (HomeKit).
 
 In the container vclu runs as the user `vclu` (UID/GID 1000), not as root. On start the container hands the data directory to it, so a volume from an earlier image keeps working as it is; a host directory mounted as `/data` (`-v /path:/data`) is given owner 1000:1000 too. Port 69/udp (TFTP) opens through a capability given to the binary, without `--cap-add`. With `--security-opt no-new-privileges` that capability does not apply and TFTP does not start; with `--cap-drop ALL` add `--cap-add NET_BIND_SERVICE`, or vclu does not start. `docker ps` shows the state from `/api/health` (`healthy`/`unhealthy`). `docker exec` enters as root by default; `docker exec -u vclu` as vclu's user.
 

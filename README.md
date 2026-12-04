@@ -120,6 +120,7 @@ Albo z panelu: w oknie nowej wersji administrator klika „Aktualizuj do X.Y.Z�
 
 ```bash
 docker run -d --name vclu \
+  --restart unless-stopped \
   --network host \
   -v vclu-data:/data \
   --log-opt max-size=10m --log-opt max-file=3 \
@@ -128,7 +129,7 @@ docker run -d --name vclu \
 
 `--log-opt` ogranicza log kontenera do 3 plików po 10 MB. vclu wypisuje komunikaty od poziomu info; `"log": { "level": "debug" }` w `.vclu.json` dodaje komunikaty debug (`warn`, `error`: tylko ostrzeżenia i błędy). Strona logów w panelu i `vclu_logs` mają je zawsze.
 
-`--network host` jest potrzebne do broadcastu UDP (wykrywanie Grentona) i mDNS (HomeKit).
+`--restart unless-stopped` jest potrzebne, bo vclu na koniec kreatora kończy proces, żeby uruchomić się od nowa. `--network host` jest potrzebne do broadcastu UDP (wykrywanie Grentona) i mDNS (HomeKit).
 
 vclu działa w kontenerze jako użytkownik `vclu` (UID/GID 1000), nie jako root. Przy starcie kontener oddaje mu katalog danych, więc wolumen z wcześniejszej wersji obrazu działa bez zmian; katalog hosta podpięty jako `/data` (`-v /sciezka:/data`) też dostaje właściciela 1000:1000. Port 69/udp (TFTP) otwiera dzięki uprawnieniu nadanemu binarce, bez `--cap-add`. Z `--security-opt no-new-privileges` to uprawnienie nie działa i TFTP się nie uruchomi; z `--cap-drop ALL` dodaj `--cap-add NET_BIND_SERVICE`, inaczej vclu nie wystartuje. `docker ps` pokazuje stan z `/api/health` (`healthy`/`unhealthy`). `docker exec` domyślnie wchodzi jako root; `docker exec -u vclu` jako użytkownik vclu.
 
