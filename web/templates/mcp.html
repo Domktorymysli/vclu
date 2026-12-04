@@ -314,6 +314,8 @@ bearer_token_env_var = "VCLU_MCP_KEY"</code></pre>
     <!-- i18n for JS -->
     <script>
     var MCP_I18N = {
+        bot_automations_badge: '{{index .t "mcp.bot_automations_badge"}}',
+        bot_automations_only_badge: '{{index .t "mcp.bot_automations_only_badge"}}',
         enabled: '{{index .t "mcp.enabled"}}',
         disabled: '{{index .t "mcp.disabled"}}',
         no_activity: '{{index .t "mcp.no_activity"}}',
@@ -379,6 +381,15 @@ bearer_token_env_var = "VCLU_MCP_KEY"</code></pre>
                             <label class="form-check-label" for="botExecMode">Exec Mode (live Lua execution)</label>
                         </div>
                         <small class="text-warning">&#9888; Allows executing arbitrary Lua on the live runtime</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="botAutomations">{{index .t "mcp.bot_automations"}}</label>
+                        <select class="form-select" id="botAutomations">
+                            <option value="off">{{index .t "mcp.bot_automations_off"}}</option>
+                            <option value="on">{{index .t "mcp.bot_automations_on"}}</option>
+                            <option value="only">{{index .t "mcp.bot_automations_only"}}</option>
+                        </select>
+                        <small class="text-muted">{{index .t "mcp.bot_automations_hint"}}</small>
                     </div>
                     <div id="botKeyResult" style="display:none;">
                         <div class="alert alert-warning">

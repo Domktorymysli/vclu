@@ -400,7 +400,7 @@ func main() {
 		AppActions:   cloudAppActions(luaEngine),
 		AppAction:    cloudAppAction(luaEngine, localAccess.NoteApp),
 		Metrics:      metricsCollector,
-		Automations:  func() bool { return automationsRef.Load() != nil },
+		Automations:  func() bool { e := automationsRef.Load(); return e != nil && e.On() },
 	})
 	webSrv.GetAccessManager().OnSave(cloudClient.ObjectsChanged) // the Automations column goes with the devices
 	bridge := cloudBridge(cloudClient)

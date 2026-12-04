@@ -159,13 +159,14 @@ func (s *Server) handleAPIMCPBots(c *gin.Context) {
 	if masterConfig != nil && masterConfig.MCP != nil {
 		for _, b := range masterConfig.MCP.Bots {
 			bots = append(bots, map[string]interface{}{
-				"id":        b.ID,
-				"name":      b.Name,
-				"profiles":  b.Profiles,
-				"devMode":   b.DevMode,
-				"execMode":  b.ExecMode,
-				"createdAt": b.CreatedAt,
-				"hasKey":    b.APIKeyHash != "",
+				"id":          b.ID,
+				"name":        b.Name,
+				"profiles":    b.Profiles,
+				"devMode":     b.DevMode,
+				"execMode":    b.ExecMode,
+				"automations": b.AutomationsMode(),
+				"createdAt":   b.CreatedAt,
+				"hasKey":      b.APIKeyHash != "",
 			})
 		}
 	}
@@ -180,13 +181,21 @@ func (s *Server) handleAPIMCPBots(c *gin.Context) {
 // handleAPIMCPBotCreate creates a new MCP bot with a generated API key.
 func (s *Server) handleAPIMCPBotCreate(c *gin.Context) {
 	var req struct {
-		Name     string   `json:"name"`
-		Profiles []string `json:"profiles"`
-		DevMode  bool     `json:"devMode"`
-		ExecMode bool     `json:"execMode"`
+		Name        string   `json:"name"`
+		Profiles    []string `json:"profiles"`
+		DevMode     bool     `json:"devMode"`
+		ExecMode    bool     `json:"execMode"`
+		Automations string   `json:"automations"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+		return
+	}
+	if req.Automations == "" {
+		req.Automations = config.BotAutomationsOff // a new bot writes none until the owner says so
+	}
+	if !config.ValidBotAutomations(req.Automations) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "automations must be off, on or only"})
 		return
 	}
 
@@ -219,13 +228,14 @@ func (s *Server) handleAPIMCPBotCreate(c *gin.Context) {
 	}
 
 	bot := config.MCPBot{
-		ID:         botID,
-		Name:       req.Name,
-		APIKeyHash: hash,
-		Profiles:   profiles,
-		DevMode:    req.DevMode,
-		ExecMode:   req.ExecMode,
-		CreatedAt:  time.Now().UTC().Format(time.RFC3339),
+		ID:          botID,
+		Name:        req.Name,
+		APIKeyHash:  hash,
+		Profiles:    profiles,
+		DevMode:     req.DevMode,
+		ExecMode:    req.ExecMode,
+		Automations: req.Automations,
+		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
 	}
 
 	if err := config.UpdateMasterConfig(s.serverDir, func(masterConfig *config.VCLUConfig) error {
@@ -257,13 +267,18 @@ func (s *Server) handleAPIMCPBotUpdate(c *gin.Context) {
 	botID := c.Param("id")
 
 	var req struct {
-		Name     string   `json:"name"`
-		Profiles []string `json:"profiles"`
-		DevMode  *bool    `json:"devMode"`
-		ExecMode *bool    `json:"execMode"`
+		Name        string   `json:"name"`
+		Profiles    []string `json:"profiles"`
+		DevMode     *bool    `json:"devMode"`
+		ExecMode    *bool    `json:"execMode"`
+		Automations *string  `json:"automations"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+		return
+	}
+	if req.Automations != nil && !config.ValidBotAutomations(*req.Automations) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "automations must be off, on or only"})
 		return
 	}
 
@@ -284,6 +299,9 @@ func (s *Server) handleAPIMCPBotUpdate(c *gin.Context) {
 				}
 				if req.ExecMode != nil {
 					masterConfig.MCP.Bots[i].ExecMode = *req.ExecMode
+				}
+				if req.Automations != nil {
+					masterConfig.MCP.Bots[i].Automations = *req.Automations
 				}
 				return nil
 			}

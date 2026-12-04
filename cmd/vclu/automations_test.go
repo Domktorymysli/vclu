@@ -89,12 +89,37 @@ func startTestAutomations(t *testing.T, dir string) *automation.Engine {
 	return startAutomations(dir, le, nil, nil, nil, stop)
 }
 
-// Automations switched off in the configuration do not start.
+// Switched off in the configuration (also the older disabled), the engine runs empty, so the
+// panel can switch it on.
 func TestStartAutomationsDisabled(t *testing.T) {
+	off := false
+	for _, c := range []*config.VCLUAutomationsConfig{{Disabled: true}, {Enabled: &off}} {
+		dir := t.TempDir()
+		writeAutomationsConfig(t, dir, c)
+		e := startTestAutomations(t, dir)
+		if e == nil || e.On() {
+			t.Fatalf("%+v: %v", c, e)
+		}
+	}
+}
+
+// A config that never said is decided on the first start: on where automations are kept.
+func TestStartAutomationsDecides(t *testing.T) {
 	dir := t.TempDir()
-	writeAutomationsConfig(t, dir, &config.VCLUAutomationsConfig{Disabled: true})
-	if e := startTestAutomations(t, dir); e != nil {
-		t.Fatal("started while disabled")
+	writeAutomationsConfig(t, dir, &config.VCLUAutomationsConfig{})
+	if e := startTestAutomations(t, dir); e == nil || e.On() {
+		t.Fatal("a new install started on")
+	}
+	kept := t.TempDir()
+	writeAutomationsConfig(t, kept, &config.VCLUAutomationsConfig{})
+	if err := os.MkdirAll(filepath.Join(kept, "automations"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kept, "automations", "ganek.lua"), []byte("--"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if e := startTestAutomations(t, kept); e == nil || !e.On() || !config.AutomationsAppOn(kept) {
+		t.Fatal("an upgrade turned them off")
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/automation"
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
+	"github.com/Domktorymysli/vclu/pkg/config"
 )
 
 // Automations through the tunnel (protocol section 7b): the
@@ -100,8 +101,17 @@ func (s *Server) tunnelAutomationsReady(c *gin.Context) bool {
 			return false
 		}
 	}
-	if s.automations == nil {
+	if !s.automationsOn() {
 		automationErr(c, http.StatusServiceUnavailable, proto.AutomationErrOff, "automations are off in vclu")
+		return false
+	}
+	return true
+}
+
+// tunnelAppOn lets a member write automations only when the owner allows the app in vclu.
+func (s *Server) tunnelAppOn(c *gin.Context) bool {
+	if !config.AutomationsAppOn(s.serverDir) {
+		automationErr(c, http.StatusForbidden, proto.AutomationErrNotAllowed, "automations from the app are off in vclu")
 		return false
 	}
 	return true
@@ -219,6 +229,7 @@ func (s *Server) tunnelAutomations(c *gin.Context) {
 	if p := s.automations.Paused(); p != nil {
 		out.Paused = &proto.AutomationsPaused{By: p.By, At: unix(p.At), Reason: p.Reason}
 	}
+	out.AppOff = !config.AutomationsAppOn(s.serverDir)
 	c.JSON(http.StatusOK, out)
 }
 
@@ -295,7 +306,7 @@ func endOfNextDay(now time.Time) int64 {
 }
 
 func (s *Server) tunnelAutomationPut(c *gin.Context) {
-	if !s.tunnelAutomationsReady(c) {
+	if !s.tunnelAutomationsReady(c) || !s.tunnelAppOn(c) {
 		return
 	}
 	actor := c.GetString(ctxRemoteActor)
@@ -398,6 +409,10 @@ func (s *Server) tunnelAutomationPatch(c *gin.Context) {
 	var req proto.AutomationPatch
 	if err := c.ShouldBindJSON(&req); err != nil {
 		automationErr(c, http.StatusBadRequest, proto.AutomationErrInvalid, err.Error())
+		return
+	}
+	// with the app off a member may still turn theirs off, nothing else
+	if (req.Enabled == nil || *req.Enabled || req.NotifyOnRun != nil) && !s.tunnelAppOn(c) {
 		return
 	}
 	actor := c.GetString(ctxRemoteActor)

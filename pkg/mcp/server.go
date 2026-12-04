@@ -117,6 +117,9 @@ func NewMCPServer(devices DeviceProvider, access AccessChecker, cfg ConfigProvid
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithResourceCapabilities(true, false),
 		mcpserver.WithRecovery(),
+		mcpserver.WithToolFilter(s.toolFilter),
+		mcpserver.WithToolHandlerMiddleware(s.toolGate),
+		mcpserver.WithResourceHandlerMiddleware(s.resourceGate),
 		mcpserver.WithInstructions(mcpInstructionsBase),
 	)
 

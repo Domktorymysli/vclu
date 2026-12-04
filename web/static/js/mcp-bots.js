@@ -57,7 +57,12 @@
             var execBadge = bot.execMode
                 ? ' <span class="badge bg-danger"><i class="bi bi-terminal"></i> Exec</span>'
                 : '';
-            html += '<div class="mt-1">' + sandboxBadge + execBadge + '</div>';
+            var autoBadge = bot.automations === 'only'
+                ? ' <span class="badge bg-info text-dark"><i class="bi bi-lightning-charge"></i> ' + VCLU.esc(t('bot_automations_only_badge', 'Automations only')) + '</span>'
+                : bot.automations === 'on'
+                    ? ' <span class="badge bg-secondary"><i class="bi bi-lightning-charge"></i> ' + VCLU.esc(t('bot_automations_badge', 'Automations')) + '</span>'
+                    : '';
+            html += '<div class="mt-1">' + (bot.automations === 'only' ? '' : sandboxBadge + execBadge) + autoBadge + '</div>';
             html += '<small class="text-muted">' + VCLU.esc(t('created_label', 'Created')) + ': ' + VCLU.esc(bot.createdAt) + '</small>';
             html += '</div>';
             html += '<div class="btn-group btn-group-sm">';
@@ -72,6 +77,13 @@
         container.innerHTML = html;
     }
 
+    // A bot for automations only gets no sandbox and no exec: the switches are greyed out
+    function syncAutomationsOnly() {
+        var only = document.getElementById('botAutomations').value === 'only';
+        document.getElementById('botDevMode').disabled = only;
+        document.getElementById('botExecMode').disabled = only;
+    }
+
     function showAddModal() {
         editingBotId = null;
         document.getElementById('botModalTitle').textContent = t('add_bot', 'Add Bot');
@@ -79,6 +91,8 @@
         document.getElementById('botName').disabled = false;
         document.getElementById('botDevMode').checked = false;
         document.getElementById('botExecMode').checked = false;
+        document.getElementById('botAutomations').value = 'off';
+        syncAutomationsOnly();
         document.getElementById('botKeyResult').style.display = 'none';
         document.getElementById('btnSaveBot').textContent = t('create_bot', 'Create Bot');
         document.getElementById('btnSaveBot').style.display = 'inline-block';
@@ -97,6 +111,8 @@
         document.getElementById('botName').disabled = false;
         document.getElementById('botDevMode').checked = !!bot.devMode;
         document.getElementById('botExecMode').checked = !!bot.execMode;
+        document.getElementById('botAutomations').value = bot.automations || 'on';
+        syncAutomationsOnly();
         document.getElementById('botKeyResult').style.display = 'none';
         document.getElementById('btnSaveBot').textContent = t('save_changes', 'Save Changes');
         document.getElementById('btnSaveBot').style.display = 'inline-block';
@@ -145,6 +161,7 @@
         var selectedProfiles = getSelectedProfiles();
         var devMode = document.getElementById('botDevMode').checked;
         var execMode = document.getElementById('botExecMode').checked;
+        var automations = document.getElementById('botAutomations').value;
 
         if (!name) {
             VCLU.showToast(t('bot_name_required', 'Bot name is required'), 'warning');
@@ -156,7 +173,7 @@
             fetch('/api/mcp/bots/' + encodeURIComponent(editingBotId), {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: name, profiles: selectedProfiles, devMode: devMode, execMode: execMode })
+                body: JSON.stringify({ name: name, profiles: selectedProfiles, devMode: devMode, execMode: execMode, automations: automations })
             })
             .then(function(r) { return r.json(); })
             .then(function(data) {
@@ -172,7 +189,7 @@
             fetch('/api/mcp/bots', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: name, profiles: selectedProfiles, devMode: devMode, execMode: execMode })
+                body: JSON.stringify({ name: name, profiles: selectedProfiles, devMode: devMode, execMode: execMode, automations: automations })
             })
             .then(function(r) { return r.json(); })
             .then(function(data) {
@@ -234,6 +251,9 @@
 
         var saveBtn = document.getElementById('btnSaveBot');
         if (saveBtn) saveBtn.addEventListener('click', saveBot);
+
+        var autoSel = document.getElementById('botAutomations');
+        if (autoSel) autoSel.addEventListener('change', syncAutomationsOnly);
 
         var copyBtn = document.getElementById('btnCopyBotKey');
         if (copyBtn) {

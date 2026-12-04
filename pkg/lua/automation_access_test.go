@@ -11,12 +11,13 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/automation"
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
+	"github.com/Domktorymysli/vclu/pkg/config"
 	vclulua "github.com/Domktorymysli/vclu/pkg/lua"
 	"github.com/Domktorymysli/vclu/pkg/web"
 )
 
 // An agent's automation gets the Automations column, no more than its bot's profiles, and
-// nothing once the bot is gone or has no profile.
+// nothing once the bot is gone, has no profile or may not write automations.
 func TestAutomationAccessOfAgents(t *testing.T) {
 	dir := t.TempDir()
 	access := accesscontrol.NewManager(dir)
@@ -29,6 +30,8 @@ func TestAutomationAccessOfAgents(t *testing.T) {
 	cfg, _ := json.Marshal(map[string]any{"mcp": map[string]any{"bots": []map[string]any{
 		{"id": "bot1", "profiles": []string{"salon_only"}},
 		{"id": "bot2", "profiles": []string{}},
+		{"id": "bot3", "profiles": []string{"salon_only"}, "automations": "off"},
+		{"id": "bot4", "profiles": []string{"salon_only"}, "automations": "only"},
 	}}})
 	if err := os.WriteFile(filepath.Join(dir, ".vclu.json"), cfg, 0o600); err != nil {
 		t.Fatal(err)
@@ -41,6 +44,8 @@ func TestAutomationAccessOfAgents(t *testing.T) {
 		{"agent:bot1", "virt.czujnik", automation.LevelReadonly},
 		{"agent:bot2", "virt.salon", automation.LevelHidden},
 		{"agent:gone", "virt.salon", automation.LevelHidden},
+		{"agent:bot3", "virt.salon", automation.LevelHidden},
+		{"agent:bot4", "virt.salon", automation.LevelFull},
 		{"cloud:7", "virt.salon", automation.LevelHidden}, // no members list
 	} {
 		if got := a.Level(c.author, c.path); got != c.want {
@@ -187,7 +192,11 @@ func TestAutomationAccessFromLuaCapped(t *testing.T) {
 	la.SetMembers(proto.Members{Version: 2, Members: []proto.Member{{User: "cloud:7", Role: "member"}, {User: "cloud:8", Role: "member", Roles: []string{"dorosli"}}}})
 	access := accesscontrol.NewManager(t.TempDir())
 	access.SetAccess(accesscontrol.IntegrationAutomations, "virt.zamkniete", accesscontrol.AccessFull)
-	a := vclulua.AutomationAccess{Access: access, Engine: le, Members: la.MemberRoles}
+	dir := t.TempDir()
+	if err := config.SetAutomations(dir, true, true); err != nil {
+		t.Fatal(err)
+	}
+	a := vclulua.AutomationAccess{CluDir: dir, Access: access, Engine: le, Members: la.MemberRoles}
 	for _, c := range []struct{ author, path, want string }{
 		{"cloud:7", "virt.dom", automation.LevelHidden},     // kept out of the cloud
 		{"user:admin", "virt.dom", automation.LevelFull},    // a local author is not a member
@@ -198,6 +207,16 @@ func TestAutomationAccessFromLuaCapped(t *testing.T) {
 		if got := a.Level(c.author, c.path); got != c.want {
 			t.Errorf("%s %s = %s, want %s", c.author, c.path, got, c.want)
 		}
+	}
+	// the owner turns the app off: members' automations reach nothing, a local author's stay
+	if err := config.SetAutomations(dir, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Level("cloud:8", "virt.dorosli"); got != automation.LevelHidden {
+		t.Errorf("app off: cloud:8 = %s", got)
+	}
+	if got := a.Level("user:admin", "virt.dom"); got != automation.LevelFull {
+		t.Errorf("app off: user:admin = %s", got)
 	}
 	le.Close()
 	access.SetAccess(accesscontrol.IntegrationAutomations, "virt.dom", accesscontrol.AccessFull)
