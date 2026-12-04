@@ -537,6 +537,10 @@ func TestExamplePlugin_FullLifecycle(t *testing.T) {
 			w.Write([]byte(realPluginsJSON))
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/repos/") { // the commit main is on, not a file
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		httpCalls++
 		w.WriteHeader(http.StatusOK)
 	}))

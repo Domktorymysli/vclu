@@ -27,6 +27,7 @@ type PluginRegistryResponse struct {
 	Description string           `json:"description"`
 	URL         string           `json:"url"`
 	Plugins     []PluginMetadata `json:"plugins"`
+	Ref         string           `json:"-"` // the commit it was read from; files without a tag come from it
 }
 
 // PluginMetadata represents a plugin in the registry
@@ -962,7 +963,7 @@ func (s *Server) handlePluginsAPIGetSchema(c *gin.Context) {
 	}
 
 	// Find plugin path and gitTag in registry
-	registryPlugins, err := fetchPluginsFromRepo(*targetRepo)
+	registryPlugins, ref, err := fetchPluginsFromRepo(*targetRepo)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -975,6 +976,9 @@ func (s *Server) handlePluginsAPIGetSchema(c *gin.Context) {
 			gitTag = p.GitTag
 			break
 		}
+	}
+	if gitTag == "" {
+		gitTag = ref
 	}
 
 	if pluginPath == "" {
@@ -1062,7 +1066,7 @@ func (s *Server) handlePluginsAPIGetDoc(c *gin.Context) {
 	}
 
 	// Find plugin path and gitTag in registry
-	registryPlugins, err := fetchPluginsFromRepo(*targetRepo)
+	registryPlugins, ref, err := fetchPluginsFromRepo(*targetRepo)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -1075,6 +1079,9 @@ func (s *Server) handlePluginsAPIGetDoc(c *gin.Context) {
 			gitTag = p.GitTag
 			break
 		}
+	}
+	if gitTag == "" {
+		gitTag = ref
 	}
 
 	if pluginPath == "" {
@@ -1131,13 +1138,13 @@ func readRepoFile(r io.Reader) ([]byte, error) {
 	return body, err
 }
 
-// fetchPluginsFromRepo fetches plugins.json from a repository
-func fetchPluginsFromRepo(repo config.PluginRepository) ([]PluginMetadata, error) {
+// fetchPluginsFromRepo fetches plugins.json from a repository, and the commit it came from
+func fetchPluginsFromRepo(repo config.PluginRepository) ([]PluginMetadata, string, error) {
 	registry, err := fetchRegistryFromRepo(repo)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return registry.Plugins, nil
+	return registry.Plugins, registry.Ref, nil
 }
 
 // maxRegistrySize bounds a repository's plugins.json.
@@ -1160,6 +1167,7 @@ func fetchRegistryFromRepoCtx(ctx context.Context, repo config.PluginRepository)
 		Namespace:   index.Namespace,
 		Description: index.Description,
 		URL:         index.URL,
+		Ref:         index.Ref,
 	}
 	for _, p := range index.Plugins {
 		registry.Plugins = append(registry.Plugins, PluginMetadata{

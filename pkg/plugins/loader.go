@@ -90,6 +90,8 @@ type RepositoryIndex struct {
 	Author      string          `json:"author,omitempty"`
 	URL         string          `json:"url"`
 	Plugins     []PluginListing `json:"plugins"`
+	// Ref: the commit the index was read from, "" for main; files without a tag come from it
+	Ref string `json:"-"`
 }
 
 // PluginListing represents a plugin entry in the repository index
@@ -364,10 +366,14 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m)
 		return m, err
 	}
-	// a tag that cannot be read falls back to main, as in downloadPlugin
-	m, err := read(listing.GitTag)
+	// a tag that cannot be read falls back to the index's commit (or main), as in downloadPlugin
+	tag := listing.GitTag
+	if tag == "" {
+		tag = index.Ref
+	}
+	m, err := read(tag)
 	if err != nil && listing.GitTag != "" {
-		m, err = read("")
+		m, err = read(index.Ref)
 	}
 	if err != nil {
 		return Preview{}, err
@@ -477,8 +483,12 @@ func (l *Loader) downloadPlugin(repo config.PluginRepository, pluginID, newerTha
 
 	resolver := DefaultResolver(repo.URL)
 
-	// Try with git tag first, fallback to main on failure
-	baseURL := strings.TrimSuffix(resolver.RawFileURL(repo.URL, listing.GitTag, listing.Path), "/")
+	// Try with git tag first, fallback to the index's commit (or main) on failure
+	tag := listing.GitTag
+	if tag == "" {
+		tag = index.Ref
+	}
+	baseURL := strings.TrimSuffix(resolver.RawFileURL(repo.URL, tag, listing.Path), "/")
 	dlErr := l.downloadAllFiles(baseURL, tmpDir, listing.SHA256)
 	fromTag := dlErr == nil && listing.GitTag != ""
 	if dlErr != nil && listing.GitTag != "" {
@@ -487,7 +497,7 @@ func (l *Loader) downloadPlugin(repo config.PluginRepository, pluginID, newerTha
 		if err := os.MkdirAll(tmpDir, 0755); err != nil {
 			return fmt.Errorf("failed to create temp directory: %w", err)
 		}
-		baseURL = strings.TrimSuffix(resolver.RawFileURL(repo.URL, "", listing.Path), "/")
+		baseURL = strings.TrimSuffix(resolver.RawFileURL(repo.URL, index.Ref, listing.Path), "/")
 		dlErr = l.downloadAllFiles(baseURL, tmpDir, listing.SHA256)
 	}
 	if dlErr != nil {
