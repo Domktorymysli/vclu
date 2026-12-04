@@ -5,7 +5,7 @@
 (function() {
     'use strict';
 
-    var data = { automations: [], trash: [], paused_all: false };
+    var data = { automations: [], trash: [], paused_all: false, settings: { enabled: false, app: false } };
     var tab = 'active';
     var open = {}; // id -> details shown
 
@@ -56,7 +56,27 @@
         api('GET', '/api/automations').then(function(d) {
             if (d.error) { VCLU.showToast(d.error, 'danger'); return; }
             data = d;
-            render();
+            data.automations = d.automations || [];
+            data.trash = d.trash || [];
+            renderSettings();
+            if (data.settings.enabled) render();
+        });
+    }
+
+    // The home's switch: off, only the switch is shown
+    function renderSettings() {
+        var st = data.settings || {};
+        document.getElementById('swEnabled').checked = !!st.enabled;
+        document.getElementById('swApp').checked = !!st.app;
+        document.getElementById('offHint').style.display = st.enabled ? 'none' : '';
+        document.getElementById('sources').style.display = st.enabled ? '' : 'none';
+        document.getElementById('automationsCard').style.display = st.enabled ? '' : 'none';
+    }
+
+    function saveSettings(body) {
+        api('POST', '/api/automations/settings', body).then(function(d) {
+            if (d.error) VCLU.showToast(d.error, 'danger');
+            load();
         });
     }
 
@@ -175,6 +195,13 @@
                 l.classList.toggle('active', l === a);
             });
             render();
+        });
+
+        document.getElementById('swEnabled').addEventListener('change', function(ev) {
+            saveSettings({ enabled: ev.target.checked });
+        });
+        document.getElementById('swApp').addEventListener('change', function(ev) {
+            saveSettings({ app: ev.target.checked });
         });
 
         document.getElementById('btnNew').addEventListener('click', function(ev) {

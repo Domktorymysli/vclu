@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -164,5 +165,97 @@ on(z, function(v) end)`}
 	}
 	if list := callTool(t, srv.handleAutomations, nil)["automations"].([]any); len(list) != 2 {
 		t.Fatalf("its author's list: %v", list)
+	}
+}
+
+// rpc sends one JSON-RPC message through the MCP server, as a bot over HTTP would.
+func rpc(t *testing.T, srv *MCPServer, bot *config.MCPBot, method string, params map[string]any) map[string]any {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), botKey, bot)
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	out, _ := json.Marshal(srv.server.HandleMessage(ctx, raw))
+	var res map[string]any
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func toolNames(t *testing.T, srv *MCPServer, bot *config.MCPBot) map[string]bool {
+	t.Helper()
+	res := rpc(t, srv, bot, "tools/list", map[string]any{})
+	names := map[string]bool{}
+	for _, tool := range res["result"].(map[string]any)["tools"].([]any) {
+		names[tool.(map[string]any)["name"].(string)] = true
+	}
+	return names
+}
+
+// callRefused: the gate refused the call, not the tool itself.
+func callRefused(t *testing.T, srv *MCPServer, bot *config.MCPBot, name string, args map[string]any) bool {
+	t.Helper()
+	res := rpc(t, srv, bot, "tools/call", map[string]any{"name": name, "arguments": args})
+	raw, _ := json.Marshal(res["result"])
+	return strings.Contains(string(raw), "automations are off for this home or this bot") ||
+		strings.Contains(string(raw), "this bot may only write automations")
+}
+
+// A bot set to off gets no automation tools, one set to only gets them and reading devices,
+// nothing else; with the home's switch off nobody gets them.
+func TestAutomationToolsPerBot(t *testing.T) {
+	srv := newAutomationServer(t)
+	on := &config.MCPBot{ID: "on", Profiles: []string{"full-access"}}
+	off := &config.MCPBot{ID: "off", Profiles: []string{"full-access"}, Automations: config.BotAutomationsOff}
+	only := &config.MCPBot{ID: "only", Profiles: []string{"full-access"}, Automations: config.BotAutomationsOnly, DevMode: true}
+
+	if n := toolNames(t, srv, on); !n["vclu_automation_put"] || !n["vclu_device_set"] {
+		t.Fatalf("on: %v", n)
+	}
+	if n := toolNames(t, srv, off); n["vclu_automation_put"] || n["vclu_automations"] || !n["vclu_device_set"] {
+		t.Fatalf("off: %v", n)
+	}
+	n := toolNames(t, srv, only)
+	for _, want := range []string{"vclu_automations", "vclu_automation_put", "vclu_automation_set", "vclu_automation_delete", "vclu_devices", "vclu_device_get", "vclu_device_history"} {
+		if !n[want] {
+			t.Errorf("only: no %s", want)
+		}
+	}
+	if len(n) != 7 {
+		t.Errorf("only: %d tools: %v", len(n), n)
+	}
+	// hidden from the list is not enough: a call is refused too
+	if !callRefused(t, srv, only, "vclu_device_set", map[string]any{"path": "CLU1->DOU0001", "value": 1}) {
+		t.Error("only: vclu_device_set went through")
+	}
+	if !callRefused(t, srv, off, "vclu_automation_put", ganek) {
+		t.Error("off: vclu_automation_put went through")
+	}
+	if callRefused(t, srv, only, "vclu_automation_put", ganek) {
+		t.Error("only: vclu_automation_put refused")
+	}
+
+	// resources too: the devices yes, files and notes no
+	read := func(bot *config.MCPBot, uri string) string {
+		raw, _ := json.Marshal(rpc(t, srv, bot, "resources/read", map[string]any{"uri": uri}))
+		return string(raw)
+	}
+	for _, uri := range []string{"vclu://files/user.lua", "vclu://context/agent-notes", "vclu://incidents/latest"} {
+		if !strings.Contains(read(only, uri), "may only write automations") {
+			t.Errorf("only: %s read", uri)
+		}
+		if strings.Contains(read(on, uri), "may only write automations") {
+			t.Errorf("on: %s refused", uri)
+		}
+	}
+	if strings.Contains(read(only, "vclu://devices"), "may only write automations") {
+		t.Error("only: vclu://devices refused")
+	}
+
+	srv.automations.SetOn(false, "user:test")
+	if n := toolNames(t, srv, on); n["vclu_automations"] {
+		t.Fatal("switch off: the tools are listed")
+	}
+	if !callRefused(t, srv, on, "vclu_automations", map[string]any{}) {
+		t.Error("switch off: vclu_automations answered")
 	}
 }

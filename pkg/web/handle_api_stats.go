@@ -78,7 +78,7 @@ func (s *Server) handleAPIStats(c *gin.Context) {
 		}
 	}
 
-	if s.automations != nil {
+	if s.automationsOn() {
 		if a, ok := s.automations.Stats(); ok {
 			as := stats.AutomationsSnapshot(a)
 			snapshot.Automations = &as

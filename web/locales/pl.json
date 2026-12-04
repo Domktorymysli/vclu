@@ -302,6 +302,13 @@
     "bot_name_required": "Nazwa bota jest wymagana",
     "bot_dev_mode": "Dostęp do sandbox (Layer 2)",
     "bot_dev_mode_hint": "Gdy włączony, bot może czytać kod, pisać drafty, uruchamiać testy sandbox i promować zmiany. Wymaga również włączenia globalnego Dev Mode.",
+    "bot_automations": "Automatyzacje",
+    "bot_automations_off": "Nie może ich pisać",
+    "bot_automations_on": "Może je pisać",
+    "bot_automations_only": "Tylko automatyzacje (bez sterowania urządzeniami)",
+    "bot_automations_hint": "Działa, gdy automatyzacje są włączone w domu. „Tylko automatyzacje”: bot czyta urządzenia i pisze automatyzacje, ale sam niczym nie steruje. Czego jego automatyzacje mogą dotknąć, wyznaczają profile.",
+    "bot_automations_badge": "Automatyzacje",
+    "bot_automations_only_badge": "Tylko automatyzacje",
     "copied": "Skopiowano!",
     "loading_profiles": "Ładowanie profili...",
     "step_connect": "Podłącz serwer MCP",
@@ -1281,6 +1288,10 @@
     "l_at": "o",
     "l_every": "co",
     "l_after": "odliczanie",
-    "not_enabled": "nie włączona"
+    "not_enabled": "nie włączona",
+    "switch_home": "Automatyzacje w tym domu",
+    "switch_home_hint": "Wyłączone: żadna automatyzacja nie działa, a agenci MCP i aplikacja ich nie widzą. Pliki zostają na dysku.",
+    "switch_app": "Domownicy mogą je tworzyć w aplikacji vclu",
+    "sources_hint": "Którzy domownicy, ustawisz w aplikacji (role). W panelu i edytorze możesz zawsze. Agentom AI pozwalasz przy każdym bocie na stronie"
   }
 }

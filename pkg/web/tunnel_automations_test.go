@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
+	"github.com/Domktorymysli/vclu/pkg/config"
 )
 
 func tunnelAs(t *testing.T, h http.Handler, actor, method, path, body string, out any) int {
@@ -395,3 +396,63 @@ func TestTunnelAutomationsOnHiddenDevices(t *testing.T) {
 		t.Fatalf("without a viewer: %+v", list)
 	}
 }
+
+// The panel's switch: off, the page offers only the switch and the tunnel answers off; with the
+// app off a member still sees the list (app_off) and may turn theirs off, nothing else.
+func TestAutomationSettings(t *testing.T) {
+	e := newHistoryEnv(t)
+	withAutomations(t, e)
+	e.s.SetAutomationViewer(func(string, string) bool { return true })
+	tunnel := e.s.TunnelHandler()
+	body := `{"id":"ganek","kind":"standing","text":"ganek","code":` + strconvQuote(ganekCode) + `}`
+	if code := tunnelAs(t, tunnel, "cloud:7", "POST", proto.PathAutomations, body, nil); code != http.StatusOK {
+		t.Fatalf("put: %d", code)
+	}
+
+	if w := e.do(t, "POST", "/api/automations/settings", `{"app":false}`, "session"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"app":false`) {
+		t.Fatalf("app off: %d %s", w.Code, w.Body)
+	}
+	var list proto.AutomationList
+	if code := tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations, "", &list); code != http.StatusOK || !list.AppOff || len(list.Automations) != 1 {
+		t.Fatalf("list with the app off: %d %+v", code, list)
+	}
+	var ae proto.AutomationError
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", proto.PathAutomations, body},
+		{"PATCH", proto.PathAutomations + "/ganek", `{"enabled":true}`},
+		{"PATCH", proto.PathAutomations + "/ganek", `{"notify_on_run":true}`},
+	} {
+		if code := tunnelAs(t, tunnel, "cloud:7", c.method, c.path, c.body, &ae); code != http.StatusForbidden || ae.Error != proto.AutomationErrNotAllowed {
+			t.Errorf("%s %s: %d %+v", c.method, c.body, code, ae)
+		}
+	}
+	if code := tunnelAs(t, tunnel, "cloud:7", "PATCH", proto.PathAutomations+"/ganek", `{"enabled":false}`, nil); code != http.StatusOK {
+		t.Errorf("turning off with the app off: %d", code)
+	}
+
+	if w := e.do(t, "POST", "/api/automations/settings", `{"enabled":false}`, "session"); w.Code != http.StatusOK {
+		t.Fatalf("switch off: %d %s", w.Code, w.Body)
+	}
+	if w := e.do(t, "GET", "/api/automations", "", "session"); strings.Contains(w.Body.String(), `"automations"`) || !strings.Contains(w.Body.String(), `"enabled":false`) {
+		t.Errorf("page with the switch off: %s", w.Body)
+	}
+	if code := tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations, "", &ae); code != http.StatusServiceUnavailable || ae.Error != proto.AutomationErrOff {
+		t.Errorf("tunnel with the switch off: %d %+v", code, ae)
+	}
+	if mc, _ := config.ReadMasterConfig(e.dir); mc.Automations.Enabled == nil || *mc.Automations.Enabled || mc.Automations.App {
+		t.Errorf("config: %+v", mc.Automations)
+	}
+
+	if w := e.do(t, "POST", "/api/automations/settings", `{"enabled":true,"app":true}`, "session"); w.Code != http.StatusOK {
+		t.Fatalf("switch on: %d", w.Code)
+	}
+	var again proto.AutomationList
+	if code := tunnelAs(t, tunnel, "cloud:7", "GET", proto.PathAutomations, "", &again); code != http.StatusOK || again.AppOff {
+		t.Errorf("back on: %d %+v", code, again)
+	}
+	if w := e.do(t, "POST", "/api/automations/settings", `{}`, "session"); w.Code != http.StatusBadRequest {
+		t.Errorf("empty: %d", w.Code)
+	}
+}
+
+func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }

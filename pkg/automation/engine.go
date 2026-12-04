@@ -43,12 +43,14 @@ type Options struct {
 	OnPause func(ids []string, why string)
 	// OnEvent is told who created, changed, switched, deleted or restored one (house history).
 	OnEvent func(Event)
+	// Off starts with the home's switch off (SetOn).
+	Off bool
 }
 
 // Event is a change made to an automation by someone.
 type Event struct {
 	ID     string `json:"id"`
-	Action string `json:"action"` // created, changed, enabled, disabled, deleted, restored; paused, resumed (ID "")
+	Action string `json:"action"` // created, changed, enabled, disabled, deleted, restored; paused, resumed, enabled, disabled (ID "")
 	Actor  string `json:"actor"`
 	Text   string `json:"text,omitempty"`
 }
@@ -76,6 +78,7 @@ type Engine struct {
 	dropped atomic.Int64
 	paused  *Pause                // all automations paused; only the engine goroutine touches it
 	shown   atomic.Pointer[Pause] // a copy of paused for Paused, which never waits
+	off     atomic.Bool           // the home's switch is off: none is loaded
 
 	saving  sync.Mutex // one put at a time from reading the old one to its version
 	simsMu  sync.Mutex
@@ -171,6 +174,7 @@ func New(opts Options) (*Engine, error) {
 			e.setPaused(&p)
 		}
 	}
+	e.off.Store(opts.Off)
 	e.core = e.newCore(opts.Now, e.applyHost)
 	e.core.onPause = opts.OnPause
 	e.core.onEnded = func(id, code, status string, at time.Time) {
@@ -286,6 +290,9 @@ func (e *Engine) loadAll() {
 }
 
 func (e *Engine) startEntry(en Entry) {
+	if e.off.Load() {
+		return
+	}
 	switch {
 	case en.Changed:
 		e.core.setStatus(en.ID, StatusChanged, "the file changed outside vclu")
@@ -513,6 +520,29 @@ func (e *Engine) PauseAll(on bool, actor string) error {
 	})
 	return err
 }
+
+// SetOn is the home's switch, as actor. Off, no automation is loaded and the panel, the agents
+// and the cloud treat them as absent; the files and each one's own on or off stay.
+func (e *Engine) SetOn(on bool, actor string) {
+	e.do(func() {
+		if e.off.Load() == !on {
+			return
+		}
+		e.off.Store(!on)
+		if on {
+			e.loadAll()
+			e.emit("", "enabled", actor, "")
+			return
+		}
+		for _, id := range e.core.sortedIDs() {
+			e.core.remove(id)
+		}
+		e.emit("", "disabled", actor, "")
+	})
+}
+
+// On reports the home's switch. It does not wait for the engine.
+func (e *Engine) On() bool { return !e.off.Load() }
 
 // Paused says who paused all automations and when; nil while they run. It does not wait for
 // the engine.

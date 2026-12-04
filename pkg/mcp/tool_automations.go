@@ -74,7 +74,7 @@ func (s *MCPServer) registerAutomationTools() {
 }
 
 func (s *MCPServer) automationsReady(ctx context.Context) *mcplib.CallToolResult {
-	if s.automations == nil {
+	if s.automations == nil || !s.automations.On() {
 		return toolError("automations are off")
 	}
 	if botFromContext(ctx) == nil {

@@ -955,6 +955,7 @@ func (s *Server) setupRoutes() {
 		// Sandboxed automations (handle_web_automations.go)
 		api.GET("/automations", s.handleAPIAutomations)
 		api.POST("/automations/pause", s.handleAPIAutomationsPause)
+		api.POST("/automations/settings", s.handleAPIAutomationSettings)
 		api.GET("/automations/:id", s.handleAPIAutomation)
 		api.POST("/automations/:id/toggle", s.handleAPIAutomationToggle)
 		api.DELETE("/automations/:id", s.handleAPIAutomationDelete)

@@ -816,3 +816,64 @@ func TestEngineOwnChanges(t *testing.T) {
 		t.Fatalf("after its author deleted it: %v", err)
 	}
 }
+
+// The home's switch: off, none is loaded and each keeps its own on or off; on again, the
+// enabled ones run. A start with the switch off loads none.
+func TestEngineHomeSwitch(t *testing.T) {
+	dir := t.TempDir()
+	var events []Event
+	var mu sync.Mutex
+	start := func(off bool) *Engine {
+		e, err := New(Options{Dir: dir, Host: &fakeHost{applied: make(chan applied, 10)}, Access: func(string, string) string { return LevelFull },
+			Now: func() time.Time { return noon }, Loc: time.UTC, Off: off,
+			OnEvent: func(ev Event) { mu.Lock(); events = append(events, ev); mu.Unlock() }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop, done := make(chan struct{}), make(chan struct{})
+		go func() { e.Run(stop); close(done) }()
+		t.Cleanup(func() { close(stop); <-done })
+		return e
+	}
+	e := start(false)
+	if _, err := e.Put(Spec{ID: "ganek", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}, "user:test", true, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Put(Spec{ID: "wylaczona", Code: lamp + `on(czujnik, function(v) set(lampa, v) end)`}, "user:test", false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.SetOn(false, "user:tytus")
+	if e.On() || e.Watches("CLU1->DIN0001") {
+		t.Fatal("still loaded with the switch off")
+	}
+	e.SetOn(true, "user:tytus")
+	if !e.On() || !e.Watches("CLU1->DIN0001") {
+		t.Fatal("not loaded again")
+	}
+	list, _ := e.List()
+	for _, a := range list {
+		if want := map[string]string{"ganek": StatusOn, "wylaczona": StatusOff}[a.ID]; a.Status != want {
+			t.Errorf("%s: %s, want %s", a.ID, a.Status, want)
+		}
+	}
+	mu.Lock()
+	var got []string
+	for _, ev := range events {
+		if ev.ID == "" {
+			got = append(got, ev.Action+" "+ev.Actor)
+		}
+	}
+	mu.Unlock()
+	if strings.Join(got, ",") != "disabled user:tytus,enabled user:tytus" {
+		t.Errorf("events: %v", got)
+	}
+
+	off := start(true)
+	if off.On() || off.Watches("CLU1->DIN0001") {
+		t.Fatal("a start with the switch off loaded them")
+	}
+	off.SetOn(true, "user:tytus")
+	if !off.Watches("CLU1->DIN0001") {
+		t.Fatal("not loaded after switching on")
+	}
+}

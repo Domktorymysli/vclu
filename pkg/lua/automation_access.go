@@ -15,7 +15,7 @@ type MemberRoles func(user string) (roles []string, member, known bool)
 
 // AutomationAccess is what an automation may do with a device: the Automations column,
 // lowered to what its author may do. An agent's gets no more than the bot's profiles, a
-// cloud member's no more than the app gives them.
+// cloud member's no more than the app gives them; nothing when its source may not write them.
 type AutomationAccess struct {
 	CluDir  string // for the bots in .vclu.json
 	Access  *accesscontrol.Manager
@@ -28,6 +28,9 @@ func (a AutomationAccess) Level(author, path string) string {
 	level := a.column(author, path)
 	if !strings.HasPrefix(author, "cloud:") || level == accesscontrol.AccessHidden {
 		return string(level)
+	}
+	if !config.AutomationsAppOn(a.CluDir) {
+		return string(accesscontrol.AccessHidden)
 	}
 	return string(lowerAccess(level, accesscontrol.AccessLevel(a.MemberLevel(author, path))))
 }
@@ -46,7 +49,7 @@ func (a AutomationAccess) column(author, path string) accesscontrol.AccessLevel 
 	}
 	for _, bot := range mc.MCP.Bots {
 		if bot.ID == botID {
-			if len(bot.Profiles) == 0 {
+			if len(bot.Profiles) == 0 || bot.AutomationsMode() == config.BotAutomationsOff {
 				return accesscontrol.AccessHidden
 			}
 			return lowerAccess(level, a.Access.ResolveAccess(bot.Profiles, path))

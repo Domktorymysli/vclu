@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Domktorymysli/vclu/pkg/automation"
+	"github.com/Domktorymysli/vclu/pkg/config"
 )
 
 type automationHost struct{}
@@ -39,6 +40,9 @@ func withAutomations(t *testing.T, e *historyEnv) *[]automation.Event {
 	go eng.Run(stop)
 	t.Cleanup(func() { close(stop) })
 	e.s.SetAutomations(eng)
+	if err := config.SetAutomations(e.dir, true, true); err != nil {
+		t.Fatal(err)
+	}
 	return &events
 }
 
@@ -221,8 +225,10 @@ func TestAutomationsOff(t *testing.T) {
 	if exists(filepath.Join(e.dir, "automations", "ganek.lua")) {
 		t.Fatal("written past the engine")
 	}
+	if w := e.do(t, "GET", "/api/automations", "", "session"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"enabled":false`) {
+		t.Errorf("GET /api/automations: %d %s", w.Code, w.Body)
+	}
 	for _, c := range []struct{ method, url, body string }{
-		{"GET", "/api/automations", ""},
 		{"GET", "/api/automations/ganek", ""},
 		{"POST", "/api/automations/ganek/toggle", `{"enabled":true}`},
 		{"DELETE", "/api/automations/ganek", ""},

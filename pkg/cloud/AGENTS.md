@@ -48,8 +48,12 @@
   `Client.Metrics()`. Tests: `metrics_test.go`, `pkg/metrics/collector_test.go`.
 - Automations from the app (protocol section 7b):
   `pkg/web/tunnel_automations.go` serves `proto.PathAutomations` on the tunnel only, offered as
-  `CapAutomations` while the engine runs (`Options.Automations`). Everyone sees all of them; only
-  the author (`X-Vclu-Actor`) changes theirs, checked here. One by `cloud:<id>` gets the lower of
+  `CapAutomations` while the home's switch is on (`Options.Automations`; switching it reconnects,
+  so hello says it again). Everyone sees all of them; only the author (`X-Vclu-Actor`) changes
+  theirs, checked here. With the app off on the Automations page (`automations.app`) the list
+  carries `app_off`, put and patch answer `not_allowed` (turning one's own off still works) and
+  `cloud:<id>` automations reach nothing (`no_access`); which members may write is the cloud's
+  role setting. One by `cloud:<id>` gets the lower of
   the Automations column and what that person reaches from the app (`Cloud._memberLevel`, roles
   from the last members list the local tokens keep, `LocalAccess.MemberRoles`), so it keeps
   running without the cloud and stops when the person leaves; with the LAN listener off no list

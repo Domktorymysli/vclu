@@ -37,9 +37,9 @@ The levels, each one narrowing the one before:
    - The panel and the editor are always allowed (that is the admin).
    - Each MCP bot has a setting next to Dev Mode and Exec Mode: `off`, `on` or `only`.
      - `only` gives the bot the automation tools plus reading devices (`vclu_devices`,
-       `vclu_device_get`, `vclu_device_history`) and its context notes. It does not get device
-       control, scenes, app actions or the dev tools, and Dev Mode and Exec Mode are greyed out
-       for it.
+       `vclu_device_get`, `vclu_device_history`, and the device and docs resources). It does not
+       get device control, scenes, app actions, the dev tools, files, notes or incidents, and
+       Dev Mode and Exec Mode are greyed out for it.
      - What its automations may touch is still bounded by its profiles.
    - The cloud app has one setting: on or off. Which members may write is chosen in the app (the
      cloud keeps those roles), not here.
@@ -47,7 +47,8 @@ The levels, each one narrowing the one before:
 4. **The author's own access:** no change.
 
 Taking a source's right away moves its automations to `no_access` (like an author who left the
-home). It does not delete them. After the right is given back, they are turned on by hand.
+home). It does not delete them, and they come back on their own once the right is given back,
+like an automation whose device is opened again.
 
 Defaults:
 
@@ -62,19 +63,19 @@ Defaults:
 - `pkg/automation` (stop, and `no_access` for an author whose source is off)
 - `pkg/mcp/server.go`, `pkg/mcp/tool_automations.go` (tools per bot)
 - `pkg/web/handle_web_automations.go`, `pkg/web/handle_web_mcp.go`, `pkg/web/tunnel_automations.go`, the panel templates and `i18n`
-- `pkg/cloud/client.go`, `pkg/cloud/proto/automations.go`, `docs/protocol.md` section 7b
+- `pkg/cloud/proto/automations.go`, `pkg/cloud/AGENTS.md` (the protocol's section 7b lives in the cloud's repo)
 
 ## Acceptance criteria
 - [ ] With the switch off, the engine is stopped, `tools/list` has no automation tool, the tunnel answers `off`, and hello has no `CapAutomations`. Turning it on brings all of them back without a restart.
 - [ ] Upgrade: a config without the key and an `automations/` dir with a file gives on, written to the config; an empty dir gives off.
-- [ ] A bot set to `off` gets no automation tools. A bot set to `only` gets the automation and read tools only, and a call to `vclu_device_set` is refused even when its profile allows it.
-- [ ] With the app off, the tunnel refuses put and patch with a new error `not_allowed` (403) and still serves the list. The list carries `can_create`.
-- [ ] Turning a source off moves its automations to `no_access`. Turning it back on leaves them off until enabled.
+- [ ] A bot set to `off` gets no automation tools. A bot set to `only` gets the automation and read tools only, and a call to `vclu_device_set` or a read of `vclu://files/...` is refused even when its profile allows it.
+- [ ] With the app off, the tunnel refuses put, and a patch other than turning one's own off, with a new error `not_allowed` (403). It still serves the list, which carries `app_off` (missing from older vclu means allowed).
+- [ ] Turning a source off moves its automations to `no_access`; allowed again, they run again.
 - [ ] `go test ./...` and `go test -race ./...` pass.
 - [ ] A changelog entry in `changelog.d/NNNN-automations-switch.md`.
 
 ## Contract impact
 - `.vclu.json`: a new key `automations.app` and a bot field `automations`. The meaning of a missing `automations` section changes (see Defaults).
-- The cloud protocol, section 7b: the error `not_allowed` and the field `can_create`, both additive.
+- The cloud protocol, section 7b: the error `not_allowed` and the field `app_off`, both additive.
 - MCP: the tool list depends on the bot's setting.
-- Needs a short decision record on the defaults.
+- The defaults: `dev/decisions/0003-automations-switch.md`.

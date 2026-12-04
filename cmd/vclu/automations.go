@@ -14,7 +14,8 @@ import (
 )
 
 // startAutomations runs sandboxed automations from <clu>/automations on their own goroutine,
-// fed by the main engine's state changes. It returns nil when they are switched off.
+// fed by the main engine's state changes. With the home's switch off the engine runs empty, so
+// the panel can turn it on; nil only when it could not start.
 func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontrol.Manager, roles vclulua.MemberRoles, hist *history.Store, stop <-chan struct{}) *automation.Engine {
 	opts := automation.Options{
 		Dir:    filepath.Join(cluDir, "automations"),
@@ -25,11 +26,14 @@ func startAutomations(cluDir string, le *vclulua.LuaEngine, access *accesscontro
 		},
 		OnEvent: func(ev automation.Event) { recordAutomationEvent(hist, ev) },
 	}
+	on, err := config.DecideAutomations(cluDir)
+	if err != nil {
+		log.Printf("[Automations] switch not read: %v", err)
+	}
+	if opts.Off = !on; opts.Off {
+		log.Println("[Automations] switched off for this home")
+	}
 	if mc, _ := config.ReadMasterConfig(cluDir); mc != nil && mc.Automations != nil {
-		if mc.Automations.Disabled {
-			log.Println("[Automations] disabled in the configuration")
-			return nil
-		}
 		if lat, lon := mc.Automations.Latitude, mc.Automations.Longitude; lat != nil && lon != nil {
 			opts.Lat, opts.Lon, opts.HasLocation = *lat, *lon, true
 		}

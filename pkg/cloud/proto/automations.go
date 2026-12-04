@@ -43,6 +43,9 @@ type AutomationList struct {
 	Automations []Automation       `json:"automations"`
 	// Hidden counts the others' automations left out: on a device this member does not see.
 	Hidden int `json:"hidden,omitempty"`
+	// AppOff: the owner does not let members write automations from the app. The list stays;
+	// creating, changing and turning on answer AutomationErrNotAllowed.
+	AppOff bool `json:"app_off,omitempty"`
 }
 
 // AutomationsPaused says who paused all automations in vCLU, and since when.
@@ -176,9 +179,11 @@ type AutomationError struct {
 const (
 	AutomationErrInvalid   = "invalid"   // 400: bad JSON, id, kind
 	AutomationErrForbidden = "forbidden" // 403: not the author
-	AutomationErrNotFound  = "not_found" // 404
-	AutomationErrLimit     = "limit"     // 409: 50 automations in the home, or 10 standing of this person
-	AutomationErrBlocked   = "blocked"   // 422: the code names a device automations may never touch
-	AutomationErrOff       = "off"       // 503: automations are switched off in vCLU's configuration
-	AutomationErrBusy      = "busy"      // 503: vCLU did not answer in time: try again in a moment
+	// 403: the owner does not let members write automations from the app (AutomationList.AppOff)
+	AutomationErrNotAllowed = "not_allowed"
+	AutomationErrNotFound   = "not_found" // 404
+	AutomationErrLimit      = "limit"     // 409: 50 automations in the home, or 10 standing of this person
+	AutomationErrBlocked    = "blocked"   // 422: the code names a device automations may never touch
+	AutomationErrOff        = "off"       // 503: automations are switched off in vCLU's configuration
+	AutomationErrBusy       = "busy"      // 503: vCLU did not answer in time: try again in a moment
 )

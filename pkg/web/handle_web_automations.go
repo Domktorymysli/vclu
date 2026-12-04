@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Domktorymysli/vclu/pkg/automation"
+	"github.com/Domktorymysli/vclu/pkg/config"
 )
 
 const automationsDirName = "automations"
@@ -17,6 +18,11 @@ const automationsDirName = "automations"
 // the Automations page.
 func (s *Server) SetAutomations(e *automation.Engine) {
 	s.automations = e
+}
+
+// automationsOn: the engine runs and the home's switch is on.
+func (s *Server) automationsOn() bool {
+	return s.automations != nil && s.automations.On()
 }
 
 // automationFile reports whether p is automations/<id>.lua and returns the id.
@@ -36,7 +42,7 @@ func isAutomationPath(p string) bool {
 
 // automationsTree is the editor's automations/ folder: one file per automation.
 func (s *Server) automationsTree() *FileTreeNode {
-	if s.automations == nil {
+	if !s.automationsOn() {
 		return nil
 	}
 	node := &FileTreeNode{Name: automationsDirName, Path: automationsDirName, Type: "dir", Children: []*FileTreeNode{}}
@@ -58,7 +64,7 @@ func (s *Server) automationsTree() *FileTreeNode {
 // saving goes through the engine (check, simulation), not straight to disk.
 func (s *Server) editorAutomation(c *gin.Context, method, p, content string) {
 	id, ok := automationFile(p)
-	if !ok || s.automations == nil {
+	if !ok || !s.automationsOn() {
 		c.JSON(http.StatusForbidden, gin.H{"error": "automations/ holds <id>.lua files only (a-z, 0-9, - and _)"})
 		return
 	}
@@ -108,16 +114,19 @@ func (s *Server) handleAutomationsPage(c *gin.Context) {
 }
 
 func (s *Server) automationsReady(c *gin.Context) bool {
-	if s.automations == nil {
+	if !s.automationsOn() {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "automations are off"})
 		return false
 	}
 	return true
 }
 
-// handleAPIAutomations lists automations and the trash.
+// handleAPIAutomations lists automations and the trash; with the home's switch off only the
+// settings, for the page to offer the switch.
 func (s *Server) handleAPIAutomations(c *gin.Context) {
-	if !s.automationsReady(c) {
+	settings := s.automationSettings()
+	if !s.automationsOn() {
+		c.JSON(http.StatusOK, gin.H{"settings": settings})
 		return
 	}
 	list, err := s.automations.List()
@@ -147,7 +156,7 @@ func (s *Server) handleAPIAutomations(c *gin.Context) {
 	for _, t := range trash {
 		out = append(out, trashed{t.Name, t.ID, t.Text, t.Author, t.Created, t.Deleted, t.DeletedBy})
 	}
-	c.JSON(http.StatusOK, gin.H{"automations": list, "trash": out, "paused_all": s.automations.Paused() != nil, "paused": s.automations.Paused()})
+	c.JSON(http.StatusOK, gin.H{"automations": list, "trash": out, "paused_all": s.automations.Paused() != nil, "paused": s.automations.Paused(), "settings": settings})
 }
 
 func (s *Server) handleAPIAutomation(c *gin.Context) {
@@ -236,4 +245,52 @@ func (s *Server) handleAPIAutomationsPause(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"paused_all": *req.Paused, "paused": s.automations.Paused()})
+}
+
+type automationSettings struct {
+	Enabled bool `json:"enabled"`
+	App     bool `json:"app"` // members may write them from the cloud app
+}
+
+func (s *Server) automationSettings() automationSettings {
+	return automationSettings{Enabled: s.automationsOn(), App: config.AutomationsAppOn(s.serverDir)}
+}
+
+// handleAPIAutomationSettings sets the home's switch and whether the cloud app may write
+// automations. The cloud hears of the switch on a new hello; members' automations follow the
+// app's setting at once (no_access while it is off).
+func (s *Server) handleAPIAutomationSettings(c *gin.Context) {
+	if s.automations == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "automations could not start: see the log"})
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled"`
+		App     *bool `json:"app"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || (req.Enabled == nil && req.App == nil) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "enabled or app is required"})
+		return
+	}
+	was := s.automationSettings()
+	now := was
+	if req.Enabled != nil {
+		now.Enabled = *req.Enabled
+	}
+	if req.App != nil {
+		now.App = *req.App
+	}
+	if err := config.SetAutomations(s.serverDir, now.Enabled, now.App); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save config"})
+		return
+	}
+	_, actor := s.requestActor(c, "user:local")
+	s.automations.SetOn(now.Enabled, actor)
+	if now.App != was.App {
+		s.automations.AccessChanged()
+	}
+	if now.Enabled != was.Enabled && s.cloudClient != nil {
+		go func() { _ = s.cloudClient.Reconnect() }() // not paired or off: nothing to tell
+	}
+	c.JSON(http.StatusOK, s.automationSettings())
 }

@@ -302,6 +302,13 @@
     "bot_name_required": "Bot name is required",
     "bot_dev_mode": "Allow sandbox access (Layer 2)",
     "bot_dev_mode_hint": "When enabled, this bot can read code, write drafts, run sandbox tests, and promote changes. Requires global Dev Mode to also be enabled.",
+    "bot_automations": "Automations",
+    "bot_automations_off": "May not write them",
+    "bot_automations_on": "May write them",
+    "bot_automations_only": "Automations only (no device control)",
+    "bot_automations_hint": "Works when automations are on for the home. “Automations only”: the bot reads devices and writes automations, but controls nothing itself. Its profiles bound what its automations may touch.",
+    "bot_automations_badge": "Automations",
+    "bot_automations_only_badge": "Automations only",
     "copied": "Copied!",
     "loading_profiles": "Loading profiles...",
     "step_connect": "Connect MCP server",
@@ -1281,6 +1288,10 @@
     "l_at": "at",
     "l_every": "every",
     "l_after": "countdown",
-    "not_enabled": "not turned on"
+    "not_enabled": "not turned on",
+    "switch_home": "Automations in this home",
+    "switch_home_hint": "Off: no automation runs, and MCP agents and the app do not see them. The files stay on disk.",
+    "switch_app": "Members may create them in the vclu app",
+    "sources_hint": "Which members, you choose in the app (roles). The panel and the editor may always. AI agents are allowed per bot on the page"
   }
 }

@@ -168,7 +168,10 @@ type MCPBot struct {
 	Profiles   []string `json:"profiles"`
 	DevMode    bool     `json:"devMode"`  // Layer 2 sandbox access (requires global DevModeEnabled too)
 	ExecMode   bool     `json:"execMode"` // Allow vclu_exec (live Lua execution, requires DevMode too)
-	CreatedAt  string   `json:"createdAt"`
+	// Automations: BotAutomationsOff, BotAutomationsOn or BotAutomationsOnly; empty, as bots made
+	// before the setting, means on.
+	Automations string `json:"automations,omitempty"`
+	CreatedAt   string `json:"createdAt"`
 }
 
 // APIClient is a program using the device API (/api/v1/client/): a desktop app, a watch, a
@@ -1553,8 +1556,13 @@ type VCLUHistoryConfig struct {
 
 // VCLUAutomationsConfig configures sandboxed automations (pkg/automation).
 type VCLUAutomationsConfig struct {
-	// Disabled stops all of them; they stay on disk.
-	Disabled bool `json:"disabled,omitempty"`
+	// Enabled is the home's switch (the Automations page). nil until the first start decides it
+	// (automations.go); Disabled is how older versions said off.
+	Enabled  *bool `json:"enabled,omitempty"`
+	Disabled bool  `json:"disabled,omitempty"`
+	// App lets home members write automations from the cloud app; which of them, the app's roles
+	// decide.
+	App bool `json:"app,omitempty"`
 	// Latitude and Longitude place the house for at("sunset") and isDay().
 	Latitude  *float64 `json:"latitude,omitempty"`
 	Longitude *float64 `json:"longitude,omitempty"`

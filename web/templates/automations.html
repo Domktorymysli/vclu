@@ -39,6 +39,23 @@
                 <div class="content-wrapper wide">
 
                     <div class="card mb-3">
+                        <div class="card-body">
+                            <div class="form-check form-switch mb-1">
+                                <input class="form-check-input" type="checkbox" id="swEnabled">
+                                <label class="form-check-label fw-semibold" for="swEnabled">{{index .t "automations.switch_home"}}</label>
+                            </div>
+                            <p class="small text-muted mb-2" id="offHint">{{index .t "automations.switch_home_hint"}}</p>
+                            <div id="sources">
+                                <div class="form-check form-switch mb-1">
+                                    <input class="form-check-input" type="checkbox" id="swApp">
+                                    <label class="form-check-label" for="swApp">{{index .t "automations.switch_app"}}</label>
+                                </div>
+                                <p class="small text-muted mb-0">{{index .t "automations.sources_hint"}} <a href="/mcp">MCP</a></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card mb-3" id="automationsCard">
                         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                             <span><i class="bi bi-lightning-charge"></i> {{index .t "automations.title"}}</span>
                             <div class="d-flex align-items-center gap-2">
