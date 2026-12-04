@@ -237,6 +237,25 @@ expose(_:get("CLU1.LED0001"), "light", { id = "biuro_tasma", name = "Taśma LED"
 An automation written in the app gets no more than its author: a device behind `:roles()` only
 for those roles, a device with a PIN or a confirmation only as a trigger.
 
+## Plugin actions in the cloud app
+
+A plugin's actions (`plugin.json` "actions") reach the cloud app only when the user's module grants
+them, as `:remote()` does for a device. A plugin cannot grant its own.
+
+```lua
+local zakupy = Plugin.getPlugin("@vclu/zakupy")
+zakupy:action("*"):remote()                      -- every action plugin.json declares
+zakupy:action("clear_all"):remote(false)         -- but this one stays home
+zakupy:action("add", "list"):remote():roles("domownicy")
+zakupy:action("clear_all"):remote():pin("0420")  -- 4-8 digits, as text when it starts with 0
+```
+
+A named action wins over `"*"` whatever the order of the lines. `"*"` covers only actions declared
+in `plugin.json`: one a new version adds waits for the user's permission in the update window.
+There is no `"-name"` form: `:action("-clear_all")` is an error pointing to `:remote(false)`.
+`"confirm": true` from `plugin.json` holds in the app too; vclu checks the grant, roles, PIN,
+params and confirmation of every call.
+
 ## Noisy sensor: reporting threshold
 
 A 1-Wire thermometer jumps 22.1 <-> 22.2. `filter` passes to history,
