@@ -16,6 +16,11 @@ window.VCLU = (function() {
         return _escDiv.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    // esc() that lets a long name such as x200005128_DOUT1_PODLEWANIE wrap after _ and .
+    function escWrap(str) {
+        return esc(str).replace(/[_.]/g, '$&<wbr>');
+    }
+
     // esc() with each standalone word "vclu" in <span class="vclu"> (first letter in the
     // accent colour, as the sidebar logo); vclu.pl, /opt/vclu or vclu-update stay plain
     var BRAND = /(^|[^A-Za-z0-9_.\/:-])vclu(?=$|[^A-Za-z0-9_.\/:-]|[.:](?![A-Za-z0-9_]))/g;
@@ -108,6 +113,7 @@ window.VCLU = (function() {
 
     return {
         esc: esc,
+        escWrap: escWrap,
         brand: brand,
         fetchJSON: fetchJSON,
         showToast: showToast,
