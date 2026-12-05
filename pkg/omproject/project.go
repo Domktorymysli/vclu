@@ -73,6 +73,14 @@ type CLU struct {
 	Peripherals []Peripheral
 	Events      []Binding // the CLU's own events (OnInit, ...)
 	Scripts     []Script
+	Features    []UserFeature
+}
+
+// UserFeature is a feature the user defined on the CLU in OM.
+type UserFeature struct {
+	Name    string
+	Type    string // number, string or boolean
+	Default string
 }
 
 // Module is a module on the CLU's bus.
@@ -172,6 +180,8 @@ var (
 	reObjID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 	reHex   = regexp.MustCompile(`^[0-9A-Fa-f]{1,8}$`)
 	reName  = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	// a user feature is a global of the CLU's Lua
+	reLuaName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 	reVersion = regexp.MustCompile(`^[0-9A-Za-z._-]{1,40}$`)
 )
@@ -480,6 +490,22 @@ func (p *Project) readCLU(s *stream, n *node) CLU {
 		}
 		per.Events = p.readEvents(s, pn, "events", label+" "+per.Name)
 		c.Peripherals = append(c.Peripherals, per)
+	}
+	for _, fn := range s.items(n, "definedFeaturesList") {
+		f := UserFeature{
+			Name:    s.text(fn, "name"),
+			Type:    strings.ToLower(s.text(s.child(fn, "type"), "paramType")),
+			Default: s.text(fn, "defaultValue"),
+		}
+		if !reLuaName.MatchString(f.Name) || ids["feature "+f.Name] {
+			continue
+		}
+		if f.Type != "number" && f.Type != "string" && f.Type != "boolean" {
+			p.warn(fmt.Sprintf("%s: user feature %s is a %q, a type vCLU does not read, left out", label, f.Name, f.Type))
+			continue
+		}
+		ids["feature "+f.Name] = true
+		c.Features = append(c.Features, f)
 	}
 	for _, sn := range s.items(n, "scripts") {
 		if s.text(sn, "isRemoved") == "true" {
