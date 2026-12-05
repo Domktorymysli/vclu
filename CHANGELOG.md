@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.14.1 (2026-12-05)
+
+### English
+
+**Highlights:** CLU user features from an Object Manager project.
+
+**Before you update**
+- Import the OM project (.omp) again to get the user features ([#355](https://github.com/Domktorymysli/vclu/pull/355)).
+
+**Fixes**
+- Importing an OM project (.omp) brings each CLU's user features, so the Grenton page lists them to tick, as after an om.lua ([#355](https://github.com/Domktorymysli/vclu/pull/355)).
+- "Add by name" lists every imported CLU with its project name, not only CLUs with objects in vclu ([#355](https://github.com/Domktorymysli/vclu/pull/355)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.14.0...v1.14.1
+
+### Po polsku
+
+**Najważniejsze:** cechy użytkownika CLU z projektu Object Managera.
+
+**Przed aktualizacją**
+- Zaimportuj ponownie projekt OM (.omp), żeby dostać cechy użytkownika ([#355](https://github.com/Domktorymysli/vclu/pull/355)).
+
+**Poprawki**
+- Import projektu OM (.omp) wczytuje cechy użytkownika każdego CLU. Strona Grenton pokazuje je do zaznaczenia, tak jak po wgraniu om.lua ([#355](https://github.com/Domktorymysli/vclu/pull/355)).
+- „Dodaj po nazwie” pokazuje wszystkie zaimportowane CLU z nazwami z projektu, a nie tylko te, z których vclu ma obiekty ([#355](https://github.com/Domktorymysli/vclu/pull/355)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.14.0...v1.14.1
+
 ## v1.14.0 (2026-12-05)
 
 ### English
