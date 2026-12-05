@@ -42,6 +42,10 @@ echo "Detected platform: $SUFFIX"
 # --- Get latest version ---
 echo "Fetching latest release..."
 VERSION=$(curl -sSL "https://api.github.com/repos/$REPO/releases/latest" | grep '"tag_name"' | cut -d'"' -f4)
+# the API allows 60 requests an hour per address; the release page redirect has no such limit
+if [ -z "$VERSION" ]; then
+  VERSION=$(curl -sSI "https://github.com/$REPO/releases/latest" | tr -d '\r' | sed -n 's#^[Ll]ocation: .*/releases/tag/\(v[0-9][0-9A-Za-z.-]*\)$#\1#p')
+fi
 
 if [ -z "$VERSION" ]; then
   echo "Error: Could not determine latest version. Check your internet connection."
