@@ -655,6 +655,7 @@
         var whitelist = {};        // path -> true
         var features = {};         // path -> {clu, name, type}: user features to sync (#281)
         var knownFeatures = {};    // CLU -> [{name, type}] from the imported om.lua
+        var omClus = [];           // the imported CLUs, also those vclu has no objects of
         var featureStatus = {};    // path -> {state, value}
         var T = window.SYNC_T || {};
         var FEATURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -772,10 +773,12 @@
 
             return Promise.all([
                 fetch('/api/registry/list').then(function(r) { return r.json(); }),
-                fetch('/api/grenton/features/known').then(function(r) { return r.json(); }).catch(function() { return {}; })
+                fetch('/api/grenton/features/known').then(function(r) { return r.json(); }).catch(function() { return {}; }),
+                fetch('/api/om/list').then(function(r) { return r.json(); }).catch(function() { return {}; })
             ]).then(function(res) {
                 var data = res[0];
                 knownFeatures = res[1] || {};
+                omClus = (res[2] && res[2].files) || [];
                 loading.style.display = 'none';
                 // Filter to remote objects only (path contains CLU serial prefix); user features
                 // come as rows of their own, from the import and the saved list
@@ -834,10 +837,14 @@
 
         function fillFeatureClus() {
             var seen = {}, html = '';
-            allObjects.forEach(function(o) {
-                var clu = o.path.split('.')[0];
-                if (!seen[clu]) { seen[clu] = true; html += '<option value="' + escapeHtml(clu) + '">' + escapeHtml(clu) + '</option>'; }
-            });
+            function option(clu, name) {
+                if (seen[clu]) return;
+                seen[clu] = true;
+                var label = name && name !== clu ? name + ' · ' + clu : clu;
+                html += '<option value="' + escapeHtml(clu) + '">' + escapeHtml(label) + '</option>';
+            }
+            omClus.forEach(function(f) { option('CLU' + f.serial, f.cluName); });
+            allObjects.forEach(function(o) { option(o.path.split('.')[0]); });
             document.getElementById('featureClu').innerHTML = html;
             document.getElementById('featureAddBtn').disabled = html === '';
         }

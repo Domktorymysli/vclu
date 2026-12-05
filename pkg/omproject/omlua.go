@@ -76,6 +76,10 @@ func (p *Project) OMLua(c CLU) string {
 			}
 		}
 	}
+	// user features, as OM declares them: name = default -- type
+	for _, f := range c.Features {
+		fmt.Fprintf(&b, "%s = %s -- %s\n", f.Name, featureDefault(f), f.Type)
+	}
 	add := func(id string, events []Binding) {
 		for _, e := range events {
 			fmt.Fprintf(&b, "%s:add_event(%d, EventsFor_%s_%d)\n", id, e.Index, id, e.Index)
@@ -97,6 +101,27 @@ var (
 	reNumber  = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 	reSetting = regexp.MustCompile(`^[A-Za-z0-9_.:/ -]*$`)
 )
+
+// featureDefault is a user feature's default as a Lua literal; one om.lua could not
+// carry as written becomes the type's zero value.
+func featureDefault(f UserFeature) string {
+	switch f.Type {
+	case "number":
+		if reNumber.MatchString(f.Default) {
+			return f.Default
+		}
+		return "0"
+	case "boolean":
+		if f.Default == "true" {
+			return "true"
+		}
+		return "false"
+	}
+	if reSetting.MatchString(f.Default) {
+		return `"` + f.Default + `"`
+	}
+	return `""`
+}
 
 // hexIP is an IPv4 address as OM writes it in om.lua: C0A80003.
 func hexIP(ip string) string {

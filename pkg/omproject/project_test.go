@@ -388,3 +388,39 @@ func keys(m map[string]string) []string {
 	}
 	return out
 }
+
+// User features are in the CLU's definedFeaturesList; om.lua gets them as OM writes them,
+// so the Grenton page can suggest them. A shared type is a reference.
+func TestOMLuaHasUserFeatures(t *testing.T) {
+	features := `<definedFeaturesList id="90">
+        <DefinedFeature id="91"><name>temp_set</name><type id="92"><paramType>NUMBER</paramType></type><defaultValue>21.5</defaultValue></DefinedFeature>
+        <DefinedFeature id="93"><name>mode</name><type id="94"><paramType>STRING</paramType></type><defaultValue>a"b</defaultValue></DefinedFeature>
+        <DefinedFeature id="95"><name>away</name><type id="96"><paramType>BOOLEAN</paramType></type><defaultValue>true</defaultValue></DefinedFeature>
+        <DefinedFeature id="97"><name>night</name><type reference="96"/><defaultValue>x</defaultValue></DefinedFeature>
+        <DefinedFeature id="98"><name>list</name><type id="99"><paramType>TABLE</paramType></type></DefinedFeature>
+        <DefinedFeature id="100"><name>bad name</name><type reference="92"/><defaultValue>1</defaultValue></DefinedFeature>
+        <DefinedFeature id="101"><name>DOU0001</name><type reference="92"/><defaultValue>1</defaultValue></DefinedFeature>
+      </definedFeaturesList>
+      <eventsList id="21">`
+	sys := strings.Replace(twoCLUs, `<eventsList id="21">`, features, 1)
+	p, err := Read(projectZip(t, map[string]string{"system.xml": sys}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	om := p.OMLua(p.CLUs[1])
+	for _, line := range []string{"temp_set = 21.5 -- number\n", "mode = \"\" -- string\n", "away = true -- boolean\n", "night = false -- boolean\n"} {
+		if !strings.Contains(om, line) {
+			t.Errorf("om.lua has no %q:\n%s", line, om)
+		}
+	}
+	got := omparser.ParseUserFeatures(om)
+	if len(got) != 4 || got[0].Name != "temp_set" || got[0].Type != "number" || got[3].Name != "night" {
+		t.Errorf("features read back: %+v", got)
+	}
+	if _, err := omparser.Parse(om); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.CLUs[0].Features) != 0 {
+		t.Errorf("the Gate has no features: %+v", p.CLUs[0].Features)
+	}
+}
