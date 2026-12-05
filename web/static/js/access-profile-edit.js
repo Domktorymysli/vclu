@@ -145,7 +145,7 @@
             var icon = getTypeIcon(obj.type);
 
             row.innerHTML =
-                '<td class="access-name"><i class="bi ' + icon + '"></i> ' + VCLU.escWrap(displayName) +
+                '<td class="access-name"><i class="bi ' + icon + '"></i>&nbsp;' + VCLU.escWrap(displayName) +
                     '<br><code class="small text-muted">' + VCLU.escWrap(obj.path) + '</code></td>' +
                 '<td><small>' + VCLU.esc(obj.type) + '</small></td>' +
                 '<td class="text-center">' + createSelect(obj.path, currentLevel, defaultLevel) + '</td>';

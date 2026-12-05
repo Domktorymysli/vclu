@@ -1196,3 +1196,5 @@ html, body {
 
 /* Access tables: a long object name wraps instead of pushing the selects aside */
 .access-name { min-width: 12rem; overflow-wrap: anywhere; }
+/* Column headers on one line, so the icon, the name and (i) stay level with the others */
+#accessTableHead th { white-space: nowrap; vertical-align: bottom; }

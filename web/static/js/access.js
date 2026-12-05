@@ -233,7 +233,7 @@ AccessControl.prototype._createRow = function(obj) {
 
     var html =
         '<td><input type="checkbox" class="form-check-input row-checkbox"></td>' +
-        '<td class="access-name"><i class="bi ' + typeIcon + '"></i> ' + VCLU.escWrap(displayName) +
+        '<td class="access-name"><i class="bi ' + typeIcon + '"></i>&nbsp;' + VCLU.escWrap(displayName) +
             '<br><code class="small text-muted">' + VCLU.escWrap(obj.path) + '</code></td>' +
         '<td><small>' + VCLU.esc(obj.type) + '</small></td>' +
         '<td class="text-center">' +
