@@ -18,6 +18,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/omparser"
 	"github.com/gin-gonic/gin"
 )
 
@@ -492,5 +493,59 @@ func TestProjectUploadRejectsNonProject(t *testing.T) {
 	code, body := uploadFile(t, s, "house.omp", []byte("not a zip"))
 	if code != http.StatusBadRequest || !strings.Contains(string(body), "Invalid ZIP") {
 		t.Errorf("%d %s", code, body)
+	}
+}
+
+// The user features a project's CLU defines are suggested on the Grenton page after a .omp
+// import, as after an om.lua: the stored om.lua declares them.
+func TestProjectUploadKeepsUserFeatures(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "omproject", "om-1.8.0", "project"))); err != nil {
+		t.Fatal(err)
+	}
+	sysPath := filepath.Join(dir, "system.xml")
+	sys, err := os.ReadFile(sysPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := `<definedFeaturesList class="linked-list" id="307" />`
+	if !bytes.Contains(sys, []byte(empty)) {
+		t.Fatal("the fixture has no empty feature list of CLU220000002")
+	}
+	sys = bytes.Replace(sys, []byte(empty), []byte(`<definedFeaturesList class="linked-list" id="307">
+  <DefinedFeature id="990001"><name>temp_set</name><type id="990002"><paramType>NUMBER</paramType></type><defaultValue>21</defaultValue></DefinedFeature>
+  <DefinedFeature id="990003"><name>away</name><type id="990004"><paramType>BOOLEAN</paramType></type><defaultValue>false</defaultValue></DefinedFeature>
+  <DefinedFeature id="990005"><name>mode</name><type id="990006"><paramType>STRING</paramType></type><defaultValue>eco</defaultValue></DefinedFeature>
+</definedFeaturesList>`), 1)
+	if err := os.WriteFile(sysPath, sys, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{serverDir: t.TempDir()}
+	if code, body := uploadFile(t, s, "house.omp", zipDir(t, dir)); code != http.StatusOK {
+		t.Fatalf("upload: %d %s", code, body)
+	}
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/grenton/features/known", s.handleAPIGrentonFeaturesKnown)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/grenton/features/known", nil))
+	var known map[string][]omparser.UserFeature
+	if err := json.Unmarshal(w.Body.Bytes(), &known); err != nil {
+		t.Fatal(err)
+	}
+	got := known["CLU220000002"]
+	want := []omparser.UserFeature{{Name: "temp_set", Type: "number"}, {Name: "away", Type: "boolean"}, {Name: "mode", Type: "string"}}
+	if len(got) != len(want) {
+		t.Fatalf("known features %+v, want %+v", known, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("feature %d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if len(known) != 1 {
+		t.Errorf("features on other CLUs: %+v", known)
 	}
 }
