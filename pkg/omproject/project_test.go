@@ -399,6 +399,7 @@ func TestOMLuaHasUserFeatures(t *testing.T) {
         <DefinedFeature id="97"><name>night</name><type reference="96"/><defaultValue>x</defaultValue></DefinedFeature>
         <DefinedFeature id="98"><name>list</name><type id="99"><paramType>TABLE</paramType></type></DefinedFeature>
         <DefinedFeature id="100"><name>bad name</name><type reference="92"/><defaultValue>1</defaultValue></DefinedFeature>
+        <DefinedFeature id="101"><name>DOU0001</name><type reference="92"/><defaultValue>1</defaultValue></DefinedFeature>
       </definedFeaturesList>
       <eventsList id="21">`
 	sys := strings.Replace(twoCLUs, `<eventsList id="21">`, features, 1)

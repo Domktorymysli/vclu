@@ -497,7 +497,7 @@ func (p *Project) readCLU(s *stream, n *node) CLU {
 			Type:    strings.ToLower(s.text(s.child(fn, "type"), "paramType")),
 			Default: s.text(fn, "defaultValue"),
 		}
-		if !reLuaName.MatchString(f.Name) || ids["feature "+f.Name] {
+		if !reLuaName.MatchString(f.Name) || ids[f.Name] || ids["feature "+f.Name] {
 			continue
 		}
 		if f.Type != "number" && f.Type != "string" && f.Type != "boolean" {
