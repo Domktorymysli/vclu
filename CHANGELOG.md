@@ -1,5 +1,67 @@
 # Changelog
 
+## v1.14.0 (2026-12-05)
+
+### English
+
+**Highlights:** updates straight from the panel. Automations written in the panel, by an AI agent or in the app, with one switch for the home. CLU user features as vclu objects.
+
+**Before you update**
+- From 1.13, update once by hand (command or apt). The panel's update button works from 1.14 on ([#199](https://github.com/Domktorymysli/vclu/issues/199)).
+- Home Assistant: `binary_sensor` is now a binary sensor (on/off), and its entity id changes from `sensor.*` to `binary_sensor.*`. Fix the HA automations and cards that use it ([#332](https://github.com/Domktorymysli/vclu/issues/332)).
+- Plugin authors: a second `plugin:mqttSubscribe` on the same topic now adds to the first instead of replacing it ([#304](https://github.com/Domktorymysli/vclu/issues/304)).
+
+**New**
+- Update from the panel on `install.sh` and .deb installs. The steps show live, and a version that doesn't start is rolled back ([#199](https://github.com/Domktorymysli/vclu/issues/199)).
+- Automations: small Lua scripts in their own sandbox, checked and simulated before they run. One switch for the home, and a setting per AI bot and for the app ([#347](https://github.com/Domktorymysli/vclu/issues/347)).
+- CLU user features as objects. Tick them on the Grenton page. The CLU reports their changes, and they keep history and reach Home Assistant ([#281](https://github.com/Domktorymysli/vclu/issues/281)).
+- `bind(a, b)` keeps two objects in step. `CLU:bind` keeps a user feature equal to an object, also after the CLU restarts ([#222](https://github.com/Domktorymysli/vclu/issues/222), [#235](https://github.com/Domktorymysli/vclu/issues/235)).
+- Meters: `expose` types `power`, `energy`, `voltage`, `current` for the Home Assistant Energy dashboard ([#312](https://github.com/Domktorymysli/vclu/issues/312)).
+- Button presses: the `click` type shows single, double and long presses in Home Assistant and Apple Home ([#323](https://github.com/Domktorymysli/vclu/issues/323)).
+- Cameras: a double click opens a fast full-screen view, and the app at home plays the camera's RTSP stream ([#310](https://github.com/Domktorymysli/vclu/issues/310)).
+- Plugin actions in the app and by voice, allowed by a line in your module, with roles and a PIN ([#317](https://github.com/Domktorymysli/vclu/issues/317)).
+- Plugin wizard: sign in with a QR code or a code from the phone ([#288](https://github.com/Domktorymysli/vclu/issues/288)).
+
+**Fixes**
+- Sync no longer leaves old sessions on a CLU. The default batch size is 8 ([#276](https://github.com/Domktorymysli/vclu/issues/276)).
+- vclu doesn't read a feature the CLU's firmware lacks, which could reset the CLU ([#67](https://github.com/Domktorymysli/vclu/issues/67)).
+- vclu answers Object Manager's TFTP from port 69, as a CLU does, so a firewall or NAT (Docker on Synology) doesn't drop it ([#273](https://github.com/Domktorymysli/vclu/issues/273)).
+- A stopped plugin no longer empties HomeKit ([#324](https://github.com/Domktorymysli/vclu/issues/324)).
+- A new plugin version shows at once, not after 15 minutes ([#345](https://github.com/Domktorymysli/vclu/issues/345)).
+- Small ones: the Lua editor works on a phone, the calendar's `edit` event says who changed it, `bars` from a function, `vclu_registry` lists objects nothing exposes, plugins get MQTT over TLS and UDP listening, installing a plugin that reads every device's Home Assistant announcements warns about it, and long names fit the access table ([#334](https://github.com/Domktorymysli/vclu/issues/334), [#298](https://github.com/Domktorymysli/vclu/issues/298), [#341](https://github.com/Domktorymysli/vclu/issues/341), [#322](https://github.com/Domktorymysli/vclu/issues/322)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.13.1...v1.14.0
+
+### Po polsku
+
+**Najważniejsze:** aktualizacja prosto z panelu. Automatyzacje pisane w panelu, przez agenta AI albo w aplikacji, z jednym przełącznikiem dla domu. Cechy użytkownika CLU jako obiekty vclu.
+
+**Przed aktualizacją**
+- Z 1.13 trzeba raz zaktualizować się ręcznie, poleceniem albo przez apt. Przycisk aktualizacji w panelu działa od 1.14 ([#199](https://github.com/Domktorymysli/vclu/issues/199)).
+- Home Assistant: `binary_sensor` jest teraz binarnym czujnikiem (on/off), a identyfikator encji zmienia się z `sensor.*` na `binary_sensor.*`. Trzeba poprawić automatyzacje i karty w HA, które go używają ([#332](https://github.com/Domktorymysli/vclu/issues/332)).
+- Autorzy pluginów: druga funkcja `plugin:mqttSubscribe` na ten sam temat dokłada się do pierwszej, zamiast ją zastępować ([#304](https://github.com/Domktorymysli/vclu/issues/304)).
+
+**Nowe**
+- Aktualizacja z panelu dla instalacji z `install.sh` i .deb. Kroki widać na bieżąco, a wersja, która nie wystartuje, jest cofana ([#199](https://github.com/Domktorymysli/vclu/issues/199)).
+- Automatyzacje: małe skrypty Lua we własnej piaskownicy, sprawdzane i symulowane przed uruchomieniem. Jeden przełącznik dla domu i ustawienie dla każdego bota AI i dla aplikacji ([#347](https://github.com/Domktorymysli/vclu/issues/347)).
+- Cechy użytkownika CLU jako obiekty. Zaznacza się je na stronie Grenton. CLU zgłasza ich zmiany, mają historię i trafiają do Home Assistant ([#281](https://github.com/Domktorymysli/vclu/issues/281)).
+- `bind(a, b)` trzyma dwa obiekty w tej samej wartości. `CLU:bind` trzyma cechę użytkownika równą obiektowi, także po restarcie CLU ([#222](https://github.com/Domktorymysli/vclu/issues/222), [#235](https://github.com/Domktorymysli/vclu/issues/235)).
+- Liczniki: typy `power`, `energy`, `voltage`, `current` w `expose` dla panelu Energia w Home Assistant ([#312](https://github.com/Domktorymysli/vclu/issues/312)).
+- Naciśnięcia przycisku: typ `click` pokazuje pojedyncze, podwójne i długie naciśnięcia w Home Assistant i w aplikacji Dom ([#323](https://github.com/Domktorymysli/vclu/issues/323)).
+- Kamery: podwójne kliknięcie otwiera szybki podgląd na pełnym ekranie, a aplikacja w domu odtwarza strumień RTSP z kamery ([#310](https://github.com/Domktorymysli/vclu/issues/310)).
+- Akcje pluginów w aplikacji i głosem, udostępniane linią w module, z rolami i PIN-em ([#317](https://github.com/Domktorymysli/vclu/issues/317)).
+- Kreator pluginu: logowanie kodem QR albo kodem z telefonu ([#288](https://github.com/Domktorymysli/vclu/issues/288)).
+
+**Poprawki**
+- Synchronizacja nie zostawia na CLU starych sesji. Domyślna paczka to 8 ([#276](https://github.com/Domktorymysli/vclu/issues/276)).
+- vclu nie czyta cechy, której nie ma firmware CLU. Taki odczyt mógł zresetować CLU ([#67](https://github.com/Domktorymysli/vclu/issues/67)).
+- vclu odpowiada na TFTP z Object Managera z portu 69, jak CLU, więc firewall ani NAT (Docker na Synology) tego nie gubią ([#273](https://github.com/Domktorymysli/vclu/issues/273)).
+- Zatrzymany plugin nie opróżnia już HomeKit ([#324](https://github.com/Domktorymysli/vclu/issues/324)).
+- Nowa wersja pluginu jest widoczna od razu, a nie po 15 minutach ([#345](https://github.com/Domktorymysli/vclu/issues/345)).
+- Drobne: edytor Lua działa na telefonie, zdarzenie `edit` kalendarza mówi, kto zmienił, `bars` z funkcji, `vclu_registry` pokazuje niewystawione obiekty, pluginy dostają MQTT z TLS i nasłuch UDP, instalacja pluginu, który czyta ogłoszenia Home Assistant wszystkich urządzeń, ostrzega o tym, długie nazwy mieszczą się w tabeli dostępu ([#334](https://github.com/Domktorymysli/vclu/issues/334), [#298](https://github.com/Domktorymysli/vclu/issues/298), [#341](https://github.com/Domktorymysli/vclu/issues/341), [#322](https://github.com/Domktorymysli/vclu/issues/322)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.13.1...v1.14.0
+
 ## v1.13.1 (2026-11-28)
 
 ### English

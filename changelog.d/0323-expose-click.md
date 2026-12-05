@@ -1,3 +1,0 @@
-### Integrations
-
-- **Expose type for button presses** - `expose(obj, "click", { kinds = {...} })` shows a wall button's single, double and long presses in Home Assistant as an `event` entity (`event_types`, `device_class: button`, each press `{"event_type": "single"}`, not retained) and in Apple Home as a programmable switch, so automations there can use them. The source is any object firing `OnClick`, `OnDoubleClick` or `OnLongPress`: `VirtualClick:new(name):click(kind)` in a script, or a Grenton input whose events call `_:event(...)` on vCLU (single and long). A click has no state, takes no commands and leaves no history entry; `button` is unchanged ([#323](https://github.com/Domktorymysli/vclu/issues/323)).
