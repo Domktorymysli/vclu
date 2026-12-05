@@ -1291,7 +1291,7 @@
     "not_enabled": "not turned on",
     "switch_home": "Automations in this home",
     "switch_home_hint": "Off: no automation runs, and MCP agents and the app do not see them. The files stay on disk.",
-    "switch_app": "Members may create them in the vclu app",
-    "sources_hint": "Which members, you choose in the app (roles). The panel and the editor may always. AI agents are allowed per bot on the page"
+    "switch_app": "Members may create them in the vclu mobile app",
+    "sources_hint": "The owner and admins always; which other members, you tick by role in the cloud: the home's page → Settings → Automations. The panel and the editor may always. AI agents are allowed per bot on the page"
   }
 }
