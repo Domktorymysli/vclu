@@ -1291,7 +1291,7 @@
     "not_enabled": "nie włączona",
     "switch_home": "Automatyzacje w tym domu",
     "switch_home_hint": "Wyłączone: żadna automatyzacja nie działa, a agenci MCP i aplikacja ich nie widzą. Pliki zostają na dysku.",
-    "switch_app": "Domownicy mogą je tworzyć w aplikacji vclu",
-    "sources_hint": "Którzy domownicy, ustawisz w aplikacji (role). W panelu i edytorze możesz zawsze. Agentom AI pozwalasz przy każdym bocie na stronie"
+    "switch_app": "Domownicy mogą je tworzyć w aplikacji mobilnej vclu",
+    "sources_hint": "Właściciel i administratorzy zawsze; którzy jeszcze domownicy, zaznaczasz rolami w chmurze: strona domu → Ustawienia → Automatyzacje. W panelu i edytorze możesz zawsze. Agentom AI pozwalasz przy każdym bocie na stronie"
   }
 }
