@@ -33,6 +33,7 @@ type dashboardCache struct {
 	metrics map[string]*cacheEntry // dashId\x00path → usesMetric JSON (drawn metrics only)
 	cals    map[string]*cacheEntry // dashId\x00widget\x00from\x00to → calendarRange JSON
 	bars    map[string]*cacheEntry // dashId\x00widget → aggregated bars JSON
+	gen     uint64                 // counts Invalidate: caches kept elsewhere compare it
 }
 
 // calendarCacheMax bounds the calendar answers kept: a caller walking dates cannot grow it.
@@ -173,6 +174,14 @@ func (dc *dashboardCache) Invalidate() {
 	dc.metrics = make(map[string]*cacheEntry)
 	dc.cals = make(map[string]*cacheEntry)
 	dc.bars = make(map[string]*cacheEntry)
+	dc.gen++
+}
+
+// generation changes with every Invalidate.
+func (dc *dashboardCache) generation() uint64 {
+	dc.mu.RLock()
+	defer dc.mu.RUnlock()
+	return dc.gen
 }
 
 // dashCache is the singleton cache instance, initialized lazily.
@@ -337,8 +346,29 @@ type dashApp struct {
 }
 
 // newDashApp reads name, width and the theme's background from a definition or getAppInfo.
-// themeColor is a CSS colour as a theme may give it: no quotes, braces, semicolons or tags
-var themeColor = regexp.MustCompile(`^[#A-Za-z0-9 .,%()-]{1,64}$`)
+// themeColor is a CSS colour as a theme may give it: no quotes, braces, semicolons or tags;
+// / for the alpha of rgb(r g b / a). No function that loads a file (themeColorOK).
+var themeColor = regexp.MustCompile(`^[#A-Za-z0-9 .,%()/-]{1,200}$`)
+
+var cssFunc = regexp.MustCompile(`[A-Za-z-]*\(`)
+
+// cssLoads are the functions that fetch a file, written without a vendor prefix.
+var cssLoads = map[string]bool{"url(": true, "src(": true, "image(": true, "image-set(": true, "cross-fade(": true, "element(": true}
+
+var vendorPrefix = regexp.MustCompile(`^-[a-z]+-`)
+
+// themeColorOK says whether v may be a theme's colour; dashboard.js checks the same.
+func themeColorOK(v string) bool {
+	if !themeColor.MatchString(v) {
+		return false
+	}
+	for _, f := range cssFunc.FindAllString(v, -1) {
+		if cssLoads[vendorPrefix.ReplaceAllString(strings.ToLower(f), "")] {
+			return false
+		}
+	}
+	return true
+}
 
 // themeCSS is the theme's colours and wallpaper as CSS variables. A colour that is not a plain
 // value is left out; the wallpaper is a path of this vclu or https:// only, written escaped.
@@ -354,7 +384,7 @@ func themeCSS(t interface{}) template.CSS {
 		{"cardBg", "--dash-card-bg"},
 		{"text", "--dash-text"},
 	} {
-		if v, ok := theme[tk.lua].(string); ok && themeColor.MatchString(v) {
+		if v, ok := theme[tk.lua].(string); ok && themeColorOK(v) {
 			vars += tk.css + ":" + v + ";"
 		}
 	}

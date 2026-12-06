@@ -720,7 +720,7 @@ local function finite(v) return type(v) == 'number' and v - v == 0 end
 local function gaugeColor(c)
     if type(c) ~= 'string' then return false end
     return GAUGE_COLORS[c] or c:match('^#%x%x%x%x?$') or c:match('^#%x%x%x%x%x%x$') or c:match('^#%x%x%x%x%x%x%x%x$')
-        or c:match('^rgba?%([%d%.%%,%s]+%)$') or c:match('^hsla?%([%d%.%%,%s]+%)$') or false
+        or c:match('^rgba?%([%d%.%%,%s/]+%)$') or c:match('^hsla?%([%d%.%%,%s/]+%)$') or false
 end
 
 local function gaugeWidget(id, label, getValue, opts)

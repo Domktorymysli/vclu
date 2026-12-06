@@ -219,6 +219,7 @@ type Server struct {
 	storage          *storage.Monitor     // nil: GET /api/storage answers 503
 	notifier         *notify.Store        // the bell; nil adds nothing
 	media            *media.Store         // pictures for dashboards (#372); nil: 503
+	mediaUsesCache   mediaUsesCache       // which pictures dashboards name, for /media/ without a session
 	loginLocks       *lockout             // panel logins per address
 	pluginCheck      atomic.Bool          // a background check of the plugin registries runs
 }
@@ -518,9 +519,10 @@ func (s *Server) csrfMiddleware() gin.HandlerFunc {
 		}
 
 		sessionToken, _ := c.Cookie(sessionCookieName)
-		// Check X-CSRF-Token header first, then fall back to form field
+		// Check X-CSRF-Token header first, then fall back to form field; a multipart body is
+		// not read here (before the handler limits its size): it needs the header
 		csrfToken := c.GetHeader("X-CSRF-Token")
-		if csrfToken == "" {
+		if csrfToken == "" && !strings.HasPrefix(c.ContentType(), "multipart/") {
 			csrfToken = c.PostForm("_csrf")
 		}
 
@@ -802,6 +804,7 @@ func (s *Server) setupRoutes() {
 	s.router.GET("/backup", s.handleBackup)
 	s.router.GET("/media", s.handleMediaPage)
 	s.router.GET("/media/:file", s.handleMediaFile)
+	s.router.HEAD("/media/:file", s.handleMediaFile)
 	s.router.GET("/history", s.handleHistory)
 
 	// Grenton page

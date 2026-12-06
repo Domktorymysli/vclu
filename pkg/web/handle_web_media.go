@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"sync"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/media"
@@ -43,6 +45,32 @@ func (s *Server) mediaUses() map[string][]media.Use {
 	return uses
 }
 
+// mediaUsesTTL bounds how long /media/ trusts the dashboards' answer: a dashboard built by a
+// function may name another picture without a reload.
+const mediaUsesTTL = 10 * time.Second
+
+// mediaUsesCache keeps the dashboards' answer until they change (dashCache.Invalidate) or
+// mediaUsesTTL passes. Requests missing it at once wait for one Lua call.
+type mediaUsesCache struct {
+	mu   sync.Mutex // held while asking Lua
+	gen  uint64
+	at   time.Time
+	uses map[string][]media.Use
+}
+
+// cachedMediaUses is mediaUses for requests without a session: at most one Lua call per change.
+func (s *Server) cachedMediaUses() map[string][]media.Use {
+	mc := &s.mediaUsesCache
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+	gen := dashCache.generation()
+	if mc.uses != nil && mc.gen == gen && time.Since(mc.at) < mediaUsesTTL {
+		return mc.uses
+	}
+	mc.uses, mc.gen, mc.at = s.mediaUses(), gen, time.Now()
+	return mc.uses
+}
+
 // handleMediaFile serves a picture: to the panel's session or API key, and to whoever may see
 // a dashboard that names it (public, its PIN). The address never changes, so it is kept a year.
 func (s *Server) handleMediaFile(c *gin.Context) {
@@ -75,7 +103,7 @@ func (s *Server) mayViewMedia(c *gin.Context, names []string) bool {
 	if len(names) == 0 {
 		return false
 	}
-	uses := s.mediaUses()
+	uses := s.cachedMediaUses()
 	seen := map[string]bool{}
 	for _, name := range names {
 		for _, u := range uses[name] {

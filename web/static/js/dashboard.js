@@ -470,7 +470,7 @@
         if (def.theme) {
             var themeMap = {accent:'--dash-accent', background:'--dash-bg', cardBg:'--dash-card-bg', text:'--dash-text'};
             for (var key in themeMap) {
-                if (def.theme[key]) document.documentElement.style.setProperty(themeMap[key], def.theme[key]);
+                if (themeColorOk(def.theme[key])) document.documentElement.style.setProperty(themeMap[key], def.theme[key]);
             }
             if (wallpaperOk(def.theme.wallpaper)) {
                 document.documentElement.style.setProperty('--dash-wallpaper', cssUrl(def.theme.wallpaper));
@@ -3927,6 +3927,15 @@
             min: wMin != null ? wMin : Math.floor(lo * 10) / 10,
             max: wMax != null ? wMax : Math.ceil(hi * 10) / 10
         };
+    }
+
+    // A theme's colour as the server takes it (themeColorOK): plain characters, no function that loads a file
+    var CSS_LOADS = ['url(', 'src(', 'image(', 'image-set(', 'cross-fade(', 'element('];
+    function themeColorOk(v) {
+        if (typeof v !== 'string' || !/^[#A-Za-z0-9 .,%()\/-]{1,200}$/.test(v)) return false;
+        return (v.match(/[A-Za-z-]*\(/g) || []).every(function(f) {
+            return CSS_LOADS.indexOf(f.toLowerCase().replace(/^-[a-z]+-/, '')) < 0;
+        });
     }
 
     // The wallpaper is a path of this vclu or an https:// address (media: is resolved by the server)

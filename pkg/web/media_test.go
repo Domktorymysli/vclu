@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -307,5 +308,122 @@ func TestMediaBackupRestore(t *testing.T) {
 	}
 	if w := e.req("GET", it.URL(), nil, "", "session"); w.Code != 200 {
 		t.Fatalf("restored file: %d", w.Code)
+	}
+}
+
+func TestMediaFile_Head(t *testing.T) {
+	e := newMediaEnv(t)
+	it, err := e.store.Put("salon", "", "test", mediaJPEG(t, 10, 10), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := e.req("HEAD", it.URL(), nil, "", "")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Body.Len() != 0 {
+		t.Fatalf("HEAD: %d %q %d B", w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+	}
+	if w := e.req("HEAD", "/media/"+strings.Repeat("a", 64)+".jpg", nil, "", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("HEAD of an unknown picture: %d", w.Code)
+	}
+}
+
+// usesCounter counts the scripts asking which pictures dashboards name.
+type usesCounter struct {
+	LuaExecutor
+	mu    sync.Mutex
+	asked int
+}
+
+func (c *usesCounter) Execute(script string) (string, error) {
+	if script == media.UsesScript {
+		c.mu.Lock()
+		c.asked++
+		c.mu.Unlock()
+		time.Sleep(5 * time.Millisecond) // misses at once overlap
+	}
+	return c.LuaExecutor.Execute(script)
+}
+
+// A picture served without a session asks the dashboards once per change, not per request.
+func TestMediaFile_UsesAskedOncePerChange(t *testing.T) {
+	e := newMediaEnv(t)
+	lua := &usesCounter{LuaExecutor: e.s.luaExecutor}
+	e.s.luaExecutor = lua
+	it, err := e.store.Put("salon", "", "test", mediaJPEG(t, 10, 10), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if w := e.req("GET", it.URL(), nil, "", ""); w.Code != 200 {
+				t.Errorf("public picture: %d", w.Code)
+			}
+		}()
+	}
+	wg.Wait()
+	if lua.asked != 1 {
+		t.Fatalf("asked %d times for 20 requests", lua.asked)
+	}
+	// with a session the dashboards are not asked
+	if w := e.req("GET", it.URL(), nil, "", "session"); w.Code != 200 || lua.asked != 1 {
+		t.Fatalf("session: %d, asked %d", w.Code, lua.asked)
+	}
+	// a change of the dashboards asks again
+	dashCache.Invalidate()
+	if w := e.req("GET", it.URL(), nil, "", ""); w.Code != 200 || lua.asked != 2 {
+		t.Fatalf("after a change: %d, asked %d", w.Code, lua.asked)
+	}
+	// and so does the time limit
+	e.s.mediaUsesCache.at = time.Now().Add(-mediaUsesTTL)
+	if w := e.req("GET", it.URL(), nil, "", ""); w.Code != 200 || lua.asked != 3 {
+		t.Fatalf("after the time limit: %d, asked %d", w.Code, lua.asked)
+	}
+}
+
+// A multipart body is not read for a CSRF form field: without the header it is refused before
+// anything is parsed; the panel's uploads send the header.
+func TestCSRF_MultipartNeedsTheHeader(t *testing.T) {
+	e := newMediaEnv(t)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("_csrf", e.csrf)
+	_ = mw.WriteField("name", "salon")
+	fw, _ := mw.CreateFormFile("file", "a.jpg")
+	_, _ = fw.Write(mediaJPEG(t, 10, 10))
+	_ = mw.Close()
+	if w := e.req("POST", "/api/media", body.Bytes(), mw.FormDataContentType(), "nocsrf"); w.Code != http.StatusForbidden {
+		t.Fatalf("multipart with the token in the form: %d", w.Code)
+	}
+	if w := e.req("POST", "/api/media", body.Bytes(), mw.FormDataContentType(), "session"); w.Code != 200 {
+		t.Fatalf("with the header: %d %s", w.Code, w.Body.String())
+	}
+	// a form posted the classic way still carries the token as a field
+	form := "_csrf=" + e.csrf + "&x=1"
+	if w := e.req("POST", "/api/media", []byte(form), "application/x-www-form-urlencoded", "nocsrf"); w.Code == http.StatusForbidden {
+		t.Fatalf("urlencoded form with the token: %d", w.Code)
+	}
+}
+
+func TestThemeCSS_Colours(t *testing.T) {
+	for v, ok := range map[string]bool{
+		"#ff9500":                true,
+		"rgb(255 149 0 / 0.5)":   true,
+		"hsl(35 100% 50% / 50%)": true,
+		"linear-gradient(135deg, #1a1a2e, #2d1b3d)": true,
+		"url(//example.com/a.png)":                  false,
+		"URL(/a.png)":                               false,
+		"-webkit-image-set(a 1x)":                   false,
+		"image-set(a 1x)":                           false,
+		"red;}":                                     false,
+		`red"`:                                      false,
+		"red\\":                                     false,
+		"red <":                                     false,
+	} {
+		got := strings.Contains(string(themeCSS(map[string]interface{}{"background": v})), "--dash-bg:")
+		if got != ok {
+			t.Errorf("%q: kept %v, want %v", v, got, ok)
+		}
 	}
 }
