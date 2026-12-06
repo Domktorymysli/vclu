@@ -140,4 +140,22 @@ func TestPluginLinksStoredOnSave(t *testing.T) {
 	if strings.Join(states, ",") != "dim=off,lamp=off,note=unconfirmed" {
 		t.Fatalf("card: %v", states)
 	}
+
+	// the wizard learns which step waits; saving it with the same values confirms the link
+	_, out = wizardCall(t, s, http.MethodGet, "", s.handlePluginsAPIForm)
+	if ls, _ := json.Marshal(out["linkStates"]); string(ls) != `{"note":"unconfirmed"}` {
+		t.Fatalf("form link states: %s", ls)
+	}
+	if code, out := wizardCall(t, s, http.MethodPost, `{"settings": {"dim": "CLU1.DOU1", "note": "CLU1.DOU1"}, "invert": ["dim"]}`, s.handlePluginsAPISaveForm); code != http.StatusOK {
+		t.Fatalf("confirm: %d %v", code, out)
+	}
+	_, out = wizardCall(t, s, http.MethodGet, "", s.handlePluginsAPIForm)
+	if ls, _ := json.Marshal(out["linkStates"]); string(ls) != `{}` {
+		t.Fatalf("after confirm: %s", ls)
+	}
+	entry, _ = installedEntry(dir, "@jan/clu")
+	if raw, _ := json.Marshal(entry.Links); !strings.Contains(string(raw), `{"field":"note","object":"temp","target":"CLU1.DOU1"}`) ||
+		!strings.Contains(string(raw), `"field":"dim","object":"level","target":"CLU1.DOU1","preset":"percent","invert":true`) {
+		t.Fatalf("confirmed: %s", raw)
+	}
 }

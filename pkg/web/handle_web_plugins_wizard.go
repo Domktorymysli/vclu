@@ -151,6 +151,18 @@ func (s *Server) handlePluginsAPIForm(c *gin.Context) {
 		}
 	}
 	resp["invert"] = invert
+	// links a save of their step confirms or clears, even with no value changed
+	states := map[string]string{}
+	sets := plugins.LinkSetsOf(form, *entry)
+	for _, l := range sets.Waiting {
+		states[l.Where()] = "unconfirmed"
+	}
+	for _, l := range sets.Dropped {
+		if states[l.Where()] == "" {
+			states[l.Where()] = "dropped"
+		}
+	}
+	resp["linkStates"] = states
 	c.JSON(http.StatusOK, resp)
 }
 

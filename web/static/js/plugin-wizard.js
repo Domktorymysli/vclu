@@ -37,6 +37,7 @@
             login: 'Logowanie', loginDesc: 'Plugin loguje się do swojej usługi przez aplikację w telefonie.',
             signIn: 'Zaloguj', signingIn: 'Czekam na potwierdzenie…', signedIn: 'Zalogowano',
             scanQr: 'Zeskanuj kod w aplikacji', openLink: 'Otwórz link i wpisz kod',
+            linksWait: 'Powiązanie w tym kroku czeka na potwierdzenie (nowa wersja pluginu). Sprawdź je i kliknij „{next}”, żeby je włączyć.',
         },
         en: {
             settings: 'Settings', devices: 'Devices', code: 'Code', save: 'Save', saved: 'Saved',
@@ -66,6 +67,7 @@
             login: 'Sign-in', loginDesc: 'The plugin signs in to its service through an app on your phone.',
             signIn: 'Sign in', signingIn: 'Waiting for you to confirm…', signedIn: 'Signed in',
             scanQr: 'Scan the code in the app', openLink: 'Open the link and type the code',
+            linksWait: 'A link in this step waits for confirmation (a new version of the plugin). Check it and click “{next}” to turn it on.',
         }
     };
     var t = T[lang] || T.en;
@@ -258,7 +260,7 @@
             if (!this.checkInputs(this.body, this.form.settings || {})) return Promise.reject(null);
             var settings = this.collectSettings(false);
             var inv = this.collectInvert('settings');
-            if (JSON.stringify(settings) === this.pristine && JSON.stringify(inv) === JSON.stringify(this.data.invert || [])) return Promise.resolve();
+            if (!this.linksWait('settings') && JSON.stringify(settings) === this.pristine && JSON.stringify(inv) === JSON.stringify(this.data.invert || [])) return Promise.resolve();
             return this.save({ settings: settings, invert: inv }).catch(this.markRefused.bind(this));
         }
         if (this.current === 'devices') {
@@ -266,7 +268,7 @@
             if (!this.checkInputs(this.body, this.form.devices.fields)) return Promise.reject(null);
             var devices = this.rows.filter(function(r) { return r.include; }).map(function(r) { return r.values; });
             var invert = this.collectInvert('devices');
-            if (JSON.stringify(devices) === JSON.stringify(this.data.devices || []) && JSON.stringify(invert) === JSON.stringify(this.data.invert || [])) return Promise.resolve();
+            if (!this.linksWait('devices') && JSON.stringify(devices) === JSON.stringify(this.data.devices || []) && JSON.stringify(invert) === JSON.stringify(this.data.invert || [])) return Promise.resolve();
             return this.save({ devices: devices, invert: invert }).catch(this.markRefused.bind(this));
         }
         if (this.current === 'dashboards') {
@@ -297,6 +299,18 @@
             });
         }
         return Promise.resolve();
+    };
+
+    // a link of the step unconfirmed or dropped after an update: saving the step settles it
+    Wizard.prototype.linksWait = function(step) {
+        return Object.keys(this.data.linkStates || {}).some(function(k) { return /^device \d+: /.test(k) === (step === 'devices'); });
+    };
+
+    Wizard.prototype.linksNote = function(step) {
+        if (!this.linksWait(step)) return;
+        var next = this.modal().querySelector('[data-act="next"]').textContent;
+        this.body.insertAdjacentHTML('afterbegin', '<div class="alert alert-warning py-2 small"><i class="bi bi-link-45deg me-1"></i>' +
+            esc(t.linksWait.replace('{next}', next)) + '</div>');
     };
 
     // vclu's refusal by field ("lamp", "device 2: lamp"): marked as the check here does
@@ -540,6 +554,7 @@
         });
         if (this.data.login) html += this.loginHTML();
         this.body.innerHTML = html;
+        this.linksNote('settings');
         this.bindLogin();
         this.body.querySelectorAll('.pw-choice').forEach(function(b) {
             b.addEventListener('click', function() {
@@ -944,6 +959,7 @@
             html += '</tbody></table></div>';
         }
         this.body.innerHTML = html;
+        this.linksNote('devices');
 
         var on = function(sel, fn) { var b = self.body.querySelector(sel); if (b) b.addEventListener('click', fn); };
         on('[data-act="add"]', function() {
