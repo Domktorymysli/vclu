@@ -169,7 +169,7 @@ function Plugin:setInterval(intervalMs, callback)
         timerId = self._sandbox.api.setInterval(intervalMs, callback)
     else
         -- Fallback to global function
-        timerId = setInterval(intervalMs, callback)
+        timerId = setInterval(callback, intervalMs)
         table.insert(self.timers, timerId)
     end
     return timerId
@@ -188,7 +188,7 @@ function Plugin:setTimeout(delayMs, callback)
         timerId = self._sandbox.api.setTimeout(delayMs, callback)
     else
         -- Fallback to global function
-        timerId = setTimeout(delayMs, callback)
+        timerId = setTimeout(callback, delayMs)
         table.insert(self.timers, timerId)
     end
     return timerId
