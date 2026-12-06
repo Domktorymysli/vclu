@@ -15,6 +15,14 @@ and reach only their plugin as `plugin:secret(name)`. A plugin's older `config` 
 Uninstall keeps the module and comments out its require line with `-- off: plugin uninstalled`
 (`TurnOffModule`); installing again or the wizard turns it on, a line the user commented stays off.
 
+## Category: where the store shows a plugin (#366)
+`"category"` in plugin.json and in its entry of plugins.json is one of `devices`, `energy`, `security`,
+`notifications`, `dashboards`, `apps`, `tools` (`Categories` in `category.go`), picked by the author;
+vclu does not guess it from `tags`. Missing, unknown, differently cased (`"Energy"`) or not a string is
+`other`: never a refusal, never logged. The available list takes it from the index; a repository with
+only a plugin.json, from that file. The panel's card shows the plugin's namespace as its origin, never
+the repository's configured name. The preview answers `writesModule` from the form's `"code": true`.
+
 ## Secrets stay out of the registry
 A plugin keeps a secret from `plugin:secret` in a local variable. Never in a sensor, an exposed
 object, `createObject`, an event or a log line: other plugins, agents over MCP, dashboards and
