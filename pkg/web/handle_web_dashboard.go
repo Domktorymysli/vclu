@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"net/url"
@@ -302,28 +303,7 @@ func (s *Server) handleDashboardPage(c *gin.Context) {
 	}
 	// auth == "public" → always allow
 
-	// Parse theme for CSS vars
-	themeVars := ""
-	if theme, ok := def["theme"].(map[string]interface{}); ok {
-		vars := ":root{"
-		themeKeys := []struct{ lua, css string }{
-			{"accent", "--dash-accent"},
-			{"background", "--dash-bg"},
-			{"cardBg", "--dash-card-bg"},
-			{"text", "--dash-text"},
-		}
-		for _, tk := range themeKeys {
-			if v, ok := theme[tk.lua].(string); ok {
-				vars += tk.css + ":" + v + ";"
-			}
-		}
-		// Wallpaper as url()
-		if wp, ok := theme["wallpaper"].(string); ok && wp != "" {
-			vars += "--dash-wallpaper:url(" + wp + ");"
-		}
-		vars += "}"
-		themeVars = vars
-	}
+	themeVars := themeCSS(def["theme"])
 
 	app := newDashApp(id, def)
 	c.HTML(http.StatusOK, "dashboard.html", gin.H{
@@ -357,6 +337,58 @@ type dashApp struct {
 }
 
 // newDashApp reads name, width and the theme's background from a definition or getAppInfo.
+// themeColor is a CSS colour as a theme may give it: no quotes, braces, semicolons or tags
+var themeColor = regexp.MustCompile(`^[#A-Za-z0-9 .,%()-]{1,64}$`)
+
+// themeCSS is the theme's colours and wallpaper as CSS variables. A colour that is not a plain
+// value is left out; the wallpaper is a path of this vclu or https:// only, written escaped.
+func themeCSS(t interface{}) template.CSS {
+	theme, ok := t.(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	vars := ":root{"
+	for _, tk := range []struct{ lua, css string }{
+		{"accent", "--dash-accent"},
+		{"background", "--dash-bg"},
+		{"cardBg", "--dash-card-bg"},
+		{"text", "--dash-text"},
+	} {
+		if v, ok := theme[tk.lua].(string); ok && themeColor.MatchString(v) {
+			vars += tk.css + ":" + v + ";"
+		}
+	}
+	if wp, ok := theme["wallpaper"].(string); ok && wallpaperOK(wp) {
+		vars += "--dash-wallpaper:" + cssURL(wp) + ";"
+	}
+	return template.CSS(vars + "}")
+}
+
+func wallpaperOK(u string) bool {
+	if len(u) > 2048 {
+		return false
+	}
+	if strings.HasPrefix(u, "/") {
+		return len(u) > 1 && u[1] != '/' && u[1] != '\\'
+	}
+	return len(u) > 8 && strings.EqualFold(u[:8], "https://") && u[8] != '/'
+}
+
+// cssURL is url("u") with every character outside a plain URL's written as a CSS escape.
+func cssURL(u string) string {
+	var b strings.Builder
+	b.WriteString(`url("`)
+	for _, r := range u {
+		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/:._~?&=%+,#-", r)) {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, "\\%x ", r)
+		}
+	}
+	b.WriteString(`")`)
+	return b.String()
+}
+
 func newDashApp(id string, def map[string]interface{}) dashApp {
 	name, _ := def["name"].(string)
 	if name == "" {

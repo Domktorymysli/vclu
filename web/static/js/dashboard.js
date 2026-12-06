@@ -472,8 +472,8 @@
             for (var key in themeMap) {
                 if (def.theme[key]) document.documentElement.style.setProperty(themeMap[key], def.theme[key]);
             }
-            if (def.theme.wallpaper) {
-                document.documentElement.style.setProperty('--dash-wallpaper', 'url(' + def.theme.wallpaper + ')');
+            if (wallpaperOk(def.theme.wallpaper)) {
+                document.documentElement.style.setProperty('--dash-wallpaper', cssUrl(def.theme.wallpaper));
             } else {
                 document.documentElement.style.removeProperty('--dash-wallpaper');
             }
@@ -3927,6 +3927,19 @@
             min: wMin != null ? wMin : Math.floor(lo * 10) / 10,
             max: wMax != null ? wMax : Math.ceil(hi * 10) / 10
         };
+    }
+
+    // The wallpaper is a path of this vclu or an https:// address (media: is resolved by the server)
+    function wallpaperOk(u) {
+        return typeof u === 'string' && u.length <= 2048 &&
+            ((u.charAt(0) === '/' && u.charAt(1) !== '/' && u.charAt(1) !== '\\') || /^https:\/\/[^\/]/i.test(u));
+    }
+
+    // url("...") with every character outside a plain URL's written as a CSS escape
+    function cssUrl(u) {
+        return 'url("' + u.replace(/[^A-Za-z0-9\/:._~?&=%+,#-]/gu, function(c) {
+            return '\\' + c.codePointAt(0).toString(16) + ' ';
+        }) + '")';
     }
 
     // The theme's accent as a value a canvas can draw with
