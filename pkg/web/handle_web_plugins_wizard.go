@@ -144,6 +144,13 @@ func (s *Server) handlePluginsAPIForm(c *gin.Context) {
 		resp["devices"] = devices
 		resp["rowKey"] = form.Devices.RowKey()
 	}
+	invert := []string{}
+	for _, l := range entry.Links {
+		if l.Invert {
+			invert = append(invert, l.Where())
+		}
+	}
+	resp["invert"] = invert
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -160,6 +167,8 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 		Devices    []map[string]any           `json:"devices"`
 		Dashboards map[string]json.RawMessage `json:"dashboards"`
 		Actions    map[string]json.RawMessage `json:"actions"`
+		// Invert: the links (by field, "device 2: lamp") the user inverted; nil keeps them
+		Invert []string `json:"invert"`
 	}
 	dec := json.NewDecoder(c.Request.Body)
 	dec.DisallowUnknownFields()
@@ -190,6 +199,7 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 		return
 	}
 	keepDevices := req.Devices == nil
+	settingsStep := req.Settings != nil
 	if req.Settings == nil {
 		// devices only: the saved settings stay
 		req.Settings = map[string]any{}
@@ -217,8 +227,9 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 			values.Config[k] = v
 		}
 	}
-	// a link to a home object that is read-only or hidden from integrations is refused
-	links, err := form.Links(values.Config)
+	// the links this save confirms; one to a home object that is read-only or hidden from
+	// integrations is refused
+	links, err := plugins.LinksToStore(form, values.Config, entry.Links, settingsStep, !keepDevices, req.Invert)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -248,6 +259,7 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 				continue
 			}
 			p.Config = values.Config
+			p.Links = links
 			enabled = p.Enabled
 			// a narrowed lan grant gets the hosts of the form
 			if p.Grants != nil && p.Grants.LAN != nil && p.Grants.LAN.Hosts != nil {

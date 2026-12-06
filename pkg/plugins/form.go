@@ -322,7 +322,8 @@ func (d *DeviceList) DiscoveredRows(rows []map[string]any) (ok []map[string]any,
 		}
 		known := map[string]any{}
 		for k, v := range row {
-			if _, declared := d.Fields[k]; declared {
+			// a link's target is the user's pick, never the plugin's
+			if f, declared := d.Fields[k]; declared && f.Bind == "" {
 				known[k] = v
 			}
 		}

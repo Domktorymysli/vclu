@@ -19,17 +19,34 @@ Uninstall keeps the module and comments out its require line with `-- off: plugi
 An `object` field with `bind` (`{"type": "object", "bind": "relay_{id}", "preset": "onoff",
 "direction": "to-plugin", "objectTypes": [...]}`, `links.go`) names the plugin's own control or
 sensor (`{field}` takes the device row's value); the value is a home path picked in the wizard
-(`GET /api/plugins/:id/link-targets`). An unknown preset or direction refuses the form as
-`ErrNewerVclu`. The loader hands `Form.Links` of the saved config to `PluginBindings:set` after
-onInit (`setLinks`, as the core, not as the plugin); `PluginBindings:start()` (main, after
-`exposeRegistry`) applies them once the house is loaded, later ones at once, a control made
-later when it appears (`objectAdded`). `unload.lua` and `PluginSandbox:cleanup` remove them before
-the plugin's cleanup runs. A sensor goes to the home, a control both ways (`initial` the device,
-`revert = true`), `to-plugin` home to a control only. `PluginBindings.refusal` refuses a target
-that is a plugin's, hidden (expose, Access page for MQTT or HomeKit) or, when written to,
-read-only; the save checks it (`CheckLinkTargets`), each write checks it again and logs a skip.
-bind gets a wrapper of the home object (`homeSide`), never the object itself; nothing of
-PluginBindings is in the sandbox. Tests: `pkg/lua/plugin_links_test.go`, `pkg/web/plugin_links_test.go`.
+(`GET /api/plugins/:id/link-targets`), never filled by discover (`DiscoveredRows` drops it, `readonly`
+with `bind` refuses the form). Presets are `onoff`, `percent` (plugin 0..100, home 0..1) and
+`fraction` (plugin 0..1, home 0..100); an unknown preset or direction refuses the form as
+`ErrNewerVclu`. Inverting a numeric scale is the user's choice per link (`invert` in the save).
+
+Consent: only links the wizard's save confirmed apply. The save stores them on the installed
+entry (`InstalledPlugin.Links`, `LinksToStore`: each step confirms its own); the loader's
+`setLinks` passes `ConfirmedLinks` of them, those the current form and config still make the
+same way (field, object id, preset, direction, target). A field that gets `bind` in an update,
+or a changed id or preset, waits for the wizard ("unconfirmed" on the card and in the update
+dialog, which reads the new version's form, `Preview.Form`). `PluginBindings:set` gets them after
+onInit as the core; `PluginBindings:start()` (main, after `exposeRegistry`) applies them once the
+house is loaded, a control made later when it appears (`objectAdded`, made by `plugin:control`
+under its own `_id`). `unload.lua` and `PluginSandbox:cleanup` remove them before the plugin's
+cleanup runs.
+
+A sensor goes to the home, a control both ways (`initial` the device, `revert`), `to-plugin`
+home to a control only. Revert waits `Bind.REVERT_SECONDS` (60 s) for a silent device and reverts
+one that settles on another value, with one `[PLUGIN LINK]` line: **a control's setter should
+update its getter (and `_notify`) when the device confirms**, else a minute later the home object
+goes back. `PluginBindings.refusal` refuses a target that is a plugin's, hidden by expose, read-only
+by expose (when written to), or named hidden/read-only on the Access page (its own entry or an
+assigned profile's; a default such as `DEFAULT_MQTT` does not count); the save checks it
+(`CheckLinkTargets`), each write checks it again and logs a skip. Writes to the home are numbers,
+booleans and text, at most `RATE` (30) a minute per link (then "paused", one line, a minute), to
+the object at the path now (a replaced registry entry is linked again). bind gets a wrapper of the
+home object (`homeSide`), never the object; nothing of PluginBindings is in the sandbox. Tests:
+`pkg/lua/plugin_links_test.go`, `pkg/plugins/links_test.go`, `pkg/web/plugin_links_test.go`.
 
 ## Secrets stay out of the registry
 A plugin keeps a secret from `plugin:secret` in a local variable. Never in a sensor, an exposed

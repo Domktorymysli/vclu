@@ -89,3 +89,55 @@ func TestPluginLinksListed(t *testing.T) {
 		t.Fatalf("without Lua: %+v", links)
 	}
 }
+
+// The wizard's save stores the links it confirms with the user's invert; a field that gets
+// bind in a new version of the form shows on the card as waiting for the wizard, not applied.
+func TestPluginLinksStoredOnSave(t *testing.T) {
+	s, dir := linksServer(t)
+	pdir := filepath.Join(dir, "plugins", "jan--clu", "1.0.0")
+	form := `{"settings": {"ip": {"type": "host"}, "dim": {"type": "object", "bind": "level", "preset": "percent"}},
+	  "devices": {"fields": {"id": {"type": "string", "readonly": true},
+	    "lamp": {"type": "object", "bind": "relay_{id}", "preset": "onoff"}}}}`
+	if err := os.WriteFile(filepath.Join(pdir, "form.json"), []byte(form), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := wizardCall(t, s, http.MethodPost, `{"settings": {"dim": "CLU1.DOU1"}, "invert": ["dim"]}`, s.handlePluginsAPISaveForm); code != http.StatusOK {
+		t.Fatalf("settings: %d %v", code, out)
+	}
+	if code, out := wizardCall(t, s, http.MethodPost, `{"devices": [{"id": "a", "lamp": "CLU1.DOU1"}], "invert": ["device 1: lamp"]}`, s.handlePluginsAPISaveForm); code != http.StatusBadRequest {
+		t.Fatalf("invert on onoff: %d %v", code, out)
+	}
+	if code, out := wizardCall(t, s, http.MethodPost, `{"devices": [{"id": "a", "lamp": "CLU1.DOU1"}]}`, s.handlePluginsAPISaveForm); code != http.StatusOK {
+		t.Fatalf("devices: %d %v", code, out)
+	}
+	entry, _ := installedEntry(dir, "@jan/clu")
+	raw, _ := json.Marshal(entry.Links)
+	if string(raw) != `[{"field":"dim","object":"level","target":"CLU1.DOU1","preset":"percent","invert":true},`+
+		`{"field":"lamp","row":1,"object":"relay_a","target":"CLU1.DOU1","preset":"onoff"}]` {
+		t.Fatalf("stored: %s", raw)
+	}
+	_, out := wizardCall(t, s, http.MethodGet, "", s.handlePluginsAPIForm)
+	if inv, _ := json.Marshal(out["invert"]); string(inv) != `["dim"]` {
+		t.Fatalf("form invert: %s", inv)
+	}
+
+	// an update gives "ip" bind: the value the user typed links nothing until confirmed
+	upd := strings.Replace(form, `"ip": {"type": "host"}`, `"note": {"type": "object", "bind": "temp"}`, 1)
+	if err := os.WriteFile(filepath.Join(pdir, "form.json"), []byte(upd), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.UpdateMasterConfig(dir, func(mc *config.VCLUConfig) error {
+		mc.Plugins.Installed[0].Config["note"] = "CLU1.DOU1"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mc, _ := config.ReadMasterConfig(dir)
+	var states []string
+	for _, l := range s.installedPluginsView(mc.Plugins.Installed)[0].Links {
+		states = append(states, l.Field+"="+l.State)
+	}
+	if strings.Join(states, ",") != "dim=off,lamp=off,note=unconfirmed" {
+		t.Fatalf("card: %v", states)
+	}
+}

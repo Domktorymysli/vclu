@@ -865,16 +865,21 @@ var PERMISSION_WARNINGS = {
 var INTERNET_ANY_WARNING = pt('warn_internet_any');
 
 // The links the user made in the wizard: "controls: CLU1.DOU0012 (Lampa salon)"; one the core
-// skips says why
+// holds back says why, one an update makes waits for the wizard
 function linksHtml(links) {
     if (!links || !links.length) return '';
     return '<ul class="list-unstyled small mb-1">' + links.map(function(l) {
         var target = l.target + (l.name ? ' (' + l.name + ')' : '');
-        var skipped = l.state === 'skipped';
-        return '<li class="' + (skipped ? 'text-warning-emphasis' : 'text-body-secondary') + '">' +
+        // skipped or paused: the core holds it back; unconfirmed or dropped: the wizard decides
+        var note = '';
+        if (l.state === 'skipped' || l.state === 'paused') note = pt('link_skipped', l.reason || '');
+        else if (l.state === 'unconfirmed') note = pt('link_unconfirmed');
+        else if (l.state === 'dropped') note = pt('link_dropped');
+        return '<li class="' + (note ? 'text-warning-emphasis' : 'text-body-secondary') + '">' +
             '<i class="bi ' + (l.direction === 'to-plugin' ? 'bi-box-arrow-in-right' : 'bi-link-45deg') + ' me-1"></i>' +
             VCLU.esc(pt(l.direction === 'to-plugin' ? 'link_reads' : 'link_controls', target)) +
-            (skipped ? ' · ' + VCLU.esc(pt('link_skipped', l.reason || '')) : '') + '</li>';
+            (l.invert ? ' · ' + VCLU.esc(pt('link_invert')) : '') +
+            (note ? ' · ' + VCLU.esc(note) : '') + '</li>';
     }).join('') + '</ul>';
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,7 +17,10 @@ import (
 const DirectionToPlugin = "to-plugin"
 
 // linkPresets convert values between a plugin's object and a home object (PluginBindings.lua).
-var linkPresets = map[string]bool{"onoff": true, "percent": true, "fraction": true, "percent_inv": true}
+var linkPresets = map[string]bool{"onoff": true, "percent": true, "fraction": true}
+
+// invertible: presets of a scale the user may invert per link (0 <-> 100)
+var invertible = map[string]bool{"percent": true, "fraction": true}
 
 var (
 	linkObjectID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
@@ -27,14 +31,7 @@ var (
 
 // Link: the user's choice in the wizard that the core keeps a plugin's object and a home
 // object in step. The plugin never gets it.
-type Link struct {
-	Field     string `json:"field"`
-	Row       int    `json:"row,omitempty"` // 1-based device row; 0 for a setting
-	Object    string `json:"object"`        // the plugin's control or sensor
-	Target    string `json:"target"`        // the home object's path
-	Preset    string `json:"preset,omitempty"`
-	Direction string `json:"direction,omitempty"`
-}
+type Link = config.PluginLink
 
 func checkLinkField(at string, f FormField, fields map[string]FormField, rows bool) error {
 	if f.Bind == "" {
@@ -46,8 +43,12 @@ func checkLinkField(at string, f FormField, fields map[string]FormField, rows bo
 	if f.Type != "object" {
 		return fmt.Errorf("form: %s: bind is for an object field", at)
 	}
+	// the target is the user's pick, never a value the plugin fills
+	if f.Readonly {
+		return fmt.Errorf("form: %s: a field with bind cannot be readonly", at)
+	}
 	if f.Preset != "" && !linkPresets[f.Preset] {
-		return fmt.Errorf("form: %s: preset %q unknown to this vclu (onoff, percent, fraction, percent_inv): %w", at, f.Preset, ErrNewerVclu)
+		return fmt.Errorf("form: %s: preset %q unknown to this vclu (onoff, percent, fraction): %w", at, f.Preset, ErrNewerVclu)
 	}
 	if f.Direction != "" && f.Direction != DirectionToPlugin {
 		return fmt.Errorf("form: %s: direction %q unknown to this vclu (to-plugin): %w", at, f.Direction, ErrNewerVclu)
@@ -130,14 +131,6 @@ func sortedFields(fields map[string]FormField) []string {
 	return names
 }
 
-// Where: the link's field as the wizard names it ("lamp", "device 2: lamp").
-func (l Link) Where() string {
-	if l.Row == 0 {
-		return l.Field
-	}
-	return fmt.Sprintf("device %d: %s", l.Row, l.Field)
-}
-
 func checkHomePath(s string) error {
 	if !homePath.MatchString(s) || strings.Contains(s, "..") {
 		return fmt.Errorf("%q is not a path of a home object", s)
@@ -145,18 +138,23 @@ func checkHomePath(s string) error {
 	return nil
 }
 
-// setLinks hands the plugin's links to the core (PluginBindings.lua), which applies them once
-// the house is loaded; a config whose links do not check out applies none.
-func (l *Loader) setLinks(pluginID, localDir string, cfg map[string]any) {
-	var links []Link
-	if form, _, err := ReadForm(localDir); err == nil && form != nil {
-		if links, err = form.Links(cfg); err != nil {
+// setLinks hands the links the user confirmed to the core (PluginBindings.lua), which applies
+// them once the house is loaded; one the current form or config no longer makes is left out.
+func (l *Loader) setLinks(pluginID, localDir string, cfg map[string]any, stored []Link) {
+	links := []Link{}
+	if len(stored) > 0 {
+		form, _, err := ReadForm(localDir)
+		if err != nil {
 			log.Printf("[PLUGINS] %s: links not applied: %v", pluginID, err)
-			links = nil
 		}
-	}
-	if links == nil {
-		links = []Link{}
+		apply, waiting, dropped := ConfirmedLinks(form, cfg, stored)
+		links = append(links, apply...)
+		for _, d := range dropped {
+			log.Printf("[PLUGINS] %s: link %s (%s -> %s) not applied: the form or settings changed; confirm it in the wizard", pluginID, d.Where(), d.Object, d.Target)
+		}
+		if len(waiting) > 0 {
+			log.Printf("[PLUGINS] %s: %d link(s) wait for the wizard", pluginID, len(waiting))
+		}
 	}
 	data, _ := json.Marshal(links)
 	if _, err := l.luaExecutor.Execute(fmt.Sprintf(`PluginBindings:set(%s, JSON:decode(%s))`,
@@ -229,12 +227,116 @@ func DescribeLinks(exec LuaExecutor, byPlugin map[string][]Link) map[string][]Li
 	return out
 }
 
-// InstalledLinks: the links an installed plugin's saved config makes with its form now.
-func (l *Loader) InstalledLinks(p config.InstalledPlugin) []Link {
-	form, _, err := l.Form(p.ID)
-	if err != nil || form == nil {
-		return nil
+func sameLink(a, b Link) bool {
+	return a.Where() == b.Where() && a.Object == b.Object && a.Target == b.Target &&
+		a.Preset == b.Preset && a.Direction == b.Direction
+}
+
+// ConfirmedLinks splits what the form makes of a config against the links the user confirmed:
+// apply (confirmed and still made the same way, with the user's invert), waiting (made, not
+// confirmed: a field that got bind in an update, a changed object id, preset or direction) and
+// dropped (confirmed, no longer made so).
+func ConfirmedLinks(form *Form, cfg map[string]any, stored []Link) (apply, waiting, dropped []Link) {
+	var current []Link
+	if form != nil {
+		current, _ = form.Links(cfg)
 	}
-	links, _ := form.Links(p.Config)
-	return links
+	used := make([]bool, len(stored))
+	for _, c := range current {
+		found := false
+		for i, s := range stored {
+			if !used[i] && sameLink(c, s) {
+				used[i], found = true, true
+				c.Invert = s.Invert && invertible[c.Preset]
+				apply = append(apply, c)
+				break
+			}
+		}
+		if !found {
+			waiting = append(waiting, c)
+		}
+	}
+	for i, s := range stored {
+		if !used[i] {
+			dropped = append(dropped, s)
+		}
+	}
+	return apply, waiting, dropped
+}
+
+// LinksToStore: the links a wizard save confirms. A step saved (settings: row 0, devices: rows
+// above 0) confirms what it makes now, with invert for the fields named in invert (nil: as
+// stored); a step not saved keeps what was confirmed and is still made.
+func LinksToStore(form *Form, cfg map[string]any, stored []Link, settingsStep, devicesStep bool, invert []string) ([]Link, error) {
+	saved := func(l Link) bool { return (l.Row > 0 && devicesStep) || (l.Row == 0 && settingsStep) }
+	current, err := form.Links(cfg)
+	if err != nil {
+		return nil, err
+	}
+	keep, _, _ := ConfirmedLinks(form, cfg, stored)
+	out := []Link{}
+	for _, k := range keep {
+		if !saved(k) {
+			out = append(out, k)
+		}
+	}
+	for _, c := range current {
+		if !saved(c) {
+			continue
+		}
+		if invert != nil {
+			c.Invert = slices.Contains(invert, c.Where())
+		} else {
+			for _, k := range keep {
+				if sameLink(c, k) {
+					c.Invert = k.Invert
+				}
+			}
+		}
+		if c.Invert && !invertible[c.Preset] {
+			return nil, fmt.Errorf("%s: invert is for a percent or fraction link", c.Where())
+		}
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Row < out[j].Row })
+	return out, nil
+}
+
+// InstalledLinks: an installed plugin's links with its form now.
+func (l *Loader) InstalledLinks(p config.InstalledPlugin) LinkSets {
+	form, _, err := l.Form(p.ID)
+	if err != nil {
+		form = nil
+	}
+	return LinkSetsOf(form, p)
+}
+
+// LinkSetsOf: the installed plugin's links with form (its own or an update's).
+func LinkSetsOf(form *Form, p config.InstalledPlugin) LinkSets {
+	apply, waiting, dropped := ConfirmedLinks(form, p.Config, p.Links)
+	return LinkSets{Apply: apply, Waiting: waiting, Dropped: dropped}
+}
+
+// LinkSets: a plugin's links by what the user confirmed (ConfirmedLinks).
+type LinkSets struct{ Apply, Waiting, Dropped []Link }
+
+// ViewLinks: the links applied as the core knows them, then those waiting for the wizard
+// ("unconfirmed") and those no longer made ("dropped").
+func ViewLinks(exec LuaExecutor, byPlugin map[string]LinkSets) map[string][]LinkView {
+	apply := map[string][]Link{}
+	for id, s := range byPlugin {
+		if len(s.Apply) > 0 {
+			apply[id] = s.Apply
+		}
+	}
+	out := DescribeLinks(exec, apply)
+	for id, s := range byPlugin {
+		for _, l := range s.Waiting {
+			out[id] = append(out[id], LinkView{Link: l, State: "unconfirmed"})
+		}
+		for _, l := range s.Dropped {
+			out[id] = append(out[id], LinkView{Link: l, State: "dropped"})
+		}
+	}
+	return out
 }

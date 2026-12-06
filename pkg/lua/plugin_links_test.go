@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 )
 
@@ -68,6 +69,30 @@ var linksConfig = map[string]any{
 	"devices":   []any{map[string]any{"id": "a", "lamp": "CLU1.DOU1"}},
 }
 
+// confirmLinks stores the links of cfg as the wizard's save does: the user confirmed them.
+func confirmLinks(t *testing.T, dir, id, formJSON string, cfg map[string]any) {
+	t.Helper()
+	form, err := plugins.ParseForm([]byte(formJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, err := plugins.LinksToStore(form, cfg, nil, true, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.UpdateMasterConfig(dir, func(mc *config.VCLUConfig) error {
+		for i := range mc.Plugins.Installed {
+			if mc.Plugins.Installed[i].ID == id {
+				mc.Plugins.Installed[i].Config = cfg
+				mc.Plugins.Installed[i].Links = links
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // linksEngine loads the plugin with its links, then the house (as om.lua and modules load
 // after plugins) and starts the links.
 func linksEngine(t *testing.T) (*LuaEngine, *plugins.Loader) {
@@ -75,6 +100,7 @@ func linksEngine(t *testing.T) (*LuaEngine, *plugins.Loader) {
 	dir := t.TempDir()
 	loader := installTestPlugin(t, dir, "@jan/relay", map[string]interface{}{"api": 2, "form": "form.json"}, linksInit, false)
 	mustWrite(t, filepath.Join(dir, "plugins", "jan--relay", "1.0.0", "form.json"), []byte(linksForm))
+	confirmLinks(t, dir, "@jan/relay", linksForm, linksConfig)
 	engine := apiEngine(t, loader, dir)
 	if err := loader.LoadPlugin("@jan/relay", linksConfig); err != nil {
 		t.Fatal(err)
@@ -134,25 +160,30 @@ return table.concat(out, " | ")`)
 	}
 }
 
-// Each preset converts both ways; values it cannot read are not written.
+// Each preset converts both ways; values it cannot read are not written. A numeric preset the
+// user inverted turns around on the home's scale; onoff has no inversion.
 func TestPluginBindPresets(t *testing.T) {
 	engine := NewLuaEngine()
 	t.Cleanup(engine.Close)
 	got := mustExec(t, engine, `
-local P = PluginBindings.PRESETS
 local out = {}
-local function both(name, v, h)
-    out[#out + 1] = name .. " " .. tostring(P[name].map(v)) .. " " .. tostring(P[name].unmap(h))
+local function both(name, v, h, invert)
+    local map, unmap = PluginBindings.converters(name, invert)
+    out[#out + 1] = name .. (invert and "~" or "") .. " " .. tostring(map(v)) .. " " .. tostring(unmap(h))
 end
 both("onoff", true, 1)
 both("onoff", "OFF", 0)
 both("onoff", "maybe", "x")
 both("percent", 50, 0.25)
 both("fraction", 0.5, 25)
-both("percent_inv", 30, 100)
 both("percent", "x", nil)
+both("percent", 30, 0.75, true)
+both("fraction", 0.25, 75, true)
+both("onoff", true, 1, true)
+out[#out + 1] = tostring(PluginBindings.PRESETS.percent_inv)
 return table.concat(out, " | ")`)
-	want := "onoff 1 true | onoff 0 false | onoff nil nil | percent 0.5 25 | fraction 50 0.25 | percent_inv 70 0 | percent nil nil"
+	want := "onoff 1 true | onoff 0 false | onoff nil nil | percent 0.5 25 | fraction 50 0.25 | percent nil nil | " +
+		"percent~ 0.7 25 | fraction~ 75 0.25 | onoff~ 1 true | nil"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -262,33 +293,48 @@ return before .. " " .. PluginBindings._links["@jan/relay"][1].state .. " " .. t
 // target: each path the sandbox offers is tried.
 func TestPluginBindNotReachableFromPlugin(t *testing.T) {
 	engine, _ := linksEngine(t)
-	for what, code := range map[string]string{
-		"PluginBindings":       `return PluginBindings:set("@jan/relay", {})`,
-		"bind":                 `return bind(plugin:get("relay_a"), _:get("CLU1.DOU1"))`,
-		"Bind":                 `return Bind.accessors(_:get("CLU1.DOU1"))`,
-		"_G":                   `return _G.PluginBindings`,
-		"Plugin class":         `return Plugin.PluginBindings`,
-		"registry key":         `return _registry.PluginBindings:set("@jan/relay", {})`,
-		"registry method":      `return _:links()`,
-		"target setValue":      `return _:get("CLU1.DOU1"):setValue(1)`,
-		"target switchOn":      `return _:get("CLU1.DOU1"):switchOn()`,
-		"target raw":           `return _registry["CLU1.DOU1"]:switchOn()`,
-		"instance links":       `return plugin._links.x`,
-		"sandbox":              `return plugin._sandbox.instance`,
-		"getmetatable":         `return getmetatable(_:get("CLU1.DOU1")).__index`,
-		"rawget":               `return rawget(_registry, "CLU1.DOU1")`,
-		"debug":                `return debug.getupvalue(plugin:get("relay_a").onChange, 1)`,
-		"getfenv":              `return getfenv(plugin:get("relay_a")._getter).PluginBindings`,
-		"other plugin api":     `return plugin:link("relay_a", "CLU1.DOU2")`,
-		"set links by actions": `return PluginSandbox:cleanup("@jan/relay")`,
+	// the globals that hold or make links are not in the plugin's environment
+	r, e := runPlugin(t, engine, "@jan/relay", `return tostring(bind == nil and Bind == nil and PluginBindings == nil
+		and _G == nil and PluginSandbox == nil and debug == nil and getfenv == nil and rawget == nil
+		and getmetatable == nil and _registry.PluginBindings == nil)`)
+	if r != "true" || e != "nil" {
+		t.Fatalf("environment: %s %s", r, e)
+	}
+	for what, c := range map[string]struct{ code, want string }{
+		"PluginBindings":   {`return PluginBindings:set("@jan/relay", {})`, "attempt to index a non-table object(nil) with key 'set'"},
+		"bind":             {`return bind(plugin:get("relay_a"), _:get("CLU1.DOU1"))`, "attempt to call a non-function object"},
+		"Bind":             {`return Bind.accessors(_:get("CLU1.DOU1"))`, "attempt to index a non-table object(nil) with key 'accessors'"},
+		"Plugin class":     {`return Plugin.PluginBindings`, "Plugin.PluginBindings is not available in a plugin"},
+		"registry key":     {`return _registry.PluginBindings:set("@jan/relay", {})`, "attempt to index a non-table object(nil) with key 'set'"},
+		"registry method":  {`return _:links()`, "attempt to call a non-function object"},
+		"target setValue":  {`return _:get("CLU1.DOU1"):setValue(1)`, "a plugin cannot call setValue on an object it did not create"},
+		"target switchOn":  {`return _:get("CLU1.DOU1"):switchOn()`, "a plugin cannot call switchOn on an object it did not create"},
+		"target raw":       {`return _registry["CLU1.DOU1"]:switchOn()`, "a plugin cannot call switchOn on an object it did not create"},
+		"instance links":   {`return plugin._links.x`, "attempt to index a non-table object(nil) with key 'x'"},
+		"sandbox":          {`return plugin._sandbox.instance`, "attempt to index a non-table object(nil) with key 'instance'"},
+		"other plugin api": {`return plugin:link("relay_a", "CLU1.DOU2")`, "attempt to call a non-function object"},
 	} {
-		_, e := runPlugin(t, engine, "@jan/relay", "local plugin = Plugin.getPlugin('@jan/relay')\n"+code)
-		if e == "nil" {
-			t.Errorf("%s: not refused", what)
+		_, e := runPlugin(t, engine, "@jan/relay", "local plugin = Plugin.getPlugin('@jan/relay')\n"+c.code)
+		if !strings.Contains(e, c.want) {
+			t.Errorf("%s: %s, want %q", what, e, c.want)
 		}
 	}
+	// a control the plugin puts in by hand, not made by plugin:control, is not linked
+	_, e = runPlugin(t, engine, "@jan/relay", `
+		local plugin = Plugin.getPlugin('@jan/relay')
+		plugin._controls.fake = { _type = "control", _id = "x", get = function() return 1 end,
+			set = function() end, onChange = function() return function() end end }`)
+	if e != "nil" {
+		t.Fatalf("fake control: %s", e)
+	}
+	mustLua(t, engine, `(function()
+		local links = PluginBindings._links["@jan/relay"]
+		links[#links + 1] = { object = "fake", target = "CLU1.DOU1", preset = "", direction = "", state = "waiting" }
+		PluginBindings:start()
+		return links[#links].state .. " " .. links[#links].reason
+	end)()`, "skipped the plugin has no control or sensor fake")
 	// a changed config or a control made again does not move the link elsewhere
-	_, e := runPlugin(t, engine, "@jan/relay", `
+	_, e = runPlugin(t, engine, "@jan/relay", `
 		local plugin = Plugin.getPlugin('@jan/relay')
 		plugin.config.devices[1].lamp = "CLU1.DOU2"
 		__plugin_config.devices = { { id = "a", lamp = "CLU1.DOU2" } }
@@ -306,12 +352,98 @@ func TestPluginBindNotReachableFromPlugin(t *testing.T) {
 	end)()`, "CLU1.DOU1 on")
 }
 
-// A command the device does not take puts the home object back (revert on control links).
+// A command the device does not take puts the home object back (revert on control links),
+// with one clear log line.
 func TestPluginBindRevert(t *testing.T) {
 	engine, _ := linksEngine(t)
 	mustLua(t, engine, `(function()
 		env().FAIL = true
+		local before = #WARN
 		DOUT:switchOn()
-		return tostring(DOUT:getValue()) .. " [" .. sent() .. "]"
-	end)()`, "0 [level=40]")
+		local lines = {}
+		for i = before + 1, #WARN do
+			if WARN[i]:find("back to", 1, true) then lines[#lines + 1] = WARN[i] end
+		end
+		return tostring(DOUT:getValue()) .. " [" .. sent() .. "] " .. table.concat(lines, " / ")
+	end)()`, "0 [level=40] [PLUGIN LINK] @jan/relay relay_a the write failed, CLU1.DOU1 back to off")
+}
+
+// Fast alternating values: past RATE writes in a minute the link pauses with one log line and
+// state "paused" (too many changes), then goes on after the minute.
+func TestPluginBindRateLimit(t *testing.T) {
+	engine, _ := linksEngine(t)
+	got := mustExec(t, engine, `
+local clock = { t = 1000 }
+PluginBindings.now = function() return clock.t end
+local writes = { n = 0 }
+DOUT:onChange(function() writes.n = writes.n + 1 end)
+for i = 1, 40 do env().report("a", i % 2) end
+local link
+for _, l in ipairs(PluginBindings._links["@jan/relay"]) do if l.object == "relay_a" then link = l end end
+local paused = 0
+for _, w in ipairs(WARN) do if w:find("too many changes", 1, true) then paused = paused + 1 end end
+local out = { writes.n .. " " .. link.state .. " " .. link.reason .. " " .. paused }
+clock.t = clock.t + 61
+env().report("a", 1)
+out[#out + 1] = writes.n .. " " .. link.state .. " " .. tostring(DOUT:getValue())
+return table.concat(out, " | ")`)
+	if got != "30 paused too many changes 1 | 31 on 1" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// Links are refused on the Access page only where it names the object (its entry or an
+// assigned profile's); a read-only MQTT default does not refuse them.
+func TestPluginBindAccessDefault(t *testing.T) {
+	engine, _ := linksEngine(t)
+	got := mustExec(t, engine, `
+AccessControl.DEFAULT_MQTT = "readonly"
+_registry["CLU1.DOU5"] = VirtualSwitch:new("p")
+AccessControl.loadProfiles({ p = { default = "full", objects = { ["CLU1.DOU5"] = "readonly" } } }, { mqtt = { "p" } })
+_registry["CLU1.DOU6"] = VirtualSwitch:new("q")
+return PluginBindings:check({
+    { object = "relay_a", target = "CLU1.DOU1" },
+    { object = "relay_a", target = "CLU1.DOU5" },
+    { object = "relay_a", target = "CLU1.DOU6" },
+})`)
+	if got != `{"2":"read-only in MQTT (Access page)"}` {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A registry entry replaced (a reload of one module, an import) is written as it is now, never
+// through the old object.
+func TestPluginBindReplacedTarget(t *testing.T) {
+	engine, _ := linksEngine(t)
+	mustLua(t, engine, `(function()
+		local old = DOUT
+		DOUT = VirtualSwitch:new("Lampa salon")
+		_registry["CLU1.DOU1"] = DOUT
+		env().report("a", 1)
+		return tostring(old:getValue()) .. " " .. tostring(DOUT:getValue())
+	end)()`, "0 1")
+}
+
+// A link stored by the wizard is applied; a field the user filled that got bind later (an
+// update) links nothing until the user confirms it in the wizard.
+func TestPluginBindNeedsConsent(t *testing.T) {
+	dir := t.TempDir()
+	loader := installTestPlugin(t, dir, "@jan/relay", map[string]interface{}{"api": 2, "form": "form.json"}, linksInit, false)
+	formPath := filepath.Join(dir, "plugins", "jan--relay", "1.0.0", "form.json")
+	// version 1: "mirror" is plain text
+	v1 := strings.Replace(linksForm, `"mirror": { "type": "object", "bind": "temp" }`, `"mirror": { "type": "object" }`, 1)
+	mustWrite(t, formPath, []byte(v1))
+	confirmLinks(t, dir, "@jan/relay", v1, linksConfig)
+	// version 2 adds bind to it
+	mustWrite(t, formPath, []byte(linksForm))
+	engine := apiEngine(t, loader, dir)
+	if err := loader.LoadPlugin("@jan/relay", linksConfig); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `(function()
+		local out = {}
+		for _, l in ipairs(PluginBindings._links["@jan/relay"]) do out[#out + 1] = l.object end
+		table.sort(out)
+		return table.concat(out, ",")
+	end)()`, "level,relay_a")
 }

@@ -6,6 +6,9 @@
 PluginBindings = {
     _links = {},   -- plugin id -> list of links
     ready = false, -- the house is loaded (start); before that links wait
+    RATE = 30,     -- writes to the home object a link may make per RATE_SECONDS
+    RATE_SECONDS = 60,
+    now = os.time,
 }
 
 -- Converts a plugin's value to the home's (map) and back (unmap)
@@ -44,12 +47,30 @@ PluginBindings.PRESETS = {
         unmap = on,
     },
     -- the plugin's 0..100, the home's 0..1 (a Grenton dimmer)
-    percent = { map = scaled(function(n) return n / 100 end), unmap = scaled(function(n) return n * 100 end) },
+    percent = { map = scaled(function(n) return n / 100 end), unmap = scaled(function(n) return n * 100 end), homeMax = 1 },
     -- the plugin's 0..1, the home's 0..100 (a cover)
-    fraction = { map = scaled(function(n) return n * 100 end), unmap = scaled(function(n) return n / 100 end) },
-    -- 0..100 both, reversed (a device whose 0 is open)
-    percent_inv = { map = scaled(function(n) return 100 - n end), unmap = scaled(function(n) return 100 - n end) },
+    fraction = { map = scaled(function(n) return n * 100 end), unmap = scaled(function(n) return n / 100 end), homeMax = 100 },
 }
+
+--- A link's conversions: its preset's, turned around on the home's scale when the user
+-- inverted it (0 <-> 100)
+-- @param preset string Preset name or ""
+-- @param invert boolean The user's choice
+-- @return function|nil map (plugin to home), function|nil unmap
+function PluginBindings.converters(preset, invert)
+    local p = PluginBindings.PRESETS[preset or ""] or {}
+    if not invert or not p.homeMax then return p.map, p.unmap end
+    local top = p.homeMax
+    return function(v)
+        local h = p.map(v)
+        if h == nil then return nil end
+        return top - h
+    end, function(h)
+        local n = num(h)
+        if n == nil then return nil end
+        return p.unmap(top - n)
+    end
+end
 
 local function log(level, fmt, ...)
     Logger:getShared()[level](Logger:getShared(), "[PLUGIN LINK] " .. fmt, ...)
@@ -90,6 +111,19 @@ end
 
 local INTEGRATIONS = { mqtt = "MQTT", homekit = "HomeKit" }
 
+-- The Access page's level when it names the object (its own entry or an assigned profile's);
+-- nil when only a default applies
+local function explicitLevel(integ, path)
+    local own = AccessControl._access and AccessControl._access[path]
+    local named = own and own[integ] ~= nil
+    for _, name in ipairs((AccessControl._assignments or {})[integ] or {}) do
+        local p = (AccessControl._profiles or {})[name]
+        if p and p.objects and p.objects[path] ~= nil then named = true end
+    end
+    if not named then return nil end
+    return AccessControl.get(integ, path)
+end
+
 --- Why a home object cannot be a link's target now, nil when it can. A target written to
 -- (writes) is refused read-only too; any target hidden from integrations.
 -- @param path string The home object's path
@@ -105,7 +139,7 @@ function PluginBindings.refusal(path, writes)
     if AccessControl then
         local at = (h and h.path) or path
         for _, integ in ipairs({ "mqtt", "homekit" }) do
-            local level = AccessControl.get(integ, at)
+            local level = explicitLevel(integ, at)
             if level == "hidden" then
                 return "hidden from " .. INTEGRATIONS[integ] .. " (Access page)"
             end
@@ -139,6 +173,8 @@ local function pluginObject(instance, id)
     local controls, sensors = rawget(instance, "_controls"), rawget(instance, "_sensors")
     local obj = (type(controls) == "table" and rawget(controls, id)) or (type(sensors) == "table" and rawget(sensors, id))
     if type(obj) ~= "table" or (obj._type ~= "control" and obj._type ~= "sensor") then return nil end
+    -- made by Plugin:sensor or :control of this instance under this id
+    if rawget(obj, "_id") ~= instance.id .. ":" .. id then return nil end
     return obj
 end
 
@@ -159,13 +195,49 @@ local function refusedNow(pluginId, link, writes)
     return false
 end
 
+-- A write within the link's rate; over it the link pauses for RATE_SECONDS, logged once
+local function withinRate(pluginId, link)
+    local now = PluginBindings.now()
+    local rate, window = PluginBindings.RATE, PluginBindings.RATE_SECONDS
+    if link.pausedUntil then
+        if now < link.pausedUntil then return false end
+        link.pausedUntil, link.tokens, link.at = nil, rate, now
+        if link.state == "paused" then link.state, link.reason = "on", nil end
+        log("info", "%s: %s -> %s goes on", pluginId, link.object, link.target)
+    end
+    local tokens = math.min(rate, (link.tokens or rate) + (now - (link.at or now)) * rate / window)
+    link.at = now
+    if tokens < 1 then
+        link.pausedUntil, link.tokens = now + window, 0
+        link.state, link.reason = "paused", "too many changes"
+        log("warn", "%s: %s -> %s paused for %d s: too many changes", pluginId, link.object, link.target, window)
+        return false
+    end
+    link.tokens = tokens - 1
+    return true
+end
+
+local applyLink
+
+-- The registry entry at the path is another object now: the link follows it
+local function replaced(pluginId, link, target)
+    local now = resolve(link.target)
+    if now == nil or now == target then return false end
+    log("info", "%s: %s -> %s: the object was replaced, linked again", pluginId, link.object, link.target)
+    applyLink(pluginId, link)
+    return true
+end
+
+local VALUE_TYPES = { number = true, boolean = true, string = true }
+
 -- What bind sees of the home object: its value and changes; writes checked again each time,
 -- so a target made read-only or hidden later is skipped. Never given to the plugin.
 local function homeSide(pluginId, link, target)
     local read, write = Bind.accessors(target)
     local side = { _type = target._type, _registryPath = link.target }
     local function guarded(_, v)
-        if link.dead or refusedNow(pluginId, link, true) then return end
+        if link.dead or not VALUE_TYPES[type(v)] or refusedNow(pluginId, link, true) then return end
+        if replaced(pluginId, link, target) or not withinRate(pluginId, link) then return end
         write(v)
     end
     if type(target.getPosition) == "function" and type(target.setPosition) == "function" then
@@ -181,7 +253,7 @@ local function homeSide(pluginId, link, target)
     side.onChange = function(_, cb)
         return target:onChange(function(v, old)
             -- a target hidden later passes nothing to the plugin
-            if link.dead or refusedNow(pluginId, link, false) then return end
+            if link.dead or refusedNow(pluginId, link, false) or replaced(pluginId, link, target) then return end
             cb(v, old)
         end)
     end
@@ -200,7 +272,16 @@ local function skip(pluginId, link, why)
     log("warn", "%s: %s -> %s skipped: %s", pluginId, link.object, link.target, why)
 end
 
-local function applyLink(pluginId, link)
+-- How a home value reads in the log line of a revert
+local function shown(link, v)
+    if link.preset == "onoff" then
+        if v == 1 or v == true then return "on" end
+        if v == 0 or v == false then return "off" end
+    end
+    return tostring(v)
+end
+
+applyLink = function(pluginId, link)
     unbindLink(link)
     local sandbox = PluginSandbox.sandboxes[pluginId]
     local instance = sandbox and not sandbox.dead and sandbox.instance
@@ -219,22 +300,25 @@ local function applyLink(pluginId, link)
     local why = PluginBindings.refusal(link.target, not toPlugin)
     if why then return skip(pluginId, link, why) end
     local home = homeSide(pluginId, link, resolve(link.target))
-    local preset = PluginBindings.PRESETS[link.preset or ""] or {}
+    local map, unmap = PluginBindings.converters(link.preset, link.invert)
     local ok, unbind
     if toPlugin then
-        ok, unbind = pcall(bind, home, obj, { oneWay = true, map = preset.unmap })
+        ok, unbind = pcall(bind, home, obj, { oneWay = true, map = unmap })
     elseif obj._type == "sensor" then
-        ok, unbind = pcall(bind, obj, home, { oneWay = true, map = preset.map })
+        ok, unbind = pcall(bind, obj, home, { oneWay = true, map = map })
     else
         -- the device's state wins at start; a command it does not take puts the home object back
-        ok, unbind = pcall(bind, home, obj, { initial = obj, map = preset.unmap, unmap = preset.map, revert = true })
+        local function reverted(why, v)
+            log("warn", "%s %s %s, %s back to %s", pluginId, link.object, why, link.target, shown(link, v))
+        end
+        ok, unbind = pcall(bind, home, obj, { initial = obj, map = unmap, unmap = map, revert = reverted })
     end
     if not ok then return skip(pluginId, link, tostring(unbind)) end
     link.unbind, link.state, link.reason = unbind, "on", nil
     log("info", "%s: %s %s %s", pluginId, link.object, toPlugin and "<-" or (obj._type == "sensor" and "->" or "<->"), link.target)
 end
 
-local PRESET_OK = { [""] = true, onoff = true, percent = true, fraction = true, percent_inv = true }
+local PRESET_OK = { [""] = true, onoff = true, percent = true, fraction = true }
 
 -- Only the fields Go sent, as strings
 local function clean(l)
@@ -245,6 +329,7 @@ local function clean(l)
     return {
         object = l.object, target = l.target, preset = preset, direction = direction,
         field = tostring(l.field or ""), row = tonumber(l.row) or 0, state = "waiting",
+        invert = l.invert == true,
     }
 end
 

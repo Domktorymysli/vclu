@@ -137,7 +137,7 @@
             if (!data.form && !data.dashboards && !data.actions) return false;
             self.data = data;
             self.form = !data.form ? null : typeof data.form === 'string' ? JSON.parse(data.form) : data.form;
-            self.rows = (data.devices || []).map(function(v) { return { values: v, include: true, saved: true }; });
+            self.rows = savedRows(data);
             var el = self.modal();
             var m = self.meta;
             el.querySelector('.pw-kicker').textContent = t.configure;
@@ -257,15 +257,17 @@
         if (this.current === 'settings') {
             if (!this.checkInputs(this.body, this.form.settings || {})) return Promise.reject(null);
             var settings = this.collectSettings(false);
-            if (JSON.stringify(settings) === this.pristine) return Promise.resolve();
-            return this.save({ settings: settings }).catch(this.markRefused.bind(this));
+            var inv = this.collectInvert('settings');
+            if (JSON.stringify(settings) === this.pristine && JSON.stringify(inv) === JSON.stringify(this.data.invert || [])) return Promise.resolve();
+            return this.save({ settings: settings, invert: inv }).catch(this.markRefused.bind(this));
         }
         if (this.current === 'devices') {
             this.readRows();
             if (!this.checkInputs(this.body, this.form.devices.fields)) return Promise.reject(null);
             var devices = this.rows.filter(function(r) { return r.include; }).map(function(r) { return r.values; });
-            if (JSON.stringify(devices) === JSON.stringify(this.data.devices || [])) return Promise.resolve();
-            return this.save({ devices: devices }).catch(this.markRefused.bind(this));
+            var invert = this.collectInvert('devices');
+            if (JSON.stringify(devices) === JSON.stringify(this.data.devices || []) && JSON.stringify(invert) === JSON.stringify(this.data.invert || [])) return Promise.resolve();
+            return this.save({ devices: devices, invert: invert }).catch(this.markRefused.bind(this));
         }
         if (this.current === 'dashboards') {
             if (!this.checkDashboards()) return Promise.reject(null);
@@ -309,6 +311,35 @@
         throw e;
     };
 
+    // saved device rows with the links the user inverted ("device 2: lamp")
+    function savedRows(data) {
+        var inv = data.invert || [];
+        return (data.devices || []).map(function(v, i) {
+            var invert = {};
+            inv.forEach(function(k) {
+                var m = /^device (\d+): (.+)$/.exec(k);
+                if (m && Number(m[1]) === i + 1) invert[m[2]] = true;
+            });
+            return { values: v, include: true, saved: true, invert: invert };
+        });
+    }
+
+    // the inverted links to send: the other step's as saved, this step's as ticked now
+    Wizard.prototype.collectInvert = function(step) {
+        var keep = (this.data.invert || []).filter(function(k) { return /^device \d+: /.test(k) === (step === 'settings'); });
+        if (step === 'settings') {
+            this.body.querySelectorAll('[data-invert]').forEach(function(c) { if (c.checked) keep.push(c.dataset.invert); });
+            return keep;
+        }
+        var n = 0;
+        this.rows.forEach(function(r) {
+            if (!r.include) return;
+            n++;
+            Object.keys(r.invert || {}).forEach(function(f) { if (r.invert[f]) keep.push('device ' + n + ': ' + f); });
+        });
+        return keep;
+    };
+
     function hasLinks(form) {
         if (!form) return false;
         var fields = [form.settings || {}, (form.devices || {}).fields || {}];
@@ -319,7 +350,7 @@
 
     // the picker of an object field with bind: home objects of its objectTypes; one that is
     // read-only (for a link that writes) or hidden from integrations shows why and cannot be chosen
-    function linkPicker(attrs, f, value) {
+    function linkPicker(attrs, f, value, name, inverted) {
         var types = (f.objectTypes || []).map(function(x) { return String(x).toLowerCase(); });
         var writes = f.direction !== 'to-plugin';
         var found = false;
@@ -335,8 +366,14 @@
         if (value && !found) {
             opts.unshift('<option value="' + esc(value) + '" selected>' + esc(value + ' · ' + lt('link_not_found')) + '</option>');
         }
-        return '<select ' + attrs.replace('form-control', 'form-select') + '><option value="">' + esc(lt('link_none')) + '</option>' +
+        var html = '<select ' + attrs.replace('form-control', 'form-select') + '><option value="">' + esc(lt('link_none')) + '</option>' +
             opts.join('') + '</select>';
+        // a numeric scale the user may turn around for this link (0 <-> 100)
+        if (f.preset === 'percent' || f.preset === 'fraction') {
+            html += '<label class="form-check small mt-1 mb-0"><input type="checkbox" class="form-check-input" data-invert="' + esc(name) + '"' +
+                (inverted ? ' checked' : '') + '> ' + esc(lt('link_invert')) + '</label>';
+        }
+        return html;
     }
 
     // what is wrong with one field, '' when nothing; vclu checks again on save
@@ -421,7 +458,7 @@
         var attrs = 'data-field="' + esc(name) + '" id="pw-' + esc(name) + '" class="' + (f.type === 'boolean' ? 'form-check-input' : 'form-control' + size) + '"';
         if (opts.compact) attrs = attrs.replace(' id="pw-' + esc(name) + '"', '');
         if (opts.readonly) attrs += ' readonly';
-        if (f.type === 'object' && f.bind) return linkPicker(attrs, f, value);
+        if (f.type === 'object' && f.bind) return linkPicker(attrs, f, value, name, opts.inverted);
         var options = f.options || f.enum;
         if (options) {
             return '<select ' + attrs.replace('form-control', 'form-select') + '>' +
@@ -496,7 +533,7 @@
                     }).join('') + '</div>' + desc + '</div>';
                 return;
             }
-            var input = fieldInput(name, f, v, { secretSet: (self.data.secrets || {})[name] });
+            var input = fieldInput(name, f, v, { secretSet: (self.data.secrets || {})[name], inverted: (self.data.invert || []).indexOf(name) >= 0 });
             if (f.unit) input = '<div class="input-group">' + input + '<span class="input-group-text">' + esc(f.unit) + '</span></div>';
             html += '<div class="' + cls + '" data-row="' + esc(name) + '">' +
                 '<label class="pw-label form-label" for="pw-' + esc(name) + '">' + label + '</label>' + input + desc + '</div>';
@@ -657,7 +694,7 @@
             if (!body.devices) return;
             // discovered rows not added yet stay on the list
             var left = self.rows.filter(function(r) { return !r.include; });
-            self.rows = (data.devices || []).map(function(v) { return { values: v, include: true, saved: true }; }).concat(left);
+            self.rows = savedRows(data).concat(left);
         });
     };
 
@@ -900,7 +937,7 @@
                     names.map(function(n) {
                         var f = d.fields[n];
                         var v = row.values[n] !== undefined ? row.values[n] : f.default;
-                        return '<td>' + fieldInput(n, f, v, { readonly: f.readonly && !row.manual, compact: true }) + '</td>';
+                        return '<td>' + fieldInput(n, f, v, { readonly: f.readonly && !row.manual, compact: true, inverted: (row.invert || {})[n] }) + '</td>';
                     }).join('') +
                     '<td><button class="btn btn-link btn-sm text-danger" data-remove>' + esc(t.remove) + '</button></td></tr>';
             });
@@ -934,6 +971,8 @@
                 if (v === null) delete row.values[input.dataset.field];
                 else row.values[input.dataset.field] = v;
             });
+            row.invert = {};
+            tr.querySelectorAll('[data-invert]').forEach(function(c) { row.invert[c.dataset.invert] = c.checked; });
         });
     };
 

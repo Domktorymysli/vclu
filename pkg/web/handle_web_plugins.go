@@ -345,13 +345,11 @@ func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []inst
 	out := []installedPluginView{}
 	loader := plugins.NewLoader(s.serverDir)
 	usage := s.pluginUsage()
-	byPlugin := map[string][]plugins.Link{}
+	byPlugin := map[string]plugins.LinkSets{}
 	for _, p := range installed {
-		if links := loader.InstalledLinks(p); len(links) > 0 {
-			byPlugin[p.ID] = links
-		}
+		byPlugin[p.ID] = loader.InstalledLinks(p)
 	}
-	links := plugins.DescribeLinks(s.luaExecutor, byPlugin)
+	links := plugins.ViewLinks(s.luaExecutor, byPlugin)
 	for _, p := range installed {
 		v := loader.PermissionsView(p)
 		requested, pending := v.Requested, v.Pending
@@ -398,12 +396,13 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 	var downgradeFrom int
 	links := []plugins.LinkView{}
 	if fullID := c.Query("fullId"); fullID != "" && plugins.ValidPluginID(fullID) {
-		// an update keeps the links made in the wizard: the dialog lists them
+		// the links with the new version's form: those it makes otherwise wait for the wizard
 		if masterConfig != nil && masterConfig.Plugins != nil {
 			for _, p := range masterConfig.Plugins.Installed {
 				if p.ID == fullID {
-					if l := loader.InstalledLinks(p); len(l) > 0 {
-						links = plugins.DescribeLinks(s.luaExecutor, map[string][]plugins.Link{fullID: l})[fullID]
+					sets := plugins.LinkSetsOf(preview.Form, p)
+					if v := plugins.ViewLinks(s.luaExecutor, map[string]plugins.LinkSets{fullID: sets})[fullID]; v != nil {
+						links = v
 					}
 				}
 			}

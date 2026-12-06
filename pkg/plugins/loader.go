@@ -318,6 +318,8 @@ type Preview struct {
 	// RequiresVclu: the vclu version it needs (">=X.Y.Z"); NeedsNewer when this one is older
 	RequiresVclu string
 	NeedsNewer   bool
+	// Form: that version's wizard (nil without one or unreadable), for the links it makes
+	Form *Form
 }
 
 // PreviewPermissions reads the plugin.json of the version the repository lists, from the
@@ -352,19 +354,27 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 		return Preview{}, fmt.Errorf("plugin %s not found in repository", shortId)
 	}
 	resolver := DefaultResolver(repo.URL)
-	read := func(tag string) (PluginManifest, error) {
-		var m PluginManifest
-		url := strings.TrimSuffix(resolver.RawFileURL(repo.URL, tag, listing.Path), "/") + "/plugin.json"
+	fetch := func(tag, name string, limit int64) ([]byte, error) {
+		url := strings.TrimSuffix(resolver.RawFileURL(repo.URL, tag, listing.Path), "/") + "/" + name
 		resp, err := l.httpClient.Get(url)
 		if err != nil {
-			return m, err
+			return nil, err
 		}
 		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
-			return m, fmt.Errorf("plugin.json: HTTP %d", resp.StatusCode)
+			return nil, fmt.Errorf("%s: HTTP %d", name, resp.StatusCode)
 		}
-		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m)
-		return m, err
+		return io.ReadAll(io.LimitReader(resp.Body, limit))
+	}
+	used := ""
+	read := func(tag string) (PluginManifest, error) {
+		var m PluginManifest
+		data, err := fetch(tag, "plugin.json", 1<<20)
+		if err != nil {
+			return m, err
+		}
+		used = tag
+		return m, json.Unmarshal(data, &m)
 	}
 	// a tag that cannot be read falls back to the index's commit (or main), as in downloadPlugin
 	tag := listing.GitTag
@@ -383,6 +393,11 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 		pv.RequiresVclu = m.Requires.Vclu
 	}
 	pv.NeedsNewer = m.checkRequires() != nil
+	if m.Form != "" && validPathName(m.Form) && !strings.Contains(m.Form, "/") {
+		if raw, err := fetch(used, m.Form, maxFormFile); err == nil {
+			pv.Form, _ = ParseForm(raw)
+		}
+	}
 	return pv, nil
 }
 
@@ -994,7 +1009,11 @@ func (l *Loader) LoadPlugin(pluginID string, pluginConfig map[string]interface{}
 	_, _ = l.luaExecutor.Execute(fmt.Sprintf(`if __go_plugin_budget_loading then __go_plugin_budget_loading(%s, false) end`, luastr.Quote(pluginID)))
 
 	// 5. The links the user made in the wizard: the core applies them, not the plugin
-	l.setLinks(pluginID, localDir, pluginConfig)
+	var stored []Link
+	if ok {
+		stored = inst.Links
+	}
+	l.setLinks(pluginID, localDir, pluginConfig, stored)
 
 	if ok && inst.StartedVersion != manifest.Version {
 		l.recordStarted(pluginID, manifest.Version)
