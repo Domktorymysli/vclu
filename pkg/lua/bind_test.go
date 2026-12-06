@@ -392,6 +392,11 @@ local reverted = { n = 0 }
 logger.warn = function(self, fmt, ...) if string.format(fmt, ...):find("did not follow") then reverted.n = reverted.n + 1 end end
 cover:setPosition(80)
 motor:report(20)
+-- the silence timeout comes while it moves: not reverted
+local watchTimeout = TIMEOUTS[1]
+TIMEOUTS = {}
+watchTimeout()
+motor:report(80)
 settle()
 logger.warn = warn
 out[#out + 1] = "moving " .. reverted.n
@@ -410,12 +415,32 @@ return table.concat(out, " | ")`)
 	}
 }
 
+// A device that settles on another value than the written one is reverted once it stops
+// moving (SETTLE_MS), with the reason and the value a went back to given to a revert function;
+// the 60 s wait is only for silence.
+func TestBindRevertContraryReport(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local seen = {}
+local level = VirtualNumber:new("level")
+local dev = device("dev")
+dev:report(2)
+bind(level, dev, { initial = dev, revert = function(why, v) seen[#seen + 1] = why .. " " .. tostring(v) end })
+level:setValue(5)
+dev:report(3)
+settle()
+return tostring(level:getValue()) .. " " .. table.concat(seen, ",") .. " " .. Bind.REVERT_SECONDS`)
+	if got != "3 did not follow 3 60" {
+		t.Errorf("got %s", got)
+	}
+}
+
 // revert needs two ways and a boolean, at the caller's line.
 func TestBindRevertErrors(t *testing.T) {
 	engine := newBindEngine(t)
 	for code, want := range map[string]string{
 		`bind(VirtualSwitch:new("x"), VirtualSwitch:new("y"), { oneWay = true, revert = true })`: "needs two ways",
-		`bind(VirtualSwitch:new("x"), VirtualSwitch:new("y"), { revert = 5 })`:                   "revert must be true or false",
+		`bind(VirtualSwitch:new("x"), VirtualSwitch:new("y"), { revert = 5 })`:                   "revert must be true, false or a function",
 	} {
 		engine.SetGlobal("CODE", lua.LString(code))
 		got := mustExec(t, engine, `local f = loadstring(CODE, "module") local ok, err = pcall(f) return tostring(ok) .. " " .. tostring(err)`)

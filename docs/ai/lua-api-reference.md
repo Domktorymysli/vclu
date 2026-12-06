@@ -2737,7 +2737,7 @@ Keeps two objects in step. A change of a is written to b, and with two ways a ch
 
 - `a` (table) — An object with onChange and a value (switch, dimmer, cover, sensor, plugin control)
 - `b` (table) — The other object
-- `opts` (table) — Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a; revert = true: a write to b that fails, or that b neither takes nor starts to take within Bind.REVERT_SECONDS, sets a back to b's value}
+- `opts` (table) — Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a; revert = true: a write to b that fails, that b answers with another value, or after which b reports nothing within Bind.REVERT_SECONDS, sets a back to b's value with a log line; a function(why, value) instead of true is called in place of the line}
 
 **Returns:** function Call it to remove the binding; a Lua reload removes every binding
 
