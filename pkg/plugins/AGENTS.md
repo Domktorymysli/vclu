@@ -21,7 +21,9 @@ Uninstall keeps the module and comments out its require line with `-- off: plugi
 vclu does not guess it from `tags`. Missing, unknown, differently cased (`"Energy"`) or not a string is
 `other`: never a refusal, never logged. The available list takes it from the index; a repository with
 only a plugin.json, from that file. The panel's card shows the plugin's namespace as its origin, never
-the repository's configured name. The preview answers `writesModule` from the form's `"code": true`.
+the repository's configured name. The preview answers `writesModule` from the form's `"code": true`
+(`null` when the form cannot be read or differs from the index's digest) and `seen.module`; the
+install refuses a downloaded module unless `seen.module` is true (`changed_since_preview`).
 
 ## Secrets stay out of the registry
 A plugin keeps a secret from `plugin:secret` in a local variable. Never in a sensor, an exposed

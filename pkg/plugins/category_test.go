@@ -1,7 +1,11 @@
 package plugins
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -72,30 +76,72 @@ func TestIndexCategory(t *testing.T) {
 
 // The install dialog learns from the plugin's form whether it writes a module: "code": true
 // in the file plugin.json names; no form, or a form that is not there, writes none.
+// "yes", "no" or "unknown" (nil): what the install dialog says about a module.
+func moduleState(b *bool) string {
+	switch {
+	case b == nil:
+		return "unknown"
+	case *b:
+		return "yes"
+	}
+	return "no"
+}
+
+// The preview reads the form as the wizard will; a form it cannot check is unknown, not "no".
 func TestPreviewWritesModule(t *testing.T) {
+	codeForm := `{"settings":{},"code":true}`
 	for _, c := range []struct {
 		name, manifest, form string
-		want                 bool
+		status               int
+		sha                  string // the index's digest of form.json, "" none
+		want                 string
 	}{
-		{"code", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"settings":{},"code":true}`, true},
-		{"form without code", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"settings":{}}`, false},
-		{"no form", `{"id":"foo","version":"1.0.0"}`, `{"code":true}`, false},
-		{"form missing", `{"id":"foo","version":"1.0.0","form":"wizard.json"}`, `{"code":true}`, false},
+		{"code", `{"id":"foo","version":"1.0.0","form":"form.json"}`, codeForm, 200, "", "yes"},
+		{"form without code", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"settings":{}}`, 200, "", "no"},
+		{"no form", `{"id":"foo","version":"1.0.0"}`, codeForm, 200, "", "no"},
+		{"form missing", `{"id":"foo","version":"1.0.0","form":"wizard.json"}`, codeForm, 200, "", "unknown"},
+		{"HTTP 500", `{"id":"foo","version":"1.0.0","form":"form.json"}`, codeForm, 500, "", "unknown"},
+		{"bad JSON", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"code":tru`, 200, "", "unknown"},
+		{"code not a bool", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"settings":{},"code":"yes"}`, 200, "", "unknown"},
+		{"too big", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"settings":{},"code":true}` + strings.Repeat(" ", maxFormFile), 200, "", "unknown"},
+		{"digest matches", `{"id":"foo","version":"1.0.0","form":"form.json"}`, codeForm, 200, sha(codeForm), "yes"},
+		{"digest differs", `{"id":"foo","version":"1.0.0","form":"form.json"}`, codeForm, 200, sha(`{"settings":{}}`), "unknown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			forgetHeads(t)
 			loader, _ := newTestLoader(t)
-			ts := newTestServer(map[string]string{
-				"/jan/plugins/main/plugins.json":          `{"version":1,"namespace":"jan","plugins":[{"id":"foo","version":"1.0.0","path":"foo","tag":"foo-v1.0.0"}]}`,
+			sums := ""
+			if c.sha != "" {
+				sums = `,"sha256":{"plugin.json":"` + sha(c.manifest) + `","form.json":"` + c.sha + `"}`
+			}
+			files := map[string]string{
+				"/jan/plugins/main/plugins.json":          `{"version":1,"namespace":"jan","plugins":[{"id":"foo","version":"1.0.0","path":"foo","tag":"foo-v1.0.0"` + sums + `}]}`,
 				"/jan/plugins/foo-v1.0.0/foo/plugin.json": c.manifest,
-				"/jan/plugins/foo-v1.0.0/foo/form.json":   c.form,
-			})
+			}
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/jan/plugins/foo-v1.0.0/foo/form.json" {
+					w.WriteHeader(c.status)
+					_, _ = w.Write([]byte(c.form))
+					return
+				}
+				body, ok := files[r.URL.Path]
+				if !ok {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				_, _ = w.Write([]byte(body))
+			}))
 			defer ts.Close()
 			loader.httpClient = &http.Client{Transport: &redirectTransport{targetURL: ts.URL}}
 			pv, err := loader.PreviewPermissions(configRepo("jan", "https://github.com/jan/plugins"), "@jan/foo")
-			if err != nil || pv.WritesModule != c.want {
-				t.Errorf("writes a module: %v, want %v (%v)", pv.WritesModule, c.want, err)
+			if err != nil || moduleState(pv.WritesModule) != c.want {
+				t.Errorf("writes a module: %s, want %s (%v)", moduleState(pv.WritesModule), c.want, err)
 			}
 		})
 	}
+}
+
+func sha(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }

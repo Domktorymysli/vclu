@@ -297,13 +297,14 @@ var downloadMu sync.Mutex
 // DownloadPlugin downloads a plugin from a repository
 // pluginID can be fullId (@vclu/weather) or short id (weather)
 func (l *Loader) DownloadPlugin(repo config.PluginRepository, pluginID string) error {
-	return l.downloadPlugin(repo, pluginID, "", 0)
+	return l.downloadPlugin(repo, pluginID, "", nil)
 }
 
 // DownloadPluginSeen downloads it only when its plugin API is still the one the user's
-// confirmation showed (ErrChangedSincePreview otherwise); the installed version stays.
-func (l *Loader) DownloadPluginSeen(repo config.PluginRepository, pluginID string, seenAPI int) error {
-	return l.downloadPlugin(repo, pluginID, "", seenAPI)
+// confirmation showed and it writes a module only if that was shown (ErrChangedSincePreview
+// otherwise); the installed version stays.
+func (l *Loader) DownloadPluginSeen(repo config.PluginRepository, pluginID string, seen Seen) error {
+	return l.downloadPlugin(repo, pluginID, "", &seen)
 }
 
 // ErrChangedSincePreview: the files to install are not what the confirmation showed.
@@ -320,8 +321,9 @@ type Preview struct {
 	// RequiresVclu: the vclu version it needs (">=X.Y.Z"); NeedsNewer when this one is older
 	RequiresVclu string
 	NeedsNewer   bool
-	// WritesModule: its form has "code": true, a module that runs outside the plugin's sandbox
-	WritesModule bool
+	// WritesModule: its form has "code": true, a module that runs outside the plugin's sandbox;
+	// nil when the form could not be checked
+	WritesModule *bool
 }
 
 // PreviewPermissions reads the plugin.json of the version the repository lists, from the
@@ -356,20 +358,27 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 		return Preview{}, fmt.Errorf("plugin %s not found in repository", shortId)
 	}
 	resolver := DefaultResolver(repo.URL)
-	fetch := func(tag, name string, dst any) error {
+	get := func(tag, name string, limit int64) ([]byte, error) {
 		url := strings.TrimSuffix(resolver.RawFileURL(repo.URL, tag, listing.Path), "/") + "/" + name
 		resp, err := l.httpClient.Get(url)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode == http.StatusNotFound {
-			return fmt.Errorf("%s: %w", name, errNoFile)
+			return nil, fmt.Errorf("%s: %w", name, errNoFile)
 		}
 		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("%s: HTTP %d", name, resp.StatusCode)
+			return nil, fmt.Errorf("%s: HTTP %d", name, resp.StatusCode)
 		}
-		return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(dst)
+		return io.ReadAll(io.LimitReader(resp.Body, limit))
+	}
+	fetch := func(tag, name string, dst any) error {
+		body, err := get(tag, name, 1<<20)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(body, dst)
 	}
 	// a tag that cannot be read falls back to the index's commit (or main), as in downloadPlugin
 	tag := listing.GitTag
@@ -389,24 +398,43 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 	if m.Requires != nil {
 		pv.RequiresVclu = m.Requires.Vclu
 	}
-	// the wizard's "code": true writes a module; a form that is not there writes none
-	if m.Form != "" && validPathName(m.Form) && !strings.Contains(m.Form, "/") {
-		var form struct {
-			Code bool `json:"code"`
-		}
-		if err := fetch(tag, m.Form, &form); err != nil && !errors.Is(err, errNoFile) {
-			return Preview{}, err
-		}
-		pv.WritesModule = form.Code
-	}
+	pv.WritesModule = previewWritesModule(repo, *listing, m.Form, func(name string) ([]byte, error) {
+		return get(tag, name, maxFormFile+1)
+	})
 	pv.NeedsNewer = m.checkRequires() != nil
 	return pv, nil
 }
 
+// previewWritesModule reads the form as the wizard will: "code": true writes a module, no form
+// writes none; a form that cannot be read or differs from the index is unknown (nil).
+func previewWritesModule(repo config.PluginRepository, listing PluginListing, name string, get func(string) ([]byte, error)) *bool {
+	no := false
+	if name == "" {
+		return &no
+	}
+	if !validPathName(name) {
+		return nil
+	}
+	body, err := get(name)
+	if err != nil || len(body) > maxFormFile {
+		return nil
+	}
+	if len(listing.SHA256) > 0 || IsOfficialRepo(repo) {
+		if !sumMatches(listing.SHA256[name], body) {
+			return nil
+		}
+	}
+	form, err := ParseForm(body)
+	if err != nil {
+		return nil
+	}
+	return &form.Code
+}
+
 // downloadPlugin downloads the version the repository lists; with newerThan, only when that
-// version is newer (errNotNewer otherwise), so an update never goes back; with seenAPI, only
-// on that plugin API.
-func (l *Loader) downloadPlugin(repo config.PluginRepository, pluginID, newerThan string, seenAPI int) error {
+// version is newer (errNotNewer otherwise), so an update never goes back; with seen, only
+// what the confirmation showed (checkSeen).
+func (l *Loader) downloadPlugin(repo config.PluginRepository, pluginID, newerThan string, seen *Seen) error {
 	downloadMu.Lock()
 	defer downloadMu.Unlock()
 
@@ -478,7 +506,7 @@ func (l *Loader) downloadPlugin(repo config.PluginRepository, pluginID, newerTha
 			if err := checkAPIFloor(pluginID, filepath.Join(targetDir, "plugin.json"), floor); err != nil {
 				return err
 			}
-			if err := checkSeenAPI(pluginID, filepath.Join(targetDir, "plugin.json"), seenAPI); err != nil {
+			if err := checkSeen(pluginID, targetDir, seen); err != nil {
 				return err
 			}
 			log.Printf("[PLUGINS] cached %s/%s, skipping download", safeDir, version)
@@ -535,7 +563,7 @@ func (l *Loader) downloadPlugin(repo config.PluginRepository, pluginID, newerTha
 		_ = os.RemoveAll(tmpDir)
 		return err
 	}
-	if err := checkSeenAPI(pluginID, filepath.Join(tmpDir, "plugin.json"), seenAPI); err != nil {
+	if err := checkSeen(pluginID, tmpDir, seen); err != nil {
 		_ = os.RemoveAll(tmpDir)
 		return err
 	}
@@ -1199,7 +1227,7 @@ func (l *Loader) syncFiles(pluginID string) (installed config.InstalledPlugin, s
 			log.Printf("[PLUGINS] WARNING: %s %s on disk, %s in config, repository %s has another address than the plugin came from; loading %s", installed.ID, local, installed.Version, installed.Repository, local)
 		} else if key := installed.ID + "|" + installed.Version + "|" + local; !l.updateDue(key) {
 			// checked lately without result: not on every reload (offline, repository behind)
-		} else if err := l.downloadPlugin(*repo, installed.ID, local, 0); err != nil {
+		} else if err := l.downloadPlugin(*repo, installed.ID, local, nil); err != nil {
 			l.updateLater(key)
 			// LoadPlugin resolves the directory again, so it takes what is on disk
 			log.Printf("[PLUGINS] WARNING: %s %s on disk, %s in config, not updated (%v); loading %s, next check in %v", installed.ID, local, installed.Version, err, local, updateRetryAfter)
@@ -1301,6 +1329,22 @@ func checkAPIFloor(pluginID, path string, floor int) error {
 	}
 	if api := manifestAPI(m); api < floor {
 		return APIDowngrade(pluginID, floor, api)
+	}
+	return nil
+}
+
+// checkSeen: the files in dir are on the plugin API the confirmation showed, and write a module
+// only if it showed one (a module not shown, or not known then, is no consent). nil: not checked.
+func checkSeen(pluginID, dir string, seen *Seen) error {
+	if seen == nil {
+		return nil
+	}
+	if err := checkSeenAPI(pluginID, filepath.Join(dir, "plugin.json"), seen.API); err != nil {
+		return err
+	}
+	// a form the wizard cannot read writes no module
+	if form, _, err := ReadForm(dir); err == nil && form != nil && form.Code && !seen.Module {
+		return fmt.Errorf("%s writes a module, the confirmation did not show it: %w", pluginID, ErrChangedSincePreview)
 	}
 	return nil
 }

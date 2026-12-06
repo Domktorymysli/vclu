@@ -1244,6 +1244,7 @@
       "empty": "Nic nie pasuje. Spróbuj innego słowa albo kategorii „Wszystkie”.",
       "no_plugins": "Brak dostępnych pluginów",
       "writes_module": "Plugin zapisze moduł w modules/plugins/ (zobaczysz jego kod w ostatnim kroku kreatora). Moduł działa jak każdy moduł domu, poza sandboxem pluginu.",
+      "writes_module_unknown": "Nie udało się sprawdzić, czy plugin zapisze moduł. Jeśli pobrany plugin go zapisuje, instalacja zostanie wstrzymana; otwórz ją wtedy jeszcze raz.",
       "module_mark": "moduł",
       "module_mark_title": "Plugin zapisuje moduł w modules/plugins/, który działa poza jego sandboxem",
       "uninstall_confirm": "Odinstalować plugin {0}?",

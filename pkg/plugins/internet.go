@@ -202,6 +202,8 @@ type Seen struct {
 	// ConfirmActions: the actions shown as asking for confirmation
 	ConfirmActions []string `json:"confirmActions"`
 	API            int      `json:"api"`
+	// Module: the dialog said it writes a module; without it (or unknown) a module is refused
+	Module bool `json:"module"`
 }
 
 // OnlySeen keeps of the ports, topic filters and actions asked for those the user confirmed

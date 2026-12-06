@@ -416,6 +416,8 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 	if dashboards == nil {
 		dashboards = plugins.ManifestDashboards{}
 	}
+	seen := plugins.SeenOf(preview.Requested, preview.API)
+	seen.Module = preview.WritesModule != nil && *preview.WritesModule
 	c.JSON(http.StatusOK, gin.H{
 		"version":       preview.Version,
 		"api":           preview.API,
@@ -431,7 +433,7 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 		"actions":       actions,
 		"dashboards":    dashboards,
 		"writesModule":  preview.WritesModule,
-		"seen":          plugins.SeenOf(preview.Requested, preview.API), // sent back with the install
+		"seen":          seen, // sent back with the install
 		"all":           plugins.AllPermissions.Names(),
 	})
 }
@@ -588,7 +590,7 @@ func (s *Server) handlePluginsAPIInstall(c *gin.Context) {
 	}
 
 	// The files first: the config then never names a version that is not on disk (#112)
-	if err := loader.DownloadPluginSeen(*targetRepo, fullId, req.Seen.API); err != nil {
+	if err := loader.DownloadPluginSeen(*targetRepo, fullId, *req.Seen); err != nil {
 		if errors.Is(err, plugins.ErrAPIDowngrade) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "api_downgrade"})
 			return

@@ -1244,6 +1244,7 @@
       "empty": "Nothing matches. Try another word or the All category.",
       "no_plugins": "No plugins available",
       "writes_module": "The plugin writes a module to modules/plugins/ (you see its code on the wizard's last step). The module runs as any module of the house, outside the plugin's sandbox.",
+      "writes_module_unknown": "Could not check whether the plugin writes a module. If the downloaded plugin writes one, the install stops; open it again then.",
       "module_mark": "module",
       "module_mark_title": "The plugin writes a module to modules/plugins/ that runs outside its sandbox",
       "uninstall_confirm": "Uninstall plugin {0}?",

@@ -737,10 +737,10 @@ PluginsManager.prototype._confirmInstall = function(id, repository, preview) {
                 return '<li class="mb-1"><i class="bi bi-grid-1x2 me-1 text-body-secondary"></i>' + VCLU.esc(localText(d.name) || d.id) + '</li>';
             }).join('') + '</ul>';
     }
-    // a module runs as any module of the house, outside the plugin's sandbox
-    if (preview.writesModule) {
+    // a module runs as any module of the house, outside the plugin's sandbox; null: not known
+    if (preview.writesModule || preview.writesModule === null) {
         html += '<div class="alert alert-info small py-2 px-3 mb-2 d-flex gap-2"><i class="bi bi-file-earmark-code"></i><div>' +
-            VCLU.esc(pt('writes_module')) + '</div></div>';
+            VCLU.esc(pt(preview.writesModule ? 'writes_module' : 'writes_module_unknown')) + '</div></div>';
     }
     this.elements.installPermissions.innerHTML = html;
 
