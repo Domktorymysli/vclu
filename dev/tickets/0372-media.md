@@ -1,0 +1,49 @@
+# #372: Media: pictures uploaded once, used in dashboards by name, added by agents
+
+- **Type:** feature
+- **Area:** web
+- **Size:** L
+- **Epic:** —
+- **Blocked by:** —
+- **Skill:** —
+- **Needs hardware:** —
+
+> State (who, status) lives in the GitHub issue, not here. To take the ticket, ask in the issue;
+> a maintainer assigns it. This file is the specification: change it by PR.
+
+## Goal
+A picture of a room, a floor plan or a wallpaper is uploaded once, named, and used in any dashboard as `media:<name>`; an agent can add one over MCP.
+
+## Context
+Dashboards took images only as URLs: nothing in vclu stored a picture, an agent could not add one, and the apps fetch every image again on each refresh. The wallpaper of `:theme` went into the page's CSS unchecked.
+
+A picture is stored under the hash of its content in `<data>/clu/media/<sha256>.<ext>`; `media/index.json` names it (name, hash, type, dimensions, size, description, who and when). On upload vclu decodes it and writes it again: metadata (EXIF, with a phone photo's location) is dropped, the picture is turned upright as the camera noted, the long side is at most 2048 px; JPEG out, PNG when a pixel is not opaque (a PNG above 4 MB is scaled down). Limits: 10 MB per upload, about 1 MB stored, 200 MB in all. `/media/` answers the people a dashboard does; it is not on the tunnel or the LAN app listener yet.
+
+Stages: 1 core and panel, 2 MCP tools (this ticket); 3 phones (`/media/` through the tunnel, the LAN listener and the cloud, the apps keep pictures by hash, `?w=` widths, the apps draw the wallpaper; separate PRs in the apps and the cloud); 4 the floor plan's background (#357).
+
+## Files
+- `pkg/media/` (processing, store, index, "used in" parsing)
+- `pkg/lua/media.go` (`__go_media_url`), `pkg/lua/runtime/core/Dashboard.lua` (`Dashboard._mediaUrl`, `_themeOut`, `DashboardAPI.media`)
+- `pkg/web/handle_web_media.go`, `server.go` (routes, `/media/` own access), `handle_web_dashboard.go` (`themeCSS`), `handlers_backup.go` (index read again after restore)
+- `web/templates/media.html`, `web/static/js/media.js`, `web/static/js/dashboard.js` (wallpaper), `_sidebar.html`, `web/locales/*.json`
+- `pkg/storage/storage.go` (group `media`)
+- `pkg/mcp/tool_media.go`, `server.go` (instructions), `tools_dev.go` (runtime schema)
+- `cmd/vclu/main.go` (one store for Lua, the panel and MCP)
+- docs: `docs/ai/examples.md`, `docs/ai/lua-api-reference.md`, `pkg/mcp/AGENTS.md`, `pkg/web/AGENTS.md`, CONTRIBUTING.md
+
+## Acceptance criteria
+- [ ] An upload drops EXIF and GPS (`TestProcess_DropsExifAndGPS`), is turned upright (`TestProcess_TurnsUprightByOrientation`), keeps transparency as PNG (`TestProcess_AlphaStaysPNG`), is at most 2048 px (`TestProcess_ScalesLongSide`).
+- [ ] SVG and anything not JPEG, PNG or WebP by content is refused (`TestProcess_RefusesSVGAndOthers`); over 10 MB before decoding (`TestProcess_TooLargeRefusedBeforeDecoding`), over 50 megapixels by the header (`TestProcess_RefusesDecodeBomb`); 200 MB in all (`TestStore_TotalLimit`).
+- [ ] The same picture is one file; its last name removes it (`TestStore_SamePictureOneFile`); names are 1-64 of `a-z0-9_-` (`TestValidName`); the index is written whole and read back (`TestStore_IndexWrittenWholeAndReadBack`).
+- [ ] `media:<name>` is resolved in `:image` (string and function), the wallpaper and artwork (`TestDashboardMedia_ImageResolved`, `TestDashboardMedia_Wallpaper`, `TestDashboardMedia_Artwork`).
+- [ ] A missing name logs one line with the dashboard and widget and leaves the tile empty (`TestDashboardMedia_MissingLoggedOnceEmptyTile`).
+- [ ] The wallpaper is kept only as `media:`, a `/path` or `https://`, escaped in the page's CSS (`TestDashboardMedia_Wallpaper`, `TestThemeCSS_Wallpaper`).
+- [ ] `/media/` is refused without a session, served to a public or PIN dashboard's viewer for its pictures only, `private, immutable`, `nosniff` (`TestMediaFile_AccessAndHeaders`).
+- [ ] Upload, list with "used in", rename and delete (asks when used) behind the panel's login and CSRF token (`TestMediaAPI_UploadListDelete`); a restored backup brings the library back (`TestMediaBackupRestore`).
+- [ ] The disk monitor shows media as its own group (`TestMonitor_PartsMatchDu`).
+- [ ] `vclu_media_list`, `vclu_media_upload` (base64 up to 2 MB, the same processing), `vclu_media_delete` (refuses a used one without `force`), gated by Dev Mode (`TestMediaTools_*`).
+- [ ] `go test ./...` passes.
+- [ ] A changelog entry in `changelog.d/0372-media.md`.
+
+## Contract impact
+New contract: Media (CONTRIBUTING.md). `:theme`'s `wallpaper` now drops a value that is not `media:`, a `/path` or `https://` (an `http://` wallpaper stops showing), logged once per dashboard.

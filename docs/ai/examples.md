@@ -686,7 +686,7 @@ Dashboard.new('home')
     background = '#1a1a2e',
     cardBg = 'rgba(22, 33, 62, 0.85)', -- transparency looks good with a wallpaper
     text = '#eee',
-    wallpaper = '/static/img/wallpaper.jpg', -- optional wallpaper (URL)
+    wallpaper = 'media:tlo', -- optional: media:<name>, a /path of vclu or https:// (anything else is dropped)
   })
   -- Header bar — compact bar with values (before the sections!)
   :header()
@@ -1162,7 +1162,7 @@ local salon = mc:create({ id = "salon", ip = "192.168.1.50", name = "Salon" })
   every field may be nil. `power = false` shows "wyłączony", `online = false` "offline".
 - **Functions:** `play`, `pause`, `next`, `previous`, `setVolume(percent)`, `setMute(bool)`, `on`, `off`
   (power needs both). The volume is checked to be 0-100 before `setVolume` is called.
-- **Artwork** must be an absolute `http://` or `https://` URL; anything else is dropped. The URL comes
+- **Artwork** must be an absolute `http://` or `https://` URL or `media:<name>`; anything else is dropped. The URL comes
   from the device (through the plugin) and each viewer's browser fetches it itself; vCLU does not proxy
   it, so it loads only inside the house (LAN). From outside (or on an https page with an http URL) the
   tile shows a note icon instead. MusicCast gives the artwork from plugin version 0.2.0.
@@ -1171,6 +1171,33 @@ local salon = mc:create({ id = "salon", ip = "192.168.1.50", name = "Salon" })
   receiver that does not answer shows on the next poll (offline, or the state unchanged).
 - The tile is two columns wide (full width on a phone); `span` changes it. opts: `icon`, `disabled`,
   `span`, `size`, `color`.
+
+### Pictures from the media library (media:)
+
+A picture is uploaded once (panel → Media, or `vclu_media_upload` with base64 up to 2 MB) and named,
+e.g. `salon`. Wherever a picture's address goes, write `"media:salon"`: vclu puts its `/media/` address
+in the definition. vclu drops the picture's metadata (a phone photo's GPS too), scales it to 2048 px
+and keeps one file per content; it never downloads a picture from an address.
+
+```lua
+Dashboard.new('dom')
+  :theme({ wallpaper = 'media:tlo' })                  -- media:, a /path or https:// only
+  :section('Pokoje', 'house')
+    :image('salon', 'Salon', 'media:salon', { height = 200 })
+    :image('ogrod', 'Ogród', function()                -- a function may return media: too
+        if os.date('*t').hour < 18 then
+            return 'media:ogrod_dzien'
+        end
+        return 'media:ogrod_noc'
+    end)
+  :build()
+```
+
+- A name the library does not have leaves the tile empty and logs one line with the dashboard and
+  widget (`no picture media:<name>`); upload it or fix the name. `vclu_media_list` shows each picture's
+  `used_in`.
+- Renaming a picture keeps its address, but dashboards naming the old name must be changed.
+- `/media/` answers the panel's session and anyone who may open a dashboard that names the picture.
 
 ### Weather forecast
 

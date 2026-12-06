@@ -40,3 +40,9 @@
 - `c.Request.FormFile` parses with net/http's 32 MB and ignores `MaxMultipartMemory`; `c.FormFile`
   honours it, which is how `TestProjectUploadKeepsNothingElse` makes the upload spool to a
   temporary file and checks the handler removes it.
+
+## Media (`handle_web_media.go`, `pkg/media`)
+`/media/<hash>.<ext>` is a public path for the login middleware and checks access itself: the
+panel's session or API key, or a dashboard naming the picture that the viewer may open
+(`dashboardAccess`, so public and PIN dashboards work). It is not on the tunnel or the LAN app
+listener yet (#372 stage 3). `Dashboard.API.media()` is the one source of "used in".
