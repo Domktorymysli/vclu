@@ -308,6 +308,7 @@ func main() {
 	mcpSrv.SetLuaExecutor(luaEngine)
 	mcpSrv.SetMetricsCollector(metricsCollector)
 	mcpSrv.SetHistoryStore(historyStore)
+	mcpSrv.SetMediaStore(mediaStore)
 
 	mcpSrv.SetBroker(srv.GetMQTTBroker())
 	mcpSrv.SetMQTTCredentialProvider(luaEngine.GetMQTTManager())
