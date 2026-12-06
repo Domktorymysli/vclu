@@ -602,7 +602,7 @@ end
 
 --- Make an HTTP request with full options (NEW API)
 -- @param opts table Request options (see PluginHelpers.httpRequest)
--- @param callback function Callback(response, err)
+-- @param callback function Callback(response, err); response.cookies has every cookie it set, by name
 function Plugin:httpRequest(opts, callback)
     if self._sandbox and self._sandbox.api then
         return self._sandbox.api.httpRequest(opts, callback)

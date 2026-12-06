@@ -113,6 +113,12 @@ client: `true` comes with its internal `resubscribed` event, emitted after `conn
 stored subscriptions are sent again (modules' `onConnect` keeps its place), `false` with
 `disconnect`; cleanup removes the hooks. Tests: `pkg/lua/plugin_mqtt_contract_test.go`.
 
+An HTTP response (`plugin:httpRequest`, API 1's `HTTP:new()`, sync and async) has `status`, `body`,
+`headers` (the first value of each) and `cookies`: every cookie it sets by name, parsed in Go, the
+last of a repeated name. Cookies set by a redirect the client followed are not included; a login that
+needs them sets `followRedirects = false` and opens the next address itself. Cookie values are never
+logged. Tests: `pkg/lua/http_cookies_test.go`.
+
 ## What a module gets of a plugin (API 2)
 `PluginSandbox.moduleFacade` (PluginSandbox.lua): `Plugin.getPlugin(id)` and `_:get("@ns/id")` give a
 module the plugin's facade, never the instance: the plugin's own methods, the core's `get`, `on`,

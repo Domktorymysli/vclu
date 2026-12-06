@@ -184,7 +184,8 @@ end
 -- @param url string URL (relative to baseUrl or absolute)
 -- @param body string|table Request body (table will be JSON encoded)
 -- @param headers table Additional headers
--- @return table Response {status, body, headers} or nil on error
+-- @return table Response {status, body, headers, cookies}; cookies by name, without those of a
+-- followed redirect (setFollowRedirects(false) to see them)
 function HTTP:request(method, url, body, headers)
     local fullUrl = self:_buildUrl(url)
     local requestHeaders = self:_buildHeaders(headers)
@@ -209,7 +210,7 @@ function HTTP:request(method, url, body, headers)
 
     -- Call Go backend if available (defensive type check)
     if type(__go_http_request) == "function" then
-        local status, responseBody, responseHeaders = __go_http_request(
+        local status, responseBody, responseHeaders, _, cookiesJson = __go_http_request(
             self._instanceId,
             method,
             fullUrl,
@@ -222,10 +223,15 @@ function HTTP:request(method, url, body, headers)
             self._props.digest and self._props.digest.password
         )
 
+        local cookies = {}
+        if cookiesJson and cookiesJson ~= "" then
+            pcall(function() cookies = JSON:decode(cookiesJson) or {} end)
+        end
         return {
             status = status,
             body = responseBody,
             headers = responseHeaders,
+            cookies = cookies,
             ok = status >= 200 and status < 300,
         }
     end
@@ -370,13 +376,17 @@ function HTTP:asyncRequest(method, url, body, headers, callback)
 
             -- Ask for this request's own response: nil until it is ready.
             if type(__go_http_get_async_response) == "function" then
-                local status, body, headersJson, err = __go_http_get_async_response("client_" .. requestId)
+                local status, body, headersJson, err, cookiesJson = __go_http_get_async_response("client_" .. requestId)
                 if status ~= nil then
                     local respHeaders = {}
                     if headersJson and headersJson ~= "" then
                         pcall(function() respHeaders = JSON:decode(headersJson) or {} end)
                     end
-                    selfRef:_handleAsyncResponse(requestId, status, body, respHeaders, err)
+                    local cookies = {}
+                    if cookiesJson and cookiesJson ~= "" then
+                        pcall(function() cookies = JSON:decode(cookiesJson) or {} end)
+                    end
+                    selfRef:_handleAsyncResponse(requestId, status, body, respHeaders, err, cookies)
                     return
                 end
             end
@@ -423,7 +433,8 @@ end
 -- @param body string Response body
 -- @param headers table Response headers
 -- @param transportErr string|nil Error from the transport (connection, timeout); nil on a response
-function HTTP:_handleAsyncResponse(requestId, status, body, headers, transportErr)
+-- @param cookies table|nil Cookies the response set, by name
+function HTTP:_handleAsyncResponse(requestId, status, body, headers, transportErr, cookies)
     local request = self._pendingRequests[requestId]
     if not request then return end
 
@@ -433,6 +444,7 @@ function HTTP:_handleAsyncResponse(requestId, status, body, headers, transportEr
         status = status,
         body = body,
         headers = headers,
+        cookies = cookies or {},
         ok = status >= 200 and status < 300,
     }
 
