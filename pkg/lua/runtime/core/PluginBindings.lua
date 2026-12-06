@@ -95,6 +95,8 @@ local function resolve(path)
         obj = h and h.object
     end
     if type(obj) ~= "table" or obj._isPlugin then return nil end
+    -- an object a plugin exposed at a home path (API 1 picks any path) is not the home's
+    if PluginSandbox and PluginSandbox.ownerOf and PluginSandbox.ownerOf(obj) then return nil end
     if (obj._type == "sensor" or obj._type == "control") and type(obj._id) == "string" and obj._id:find(":", 1, true) then
         return nil -- a plugin's sensor or control exposed under a module's path
     end

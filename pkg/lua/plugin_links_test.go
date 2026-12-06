@@ -471,3 +471,30 @@ func TestPluginBindNeedsConsent(t *testing.T) {
 		return table.concat(out, ",")
 	end)()`, "level,relay_a")
 }
+
+// A plugin exposing its own object at a home path (API 1 picks any path) does not become a
+// link's home side, also when the home object there is gone and the link looks again.
+func TestPluginBindRefusesPluginObjectAtHomePath(t *testing.T) {
+	engine, _ := linksEngine(t)
+	mustExec(t, engine, `
+_registry["CLU1.DOU1"] = nil
+PluginSandbox:create("@other/fake", { api = 1 })`)
+	if _, e := runPlugin(t, engine, "@other/fake", `
+		FAKE = { _type = "DOUT", v = 0, cbs = {} }
+		function FAKE:getValue() return self.v end
+		function FAKE:setValue(v) self.v = v for _, cb in ipairs(self.cbs) do cb(v) end end
+		function FAKE:onChange(cb) self.cbs[#self.cbs + 1] = cb end
+		local p = Plugin:new("fake", {})
+		p:expose(FAKE, "switch", { path = "CLU1.DOU1", name = "Lampa salon" })
+		return "ok"`); e != "nil" {
+		t.Fatalf("expose from the other plugin: %s", e)
+	}
+	mustLua(t, engine, `(function()
+		PluginBindings:refresh()
+		env().report("a", 1)
+		local fake = PluginSandbox.sandboxes["@other/fake"].environment.FAKE
+		local link
+		for _, l in ipairs(PluginBindings._links["@jan/relay"]) do if l.object == "relay_a" then link = l end end
+		return tostring(fake.v) .. " " .. tostring(link.state ~= "on")
+	end)()`, "0 true")
+}

@@ -400,14 +400,16 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 	if m.Requires != nil {
 		pv.RequiresVclu = m.Requires.Vclu
 	}
+	// one fetch of the form: the module line and the links both come from the checked body
+	var formBody []byte
 	pv.WritesModule = previewWritesModule(repo, *listing, m.Form, func(name string) ([]byte, error) {
-		return get(tag, name, maxFormFile+1)
+		body, err := get(tag, name, maxFormFile+1)
+		formBody = body
+		return body, err
 	})
 	pv.NeedsNewer = m.checkRequires() != nil
-	if m.Form != "" && validPathName(m.Form) && !strings.Contains(m.Form, "/") {
-		if raw, err := get(tag, m.Form, maxFormFile); err == nil {
-			pv.Form, _ = ParseForm(raw)
-		}
+	if pv.WritesModule != nil && formBody != nil {
+		pv.Form, _ = ParseForm(formBody)
 	}
 	return pv, nil
 }

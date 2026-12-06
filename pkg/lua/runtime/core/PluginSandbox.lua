@@ -117,6 +117,11 @@ local function ownerOf(obj)
     return objectOwner[obj]
 end
 
+--- The plugin an object belongs to (exposed or read by the core), nil for a home object.
+function PluginSandbox.ownerOf(obj)
+    return ownerOf(obj)
+end
+
 -- Another plugin as a plugin sees it: its sensors and controls, read-only. Not its
 -- config, KV store or sandbox.
 local function pluginFacade(obj, owner)
