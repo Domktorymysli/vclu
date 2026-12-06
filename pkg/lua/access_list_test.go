@@ -36,6 +36,7 @@ func TestAccessList_PluginObjectByExpose(t *testing.T) {
 		lamp = expose(dev(), "light", { path = "boneio.blk_salon_sufit", name = "Salon sufit" })
 		expose(dev(), "cover", { path = "boneio.blk_roleta", name = 'Roleta "duża"' })
 		expose(dev(), "switch", { path = "boneio.blk_bez_nazwy" })
+		expose(dev(), "light", { path = "boneio.blk_tyl", name = "Lampa \\ tył\n" })
 	`)
 	list := accessList(t, engine)
 	if e := list["boneio.blk_salon_sufit"]; e.Type != "light" || e.Name != "Salon sufit" || e.CluID != "boneio" || e.Source != "registry" {
@@ -43,6 +44,9 @@ func TestAccessList_PluginObjectByExpose(t *testing.T) {
 	}
 	if e := list["boneio.blk_roleta"]; e.Type != "cover" || e.Name != `Roleta "duża"` {
 		t.Errorf("roleta = %+v", e)
+	}
+	if e := list["boneio.blk_tyl"]; e.Name != "Lampa \\ tył\n" {
+		t.Errorf("a backslash and a newline in the name = %+v", e)
 	}
 	if e := list["boneio.blk_bez_nazwy"]; e.Type != "switch" || e.Name != "blk_bez_nazwy" {
 		t.Errorf("without a name = %+v", e)
