@@ -1,0 +1,468 @@
+{
+ "widget": "thermostat",
+ "title": "Termostat i roleta",
+ "scene": {
+  "draw": 1,
+  "w": 400,
+  "h": 230,
+  "nodes": [
+   {
+    "kind": "group",
+    "x": 110,
+    "y": 112,
+    "drag": {
+     "bind": "setpoint",
+     "action": "set_temp",
+     "axis": "angle",
+     "center": [
+      0,
+      0
+     ],
+     "angles": [
+      -135,
+      135
+     ],
+     "range": [
+      16,
+      26
+     ],
+     "step": 0.5,
+     "area": [
+      -92,
+      -92,
+      184,
+      184
+     ],
+     "label": {
+      "bind": "setpoint",
+      "format": "Termostat salon, nastawa %.1f °C"
+     }
+    },
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 92,
+      "ry": 92,
+      "fill": {
+       "radial": [
+        0,
+        0,
+        92
+       ],
+       "stops": [
+        [
+         0,
+         "$surface2"
+        ],
+        [
+         1,
+         "$surface"
+        ]
+       ]
+      },
+      "stroke": "$border",
+      "sw": 1
+     },
+     {
+      "kind": "ellipse",
+      "rx": 74,
+      "ry": 74,
+      "stroke": "$border",
+      "sw": 9,
+      "cap": "round",
+      "arc": [
+       -135,
+       135
+      ]
+     },
+     {
+      "kind": "ellipse",
+      "rx": 74,
+      "ry": 74,
+      "stroke": {
+       "bind": "setpoint",
+       "range": [
+        16,
+        26
+       ],
+       "colors": [
+        "#3fa9f5",
+        "$accent",
+        "#ff7a45"
+       ]
+      },
+      "sw": 9,
+      "cap": "round",
+      "arc": [
+       -135,
+       {
+        "bind": "setpoint",
+        "range": [
+         16,
+         26
+        ],
+        "to": [
+         -135,
+         135
+        ],
+        "tween": 120
+       }
+      ]
+     },
+     {
+      "kind": "ellipse",
+      "rx": 74,
+      "ry": 74,
+      "stroke": "$text",
+      "sw": 2,
+      "cap": "round",
+      "arc": [
+       {
+        "bind": "room_t",
+        "range": [
+         16,
+         26
+        ],
+        "to": [
+         -136.5,
+         133.5
+        ]
+       },
+       {
+        "bind": "room_t",
+        "range": [
+         16,
+         26
+        ],
+        "to": [
+         -133.5,
+         136.5
+        ]
+       }
+      ]
+     },
+     {
+      "kind": "group",
+      "rotate": {
+       "bind": "setpoint",
+       "range": [
+        16,
+        26
+       ],
+       "to": [
+        -135,
+        135
+       ],
+       "tween": 120
+      },
+      "children": [
+       {
+        "kind": "ellipse",
+        "cy": -74,
+        "rx": 10,
+        "ry": 10,
+        "fill": "$text",
+        "stroke": "$surface",
+        "sw": 2.5
+       }
+      ]
+     },
+     {
+      "kind": "text",
+      "text": "nastawa",
+      "y": -30,
+      "size": 10,
+      "fill": "$text2"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "setpoint",
+       "format": "%.1f°"
+      },
+      "y": -2,
+      "size": 34,
+      "weight": 700
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "room_t",
+       "format": "W pokoju %.1f °C"
+      },
+      "y": 30,
+      "size": 11,
+      "fill": "$text2"
+     },
+     {
+      "kind": "group",
+      "y": 52,
+      "show": {
+       "bind": "heating"
+      },
+      "behave": {
+       "type": "pulse",
+       "period": 1.4,
+       "opacity": [
+        1,
+        0.4
+       ]
+      },
+      "children": [
+       {
+        "kind": "icon",
+        "name": "flame",
+        "x": -22,
+        "size": 13,
+        "fill": "$warn"
+       },
+       {
+        "kind": "text",
+        "text": "grzeje",
+        "x": 4,
+        "size": 10.5,
+        "fill": "$warn",
+        "weight": 600
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 300,
+    "y": 108,
+    "drag": {
+     "bind": "blind",
+     "action": "set_blind",
+     "axis": "y",
+     "track": [
+      -68,
+      68
+     ],
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "area": [
+      -56,
+      -76,
+      112,
+      152
+     ],
+     "label": {
+      "bind": "blind",
+      "format": "Roleta sypialnia, zasłonięta w %d%%"
+     }
+    },
+    "children": [
+     {
+      "kind": "rect",
+      "x": -55,
+      "y": -75,
+      "w": 110,
+      "h": 150,
+      "r": 4,
+      "fill": "$raised",
+      "stroke": "$border",
+      "sw": 1
+     },
+     {
+      "kind": "group",
+      "clip": {
+       "kind": "rect",
+       "x": -48,
+       "y": -68,
+       "w": 96,
+       "h": 136
+      },
+      "children": [
+       {
+        "kind": "rect",
+        "x": -48,
+        "y": -68,
+        "w": 96,
+        "h": 136,
+        "fill": {
+         "linear": [
+          0,
+          -68,
+          0,
+          68
+         ],
+         "stops": [
+          [
+           0,
+           "#6fb8ec"
+          ],
+          [
+           1,
+           "#cfe9fb"
+          ]
+         ]
+        }
+       },
+       {
+        "kind": "ellipse",
+        "cx": 24,
+        "cy": -34,
+        "rx": 13,
+        "ry": 13,
+        "fill": "#ffd36b"
+       },
+       {
+        "kind": "path",
+        "d": "M-48 40 C-30 26 -10 30 4 40 S36 30 48 36 V68 H-48Z",
+        "fill": "#5fae6e"
+       },
+       {
+        "kind": "group",
+        "clip": {
+         "kind": "rect",
+         "x": -48,
+         "y": -68,
+         "w": 96,
+         "h": {
+          "bind": "blind",
+          "range": [
+           0,
+           100
+          ],
+          "to": [
+           0,
+           136
+          ],
+          "tween": 250
+         }
+        },
+        "children": [
+         {
+          "kind": "rect",
+          "x": -48,
+          "y": -68,
+          "w": 96,
+          "h": 136,
+          "fill": {
+           "linear": [
+            -48,
+            0,
+            48,
+            0
+           ],
+           "stops": [
+            [
+             0,
+             "#c9d0d6"
+            ],
+            [
+             0.5,
+             "#e3e7ea"
+            ],
+            [
+             1,
+             "#b8c0c7"
+            ]
+           ]
+          }
+         },
+         {
+          "kind": "path",
+          "d": "M-48 -60 H48 M-48 -52 H48 M-48 -44 H48 M-48 -36 H48 M-48 -28 H48 M-48 -20 H48 M-48 -12 H48 M-48 -4 H48 M-48 4 H48 M-48 12 H48 M-48 20 H48 M-48 28 H48 M-48 36 H48 M-48 44 H48 M-48 52 H48 M-48 60 H48 M-48 68 H48",
+          "stroke": "#8d969e",
+          "sw": 1
+         }
+        ]
+       },
+       {
+        "kind": "rect",
+        "x": -48,
+        "y": {
+         "bind": "blind",
+         "range": [
+          0,
+          100
+         ],
+         "to": [
+          -72,
+          64
+         ],
+         "tween": 250
+        },
+        "w": 96,
+        "h": 5,
+        "fill": "#7b848c"
+       }
+      ]
+     },
+     {
+      "kind": "path",
+      "d": "M-48 0 H48 M0 -68 V68",
+      "stroke": "$raised",
+      "sw": 4
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "blind",
+       "format": "Roleta %d%%"
+      },
+      "y": 90,
+      "size": 11,
+      "fill": "$text2"
+     }
+    ]
+   }
+  ],
+  "i18n": {
+   "en": {
+    "Termostat salon, nastawa %.1f °C": "Living room thermostat, set point %.1f °C",
+    "nastawa": "set point",
+    "W pokoju %.1f °C": "Room %.1f °C",
+    "grzeje": "heating",
+    "Roleta sypialnia, zasłonięta w %d%%": "Bedroom blind, %d%% closed",
+    "Roleta %d%%": "Blind %d%%"
+   }
+  }
+ },
+ "values": {
+  "setpoint": 21.5,
+  "room_t": 20.8,
+  "blind": 40,
+  "heating": true
+ },
+ "regions": {
+  "pl": [
+   {
+    "id": "n/0",
+    "kind": "drag",
+    "label": "Termostat salon, nastawa 21,5 °C",
+    "action": "set_temp",
+    "bind": "setpoint"
+   },
+   {
+    "id": "n/1",
+    "kind": "drag",
+    "label": "Roleta sypialnia, zasłonięta w 40%",
+    "action": "set_blind",
+    "bind": "blind"
+   }
+  ],
+  "en": [
+   {
+    "id": "n/0",
+    "kind": "drag",
+    "label": "Living room thermostat, set point 21.5 °C",
+    "action": "set_temp",
+    "bind": "setpoint"
+   },
+   {
+    "id": "n/1",
+    "kind": "drag",
+    "label": "Bedroom blind, 40% closed",
+    "action": "set_blind",
+    "bind": "blind"
+   }
+  ]
+ }
+}

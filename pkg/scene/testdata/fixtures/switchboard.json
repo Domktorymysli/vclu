@@ -1,0 +1,3007 @@
+{
+ "widget": "switchboard",
+ "title": "Rozdzielnica",
+ "scene": {
+  "draw": 1,
+  "w": 420,
+  "h": 380,
+  "bg": "#bfc6cc",
+  "symbols": {
+   "mcb": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 21,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#f3f5f7"
+        ],
+        [
+         1,
+         "#cdd3d9"
+        ]
+       ]
+      },
+      "stroke": "#8d969e",
+      "sw": 0.6,
+      "tap": {
+       "action": "circuit",
+       "arg": {
+        "p": "num"
+       },
+       "label": {
+        "p": "name"
+       }
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "text",
+      "text": {
+       "p": "rating"
+      },
+      "x": 11,
+      "y": -24,
+      "size": 6.5,
+      "weight": 700,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 6,
+      "y": -18.5,
+      "w": 10,
+      "h": 5,
+      "r": 1,
+      "fill": {
+       "bind": "$state",
+       "map": {
+        "true": "#d9343c",
+        "false": "#2fae5f"
+       }
+      }
+     },
+     {
+      "kind": "rect",
+      "x": 6.5,
+      "y": -10,
+      "w": 9,
+      "h": 26,
+      "r": 2,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 7.5,
+      "y": {
+       "bind": "$state",
+       "map": {
+        "true": -9,
+        "false": 4
+       },
+       "tween": 250
+      },
+      "w": 7,
+      "h": 11,
+      "r": 1.5,
+      "fill": "#3f73b0"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "p": "num"
+      },
+      "x": 11,
+      "y": 24,
+      "size": 7,
+      "weight": 700,
+      "fill": "#3a4654"
+     }
+    ]
+   },
+   "rcd": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 87,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#f3f5f7"
+        ],
+        [
+         1,
+         "#cdd3d9"
+        ]
+       ]
+      },
+      "stroke": "#8d969e",
+      "sw": 0.6,
+      "tap": {
+       "action": "info",
+       "arg": {
+        "p": "info"
+       },
+       "label": {
+        "p": "name"
+       }
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 -35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 -35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 77,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M75.4 -35 H78.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 77,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M75.4 35 H78.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "text",
+      "text": "RCD 40 A",
+      "x": 31,
+      "y": -25,
+      "size": 7,
+      "weight": 700,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 24,
+      "y": -18.5,
+      "w": 14,
+      "h": 5,
+      "r": 1,
+      "fill": {
+       "bind": "$state",
+       "map": {
+        "true": "#d9343c",
+        "false": "#2fae5f"
+       }
+      }
+     },
+     {
+      "kind": "rect",
+      "x": 20,
+      "y": -10,
+      "w": 22,
+      "h": 26,
+      "r": 2,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 21,
+      "y": {
+       "bind": "$state",
+       "map": {
+        "true": -9,
+        "false": 4
+       },
+       "tween": 250
+      },
+      "w": 20,
+      "h": 11,
+      "r": 1.5,
+      "fill": "#3f73b0"
+     },
+     {
+      "kind": "text",
+      "text": "30 mA · typ A",
+      "x": 31,
+      "y": 23,
+      "size": 5.5,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 60,
+      "y": -12,
+      "w": 14,
+      "h": 12,
+      "r": 2,
+      "fill": "#f2c94c",
+      "stroke": "#b8902a",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "T",
+      "x": 67,
+      "y": -5.5,
+      "size": 7,
+      "weight": 700,
+      "fill": "#5a4410"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "p": "label"
+      },
+      "x": 67,
+      "y": 12,
+      "size": 6,
+      "weight": 700,
+      "fill": "#3a4654"
+     }
+    ]
+   },
+   "spd": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 87,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#f3f5f7"
+        ],
+        [
+         1,
+         "#cdd3d9"
+        ]
+       ]
+      },
+      "stroke": "#8d969e",
+      "sw": 0.6,
+      "tap": {
+       "action": "info",
+       "arg": "Ochronnik przepięć T1+T2: okienka zielone, wkładki sprawne",
+       "label": "Ochronnik przepięć"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 -35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 -35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 77,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M75.4 -35 H78.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 77,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M75.4 35 H78.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "text",
+      "text": "SPD T1+T2",
+      "x": 44,
+      "y": -25,
+      "size": 7,
+      "weight": 700,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 9,
+      "y": -12,
+      "w": 12,
+      "h": 12,
+      "r": 1.5,
+      "fill": {
+       "bind": "spd_ok",
+       "map": {
+        "true": "#2fae5f",
+        "false": "#d9343c"
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "text",
+      "text": "L1",
+      "x": 15,
+      "y": 8,
+      "size": 5.5,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 29,
+      "y": -12,
+      "w": 12,
+      "h": 12,
+      "r": 1.5,
+      "fill": {
+       "bind": "spd_ok",
+       "map": {
+        "true": "#2fae5f",
+        "false": "#d9343c"
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "text",
+      "text": "L2",
+      "x": 35,
+      "y": 8,
+      "size": 5.5,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 49,
+      "y": -12,
+      "w": 12,
+      "h": 12,
+      "r": 1.5,
+      "fill": {
+       "bind": "spd_ok",
+       "map": {
+        "true": "#2fae5f",
+        "false": "#d9343c"
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "text",
+      "text": "L3",
+      "x": 55,
+      "y": 8,
+      "size": 5.5,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 69,
+      "y": -12,
+      "w": 12,
+      "h": 12,
+      "r": 1.5,
+      "fill": {
+       "bind": "spd_ok",
+       "map": {
+        "true": "#2fae5f",
+        "false": "#d9343c"
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "text",
+      "text": "N",
+      "x": 75,
+      "y": 8,
+      "size": 5.5,
+      "fill": "#3a4654"
+     }
+    ]
+   },
+   "fr": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 65,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#f3f5f7"
+        ],
+        [
+         1,
+         "#cdd3d9"
+        ]
+       ]
+      },
+      "stroke": "#8d969e",
+      "sw": 0.6,
+      "tap": {
+       "action": "info",
+       "arg": "Rozłącznik główny FR 63 A: tylko podgląd, zdalnie się nie przełącza",
+       "label": "Rozłącznik główny"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 -35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 -35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "text",
+      "text": "FR 63 A",
+      "x": 33,
+      "y": -25,
+      "size": 7,
+      "weight": 700,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 14,
+      "y": -10,
+      "w": 38,
+      "h": 26,
+      "r": 2,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 15,
+      "y": {
+       "bind": "main",
+       "map": {
+        "true": -9,
+        "false": 4
+       },
+       "tween": 250
+      },
+      "w": 36,
+      "h": 11,
+      "r": 1.5,
+      "fill": "#d9343c"
+     },
+     {
+      "kind": "text",
+      "text": "0",
+      "x": 8,
+      "y": 9,
+      "size": 6,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "text",
+      "text": "I",
+      "x": 58,
+      "y": -5,
+      "size": 6,
+      "fill": "#3a4654"
+     }
+    ]
+   },
+   "phases": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 43,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#f3f5f7"
+        ],
+        [
+         1,
+         "#cdd3d9"
+        ]
+       ]
+      },
+      "stroke": "#8d969e",
+      "sw": 0.6,
+      "tap": {
+       "action": "info",
+       "arg": "Kontrolki faz L1, L2, L3",
+       "label": "Kontrolki faz"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 -35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 9,
+      "cy": -6,
+      "rx": 7,
+      "ry": 7,
+      "fill": {
+       "radial": [
+        9,
+        -6,
+        7
+       ],
+       "stops": [
+        [
+         0,
+         "#ff4d4d77"
+        ],
+        [
+         1,
+         "#ff4d4d00"
+        ]
+       ]
+      },
+      "show": {
+       "bind": "L1"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 9,
+      "cy": -6,
+      "rx": 4,
+      "ry": 4,
+      "fill": {
+       "bind": "L1",
+       "map": {
+        "true": "#ff4d4d",
+        "false": "#5b2a2f"
+       },
+       "tween": 200
+      },
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "L1",
+      "x": 9,
+      "y": 7,
+      "size": 5.5,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "ellipse",
+      "cx": 22,
+      "cy": -6,
+      "rx": 7,
+      "ry": 7,
+      "fill": {
+       "radial": [
+        22,
+        -6,
+        7
+       ],
+       "stops": [
+        [
+         0,
+         "#ff4d4d77"
+        ],
+        [
+         1,
+         "#ff4d4d00"
+        ]
+       ]
+      },
+      "show": {
+       "bind": "L2"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 22,
+      "cy": -6,
+      "rx": 4,
+      "ry": 4,
+      "fill": {
+       "bind": "L2",
+       "map": {
+        "true": "#ff4d4d",
+        "false": "#5b2a2f"
+       },
+       "tween": 200
+      },
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "L2",
+      "x": 22,
+      "y": 7,
+      "size": 5.5,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "ellipse",
+      "cx": 35,
+      "cy": -6,
+      "rx": 7,
+      "ry": 7,
+      "fill": {
+       "radial": [
+        35,
+        -6,
+        7
+       ],
+       "stops": [
+        [
+         0,
+         "#ff4d4d77"
+        ],
+        [
+         1,
+         "#ff4d4d00"
+        ]
+       ]
+      },
+      "show": {
+       "bind": "L3"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 35,
+      "cy": -6,
+      "rx": 4,
+      "ry": 4,
+      "fill": {
+       "bind": "L3",
+       "map": {
+        "true": "#ff4d4d",
+        "false": "#5b2a2f"
+       },
+       "tween": 200
+      },
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "L3",
+      "x": 35,
+      "y": 7,
+      "size": 5.5,
+      "fill": "#3a4654"
+     }
+    ]
+   },
+   "meter": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 87,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#e9ecef"
+        ],
+        [
+         1,
+         "#c3cad1"
+        ]
+       ]
+      },
+      "stroke": "#8d969e",
+      "sw": 0.6,
+      "tap": {
+       "action": "info",
+       "arg": "Licznik energii: odczyt z vclu",
+       "label": "Licznik energii"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 -35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 -35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 77,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M75.4 -35 H78.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 77,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M75.4 35 H78.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "rect",
+      "x": 8,
+      "y": -27,
+      "w": 72,
+      "h": 22,
+      "r": 2,
+      "fill": "#1d3b30",
+      "stroke": "#0f241c",
+      "sw": 0.8
+     },
+     {
+      "kind": "text",
+      "text": "kWh",
+      "x": 12,
+      "y": -22,
+      "size": 5,
+      "fill": "#7cf2b4",
+      "align": "left"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "kwh",
+       "format": "%.3f"
+      },
+      "x": 77,
+      "y": -14,
+      "size": 10,
+      "mono": true,
+      "fill": "#7cf2b4",
+      "align": "right"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "kw",
+       "format": "%.2f kW"
+      },
+      "x": 44,
+      "y": 5,
+      "size": 7,
+      "weight": 600,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "text",
+      "text": "imp",
+      "x": 70,
+      "y": 16,
+      "size": 5,
+      "fill": "#3a4654",
+      "align": "right"
+     },
+     {
+      "kind": "group",
+      "x": 76,
+      "y": 16,
+      "behave": {
+       "type": "pulse",
+       "period": {
+        "bind": "kw",
+        "range": [
+         0,
+         8
+        ],
+        "to": [
+         2,
+         0.3
+        ]
+       },
+       "opacity": [
+        1,
+        0.1
+       ],
+       "when": {
+        "bind": "kw",
+        "range": [
+         0,
+         0.05
+        ],
+        "to": [
+         0,
+         1
+        ]
+       }
+      },
+      "children": [
+       {
+        "kind": "ellipse",
+        "rx": 2.2,
+        "ry": 2.2,
+        "fill": "#ff4d4d"
+       }
+      ]
+     }
+    ]
+   },
+   "relay": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 65,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#3a4249"
+        ],
+        [
+         1,
+         "#262c31"
+        ]
+       ]
+      },
+      "stroke": "#15191c",
+      "sw": 0.6
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#8d969e",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#8d969e",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#8d969e",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 -35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#8d969e",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#8d969e",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 -35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 55,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#8d969e",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M53.4 35 H56.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "text",
+      "text": "OUT 4×",
+      "x": 33,
+      "y": -25,
+      "size": 7,
+      "weight": 700,
+      "fill": "#e6edf3"
+     },
+     {
+      "kind": "ellipse",
+      "cx": 12,
+      "cy": -8,
+      "rx": 7,
+      "ry": 7,
+      "fill": {
+       "radial": [
+        12,
+        -8,
+        7
+       ],
+       "stops": [
+        [
+         0,
+         "#27c2a877"
+        ],
+        [
+         1,
+         "#27c2a800"
+        ]
+       ]
+      },
+      "show": {
+       "bind": "$o1"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 12,
+      "cy": -8,
+      "rx": 3.5,
+      "ry": 3.5,
+      "fill": {
+       "bind": "$o1",
+       "map": {
+        "true": "#27c2a8",
+        "false": "#14181b"
+       },
+       "tween": 150
+      },
+      "stroke": "#0c0f11",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "1",
+      "x": 12,
+      "y": 3,
+      "size": 5.5,
+      "fill": "#9da7b3"
+     },
+     {
+      "kind": "rect",
+      "x": 5,
+      "y": -17,
+      "w": 14,
+      "h": 26,
+      "fill": "#00000000",
+      "tap": {
+       "action": "output",
+       "arg": {
+        "p": "o1"
+       },
+       "label": {
+        "p": "n1"
+       }
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 26,
+      "cy": -8,
+      "rx": 7,
+      "ry": 7,
+      "fill": {
+       "radial": [
+        26,
+        -8,
+        7
+       ],
+       "stops": [
+        [
+         0,
+         "#27c2a877"
+        ],
+        [
+         1,
+         "#27c2a800"
+        ]
+       ]
+      },
+      "show": {
+       "bind": "$o2"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 26,
+      "cy": -8,
+      "rx": 3.5,
+      "ry": 3.5,
+      "fill": {
+       "bind": "$o2",
+       "map": {
+        "true": "#27c2a8",
+        "false": "#14181b"
+       },
+       "tween": 150
+      },
+      "stroke": "#0c0f11",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "2",
+      "x": 26,
+      "y": 3,
+      "size": 5.5,
+      "fill": "#9da7b3"
+     },
+     {
+      "kind": "rect",
+      "x": 19,
+      "y": -17,
+      "w": 14,
+      "h": 26,
+      "fill": "#00000000",
+      "tap": {
+       "action": "output",
+       "arg": {
+        "p": "o2"
+       },
+       "label": {
+        "p": "n2"
+       }
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 40,
+      "cy": -8,
+      "rx": 7,
+      "ry": 7,
+      "fill": {
+       "radial": [
+        40,
+        -8,
+        7
+       ],
+       "stops": [
+        [
+         0,
+         "#27c2a877"
+        ],
+        [
+         1,
+         "#27c2a800"
+        ]
+       ]
+      },
+      "show": {
+       "bind": "$o3"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 40,
+      "cy": -8,
+      "rx": 3.5,
+      "ry": 3.5,
+      "fill": {
+       "bind": "$o3",
+       "map": {
+        "true": "#27c2a8",
+        "false": "#14181b"
+       },
+       "tween": 150
+      },
+      "stroke": "#0c0f11",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "3",
+      "x": 40,
+      "y": 3,
+      "size": 5.5,
+      "fill": "#9da7b3"
+     },
+     {
+      "kind": "rect",
+      "x": 33,
+      "y": -17,
+      "w": 14,
+      "h": 26,
+      "fill": "#00000000",
+      "tap": {
+       "action": "output",
+       "arg": {
+        "p": "o3"
+       },
+       "label": {
+        "p": "n3"
+       }
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 54,
+      "cy": -8,
+      "rx": 7,
+      "ry": 7,
+      "fill": {
+       "radial": [
+        54,
+        -8,
+        7
+       ],
+       "stops": [
+        [
+         0,
+         "#27c2a877"
+        ],
+        [
+         1,
+         "#27c2a800"
+        ]
+       ]
+      },
+      "show": {
+       "bind": "$o4"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 54,
+      "cy": -8,
+      "rx": 3.5,
+      "ry": 3.5,
+      "fill": {
+       "bind": "$o4",
+       "map": {
+        "true": "#27c2a8",
+        "false": "#14181b"
+       },
+       "tween": 150
+      },
+      "stroke": "#0c0f11",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": "4",
+      "x": 54,
+      "y": 3,
+      "size": 5.5,
+      "fill": "#9da7b3"
+     },
+     {
+      "kind": "rect",
+      "x": 47,
+      "y": -17,
+      "w": 14,
+      "h": 26,
+      "fill": "#00000000",
+      "tap": {
+       "action": "output",
+       "arg": {
+        "p": "o4"
+       },
+       "label": {
+        "p": "n4"
+       }
+      }
+     },
+     {
+      "kind": "text",
+      "text": {
+       "p": "name"
+      },
+      "x": 33,
+      "y": 21,
+      "size": 5.5,
+      "fill": "#9da7b3"
+     }
+    ]
+   },
+   "contactor": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 43,
+      "h": 84,
+      "r": 2.5,
+      "fill": {
+       "linear": [
+        0,
+        -42,
+        0,
+        42
+       ],
+       "stops": [
+        [
+         0,
+         "#f3f5f7"
+        ],
+        [
+         1,
+         "#cdd3d9"
+        ]
+       ]
+      },
+      "stroke": "#8d969e",
+      "sw": 0.6,
+      "tap": {
+       "action": "output",
+       "arg": {
+        "p": "v"
+       },
+       "label": "Stycznik KM1"
+      }
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 -35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 11,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M9.4 35 H12.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": -35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 -35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "ellipse",
+      "cx": 33,
+      "cy": 35,
+      "rx": 2.6,
+      "ry": 2.6,
+      "fill": "#c3cad1",
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "path",
+      "d": "M31.4 35 H34.6",
+      "stroke": "#6b747d",
+      "sw": 0.7
+     },
+     {
+      "kind": "text",
+      "text": {
+       "p": "label"
+      },
+      "x": 22,
+      "y": -25,
+      "size": 7,
+      "weight": 700,
+      "fill": "#3a4654"
+     },
+     {
+      "kind": "rect",
+      "x": 12,
+      "y": -14,
+      "w": 20,
+      "h": 12,
+      "r": 1.5,
+      "fill": {
+       "bind": "$v",
+       "map": {
+        "true": "#27c2a8",
+        "false": "#5b646d"
+       },
+       "tween": 150
+      },
+      "stroke": "#6b747d",
+      "sw": 0.5
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "$v",
+       "map": {
+        "true": "I",
+        "false": "0"
+       }
+      },
+      "x": 22,
+      "y": -8,
+      "size": 7,
+      "weight": 700,
+      "fill": "#ffffff"
+     },
+     {
+      "kind": "text",
+      "text": "A1  A2",
+      "x": 22,
+      "y": 9,
+      "size": 5.5,
+      "fill": "#3a4654"
+     }
+    ]
+   },
+   "blank": {
+    "nodes": [
+     {
+      "kind": "rect",
+      "x": 0.5,
+      "y": -42,
+      "w": 21,
+      "h": 84,
+      "r": 2.5,
+      "fill": "#e3e7ea",
+      "stroke": "#8d969e",
+      "sw": 0.6
+     },
+     {
+      "kind": "path",
+      "d": "M6 -22 H16 M6 -16 H16 M6 -10 H16 M6 10 H16 M6 16 H16 M6 22 H16",
+      "stroke": "#c3cad1",
+      "sw": 1.2,
+      "cap": "round"
+     }
+    ]
+   }
+  },
+  "nodes": [
+   {
+    "kind": "rect",
+    "w": 420,
+    "h": 380,
+    "r": 14,
+    "fill": {
+     "linear": [
+      0,
+      0,
+      0,
+      380
+     ],
+     "stops": [
+      [
+       0,
+       "#d5dbe0"
+      ],
+      [
+       1,
+       "#bfc6cc"
+      ]
+     ]
+    }
+   },
+   {
+    "kind": "rect",
+    "x": 12,
+    "y": 12,
+    "w": 396,
+    "h": 356,
+    "r": 8,
+    "fill": "#aeb6bd"
+   },
+   {
+    "kind": "rect",
+    "x": 16,
+    "y": 61,
+    "w": 388,
+    "h": 18,
+    "r": 1,
+    "fill": {
+     "linear": [
+      0,
+      61,
+      0,
+      79
+     ],
+     "stops": [
+      [
+       0,
+       "#e3e7ea"
+      ],
+      [
+       1,
+       "#8f98a0"
+      ]
+     ]
+    }
+   },
+   {
+    "kind": "path",
+    "d": "M20 70 H400",
+    "stroke": "#7b848c",
+    "sw": 2,
+    "dash": [
+     6,
+     6
+    ]
+   },
+   {
+    "kind": "rect",
+    "x": 16,
+    "y": 181,
+    "w": 388,
+    "h": 18,
+    "r": 1,
+    "fill": {
+     "linear": [
+      0,
+      181,
+      0,
+      199
+     ],
+     "stops": [
+      [
+       0,
+       "#e3e7ea"
+      ],
+      [
+       1,
+       "#8f98a0"
+      ]
+     ]
+    }
+   },
+   {
+    "kind": "path",
+    "d": "M20 190 H400",
+    "stroke": "#7b848c",
+    "sw": 2,
+    "dash": [
+     6,
+     6
+    ]
+   },
+   {
+    "kind": "rect",
+    "x": 16,
+    "y": 301,
+    "w": 388,
+    "h": 18,
+    "r": 1,
+    "fill": {
+     "linear": [
+      0,
+      301,
+      0,
+      319
+     ],
+     "stops": [
+      [
+       0,
+       "#e3e7ea"
+      ],
+      [
+       1,
+       "#8f98a0"
+      ]
+     ]
+    }
+   },
+   {
+    "kind": "path",
+    "d": "M20 310 H400",
+    "stroke": "#7b848c",
+    "sw": 2,
+    "dash": [
+     6,
+     6
+    ]
+   },
+   {
+    "kind": "rect",
+    "x": 16,
+    "y": 117,
+    "w": 388,
+    "h": 26,
+    "r": 2,
+    "fill": "#959ea6"
+   },
+   {
+    "kind": "path",
+    "d": "M20 130 H400",
+    "stroke": "#7b848c",
+    "sw": 8,
+    "dash": [
+     3,
+     7
+    ]
+   },
+   {
+    "kind": "rect",
+    "x": 16,
+    "y": 237,
+    "w": 388,
+    "h": 26,
+    "r": 2,
+    "fill": "#959ea6"
+   },
+   {
+    "kind": "path",
+    "d": "M20 250 H400",
+    "stroke": "#7b848c",
+    "sw": 8,
+    "dash": [
+     3,
+     7
+    ]
+   },
+   {
+    "kind": "use",
+    "symbol": "fr",
+    "x": 23,
+    "y": 70
+   },
+   {
+    "kind": "use",
+    "symbol": "spd",
+    "x": 89,
+    "y": 70
+   },
+   {
+    "kind": "use",
+    "symbol": "phases",
+    "x": 177,
+    "y": 70
+   },
+   {
+    "kind": "use",
+    "symbol": "meter",
+    "x": 221,
+    "y": 70
+   },
+   {
+    "kind": "use",
+    "symbol": "rcd",
+    "x": 309,
+    "y": 70,
+    "params": {
+     "state": "rcd1",
+     "label": "RCD 1",
+     "name": "Wyłącznik różnicowoprądowy RCD 1",
+     "info": "Różnicówka 1: oświetlenie i gniazda pokoi"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "rcd",
+    "x": 23,
+    "y": 190,
+    "params": {
+     "state": "rcd2",
+     "label": "RCD 2",
+     "name": "Wyłącznik różnicowoprądowy RCD 2",
+     "info": "Różnicówka 2: kuchnia i łazienka"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 111,
+    "y": 190,
+    "params": {
+     "state": "mcb1",
+     "num": 1,
+     "name": "Obwód 1, Oświetlenie parter",
+     "rating": "B10"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 133,
+    "y": 190,
+    "params": {
+     "state": "mcb2",
+     "num": 2,
+     "name": "Obwód 2, Oświetlenie piętro",
+     "rating": "B10"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 155,
+    "y": 190,
+    "params": {
+     "state": "mcb3",
+     "num": 3,
+     "name": "Obwód 3, Gniazda salon",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 177,
+    "y": 190,
+    "params": {
+     "state": "mcb4",
+     "num": 4,
+     "name": "Obwód 4, Gniazda kuchnia",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 199,
+    "y": 190,
+    "params": {
+     "state": "mcb5",
+     "num": 5,
+     "name": "Obwód 5, Płyta indukcyjna",
+     "rating": "B20"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 221,
+    "y": 190,
+    "params": {
+     "state": "mcb6",
+     "num": 6,
+     "name": "Obwód 6, Piekarnik",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 243,
+    "y": 190,
+    "params": {
+     "state": "mcb7",
+     "num": 7,
+     "name": "Obwód 7, Zmywarka",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 265,
+    "y": 190,
+    "params": {
+     "state": "mcb8",
+     "num": 8,
+     "name": "Obwód 8, Pralka",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "contactor",
+    "x": 287,
+    "y": 190,
+    "params": {
+     "v": "km1",
+     "label": "KM1"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "blank",
+    "x": 331,
+    "y": 190
+   },
+   {
+    "kind": "use",
+    "symbol": "blank",
+    "x": 353,
+    "y": 190
+   },
+   {
+    "kind": "use",
+    "symbol": "blank",
+    "x": 375,
+    "y": 190
+   },
+   {
+    "kind": "use",
+    "symbol": "relay",
+    "x": 23,
+    "y": 310,
+    "params": {
+     "name": "Q1–Q4",
+     "o1": "q1",
+     "n1": "Wyjście Q1",
+     "o2": "q2",
+     "n2": "Wyjście Q2",
+     "o3": "q3",
+     "n3": "Wyjście Q3",
+     "o4": "q4",
+     "n4": "Wyjście Q4"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "relay",
+    "x": 89,
+    "y": 310,
+    "params": {
+     "name": "Q5–Q8",
+     "o1": "q5",
+     "n1": "Wyjście Q5",
+     "o2": "q6",
+     "n2": "Wyjście Q6",
+     "o3": "q7",
+     "n3": "Wyjście Q7",
+     "o4": "q8",
+     "n4": "Wyjście Q8"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "relay",
+    "x": 155,
+    "y": 310,
+    "params": {
+     "name": "Q9–Q12",
+     "o1": "q9",
+     "n1": "Wyjście Q9",
+     "o2": "q10",
+     "n2": "Wyjście Q10",
+     "o3": "q11",
+     "n3": "Wyjście Q11",
+     "o4": "q12",
+     "n4": "Wyjście Q12"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 221,
+    "y": 310,
+    "params": {
+     "state": "mcb9",
+     "num": 9,
+     "name": "Obwód 9, Łazienka",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 243,
+    "y": 310,
+    "params": {
+     "state": "mcb10",
+     "num": 10,
+     "name": "Obwód 10, Rolety",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 265,
+    "y": 310,
+    "params": {
+     "state": "mcb11",
+     "num": 11,
+     "name": "Obwód 11, Brama",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 287,
+    "y": 310,
+    "params": {
+     "state": "mcb12",
+     "num": 12,
+     "name": "Obwód 12, Pompa ciepła",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 309,
+    "y": 310,
+    "params": {
+     "state": "mcb13",
+     "num": 13,
+     "name": "Obwód 13, Rekuperator",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "mcb",
+    "x": 331,
+    "y": 310,
+    "params": {
+     "state": "mcb14",
+     "num": 14,
+     "name": "Obwód 14, Garaż",
+     "rating": "B16"
+    }
+   },
+   {
+    "kind": "use",
+    "symbol": "blank",
+    "x": 353,
+    "y": 310
+   },
+   {
+    "kind": "use",
+    "symbol": "blank",
+    "x": 375,
+    "y": 310
+   }
+  ],
+  "i18n": {
+   "en": {
+    "30 mA · typ A": "30 mA · type A",
+    "Ochronnik przepięć": "Surge protector",
+    "Rozłącznik główny": "Main switch",
+    "Kontrolki faz": "Phase indicators",
+    "Licznik energii": "Energy meter",
+    "Stycznik KM1": "Contactor KM1",
+    "Wyłącznik różnicowoprądowy RCD 1": "Residual current device RCD 1",
+    "Wyłącznik różnicowoprądowy RCD 2": "Residual current device RCD 2",
+    "Obwód 1, Oświetlenie parter": "Circuit 1, Ground floor lights",
+    "Obwód 2, Oświetlenie piętro": "Circuit 2, First floor lights",
+    "Obwód 3, Gniazda salon": "Circuit 3, Living room sockets",
+    "Obwód 4, Gniazda kuchnia": "Circuit 4, Kitchen sockets",
+    "Obwód 5, Płyta indukcyjna": "Circuit 5, Induction hob",
+    "Obwód 6, Piekarnik": "Circuit 6, Oven",
+    "Obwód 7, Zmywarka": "Circuit 7, Dishwasher",
+    "Obwód 8, Pralka": "Circuit 8, Washing machine",
+    "Wyjście Q1": "Output Q1",
+    "Wyjście Q2": "Output Q2",
+    "Wyjście Q3": "Output Q3",
+    "Wyjście Q4": "Output Q4",
+    "Wyjście Q5": "Output Q5",
+    "Wyjście Q6": "Output Q6",
+    "Wyjście Q7": "Output Q7",
+    "Wyjście Q8": "Output Q8",
+    "Wyjście Q9": "Output Q9",
+    "Wyjście Q10": "Output Q10",
+    "Wyjście Q11": "Output Q11",
+    "Wyjście Q12": "Output Q12",
+    "Obwód 9, Łazienka": "Circuit 9, Bathroom",
+    "Obwód 10, Rolety": "Circuit 10, Blinds",
+    "Obwód 11, Brama": "Circuit 11, Gate",
+    "Obwód 12, Pompa ciepła": "Circuit 12, Heat pump",
+    "Obwód 13, Rekuperator": "Circuit 13, Heat recovery unit",
+    "Obwód 14, Garaż": "Circuit 14, Garage"
+   }
+  }
+ },
+ "values": {
+  "main": true,
+  "rcd1": true,
+  "rcd2": true,
+  "spd_ok": true,
+  "L1": true,
+  "L2": true,
+  "L3": true,
+  "kw": 2.4,
+  "kwh": 18342.6,
+  "km1": false,
+  "mcb1": true,
+  "mcb2": true,
+  "mcb3": true,
+  "mcb4": true,
+  "mcb5": false,
+  "mcb6": true,
+  "mcb7": true,
+  "mcb8": true,
+  "mcb9": true,
+  "mcb10": true,
+  "mcb11": true,
+  "mcb12": true,
+  "mcb13": true,
+  "mcb14": true,
+  "q1": true,
+  "q2": false,
+  "q3": true,
+  "q4": true,
+  "q5": false,
+  "q6": false,
+  "q7": true,
+  "q8": false,
+  "q9": false,
+  "q10": true,
+  "q11": false,
+  "q12": false
+ },
+ "regions": {
+  "pl": [
+   {
+    "id": "n/12/0",
+    "kind": "tap",
+    "label": "Rozłącznik główny",
+    "action": "info",
+    "arg": "Rozłącznik główny FR 63 A: tylko podgląd, zdalnie się nie przełącza"
+   },
+   {
+    "id": "n/13/0",
+    "kind": "tap",
+    "label": "Ochronnik przepięć",
+    "action": "info",
+    "arg": "Ochronnik przepięć T1+T2: okienka zielone, wkładki sprawne"
+   },
+   {
+    "id": "n/14/0",
+    "kind": "tap",
+    "label": "Kontrolki faz",
+    "action": "info",
+    "arg": "Kontrolki faz L1, L2, L3"
+   },
+   {
+    "id": "n/15/0",
+    "kind": "tap",
+    "label": "Licznik energii",
+    "action": "info",
+    "arg": "Licznik energii: odczyt z vclu"
+   },
+   {
+    "id": "n/16/0",
+    "kind": "tap",
+    "label": "Wyłącznik różnicowoprądowy RCD 1",
+    "action": "info",
+    "arg": "Różnicówka 1: oświetlenie i gniazda pokoi"
+   },
+   {
+    "id": "n/17/0",
+    "kind": "tap",
+    "label": "Wyłącznik różnicowoprądowy RCD 2",
+    "action": "info",
+    "arg": "Różnicówka 2: kuchnia i łazienka"
+   },
+   {
+    "id": "n/18/0",
+    "kind": "tap",
+    "label": "Obwód 1, Oświetlenie parter",
+    "action": "circuit",
+    "arg": 1
+   },
+   {
+    "id": "n/19/0",
+    "kind": "tap",
+    "label": "Obwód 2, Oświetlenie piętro",
+    "action": "circuit",
+    "arg": 2
+   },
+   {
+    "id": "n/20/0",
+    "kind": "tap",
+    "label": "Obwód 3, Gniazda salon",
+    "action": "circuit",
+    "arg": 3
+   },
+   {
+    "id": "n/21/0",
+    "kind": "tap",
+    "label": "Obwód 4, Gniazda kuchnia",
+    "action": "circuit",
+    "arg": 4
+   },
+   {
+    "id": "n/22/0",
+    "kind": "tap",
+    "label": "Obwód 5, Płyta indukcyjna",
+    "action": "circuit",
+    "arg": 5
+   },
+   {
+    "id": "n/23/0",
+    "kind": "tap",
+    "label": "Obwód 6, Piekarnik",
+    "action": "circuit",
+    "arg": 6
+   },
+   {
+    "id": "n/24/0",
+    "kind": "tap",
+    "label": "Obwód 7, Zmywarka",
+    "action": "circuit",
+    "arg": 7
+   },
+   {
+    "id": "n/25/0",
+    "kind": "tap",
+    "label": "Obwód 8, Pralka",
+    "action": "circuit",
+    "arg": 8
+   },
+   {
+    "id": "n/26/0",
+    "kind": "tap",
+    "label": "Stycznik KM1",
+    "action": "output",
+    "arg": "km1"
+   },
+   {
+    "id": "n/30/17",
+    "kind": "tap",
+    "label": "Wyjście Q1",
+    "action": "output",
+    "arg": "q1"
+   },
+   {
+    "id": "n/30/21",
+    "kind": "tap",
+    "label": "Wyjście Q2",
+    "action": "output",
+    "arg": "q2"
+   },
+   {
+    "id": "n/30/25",
+    "kind": "tap",
+    "label": "Wyjście Q3",
+    "action": "output",
+    "arg": "q3"
+   },
+   {
+    "id": "n/30/29",
+    "kind": "tap",
+    "label": "Wyjście Q4",
+    "action": "output",
+    "arg": "q4"
+   },
+   {
+    "id": "n/31/17",
+    "kind": "tap",
+    "label": "Wyjście Q5",
+    "action": "output",
+    "arg": "q5"
+   },
+   {
+    "id": "n/31/21",
+    "kind": "tap",
+    "label": "Wyjście Q6",
+    "action": "output",
+    "arg": "q6"
+   },
+   {
+    "id": "n/31/25",
+    "kind": "tap",
+    "label": "Wyjście Q7",
+    "action": "output",
+    "arg": "q7"
+   },
+   {
+    "id": "n/31/29",
+    "kind": "tap",
+    "label": "Wyjście Q8",
+    "action": "output",
+    "arg": "q8"
+   },
+   {
+    "id": "n/32/17",
+    "kind": "tap",
+    "label": "Wyjście Q9",
+    "action": "output",
+    "arg": "q9"
+   },
+   {
+    "id": "n/32/21",
+    "kind": "tap",
+    "label": "Wyjście Q10",
+    "action": "output",
+    "arg": "q10"
+   },
+   {
+    "id": "n/32/25",
+    "kind": "tap",
+    "label": "Wyjście Q11",
+    "action": "output",
+    "arg": "q11"
+   },
+   {
+    "id": "n/32/29",
+    "kind": "tap",
+    "label": "Wyjście Q12",
+    "action": "output",
+    "arg": "q12"
+   },
+   {
+    "id": "n/33/0",
+    "kind": "tap",
+    "label": "Obwód 9, Łazienka",
+    "action": "circuit",
+    "arg": 9
+   },
+   {
+    "id": "n/34/0",
+    "kind": "tap",
+    "label": "Obwód 10, Rolety",
+    "action": "circuit",
+    "arg": 10
+   },
+   {
+    "id": "n/35/0",
+    "kind": "tap",
+    "label": "Obwód 11, Brama",
+    "action": "circuit",
+    "arg": 11
+   },
+   {
+    "id": "n/36/0",
+    "kind": "tap",
+    "label": "Obwód 12, Pompa ciepła",
+    "action": "circuit",
+    "arg": 12
+   },
+   {
+    "id": "n/37/0",
+    "kind": "tap",
+    "label": "Obwód 13, Rekuperator",
+    "action": "circuit",
+    "arg": 13
+   },
+   {
+    "id": "n/38/0",
+    "kind": "tap",
+    "label": "Obwód 14, Garaż",
+    "action": "circuit",
+    "arg": 14
+   }
+  ],
+  "en": [
+   {
+    "id": "n/12/0",
+    "kind": "tap",
+    "label": "Main switch",
+    "action": "info",
+    "arg": "Rozłącznik główny FR 63 A: tylko podgląd, zdalnie się nie przełącza"
+   },
+   {
+    "id": "n/13/0",
+    "kind": "tap",
+    "label": "Surge protector",
+    "action": "info",
+    "arg": "Ochronnik przepięć T1+T2: okienka zielone, wkładki sprawne"
+   },
+   {
+    "id": "n/14/0",
+    "kind": "tap",
+    "label": "Phase indicators",
+    "action": "info",
+    "arg": "Kontrolki faz L1, L2, L3"
+   },
+   {
+    "id": "n/15/0",
+    "kind": "tap",
+    "label": "Energy meter",
+    "action": "info",
+    "arg": "Licznik energii: odczyt z vclu"
+   },
+   {
+    "id": "n/16/0",
+    "kind": "tap",
+    "label": "Residual current device RCD 1",
+    "action": "info",
+    "arg": "Różnicówka 1: oświetlenie i gniazda pokoi"
+   },
+   {
+    "id": "n/17/0",
+    "kind": "tap",
+    "label": "Residual current device RCD 2",
+    "action": "info",
+    "arg": "Różnicówka 2: kuchnia i łazienka"
+   },
+   {
+    "id": "n/18/0",
+    "kind": "tap",
+    "label": "Circuit 1, Ground floor lights",
+    "action": "circuit",
+    "arg": 1
+   },
+   {
+    "id": "n/19/0",
+    "kind": "tap",
+    "label": "Circuit 2, First floor lights",
+    "action": "circuit",
+    "arg": 2
+   },
+   {
+    "id": "n/20/0",
+    "kind": "tap",
+    "label": "Circuit 3, Living room sockets",
+    "action": "circuit",
+    "arg": 3
+   },
+   {
+    "id": "n/21/0",
+    "kind": "tap",
+    "label": "Circuit 4, Kitchen sockets",
+    "action": "circuit",
+    "arg": 4
+   },
+   {
+    "id": "n/22/0",
+    "kind": "tap",
+    "label": "Circuit 5, Induction hob",
+    "action": "circuit",
+    "arg": 5
+   },
+   {
+    "id": "n/23/0",
+    "kind": "tap",
+    "label": "Circuit 6, Oven",
+    "action": "circuit",
+    "arg": 6
+   },
+   {
+    "id": "n/24/0",
+    "kind": "tap",
+    "label": "Circuit 7, Dishwasher",
+    "action": "circuit",
+    "arg": 7
+   },
+   {
+    "id": "n/25/0",
+    "kind": "tap",
+    "label": "Circuit 8, Washing machine",
+    "action": "circuit",
+    "arg": 8
+   },
+   {
+    "id": "n/26/0",
+    "kind": "tap",
+    "label": "Contactor KM1",
+    "action": "output",
+    "arg": "km1"
+   },
+   {
+    "id": "n/30/17",
+    "kind": "tap",
+    "label": "Output Q1",
+    "action": "output",
+    "arg": "q1"
+   },
+   {
+    "id": "n/30/21",
+    "kind": "tap",
+    "label": "Output Q2",
+    "action": "output",
+    "arg": "q2"
+   },
+   {
+    "id": "n/30/25",
+    "kind": "tap",
+    "label": "Output Q3",
+    "action": "output",
+    "arg": "q3"
+   },
+   {
+    "id": "n/30/29",
+    "kind": "tap",
+    "label": "Output Q4",
+    "action": "output",
+    "arg": "q4"
+   },
+   {
+    "id": "n/31/17",
+    "kind": "tap",
+    "label": "Output Q5",
+    "action": "output",
+    "arg": "q5"
+   },
+   {
+    "id": "n/31/21",
+    "kind": "tap",
+    "label": "Output Q6",
+    "action": "output",
+    "arg": "q6"
+   },
+   {
+    "id": "n/31/25",
+    "kind": "tap",
+    "label": "Output Q7",
+    "action": "output",
+    "arg": "q7"
+   },
+   {
+    "id": "n/31/29",
+    "kind": "tap",
+    "label": "Output Q8",
+    "action": "output",
+    "arg": "q8"
+   },
+   {
+    "id": "n/32/17",
+    "kind": "tap",
+    "label": "Output Q9",
+    "action": "output",
+    "arg": "q9"
+   },
+   {
+    "id": "n/32/21",
+    "kind": "tap",
+    "label": "Output Q10",
+    "action": "output",
+    "arg": "q10"
+   },
+   {
+    "id": "n/32/25",
+    "kind": "tap",
+    "label": "Output Q11",
+    "action": "output",
+    "arg": "q11"
+   },
+   {
+    "id": "n/32/29",
+    "kind": "tap",
+    "label": "Output Q12",
+    "action": "output",
+    "arg": "q12"
+   },
+   {
+    "id": "n/33/0",
+    "kind": "tap",
+    "label": "Circuit 9, Bathroom",
+    "action": "circuit",
+    "arg": 9
+   },
+   {
+    "id": "n/34/0",
+    "kind": "tap",
+    "label": "Circuit 10, Blinds",
+    "action": "circuit",
+    "arg": 10
+   },
+   {
+    "id": "n/35/0",
+    "kind": "tap",
+    "label": "Circuit 11, Gate",
+    "action": "circuit",
+    "arg": 11
+   },
+   {
+    "id": "n/36/0",
+    "kind": "tap",
+    "label": "Circuit 12, Heat pump",
+    "action": "circuit",
+    "arg": 12
+   },
+   {
+    "id": "n/37/0",
+    "kind": "tap",
+    "label": "Circuit 13, Heat recovery unit",
+    "action": "circuit",
+    "arg": 13
+   },
+   {
+    "id": "n/38/0",
+    "kind": "tap",
+    "label": "Circuit 14, Garage",
+    "action": "circuit",
+    "arg": 14
+   }
+  ]
+ }
+}

@@ -1,0 +1,497 @@
+{
+ "widget": "energy",
+ "title": "Przepływ energii",
+ "scene": {
+  "draw": 1,
+  "w": 400,
+  "h": 300,
+  "nodes": [
+   {
+    "kind": "path",
+    "d": "M200 80 V138",
+    "stroke": "$border",
+    "sw": 4,
+    "cap": "round"
+   },
+   {
+    "kind": "path",
+    "d": "M200 80 V138",
+    "stroke": "#f2b544",
+    "sw": 4,
+    "cap": "round",
+    "flow": {
+     "speed": {
+      "bind": "pv",
+      "range": [
+       0,
+       10
+      ],
+      "to": [
+       0,
+       150
+      ]
+     },
+     "dash": [
+      1,
+      11
+     ]
+    }
+   },
+   {
+    "kind": "path",
+    "d": "M84 150 H186",
+    "stroke": "$border",
+    "sw": 4,
+    "cap": "round"
+   },
+   {
+    "kind": "path",
+    "d": "M84 150 H186",
+    "stroke": {
+     "bind": "grid",
+     "range": [
+      -0.05,
+      0.05
+     ],
+     "colors": [
+      "$ok",
+      "$danger"
+     ]
+    },
+    "sw": 4,
+    "cap": "round",
+    "flow": {
+     "speed": {
+      "bind": "grid",
+      "range": [
+       -10,
+       10
+      ],
+      "to": [
+       -150,
+       150
+      ]
+     },
+     "dash": [
+      1,
+      11
+     ]
+    }
+   },
+   {
+    "kind": "path",
+    "d": "M214 150 H316",
+    "stroke": "$border",
+    "sw": 4,
+    "cap": "round"
+   },
+   {
+    "kind": "path",
+    "d": "M214 150 H316",
+    "stroke": "$accent",
+    "sw": 4,
+    "cap": "round",
+    "flow": {
+     "speed": {
+      "bind": "house",
+      "range": [
+       0,
+       10
+      ],
+      "to": [
+       0,
+       150
+      ]
+     },
+     "dash": [
+      1,
+      11
+     ]
+    }
+   },
+   {
+    "kind": "path",
+    "d": "M200 164 V220",
+    "stroke": "$border",
+    "sw": 4,
+    "cap": "round"
+   },
+   {
+    "kind": "path",
+    "d": "M200 164 V220",
+    "stroke": "#8f9bff",
+    "sw": 4,
+    "cap": "round",
+    "flow": {
+     "speed": {
+      "bind": "bat",
+      "range": [
+       -10,
+       10
+      ],
+      "to": [
+       -150,
+       150
+      ]
+     },
+     "dash": [
+      1,
+      11
+     ]
+    }
+   },
+   {
+    "kind": "group",
+    "x": 200,
+    "y": 150,
+    "behave": {
+     "type": "pulse",
+     "period": 2,
+     "scale": [
+      1,
+      1.35
+     ]
+    },
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 6,
+      "ry": 6,
+      "fill": "$text"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 200,
+    "y": 48,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 30,
+      "ry": 30,
+      "fill": "$surface2",
+      "stroke": "#f2b544",
+      "sw": 2
+     },
+     {
+      "kind": "group",
+      "behave": {
+       "type": "spin",
+       "speed": {
+        "bind": "pv",
+        "range": [
+         0,
+         10
+        ],
+        "to": [
+         0,
+         0.12
+        ]
+       }
+      },
+      "children": [
+       {
+        "kind": "icon",
+        "name": "sun",
+        "size": 26,
+        "fill": "#f2b544"
+       }
+      ]
+     },
+     {
+      "kind": "text",
+      "text": "Fotowoltaika",
+      "y": 44,
+      "size": 11,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 52,
+    "y": 150,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 30,
+      "ry": 30,
+      "fill": "$surface2",
+      "stroke": {
+       "bind": "grid",
+       "range": [
+        -0.05,
+        0.05
+       ],
+       "colors": [
+        "$ok",
+        "$danger"
+       ]
+      },
+      "sw": 2
+     },
+     {
+      "kind": "icon",
+      "name": "pylon",
+      "size": 24,
+      "fill": {
+       "bind": "grid",
+       "range": [
+        -0.05,
+        0.05
+       ],
+       "colors": [
+        "$ok",
+        "$danger"
+       ]
+      }
+     },
+     {
+      "kind": "text",
+      "text": "Sieć",
+      "y": 44,
+      "size": 11,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 348,
+    "y": 150,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 30,
+      "ry": 30,
+      "fill": "$surface2",
+      "stroke": "$accent",
+      "sw": 2
+     },
+     {
+      "kind": "icon",
+      "name": "home",
+      "size": 24,
+      "fill": "$accent"
+     },
+     {
+      "kind": "text",
+      "text": "Dom",
+      "y": 44,
+      "size": 11,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 200,
+    "y": 252,
+    "tap": {
+     "layer": "battery",
+     "label": {
+      "bind": "soc",
+      "format": "Magazyn energii, naładowany w %d%%"
+     },
+     "area": [
+      -34,
+      -34,
+      68,
+      90
+     ]
+    },
+    "press": 0.94,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 30,
+      "ry": 30,
+      "fill": "$surface2",
+      "stroke": "#8f9bff",
+      "sw": 2
+     },
+     {
+      "kind": "rect",
+      "x": -4,
+      "y": -16,
+      "w": 8,
+      "h": 3,
+      "r": 1,
+      "fill": "#8f9bff"
+     },
+     {
+      "kind": "rect",
+      "x": -9,
+      "y": -13,
+      "w": 18,
+      "h": 26,
+      "r": 3,
+      "stroke": "#8f9bff",
+      "sw": 2
+     },
+     {
+      "kind": "rect",
+      "x": -6,
+      "y": {
+       "bind": "soc",
+       "range": [
+        0,
+        100
+       ],
+       "to": [
+        10,
+        -10
+       ],
+       "tween": 600
+      },
+      "w": 12,
+      "h": {
+       "bind": "soc",
+       "range": [
+        0,
+        100
+       ],
+       "to": [
+        0,
+        20
+       ],
+       "tween": 600
+      },
+      "r": 1.5,
+      "fill": {
+       "bind": "soc",
+       "range": [
+        0,
+        100
+       ],
+       "colors": [
+        "$danger",
+        "#f2b544",
+        "$accent"
+       ],
+       "tween": 600
+      }
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "soc",
+       "format": "Magazyn %d%%"
+      },
+      "y": 44,
+      "size": 11,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "text",
+    "text": {
+     "bind": "pv",
+     "abs": true,
+     "format": "%.1f kW"
+    },
+    "x": 210,
+    "y": 108,
+    "size": 12,
+    "weight": 700,
+    "align": "left"
+   },
+   {
+    "kind": "text",
+    "text": {
+     "bind": "grid",
+     "abs": true,
+     "format": "%.1f kW"
+    },
+    "x": 135,
+    "y": 136,
+    "size": 12,
+    "weight": 700
+   },
+   {
+    "kind": "text",
+    "text": {
+     "bind": "grid_dir"
+    },
+    "x": 135,
+    "y": 165,
+    "size": 9.5,
+    "fill": "$text2"
+   },
+   {
+    "kind": "text",
+    "text": {
+     "bind": "house",
+     "abs": true,
+     "format": "%.1f kW"
+    },
+    "x": 265,
+    "y": 136,
+    "size": 12,
+    "weight": 700
+   },
+   {
+    "kind": "text",
+    "text": {
+     "bind": "bat",
+     "abs": true,
+     "format": "%.1f kW"
+    },
+    "x": 210,
+    "y": 188,
+    "size": 12,
+    "weight": 700,
+    "align": "left"
+   },
+   {
+    "kind": "text",
+    "text": {
+     "bind": "bat_dir"
+    },
+    "x": 210,
+    "y": 202,
+    "size": 9.5,
+    "fill": "$text2",
+    "align": "left"
+   }
+  ],
+  "i18n": {
+   "en": {
+    "Fotowoltaika": "Solar",
+    "Sieć": "Grid",
+    "Dom": "Home",
+    "Magazyn energii, naładowany w %d%%": "Battery, %d%% charged",
+    "Magazyn %d%%": "Battery %d%%"
+   }
+  }
+ },
+ "values": {
+  "pv": 6.4,
+  "house": 2.1,
+  "bat": 2.5,
+  "soc": 64,
+  "grid": -1.8000000000000007,
+  "grid_dir": "oddawanie",
+  "bat_dir": "ładowanie"
+ },
+ "regions": {
+  "pl": [
+   {
+    "id": "n/12",
+    "kind": "tap",
+    "label": "Magazyn energii, naładowany w 64%",
+    "layer": "battery"
+   }
+  ],
+  "en": [
+   {
+    "id": "n/12",
+    "kind": "tap",
+    "label": "Battery, 64% charged",
+    "layer": "battery"
+   }
+  ]
+ }
+}

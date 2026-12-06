@@ -1,0 +1,688 @@
+{
+ "widget": "animated",
+ "title": "Przyciski z animacją",
+ "scene": {
+  "draw": 1,
+  "w": 400,
+  "h": 170,
+  "nodes": [
+   {
+    "kind": "group",
+    "x": 55,
+    "y": 85,
+    "tap": {
+     "action": "arm",
+     "label": {
+      "bind": "armed",
+      "map": {
+       "true": "Alarm, uzbrojony",
+       "false": "Alarm, rozbrojony"
+      }
+     },
+     "area": [
+      -43,
+      -75,
+      86,
+      150
+     ]
+    },
+    "press": 0.95,
+    "children": [
+     {
+      "kind": "rect",
+      "x": -43,
+      "y": -75,
+      "w": 86,
+      "h": 150,
+      "r": 14,
+      "fill": {
+       "bind": "armed",
+       "map": {
+        "true": "$danger/2e",
+        "false": "$surface2"
+       },
+       "tween": 400
+      },
+      "stroke": "$border",
+      "sw": 1
+     },
+     {
+      "kind": "group",
+      "y": -22,
+      "behave": {
+       "type": "pulse",
+       "mode": "ring",
+       "period": 1.8,
+       "phase": 0,
+       "scale": [
+        1,
+        1.9
+       ],
+       "opacity": [
+        0.9,
+        0
+       ],
+       "when": {
+        "bind": "armed"
+       }
+      },
+      "children": [
+       {
+        "kind": "ellipse",
+        "rx": 22,
+        "ry": 22,
+        "stroke": "$danger",
+        "sw": 2
+       }
+      ]
+     },
+     {
+      "kind": "group",
+      "y": -22,
+      "behave": {
+       "type": "pulse",
+       "mode": "ring",
+       "period": 1.8,
+       "phase": 0.5,
+       "scale": [
+        1,
+        1.9
+       ],
+       "opacity": [
+        0.9,
+        0
+       ],
+       "when": {
+        "bind": "armed"
+       }
+      },
+      "children": [
+       {
+        "kind": "ellipse",
+        "rx": 22,
+        "ry": 22,
+        "stroke": "$danger",
+        "sw": 2
+       }
+      ]
+     },
+     {
+      "kind": "ellipse",
+      "cy": -22,
+      "rx": 22,
+      "ry": 22,
+      "fill": {
+       "bind": "armed",
+       "map": {
+        "true": "$danger",
+        "false": "$raised"
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "icon",
+      "name": "shield",
+      "y": -22,
+      "size": 22,
+      "fill": {
+       "bind": "armed",
+       "map": {
+        "true": "#ffffff",
+        "false": "$text2"
+       }
+      }
+     },
+     {
+      "kind": "text",
+      "text": "Alarm",
+      "y": 42,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "armed",
+       "map": {
+        "true": "Uzbrojony",
+        "false": "Rozbrojony"
+       }
+      },
+      "y": 59,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 152,
+    "y": 85,
+    "tap": {
+     "action": "gate",
+     "label": {
+      "bind": "gate_state",
+      "map": {
+       "closed": "Brama garażowa: zamknięta",
+       "opening": "Brama garażowa: otwiera się",
+       "open": "Brama garażowa: otwarta",
+       "closing": "Brama garażowa: zamyka się"
+      }
+     },
+     "area": [
+      -43,
+      -75,
+      86,
+      150
+     ]
+    },
+    "press": 0.95,
+    "children": [
+     {
+      "kind": "rect",
+      "x": -43,
+      "y": -75,
+      "w": 86,
+      "h": 150,
+      "r": 14,
+      "fill": "$surface2",
+      "stroke": "$border",
+      "sw": 1
+     },
+     {
+      "kind": "rect",
+      "x": -27,
+      "y": -56,
+      "w": 54,
+      "h": 8,
+      "r": 2,
+      "fill": "$border"
+     },
+     {
+      "kind": "rect",
+      "x": -25,
+      "y": -48,
+      "w": 50,
+      "h": 46,
+      "fill": "$bg"
+     },
+     {
+      "kind": "rect",
+      "x": -25,
+      "y": -48,
+      "w": 50,
+      "h": {
+       "bind": "gate_pos",
+       "range": [
+        0,
+        100
+       ],
+       "to": [
+        46,
+        3
+       ],
+       "tween": 1000
+      },
+      "fill": {
+       "linear": [
+        0,
+        -48,
+        0,
+        0
+       ],
+       "stops": [
+        [
+         0,
+         "#a9b3bd"
+        ],
+        [
+         1,
+         "#6b7785"
+        ]
+       ]
+      }
+     },
+     {
+      "kind": "group",
+      "y": -25,
+      "behave": {
+       "type": "emit",
+       "from": [
+        0,
+        10,
+        0
+       ],
+       "rate": {
+        "bind": "gate_opening",
+        "map": {
+         "true": 2.2,
+         "false": 0
+        }
+       },
+       "life": 1.4,
+       "vel": [
+        0,
+        -16
+       ]
+      },
+      "children": [
+       {
+        "kind": "path",
+        "d": "M-6 3 L0 -3 L6 3",
+        "stroke": "$accent",
+        "sw": 2.2,
+        "cap": "round"
+       }
+      ]
+     },
+     {
+      "kind": "group",
+      "y": -25,
+      "behave": {
+       "type": "emit",
+       "from": [
+        0,
+        -12,
+        0
+       ],
+       "rate": {
+        "bind": "gate_closing",
+        "map": {
+         "true": 2.2,
+         "false": 0
+        }
+       },
+       "life": 1.4,
+       "vel": [
+        0,
+        16
+       ]
+      },
+      "children": [
+       {
+        "kind": "path",
+        "d": "M-6 -3 L0 3 L6 -3",
+        "stroke": "#f2b544",
+        "sw": 2.2,
+        "cap": "round"
+       }
+      ]
+     },
+     {
+      "kind": "text",
+      "text": "Garaż",
+      "y": 42,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "gate_state",
+       "map": {
+        "closed": "Zamknięta",
+        "opening": "Otwiera się…",
+        "open": "Otwarta",
+        "closing": "Zamyka się…"
+       }
+      },
+      "y": 59,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 249,
+    "y": 85,
+    "tap": {
+     "action": "water",
+     "label": {
+      "bind": "water",
+      "map": {
+       "true": "Podlewanie, włączone",
+       "false": "Podlewanie, wyłączone"
+      }
+     },
+     "area": [
+      -43,
+      -75,
+      86,
+      150
+     ]
+    },
+    "press": 0.95,
+    "children": [
+     {
+      "kind": "rect",
+      "x": -43,
+      "y": -75,
+      "w": 86,
+      "h": 150,
+      "r": 14,
+      "fill": {
+       "bind": "water",
+       "map": {
+        "true": "#3fa9f526",
+        "false": "$surface2"
+       },
+       "tween": 400
+      },
+      "stroke": "$border",
+      "sw": 1
+     },
+     {
+      "kind": "ellipse",
+      "cy": -50,
+      "rx": 9,
+      "ry": 3,
+      "fill": "$text2"
+     },
+     {
+      "kind": "rect",
+      "x": -3,
+      "y": -50,
+      "w": 6,
+      "h": 9,
+      "r": 1.5,
+      "fill": "$text2"
+     },
+     {
+      "kind": "group",
+      "behave": {
+       "type": "emit",
+       "from": [
+        -24,
+        -46,
+        48
+       ],
+       "rate": {
+        "bind": "water",
+        "map": {
+         "true": 16,
+         "false": 0
+        }
+       },
+       "life": 0.9,
+       "vel": [
+        0,
+        52
+       ],
+       "max": 30
+      },
+      "children": [
+       {
+        "kind": "path",
+        "d": "M0 -4 C2 -1 3 1 0 3 C-3 1 -2 -1 0 -4Z",
+        "fill": "#3fa9f5"
+       }
+      ]
+     },
+     {
+      "kind": "group",
+      "y": 12,
+      "behave": {
+       "type": "sway",
+       "amp": 3,
+       "period": 2.4
+      },
+      "children": [
+       {
+        "kind": "path",
+        "d": "M-32 0 L-28 -16 L-24 0 L-20 -20 L-16 0 L-12 -14 L-8 0 L-4 -22 L0 0 L4 -15 L8 0 L12 -19 L16 0 L20 -13 L24 0 L28 -18 L32 0Z",
+        "fill": {
+         "bind": "water",
+         "map": {
+          "true": "#3fcf7a",
+          "false": "#2f8a55"
+         },
+         "tween": 2000
+        }
+       }
+      ]
+     },
+     {
+      "kind": "text",
+      "text": "Podlewanie",
+      "y": 42,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "water",
+       "map": {
+        "true": "Strefa 2 · 12 min",
+        "false": "Wyłączone"
+       }
+      },
+      "y": 59,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 346,
+    "y": 85,
+    "tap": {
+     "action": "heat",
+     "label": {
+      "bind": "heat",
+      "map": {
+       "true": "Ogrzewanie, włączone",
+       "false": "Ogrzewanie, wyłączone"
+      }
+     },
+     "area": [
+      -43,
+      -75,
+      86,
+      150
+     ]
+    },
+    "press": 0.95,
+    "children": [
+     {
+      "kind": "rect",
+      "x": -43,
+      "y": -75,
+      "w": 86,
+      "h": 150,
+      "r": 14,
+      "fill": {
+       "bind": "heat",
+       "map": {
+        "true": "$warn/26",
+        "false": "$surface2"
+       },
+       "tween": 400
+      },
+      "stroke": "$border",
+      "sw": 1
+     },
+     {
+      "kind": "group",
+      "y": 2,
+      "behave": [
+       {
+        "type": "sway",
+        "amp": {
+         "bind": "heat",
+         "map": {
+          "true": 4,
+          "false": 0
+         }
+        },
+        "period": 0.7
+       },
+       {
+        "type": "pulse",
+        "period": 0.9,
+        "scale": [
+         1,
+         1.07
+        ],
+        "when": {
+         "bind": "heat"
+        }
+       }
+      ],
+      "children": [
+       {
+        "kind": "path",
+        "d": "M0 -52 C6 -40 18 -34 16 -20 C15 -8 6 0 0 0 C-6 0 -15 -6 -16 -18 C-17 -28 -8 -32 -6 -42 C-2 -36 -1 -32 0 -28 C2 -36 2 -44 0 -52Z",
+        "fill": {
+         "bind": "heat",
+         "map": {
+          "true": {
+           "linear": [
+            0,
+            -52,
+            0,
+            0
+           ],
+           "stops": [
+            [
+             0,
+             "#ffd36b"
+            ],
+            [
+             1,
+             "#ff7a45"
+            ]
+           ]
+          },
+          "false": "$border"
+         }
+        }
+       },
+       {
+        "kind": "path",
+        "d": "M0 -24 C4 -18 7 -14 6 -8 C5 -3 2 0 0 0 C-2 0 -5 -3 -6 -8 C-6 -13 -2 -16 0 -24Z",
+        "fill": {
+         "bind": "heat",
+         "map": {
+          "true": "#fff1c2",
+          "false": "$dim"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "kind": "text",
+      "text": "Ogrzewanie",
+      "y": 42,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "room_t",
+       "format": "%.1f °C"
+      },
+      "y": 59,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   }
+  ],
+  "i18n": {
+   "en": {
+    "Alarm, uzbrojony": "Alarm, armed",
+    "Alarm, rozbrojony": "Alarm, disarmed",
+    "Alarm": "Alarm",
+    "Uzbrojony": "Armed",
+    "Rozbrojony": "Disarmed",
+    "Brama garażowa: zamknięta": "Garage door: closed",
+    "Brama garażowa: otwiera się": "Garage door: opening",
+    "Brama garażowa: otwarta": "Garage door: open",
+    "Brama garażowa: zamyka się": "Garage door: closing",
+    "Garaż": "Garage",
+    "Zamknięta": "Closed",
+    "Otwiera się…": "Opening…",
+    "Otwarta": "Open",
+    "Zamyka się…": "Closing…",
+    "Podlewanie, włączone": "Watering, on",
+    "Podlewanie, wyłączone": "Watering, off",
+    "Podlewanie": "Watering",
+    "Strefa 2 · 12 min": "Zone 2 · 12 min",
+    "Wyłączone": "Off",
+    "Ogrzewanie, włączone": "Heating, on",
+    "Ogrzewanie, wyłączone": "Heating, off",
+    "Ogrzewanie": "Heating"
+   }
+  }
+ },
+ "values": {
+  "armed": true,
+  "gate_pos": 0,
+  "gate_state": "closed",
+  "water": true,
+  "heat": true,
+  "room_t": 20.5,
+  "gate_opening": false,
+  "gate_closing": false
+ },
+ "regions": {
+  "pl": [
+   {
+    "id": "n/0",
+    "kind": "tap",
+    "label": "Alarm, uzbrojony",
+    "action": "arm"
+   },
+   {
+    "id": "n/1",
+    "kind": "tap",
+    "label": "Brama garażowa: zamknięta",
+    "action": "gate"
+   },
+   {
+    "id": "n/2",
+    "kind": "tap",
+    "label": "Podlewanie, włączone",
+    "action": "water"
+   },
+   {
+    "id": "n/3",
+    "kind": "tap",
+    "label": "Ogrzewanie, włączone",
+    "action": "heat"
+   }
+  ],
+  "en": [
+   {
+    "id": "n/0",
+    "kind": "tap",
+    "label": "Alarm, armed",
+    "action": "arm"
+   },
+   {
+    "id": "n/1",
+    "kind": "tap",
+    "label": "Garage door: closed",
+    "action": "gate"
+   },
+   {
+    "id": "n/2",
+    "kind": "tap",
+    "label": "Watering, on",
+    "action": "water"
+   },
+   {
+    "id": "n/3",
+    "kind": "tap",
+    "label": "Heating, on",
+    "action": "heat"
+   }
+  ]
+ }
+}

@@ -1,0 +1,724 @@
+{
+ "widget": "buttons",
+ "title": "Okrągłe przyciski",
+ "scene": {
+  "draw": 1,
+  "w": 400,
+  "h": 170,
+  "nodes": [
+   {
+    "kind": "group",
+    "x": 55,
+    "y": 64,
+    "tap": {
+     "action": "toggle",
+     "arg": "light",
+     "label": {
+      "bind": "light",
+      "map": {
+       "true": "Salon, światło włączone",
+       "false": "Salon, światło wyłączone"
+      }
+     },
+     "area": [
+      -40,
+      -40,
+      80,
+      118
+     ]
+    },
+    "press": 0.9,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 44,
+      "ry": 44,
+      "fill": {
+       "radial": [
+        0,
+        0,
+        44
+       ],
+       "stops": [
+        [
+         0,
+         "$accent/55"
+        ],
+        [
+         1,
+         "$accent/00"
+        ]
+       ]
+      },
+      "opacity": {
+       "bind": "light",
+       "map": {
+        "true": 1,
+        "false": 0
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "ellipse",
+      "rx": 32,
+      "ry": 32,
+      "fill": {
+       "bind": "light",
+       "map": {
+        "true": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$accent"
+          ],
+          [
+           1,
+           "$accent/c8"
+          ]
+         ]
+        },
+        "false": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$raised"
+          ],
+          [
+           1,
+           "$surface2"
+          ]
+         ]
+        }
+       }
+      },
+      "stroke": {
+       "bind": "light",
+       "map": {
+        "true": "$accent",
+        "false": "$border"
+       }
+      },
+      "sw": 1
+     },
+     {
+      "kind": "icon",
+      "name": "bulb",
+      "size": 26,
+      "fill": {
+       "bind": "light",
+       "map": {
+        "true": "$onAccent",
+        "false": "$text"
+       }
+      }
+     },
+     {
+      "kind": "text",
+      "text": "Salon",
+      "y": 54,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "light",
+       "map": {
+        "true": "Włączone",
+        "false": "Wyłączone"
+       }
+      },
+      "y": 70,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 152,
+    "y": 64,
+    "tap": {
+     "action": "dim_step",
+     "label": {
+      "bind": "dim",
+      "format": "Kuchnia, jasność %d%%"
+     },
+     "area": [
+      -40,
+      -40,
+      80,
+      118
+     ]
+    },
+    "press": 0.9,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 44,
+      "ry": 44,
+      "fill": {
+       "radial": [
+        0,
+        0,
+        44
+       ],
+       "stops": [
+        [
+         0,
+         "$accent/55"
+        ],
+        [
+         1,
+         "$accent/00"
+        ]
+       ]
+      },
+      "opacity": {
+       "bind": "dim_on",
+       "map": {
+        "true": 1,
+        "false": 0
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "ellipse",
+      "rx": 32,
+      "ry": 32,
+      "fill": {
+       "bind": "dim_on",
+       "map": {
+        "true": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$accent"
+          ],
+          [
+           1,
+           "$accent/c8"
+          ]
+         ]
+        },
+        "false": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$raised"
+          ],
+          [
+           1,
+           "$surface2"
+          ]
+         ]
+        }
+       }
+      },
+      "stroke": {
+       "bind": "dim_on",
+       "map": {
+        "true": "$accent",
+        "false": "$border"
+       }
+      },
+      "sw": 1
+     },
+     {
+      "kind": "ellipse",
+      "rx": 38,
+      "ry": 38,
+      "stroke": "$border",
+      "sw": 3.5,
+      "cap": "round",
+      "arc": [
+       -135,
+       135
+      ]
+     },
+     {
+      "kind": "ellipse",
+      "rx": 38,
+      "ry": 38,
+      "stroke": "#f2b544",
+      "sw": 3.5,
+      "cap": "round",
+      "arc": [
+       -135,
+       {
+        "bind": "dim",
+        "range": [
+         0,
+         100
+        ],
+        "to": [
+         -135,
+         135
+        ],
+        "tween": 400
+       }
+      ],
+      "show": {
+       "bind": "dim",
+       "range": [
+        0,
+        1
+       ],
+       "to": [
+        0,
+        1
+       ]
+      }
+     },
+     {
+      "kind": "icon",
+      "name": "sun",
+      "size": 24,
+      "fill": {
+       "bind": "dim_on",
+       "map": {
+        "true": "$onAccent",
+        "false": "$text"
+       }
+      }
+     },
+     {
+      "kind": "text",
+      "text": "Kuchnia",
+      "y": 54,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "dim",
+       "format": "%d%%"
+      },
+      "y": 70,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 249,
+    "y": 64,
+    "tap": {
+     "action": "toggle",
+     "arg": "fan",
+     "label": {
+      "bind": "fan",
+      "map": {
+       "true": "Wentylator, włączony",
+       "false": "Wentylator, wyłączony"
+      }
+     },
+     "area": [
+      -40,
+      -40,
+      80,
+      118
+     ]
+    },
+    "press": 0.9,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 44,
+      "ry": 44,
+      "fill": {
+       "radial": [
+        0,
+        0,
+        44
+       ],
+       "stops": [
+        [
+         0,
+         "$accent/55"
+        ],
+        [
+         1,
+         "$accent/00"
+        ]
+       ]
+      },
+      "opacity": {
+       "bind": "fan",
+       "map": {
+        "true": 1,
+        "false": 0
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "ellipse",
+      "rx": 32,
+      "ry": 32,
+      "fill": {
+       "bind": "fan",
+       "map": {
+        "true": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$accent"
+          ],
+          [
+           1,
+           "$accent/c8"
+          ]
+         ]
+        },
+        "false": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$raised"
+          ],
+          [
+           1,
+           "$surface2"
+          ]
+         ]
+        }
+       }
+      },
+      "stroke": {
+       "bind": "fan",
+       "map": {
+        "true": "$accent",
+        "false": "$border"
+       }
+      },
+      "sw": 1
+     },
+     {
+      "kind": "group",
+      "behave": {
+       "type": "spin",
+       "speed": {
+        "bind": "fan",
+        "map": {
+         "true": 1.1,
+         "false": 0
+        },
+        "tween": 900
+       }
+      },
+      "children": [
+       {
+        "kind": "icon",
+        "name": "fan",
+        "size": 28,
+        "fill": {
+         "bind": "fan",
+         "map": {
+          "true": "$onAccent",
+          "false": "$text"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "kind": "text",
+      "text": "Wentylator",
+      "y": 54,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "fan",
+       "map": {
+        "true": "Bieg 2",
+        "false": "Wyłączony"
+       }
+      },
+      "y": 70,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 346,
+    "y": 64,
+    "tap": {
+     "action": "toggle",
+     "arg": "lock",
+     "label": {
+      "bind": "lock",
+      "map": {
+       "true": "Drzwi, zamknięte",
+       "false": "Drzwi, otwarte"
+      }
+     },
+     "area": [
+      -40,
+      -40,
+      80,
+      118
+     ]
+    },
+    "press": 0.9,
+    "children": [
+     {
+      "kind": "ellipse",
+      "rx": 44,
+      "ry": 44,
+      "fill": {
+       "radial": [
+        0,
+        0,
+        44
+       ],
+       "stops": [
+        [
+         0,
+         "$accent/55"
+        ],
+        [
+         1,
+         "$accent/00"
+        ]
+       ]
+      },
+      "opacity": {
+       "bind": "lock",
+       "map": {
+        "true": 1,
+        "false": 0
+       },
+       "tween": 300
+      }
+     },
+     {
+      "kind": "ellipse",
+      "rx": 32,
+      "ry": 32,
+      "fill": {
+       "bind": "lock",
+       "map": {
+        "true": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$accent"
+          ],
+          [
+           1,
+           "$accent/c8"
+          ]
+         ]
+        },
+        "false": {
+         "linear": [
+          0,
+          -32,
+          0,
+          32
+         ],
+         "stops": [
+          [
+           0,
+           "$raised"
+          ],
+          [
+           1,
+           "$surface2"
+          ]
+         ]
+        }
+       }
+      },
+      "stroke": {
+       "bind": "lock",
+       "map": {
+        "true": "$accent",
+        "false": "$border"
+       }
+      },
+      "sw": 1
+     },
+     {
+      "kind": "icon",
+      "name": {
+       "bind": "lock",
+       "map": {
+        "true": "lock",
+        "false": "unlock"
+       }
+      },
+      "size": 24,
+      "fill": {
+       "bind": "lock",
+       "map": {
+        "true": "$onAccent",
+        "false": "$text"
+       }
+      }
+     },
+     {
+      "kind": "text",
+      "text": "Drzwi",
+      "y": 54,
+      "size": 12,
+      "weight": 600
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "lock",
+       "map": {
+        "true": "Zamknięte",
+        "false": "Otwarte"
+       }
+      },
+      "y": 70,
+      "size": 10,
+      "fill": "$text2"
+     }
+    ]
+   }
+  ],
+  "i18n": {
+   "en": {
+    "Salon, światło włączone": "Living room, light on",
+    "Salon, światło wyłączone": "Living room, light off",
+    "Salon": "Living room",
+    "Włączone": "On",
+    "Wyłączone": "Off",
+    "Kuchnia, jasność %d%%": "Kitchen, brightness %d%%",
+    "Kuchnia": "Kitchen",
+    "Wentylator, włączony": "Fan, on",
+    "Wentylator, wyłączony": "Fan, off",
+    "Wentylator": "Fan",
+    "Bieg 2": "Speed 2",
+    "Wyłączony": "Off",
+    "Drzwi, zamknięte": "Door, locked",
+    "Drzwi, otwarte": "Door, unlocked",
+    "Drzwi": "Door",
+    "Zamknięte": "Locked",
+    "Otwarte": "Unlocked"
+   }
+  }
+ },
+ "values": {
+  "light": true,
+  "dim": 60,
+  "fan": false,
+  "lock": true,
+  "dim_on": true
+ },
+ "regions": {
+  "pl": [
+   {
+    "id": "n/0",
+    "kind": "tap",
+    "label": "Salon, światło włączone",
+    "action": "toggle",
+    "arg": "light"
+   },
+   {
+    "id": "n/1",
+    "kind": "tap",
+    "label": "Kuchnia, jasność 60%",
+    "action": "dim_step"
+   },
+   {
+    "id": "n/2",
+    "kind": "tap",
+    "label": "Wentylator, wyłączony",
+    "action": "toggle",
+    "arg": "fan"
+   },
+   {
+    "id": "n/3",
+    "kind": "tap",
+    "label": "Drzwi, zamknięte",
+    "action": "toggle",
+    "arg": "lock"
+   }
+  ],
+  "en": [
+   {
+    "id": "n/0",
+    "kind": "tap",
+    "label": "Living room, light on",
+    "action": "toggle",
+    "arg": "light"
+   },
+   {
+    "id": "n/1",
+    "kind": "tap",
+    "label": "Kitchen, brightness 60%",
+    "action": "dim_step"
+   },
+   {
+    "id": "n/2",
+    "kind": "tap",
+    "label": "Fan, off",
+    "action": "toggle",
+    "arg": "fan"
+   },
+   {
+    "id": "n/3",
+    "kind": "tap",
+    "label": "Door, locked",
+    "action": "toggle",
+    "arg": "lock"
+   }
+  ]
+ }
+}
