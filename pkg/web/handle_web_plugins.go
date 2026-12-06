@@ -339,6 +339,8 @@ type installedPluginView struct {
 	PendingActions []string                `json:"pendingActions,omitempty"`
 	// its time on the run loop, and whether it is off for going over its limit
 	Usage *pluginUsageView `json:"usage,omitempty"`
+	// its wizard writes a module (form.json "code": true); uninstall leaves it turned off
+	WritesModule bool `json:"writesModule,omitempty"`
 }
 
 func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []installedPluginView {
@@ -354,6 +356,9 @@ func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []inst
 			Actions: v.Actions, PendingActions: pending.Actions}
 		if u, ok := usage[p.ID]; ok {
 			view.Usage = &u
+		}
+		if form, _, err := loader.Form(p.ID); err == nil && form != nil {
+			view.WritesModule = form.Code
 		}
 		out = append(out, view)
 	}
@@ -425,6 +430,7 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 		"warnings":      preview.Requested.Warnings(),
 		"actions":       actions,
 		"dashboards":    dashboards,
+		"writesModule":  preview.WritesModule,
 		"seen":          plugins.SeenOf(preview.Requested, preview.API), // sent back with the install
 		"all":           plugins.AllPermissions.Names(),
 	})

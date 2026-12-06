@@ -320,6 +320,8 @@ type Preview struct {
 	// RequiresVclu: the vclu version it needs (">=X.Y.Z"); NeedsNewer when this one is older
 	RequiresVclu string
 	NeedsNewer   bool
+	// WritesModule: its form has "code": true, a module that runs outside the plugin's sandbox
+	WritesModule bool
 }
 
 // PreviewPermissions reads the plugin.json of the version the repository lists, from the
@@ -354,28 +356,31 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 		return Preview{}, fmt.Errorf("plugin %s not found in repository", shortId)
 	}
 	resolver := DefaultResolver(repo.URL)
-	read := func(tag string) (PluginManifest, error) {
-		var m PluginManifest
-		url := strings.TrimSuffix(resolver.RawFileURL(repo.URL, tag, listing.Path), "/") + "/plugin.json"
+	fetch := func(tag, name string, dst any) error {
+		url := strings.TrimSuffix(resolver.RawFileURL(repo.URL, tag, listing.Path), "/") + "/" + name
 		resp, err := l.httpClient.Get(url)
 		if err != nil {
-			return m, err
+			return err
 		}
 		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode != http.StatusOK {
-			return m, fmt.Errorf("plugin.json: HTTP %d", resp.StatusCode)
+		if resp.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("%s: %w", name, errNoFile)
 		}
-		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m)
-		return m, err
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("%s: HTTP %d", name, resp.StatusCode)
+		}
+		return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(dst)
 	}
 	// a tag that cannot be read falls back to the index's commit (or main), as in downloadPlugin
 	tag := listing.GitTag
 	if tag == "" {
 		tag = index.Ref
 	}
-	m, err := read(tag)
+	var m PluginManifest
+	err = fetch(tag, "plugin.json", &m)
 	if err != nil && listing.GitTag != "" {
-		m, err = read(index.Ref)
+		m, tag = PluginManifest{}, index.Ref
+		err = fetch(tag, "plugin.json", &m)
 	}
 	if err != nil {
 		return Preview{}, err
@@ -383,6 +388,16 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 	pv := Preview{Requested: requestedPermissions(m), Version: listing.Version, API: manifestAPI(m), Actions: m.Actions, Dashboards: m.Dashboards}
 	if m.Requires != nil {
 		pv.RequiresVclu = m.Requires.Vclu
+	}
+	// the wizard's "code": true writes a module; a form that is not there writes none
+	if m.Form != "" && validPathName(m.Form) && !strings.Contains(m.Form, "/") {
+		var form struct {
+			Code bool `json:"code"`
+		}
+		if err := fetch(tag, m.Form, &form); err != nil && !errors.Is(err, errNoFile) {
+			return Preview{}, err
+		}
+		pv.WritesModule = form.Code
 	}
 	pv.NeedsNewer = m.checkRequires() != nil
 	return pv, nil

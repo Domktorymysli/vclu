@@ -69,3 +69,33 @@ func TestIndexCategory(t *testing.T) {
 		t.Errorf("single plugin: %+v %v", one, err)
 	}
 }
+
+// The install dialog learns from the plugin's form whether it writes a module: "code": true
+// in the file plugin.json names; no form, or a form that is not there, writes none.
+func TestPreviewWritesModule(t *testing.T) {
+	for _, c := range []struct {
+		name, manifest, form string
+		want                 bool
+	}{
+		{"code", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"settings":{},"code":true}`, true},
+		{"form without code", `{"id":"foo","version":"1.0.0","form":"form.json"}`, `{"settings":{}}`, false},
+		{"no form", `{"id":"foo","version":"1.0.0"}`, `{"code":true}`, false},
+		{"form missing", `{"id":"foo","version":"1.0.0","form":"wizard.json"}`, `{"code":true}`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			forgetHeads(t)
+			loader, _ := newTestLoader(t)
+			ts := newTestServer(map[string]string{
+				"/jan/plugins/main/plugins.json":          `{"version":1,"namespace":"jan","plugins":[{"id":"foo","version":"1.0.0","path":"foo","tag":"foo-v1.0.0"}]}`,
+				"/jan/plugins/foo-v1.0.0/foo/plugin.json": c.manifest,
+				"/jan/plugins/foo-v1.0.0/foo/form.json":   c.form,
+			})
+			defer ts.Close()
+			loader.httpClient = &http.Client{Transport: &redirectTransport{targetURL: ts.URL}}
+			pv, err := loader.PreviewPermissions(configRepo("jan", "https://github.com/jan/plugins"), "@jan/foo")
+			if err != nil || pv.WritesModule != c.want {
+				t.Errorf("writes a module: %v, want %v (%v)", pv.WritesModule, c.want, err)
+			}
+		})
+	}
+}
