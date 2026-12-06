@@ -36,8 +36,8 @@ func TestRegistryGetAcceptsOMPath(t *testing.T) {
 	}
 }
 
-// vclu's networks for a plugin: private IPv4 on interfaces that are up; no loopback, container
-// bridges, interfaces that are down, public or IPv6 addresses.
+// vclu's networks for a plugin: private IPv4 on interfaces that are up; no loopback, containers,
+// VPNs, interfaces that are down, public, shared (100.64/10), link-local or IPv6 addresses.
 func TestLANSubnetsFilter(t *testing.T) {
 	ifaces := []net.Interface{
 		{Name: "eth0", Flags: net.FlagUp},
@@ -45,6 +45,9 @@ func TestLANSubnetsFilter(t *testing.T) {
 		{Name: "docker0", Flags: net.FlagUp},
 		{Name: "br-1a2b", Flags: net.FlagUp},
 		{Name: "wlan0"},
+		{Name: "wg0", Flags: net.FlagUp},
+		{Name: "nb0", Flags: net.FlagUp | net.FlagPointToPoint},
+		{Name: "eth1", Flags: net.FlagUp},
 	}
 	cidr := func(s string) net.Addr {
 		ip, n, _ := net.ParseCIDR(s)
@@ -57,6 +60,9 @@ func TestLANSubnetsFilter(t *testing.T) {
 		"docker0": {cidr("172.17.0.1/16")},
 		"br-1a2b": {cidr("172.18.0.1/16")},
 		"wlan0":   {cidr("10.0.0.5/24")},
+		"wg0":     {cidr("10.8.0.2/24")},
+		"nb0":     {cidr("10.9.0.2/24")},
+		"eth1":    {cidr("100.64.0.5/10"), cidr("169.254.1.2/16")},
 	}
 	got := lanSubnets(ifaces, func(i net.Interface) ([]net.Addr, error) { return addrs[i.Name], nil })
 	if len(got) != 1 || got[0].String() != "192.168.1.10/24" {
@@ -67,7 +73,7 @@ func TestLANSubnetsFilter(t *testing.T) {
 // plugin:lanSubnets needs the lan permission and gives a list of {address, prefix}.
 func TestPluginLANSubnets(t *testing.T) {
 	engine := sandboxEngine(t, "@t/nolan", "")
-	if _, e := runPlugin(t, engine, "@t/nolan", `local p = Plugin:new("nolan", {}) return p:lanSubnets()`); !strings.Contains(e, "lan permission") {
+	if _, e := runPlugin(t, engine, "@t/nolan", `local p = Plugin:new("nolan", {}) return p:lanSubnets()`); !strings.Contains(e, `needs "lan"`) {
 		t.Errorf("without lan: %s", e)
 	}
 	engine = sandboxEngine(t, "@t/lan", "{lan = true}")

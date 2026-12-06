@@ -19,15 +19,15 @@ _tagIndex = {}
 -- @param pathOrName string Object path or name
 -- @return string The resolved full path
 local function resolvePath(pathOrName)
+    if _nameIndex[pathOrName] then
+        return _nameIndex[pathOrName]
+    end
     -- Object Manager writes CLU1->DOU0012
-    local arrow = pathOrName:find("->", 1, true)
-    if arrow then
-        pathOrName = pathOrName:sub(1, arrow - 1) .. "." .. pathOrName:sub(arrow + 2)
+    local path = pathOrName:gsub("%->", ".")
+    if path:find("%.") then
+        return path
     end
-    if pathOrName:find("%.") then
-        return pathOrName
-    end
-    return _nameIndex[pathOrName] or pathOrName
+    return pathOrName
 end
 
 -- Registry methods table

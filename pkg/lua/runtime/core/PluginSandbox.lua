@@ -1767,7 +1767,7 @@ function PluginSandbox:buildAPI(sandbox)
     -- vclu's own IPv4 networks in the house, for finding devices by id (permission lan)
     api.lanSubnets = function()
         if not sandbox.permissions.lan then
-            error("plugin:lanSubnets needs the lan permission in plugin.json", 2)
+            error(missingPermission(sandbox, pluginId, "plugin:lanSubnets", "lan"), 2)
         end
         return __go_lan_subnets()
     end

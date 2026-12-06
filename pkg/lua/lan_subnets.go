@@ -3,20 +3,17 @@ package lua
 import (
 	"net"
 	"net/netip"
-	"strings"
 
+	"github.com/Domktorymysli/vclu/pkg/lanif"
 	lua "github.com/yuin/gopher-lua"
 )
 
-// Interfaces of containers and virtual machines on this host, not the house's network.
-var virtualIfacePrefixes = []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "podman", "lxc"}
-
 // lanSubnets are this machine's IPv4 networks in the house: private addresses on interfaces
-// that are up, without loopback and container bridges.
+// that are up, without loopback, containers and VPNs.
 func lanSubnets(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error)) []netip.Prefix {
 	var out []netip.Prefix
 	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || virtualIface(ifc.Name) {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || lanif.Virtual(ifc) {
 			continue
 		}
 		addrs, err := addrsOf(ifc)
@@ -37,15 +34,6 @@ func lanSubnets(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr,
 		}
 	}
 	return out
-}
-
-func virtualIface(name string) bool {
-	for _, p := range virtualIfacePrefixes {
-		if strings.HasPrefix(name, p) {
-			return true
-		}
-	}
-	return false
 }
 
 // __go_lan_subnets() -> { {address = "192.168.1.10", prefix = 24}, ... }

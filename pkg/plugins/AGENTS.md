@@ -260,7 +260,7 @@ sent on connect. `SetOnPolicy` closes it with the WebSockets (`recheckMQTT`).
 
 `plugin:lanSubnets()` (`pkg/lua/lan_subnets.go`, #361) needs `lan` and returns this machine's
 private IPv4 networks on interfaces that are up (`{address, prefix}`), without loopback and
-container bridges (`virtualIfacePrefixes`), so a plugin finds devices by id without guessing a /24.
+containers and VPNs (`pkg/lanif`), so a plugin finds devices by id without guessing a /24.
 A token a plugin refreshes itself goes to `kvSet(key, v, {secure = true})`; secrets are the user's.
 Only files listed in plugin.json `files` are installed; a module template the user copies by
 hand is documentation, not a plugin file.
