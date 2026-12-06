@@ -251,3 +251,10 @@ internet list, also without a permission of its own: TLS only (`mqtts://`, `ssl:
 a local address or this machine is refused before and after DNS. `mqttLimitConn` ends a packet
 announced over 1 MiB before paho allocates it. It does not reconnect; subscriptions are kept and
 sent on connect. `SetOnPolicy` closes it with the WebSockets (`recheckMQTT`).
+
+`plugin:lanSubnets()` (`pkg/lua/lan_subnets.go`, #361) needs `lan` and returns this machine's
+private IPv4 networks on interfaces that are up (`{address, prefix}`), without loopback and
+container bridges (`virtualIfacePrefixes`), so a plugin finds devices by id without guessing a /24.
+A token a plugin refreshes itself goes to `kvSet(key, v, {secure = true})`; secrets are the user's.
+Only files listed in plugin.json `files` are installed; a module template the user copies by
+hand is documentation, not a plugin file.

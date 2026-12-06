@@ -517,6 +517,14 @@ function Plugin:udpSocket(opts)
     return sandboxAPI(self, "udpSocket").udpSocket(opts)
 end
 
+--- vclu's own IPv4 networks in the house (permission lan): private addresses on interfaces that
+-- are up, without loopback and container bridges
+-- @return table { {address = "192.168.1.10", prefix = 24}, ... }, empty when there is none
+-- @usage for _, n in ipairs(plugin:lanSubnets()) do plugin:log("info", n.address .. "/" .. n.prefix) end
+function Plugin:lanSubnets()
+    return sandboxAPI(self, "lanSubnets").lanSubnets()
+end
+
 --- A TCP connection to a device on the local network (permission tcp), to a port in
 -- plugin.json's permissions.tcp.ports
 -- @param opts table {host = "192.168.1.20", port = 23, timeout = 5}: an IPv4 address, seconds 1-30

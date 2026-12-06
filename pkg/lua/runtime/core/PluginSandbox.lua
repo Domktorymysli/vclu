@@ -1764,6 +1764,14 @@ function PluginSandbox:buildAPI(sandbox)
         return udpSocket(opts, "udp")
     end
 
+    -- vclu's own IPv4 networks in the house, for finding devices by id (permission lan)
+    api.lanSubnets = function()
+        if not sandbox.permissions.lan then
+            error("plugin:lanSubnets needs the lan permission in plugin.json", 2)
+        end
+        return __go_lan_subnets()
+    end
+
     -- A TCP connection to a device; it comes up (or fails) in the callbacks, nil, err when refused
     api.tcpConnect = function(opts)
         requireIO("tcp", "tcp")
