@@ -301,6 +301,13 @@ func (s *Server) handleAPIBackupRestore(c *gin.Context) {
 		return
 	}
 
+	// the picture library's index came back with its files
+	if s.media != nil {
+		if err := s.media.Reload(); err != nil {
+			log.Printf("[MEDIA] after restore: %v", err)
+		}
+	}
+
 	// Reload Lua runtime
 	if s.luaReloader != nil {
 		if err := s.luaReloader.Reload(); err != nil {

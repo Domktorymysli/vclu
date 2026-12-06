@@ -83,25 +83,45 @@ type indexFile struct {
 // Open reads the library in dir; a missing directory is an empty library.
 func Open(dir string) (*Store, error) {
 	s := &Store{dir: dir, items: map[string]Item{}}
+	items, err := readIndex(dir)
+	s.items = items
+	return s, err
+}
+
+// Reload reads the index again, after a backup was restored over the directory.
+func (s *Store) Reload() error {
+	items, err := readIndex(s.dir)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.items = items
+	s.mu.Unlock()
+	s.changed()
+	return nil
+}
+
+func readIndex(dir string) (map[string]Item, error) {
+	items := map[string]Item{}
 	data, err := os.ReadFile(filepath.Join(dir, "index.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
+		return items, nil
 	}
 	if err != nil {
-		return s, err
+		return items, err
 	}
 	var idx indexFile
 	if err := json.Unmarshal(data, &idx); err != nil {
-		return s, fmt.Errorf("media/index.json: %w", err)
+		return items, fmt.Errorf("media/index.json: %w", err)
 	}
 	for name, it := range idx.Items {
 		// an entry edited by hand must not point outside the directory
 		if ValidName(name) && fileRe.MatchString(it.File()) {
 			it.Name = name
-			s.items[name] = it
+			items[name] = it
 		}
 	}
-	return s, nil
+	return items, nil
 }
 
 // OnChange sets what runs after a picture was added, renamed or removed (the dashboards'

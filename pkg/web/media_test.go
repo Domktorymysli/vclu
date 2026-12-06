@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -278,5 +279,33 @@ func TestThemeCSS_Wallpaper(t *testing.T) {
 	}
 	if got := string(themeCSS(map[string]interface{}{"accent": "red;}</style>"})); strings.Contains(got, "red") {
 		t.Errorf("a colour that is not a plain value: %s", got)
+	}
+}
+
+// A restored backup brings the library's index back with its files, and the panel sees it.
+func TestMediaBackupRestore(t *testing.T) {
+	e := newMediaEnv(t)
+	it, err := e.store.Put("salon", "", "test", mediaJPEG(t, 10, 10), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupDir := filepath.Join(filepath.Dir(e.s.serverDir), "backup")
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := createBackupZip(filepath.Join(backupDir, "b.zip"), e.s.serverDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.Delete("salon"); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.req("POST", "/api/backup/restore", []byte(`{"filename":"b.zip"}`), "application/json", "session"); w.Code != 200 {
+		t.Fatalf("restore: %d %s", w.Code, w.Body.String())
+	}
+	if got, ok := e.store.Get("salon"); !ok || got.Hash != it.Hash {
+		t.Fatalf("after restore %+v %v", got, ok)
+	}
+	if w := e.req("GET", it.URL(), nil, "", "session"); w.Code != 200 {
+		t.Fatalf("restored file: %d", w.Code)
 	}
 }

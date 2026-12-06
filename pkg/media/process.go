@@ -68,14 +68,27 @@ func Process(data []byte) (Picture, error) {
 		pic.Ext, pic.Type = "jpg", "image/jpeg"
 		return pic, nil
 	}
-	var buf bytes.Buffer
+	// a PNG has no quality to lower: a large one is made smaller instead
 	enc := png.Encoder{CompressionLevel: png.BestCompression}
-	if err := enc.Encode(&buf, img); err != nil {
-		return Picture{}, err
+	for i := 0; ; i++ {
+		var buf bytes.Buffer
+		if err := enc.Encode(&buf, img); err != nil {
+			return Picture{}, err
+		}
+		pic.Data = buf.Bytes()
+		b := img.Bounds()
+		if len(pic.Data) <= maxPNG || i == 3 || b.Dx() < 64 || b.Dy() < 64 {
+			pic.Width, pic.Height = b.Dx(), b.Dy()
+			break
+		}
+		img = resize(img, b.Dx()*7/10, b.Dy()*7/10)
 	}
-	pic.Data, pic.Ext, pic.Type = buf.Bytes(), "png", "image/png"
+	pic.Ext, pic.Type = "png", "image/png"
 	return pic, nil
 }
+
+// maxPNG is the size above which a PNG is scaled down (a backup restores files up to 10 MB).
+const maxPNG = 4 * TargetSize
 
 // scale makes the long side at most MaxSide.
 func scale(img image.Image) image.Image {
@@ -91,8 +104,12 @@ func scale(img image.Image) image.Image {
 		w = max(1, w*MaxSide/h)
 		h = MaxSide
 	}
+	return resize(img, w, h)
+}
+
+func resize(img image.Image, w, h int) image.Image {
 	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
 	return dst
 }
 

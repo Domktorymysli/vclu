@@ -309,3 +309,48 @@ func TestOpen_IgnoresEntriesOutsideTheRules(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func TestProcess_LargePNGMadeSmaller(t *testing.T) {
+	// noise with transparency does not compress: 1200x1200 is about 5.8 MB as PNG
+	img := image.NewNRGBA(image.Rect(0, 0, 1200, 1200))
+	seed := uint32(1)
+	for i := range img.Pix {
+		seed = seed*1664525 + 1013904223
+		img.Pix[i] = uint8(seed >> 24)
+	}
+	src := pngBytes(t, img)
+	if len(src) <= maxPNG {
+		t.Skipf("noise compressed to %d", len(src))
+	}
+	pic, err := Process(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Type != "image/png" || len(pic.Data) > maxPNG || pic.Width >= 1200 {
+		t.Fatalf("%s %d bytes %dx%d", pic.Type, len(pic.Data), pic.Width, pic.Height)
+	}
+}
+
+func TestStore_ReloadAfterRestore(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	if _, err := s.Put("salon", "", "", jpegBytes(t, testImage(10, 10, 255)), false); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := os.ReadFile(filepath.Join(dir, "index.json"))
+	if _, err := s.Put("kuchnia", "", "", jpegBytes(t, testImage(12, 10, 255)), false); err != nil {
+		t.Fatal(err)
+	}
+	// a backup puts the older index back
+	if err := os.WriteFile(filepath.Join(dir, "index.json"), saved, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	s.OnChange(func() { calls++ })
+	if err := s.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if l := s.List(); len(l) != 1 || l[0].Name != "salon" || calls != 1 {
+		t.Fatalf("after reload %+v, %d changes", l, calls)
+	}
+}
