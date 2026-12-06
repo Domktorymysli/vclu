@@ -992,6 +992,10 @@ func (l *Loader) LoadPlugin(pluginID string, pluginConfig map[string]interface{}
 	}
 
 	_, _ = l.luaExecutor.Execute(fmt.Sprintf(`if __go_plugin_budget_loading then __go_plugin_budget_loading(%s, false) end`, luastr.Quote(pluginID)))
+
+	// 5. The links the user made in the wizard: the core applies them, not the plugin
+	l.setLinks(pluginID, localDir, pluginConfig)
+
 	if ok && inst.StartedVersion != manifest.Version {
 		l.recordStarted(pluginID, manifest.Version)
 	}

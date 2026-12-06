@@ -60,6 +60,11 @@ type FormField struct {
 	ShowIf       map[string]any             `json:"showIf,omitempty"`
 	ObjectTypes  []string                   `json:"objectTypes,omitempty"`
 	Readonly     bool                       `json:"readonly,omitempty"`
+	// Bind: on an object field, the plugin's control or sensor the core links to the chosen
+	// home object ({field} takes a value of the device row); Preset and Direction go with it
+	Bind      string `json:"bind,omitempty"`
+	Preset    string `json:"preset,omitempty"`
+	Direction string `json:"direction,omitempty"`
 }
 
 var formFieldName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
@@ -182,6 +187,9 @@ func checkFields(where string, fields map[string]FormField, rows bool) error {
 		if rows && f.Type == "secret" {
 			return fmt.Errorf("form: %s: a device field cannot be a secret", at)
 		}
+		if err := checkLinkField(at, f, fields, rows); err != nil {
+			return err
+		}
 		for other, want := range f.ShowIf {
 			if _, ok := fields[other]; !ok || other == name {
 				return fmt.Errorf("form: %s: showIf names %q, not another field here", at, other)
@@ -202,6 +210,7 @@ type FormValues struct {
 	Config  map[string]any    // settings without secrets, and the device rows
 	Secrets map[string]string // the secrets the user set or changed; "" clears one
 	Hosts   []string          // addresses from host fields, for the lan grant
+	Links   []Link            // what the object fields with bind link
 }
 
 // Check validates a submitted form against the plugin's declaration. A secret left out
@@ -271,6 +280,11 @@ func (f *Form) Check(settings map[string]any, devices []map[string]any) (FormVal
 		v.Hosts = append(v.Hosts, h)
 	}
 	sort.Strings(v.Hosts)
+	links, err := f.Links(v.Config)
+	if err != nil {
+		return v, err
+	}
+	v.Links = links
 	return v, nil
 }
 
@@ -424,6 +438,12 @@ func checkValue(f FormField, val any, given bool) (any, error) {
 			}
 		}
 		return nil, fmt.Errorf("%q is not one of %s", s, strings.Join(f.options(), ", "))
+	case "object":
+		if f.Bind != "" {
+			if err := checkHomePath(s); err != nil {
+				return nil, err
+			}
+		}
 	case "host":
 		a, err := netip.ParseAddr(s)
 		if err != nil {

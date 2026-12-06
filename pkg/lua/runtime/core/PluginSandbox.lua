@@ -2921,6 +2921,8 @@ function PluginSandbox:cleanup(pluginId)
 
     Logger:info("[SANDBOX] Cleaning up plugin: " .. pluginId)
     sandbox.dead = true
+    -- the links the user made: nothing is written for it after this
+    if PluginBindings then PluginBindings:remove(pluginId) end
 
     -- 0. Sockets, serial ports and transfers, then pollers, exposed objects and the
     -- registry entry of its instance
