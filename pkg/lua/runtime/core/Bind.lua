@@ -11,6 +11,8 @@ Bind.ECHO_SECONDS = 10
 Bind.SETTLE_MS = 2000
 -- How often a side without a value yet is read for the start (ms)
 Bind.WAIT_MS = 1000
+-- With revert, how long (s) b has to take or start to take a written value
+Bind.REVERT_SECONDS = 10
 Bind.now = os.time
 
 -- Bindings by pair (weak), so binding a pair again replaces the binding
@@ -25,7 +27,7 @@ local function pairEntry(x, y, make)
     return t
 end
 
-local OPTIONS = { oneWay = true, initial = true, map = true, unmap = true }
+local OPTIONS = { oneWay = true, initial = true, map = true, unmap = true, revert = true }
 
 local function isVirtual(obj)
     local mt = getmetatable(obj)
@@ -144,7 +146,10 @@ local function classify(s, v)
         end
     end
     local last = keep[#keep]
-    if last and continuous(s.obj, v, last.v) then return "moving" end
+    if last and continuous(s.obj, v, last.v) then
+        last.moved = true
+        return "moving"
+    end
     s.pending = {}
     return "change"
 end
@@ -154,10 +159,11 @@ end
 -- @api public
 -- @param a table An object with onChange and a value (switch, dimmer, cover, sensor, plugin control)
 -- @param b table The other object
--- @param opts table Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a}
+-- @param opts table Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a; revert = true: a write to b that fails, or that b neither takes nor starts to take within Bind.REVERT_SECONDS, sets a back to b's value}
 -- @return function Call it to remove the binding; a Lua reload removes every binding
 -- @usage bind(dout, relay)
 -- @usage bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) return v / 100 end })
+-- @usage bind(dout, wifiRelay, { revert = true }) -- the DOUT goes back when the relay does not switch
 function bind(a, b, opts)
     if opts ~= nil and type(opts) ~= "table" then
         error("bind: options must be a table, got " .. tostring(opts), 2)
@@ -184,6 +190,12 @@ function bind(a, b, opts)
     if initial == b and not twoWay then
         error("bind: a one-way bind copies a to b; initial = b needs two ways", 2)
     end
+    if opts.revert ~= nil and type(opts.revert) ~= "boolean" then
+        error("bind: revert must be true or false", 2)
+    end
+    if opts.revert and not twoWay then
+        error("bind: revert sets a back from b; it needs two ways", 2)
+    end
 
     local st = { a = side(a, "a", true, twoWay), b = side(b, "b", twoWay, true), unsubs = {} }
     local prev = (pairEntry(a, b) or {})[b] or (pairEntry(b, a) or {})[a]
@@ -195,11 +207,32 @@ function bind(a, b, opts)
     st.a.convert = opts.map
     st.b.other = st.a
     st.b.convert = opts.unmap
+    st.b.revert = opts.revert
 
-    local function copy(from, v)
+    local copy
+
+    -- b did not take a write: a goes back to b's value
+    local function revert(why)
+        st.b.pending = {}
+        Logger:getShared():warn("bind %s -> %s: %s; %s set back", label(a), label(b), why, label(a))
+        copy(st.b)
+    end
+
+    -- with revert: b has REVERT_SECONDS to confirm the write p or report a move towards it
+    local function watch(p)
+        EventBus:getShared():setTimeout(function()
+            if st.dead or p.moved or st.b.pending[#st.b.pending] ~= p then return end
+            local now = readSide(st.b)
+            if now ~= nil and confirms(now, p.v) then return end
+            revert("did not follow")
+        end, Bind.REVERT_SECONDS * 1000)
+    end
+
+    copy = function(from, v)
         if v == nil then v = readSide(from) end
         if v == nil then return end
         local to = from.other
+        local writing = false
         local ok, err = pcall(function()
             local out = v
             if from.convert then out = from.convert(v) end
@@ -210,12 +243,16 @@ function bind(a, b, opts)
             local last = to.pending[#to.pending]
             if last then cur = last.v end
             if Bind.same(cur, out) then return end
-            if to.listened then to.pending[#to.pending + 1] = { v = out, t = Bind.now() } end
+            local p = { v = out, t = Bind.now() }
+            if to.listened then to.pending[#to.pending + 1] = p end
+            writing = true
             to.write(out)
+            if to.revert then watch(p) end
         end)
         if not ok then
             to.pending = {}
             Logger:getShared():warn("bind %s -> %s: %s", label(from.obj), label(to.obj), tostring(err))
+            if to.revert and writing then revert("the write failed") end
         end
     end
 
