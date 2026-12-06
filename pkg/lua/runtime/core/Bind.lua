@@ -162,8 +162,8 @@ end
 -- @param opts table Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a; revert = true: a write to b that fails, or that b neither takes nor starts to take within Bind.REVERT_SECONDS, sets a back to b's value}
 -- @return function Call it to remove the binding; a Lua reload removes every binding
 -- @usage bind(dout, relay)
--- @usage bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) return v / 100 end })
 -- @usage bind(dout, wifiRelay, { revert = true }) -- the DOUT goes back when the relay does not switch
+-- @usage bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) return v / 100 end })
 function bind(a, b, opts)
     if opts ~= nil and type(opts) ~= "table" then
         error("bind: options must be a table, got " .. tostring(opts), 2)

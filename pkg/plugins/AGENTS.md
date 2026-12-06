@@ -15,6 +15,22 @@ and reach only their plugin as `plugin:secret(name)`. A plugin's older `config` 
 Uninstall keeps the module and comments out its require line with `-- off: plugin uninstalled`
 (`TurnOffModule`); installing again or the wizard turns it on, a line the user commented stays off.
 
+## Links from the wizard: the core writes, never the plugin (#362)
+An `object` field with `bind` (`{"type": "object", "bind": "relay_{id}", "preset": "onoff",
+"direction": "to-plugin", "objectTypes": [...]}`, `links.go`) names the plugin's own control or
+sensor (`{field}` takes the device row's value); the value is a home path picked in the wizard
+(`GET /api/plugins/:id/link-targets`). An unknown preset or direction refuses the form as
+`ErrNewerVclu`. The loader hands `Form.Links` of the saved config to `PluginBindings:set` after
+onInit (`setLinks`, as the core, not as the plugin); `PluginBindings:start()` (main, after
+`exposeRegistry`) applies them once the house is loaded, later ones at once, a control made
+later when it appears (`objectAdded`). `unload.lua` and `PluginSandbox:cleanup` remove them before
+the plugin's cleanup runs. A sensor goes to the home, a control both ways (`initial` the device,
+`revert = true`), `to-plugin` home to a control only. `PluginBindings.refusal` refuses a target
+that is a plugin's, hidden (expose, Access page for MQTT or HomeKit) or, when written to,
+read-only; the save checks it (`CheckLinkTargets`), each write checks it again and logs a skip.
+bind gets a wrapper of the home object (`homeSide`), never the object itself; nothing of
+PluginBindings is in the sandbox. Tests: `pkg/lua/plugin_links_test.go`, `pkg/web/plugin_links_test.go`.
+
 ## Secrets stay out of the registry
 A plugin keeps a secret from `plugin:secret` in a local variable. Never in a sensor, an exposed
 object, `createObject`, an event or a log line: other plugins, agents over MCP, dashboards and
