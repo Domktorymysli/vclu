@@ -31,6 +31,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/lua"
 	"github.com/Domktorymysli/vclu/pkg/luastr"
 	mcppkg "github.com/Domktorymysli/vclu/pkg/mcp"
+	"github.com/Domktorymysli/vclu/pkg/media"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
 	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
@@ -217,6 +218,7 @@ type Server struct {
 	selfUpdater      *selfupdate.Updater  // nil: no "Update" button
 	storage          *storage.Monitor     // nil: GET /api/storage answers 503
 	notifier         *notify.Store        // the bell; nil adds nothing
+	media            *media.Store         // pictures for dashboards (#372); nil: 503
 	loginLocks       *lockout             // panel logins per address
 	pluginCheck      atomic.Bool          // a background check of the plugin registries runs
 }
@@ -418,7 +420,8 @@ func (s *Server) authMiddleware() gin.HandlerFunc {
 		path := c.Request.URL.Path
 
 		// Always allow these paths without auth
-		publicPaths := []string{"/login", "/static/", "/wizard", "/setup", "/api/health", "/mcp", "/d/", "/api/dashboard/", "/api/v1/"}
+		// /media/ checks its own access: a session, or a dashboard the viewer may see (handleMediaFile)
+		publicPaths := []string{"/login", "/static/", "/wizard", "/setup", "/api/health", "/mcp", "/d/", "/api/dashboard/", "/api/v1/", "/media/"}
 		if s.wizardOpen(path) {
 			c.Next()
 			return
@@ -797,6 +800,8 @@ func (s *Server) setupRoutes() {
 
 	// Backup page
 	s.router.GET("/backup", s.handleBackup)
+	s.router.GET("/media", s.handleMediaPage)
+	s.router.GET("/media/:file", s.handleMediaFile)
 	s.router.GET("/history", s.handleHistory)
 
 	// Grenton page
@@ -1030,6 +1035,11 @@ func (s *Server) setupRoutes() {
 		api.GET("/backup/list", s.handleAPIBackupList)
 		api.GET("/backup/download/:filename", s.handleAPIBackupDownload)
 		api.DELETE("/backup/:filename", s.handleAPIBackupDelete)
+
+		api.GET("/media", s.handleAPIMediaList)
+		api.POST("/media", s.handleAPIMediaUpload)
+		api.PATCH("/media/:name", s.handleAPIMediaUpdate)
+		api.DELETE("/media/:name", s.handleAPIMediaDelete)
 		api.POST("/backup/restore", s.handleAPIBackupRestore)
 		api.GET("/backup/settings", s.handleAPIBackupSettings)
 

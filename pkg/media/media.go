@@ -37,6 +37,7 @@ var (
 	ErrTooLarge    = fmt.Errorf("a picture is at most %d MB", MaxUpload>>20)
 	ErrTooManyPx   = fmt.Errorf("a picture is at most %d megapixels", MaxPixels>>20)
 	ErrLibraryFull = fmt.Errorf("the pictures together take at most %d MB: delete some first", MaxTotal>>20)
+	ErrDescription = fmt.Errorf("description: at most %d characters of text", MaxDescription)
 )
 
 var nameRe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
@@ -69,9 +70,10 @@ func (it Item) URL() string { return "/media/" + it.File() }
 
 // Store is the library in one directory: the files and index.json.
 type Store struct {
-	dir   string
-	mu    sync.Mutex
-	items map[string]Item
+	dir      string
+	mu       sync.Mutex
+	items    map[string]Item
+	onChange func()
 }
 
 type indexFile struct {
@@ -100,6 +102,23 @@ func Open(dir string) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+// OnChange sets what runs after a picture was added, renamed or removed (the dashboards'
+// cached definitions hold the addresses).
+func (s *Store) OnChange(f func()) {
+	s.mu.Lock()
+	s.onChange = f
+	s.mu.Unlock()
+}
+
+func (s *Store) changed() {
+	s.mu.Lock()
+	f := s.onChange
+	s.mu.Unlock()
+	if f != nil {
+		f()
+	}
 }
 
 // Dir is the library's directory.
@@ -178,6 +197,14 @@ func (s *Store) totalLocked() int64 {
 // Put processes data (see Process) and stores it as name; replace lets it take the place of a
 // picture of that name. The same picture uploaded twice is one file.
 func (s *Store) Put(name, description, by string, data []byte, replace bool) (Item, error) {
+	it, err := s.put(name, description, by, data, replace)
+	if err == nil {
+		s.changed()
+	}
+	return it, err
+}
+
+func (s *Store) put(name, description, by string, data []byte, replace bool) (Item, error) {
 	if !ValidName(name) {
 		return Item{}, ErrName
 	}
@@ -238,6 +265,14 @@ func (s *Store) Put(name, description, by string, data []byte, replace bool) (It
 
 // Update renames a picture and sets its description; nil leaves either as it is.
 func (s *Store) Update(name string, newName, description *string) (Item, error) {
+	it, err := s.update(name, newName, description)
+	if err == nil {
+		s.changed()
+	}
+	return it, err
+}
+
+func (s *Store) update(name string, newName, description *string) (Item, error) {
 	var desc string
 	if description != nil {
 		d, err := cleanDescription(*description)
@@ -277,6 +312,14 @@ func (s *Store) Update(name string, newName, description *string) (Item, error) 
 
 // Delete removes the name; the file goes when no other name uses it.
 func (s *Store) Delete(name string) error {
+	err := s.delete(name)
+	if err == nil {
+		s.changed()
+	}
+	return err
+}
+
+func (s *Store) delete(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	it, ok := s.items[name]
@@ -353,7 +396,7 @@ func writeAtomic(path string, data []byte) error {
 func cleanDescription(d string) (string, error) {
 	d = strings.TrimSpace(d)
 	if !utf8.ValidString(d) || utf8.RuneCountInString(d) > MaxDescription {
-		return "", fmt.Errorf("description: at most %d characters of text", MaxDescription)
+		return "", ErrDescription
 	}
 	return d, nil
 }
