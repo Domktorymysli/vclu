@@ -29,46 +29,68 @@ type mediaItem struct {
 
 // mediaUses asks the dashboards which pictures they name; none when Lua cannot answer.
 func (s *Server) mediaUses() map[string][]media.Use {
-	if s.luaExecutor == nil {
-		return map[string][]media.Use{}
-	}
-	out, err := s.luaExecutor.Execute(media.UsesScript)
+	uses, err := s.askMediaUses()
 	if err != nil {
 		log.Printf("[MEDIA] dashboards' pictures: %v", err)
 		return map[string][]media.Use{}
 	}
-	uses, err := media.ParseUses(out)
-	if err != nil {
-		log.Printf("[MEDIA] %v", err)
-		return map[string][]media.Use{}
-	}
 	return uses
+}
+
+func (s *Server) askMediaUses() (map[string][]media.Use, error) {
+	if s.luaExecutor == nil {
+		return map[string][]media.Use{}, nil
+	}
+	out, err := s.luaExecutor.Execute(media.UsesScript)
+	if err != nil {
+		return nil, err
+	}
+	return media.ParseUses(out)
 }
 
 // mediaUsesTTL bounds how long /media/ trusts the dashboards' answer: a dashboard built by a
 // function may name another picture without a reload.
 const mediaUsesTTL = 10 * time.Second
 
+// mediaUsesRetry is how often a picture the answer lacks, or a failed answer, asks Lua again.
+const mediaUsesRetry = time.Second
+
 // mediaUsesCache keeps the dashboards' answer until they change (dashCache.Invalidate) or
 // mediaUsesTTL passes. Requests missing it at once wait for one Lua call.
 type mediaUsesCache struct {
-	mu   sync.Mutex // held while asking Lua
-	gen  uint64
-	at   time.Time
-	uses map[string][]media.Use
+	mu     sync.Mutex // held while asking Lua
+	gen    uint64
+	at     time.Time // of the answer kept in uses
+	tried  time.Time // of the last Lua call
+	failed bool      // the last Lua call gave no answer
+	uses   map[string][]media.Use
 }
 
 // cachedMediaUses is mediaUses for requests without a session: at most one Lua call per change.
-func (s *Server) cachedMediaUses() map[string][]media.Use {
+// miss asks again when the kept answer did not let the viewer in and Lua was not asked within
+// mediaUsesRetry; asked says the answer is new. A failed answer is not kept.
+func (s *Server) cachedMediaUses(miss bool) (uses map[string][]media.Use, asked bool) {
 	mc := &s.mediaUsesCache
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
 	gen := dashCache.generation()
-	if mc.uses != nil && mc.gen == gen && time.Since(mc.at) < mediaUsesTTL {
-		return mc.uses
+	fresh := mc.uses != nil && mc.gen == gen && time.Since(mc.at) < mediaUsesTTL
+	recent := time.Since(mc.tried) < mediaUsesRetry
+	if fresh && (!miss || recent) {
+		return mc.uses, false
 	}
-	mc.uses, mc.gen, mc.at = s.mediaUses(), gen, time.Now()
-	return mc.uses
+	if !fresh && mc.failed && recent {
+		return nil, false
+	}
+	mc.tried = time.Now()
+	got, err := s.askMediaUses()
+	if err != nil {
+		log.Printf("[MEDIA] dashboards' pictures: %v", err)
+		mc.failed, mc.uses = true, nil
+		return nil, false
+	}
+	mc.uses, mc.gen, mc.at, mc.failed = got, gen, mc.tried, false
+	return got, true
 }
 
 // handleMediaFile serves a picture: to the panel's session or API key, and to whoever may see
@@ -103,7 +125,17 @@ func (s *Server) mayViewMedia(c *gin.Context, names []string) bool {
 	if len(names) == 0 {
 		return false
 	}
-	uses := s.cachedMediaUses()
+	uses, _ := s.cachedMediaUses(false)
+	if s.mediaUsedFor(c, names, uses) {
+		return true
+	}
+	// a dashboard's function may have just started showing it
+	uses, asked := s.cachedMediaUses(true)
+	return asked && s.mediaUsedFor(c, names, uses)
+}
+
+// mediaUsedFor says whether a dashboard the viewer may open names one of names.
+func (s *Server) mediaUsedFor(c *gin.Context, names []string, uses map[string][]media.Use) bool {
 	seen := map[string]bool{}
 	for _, name := range names {
 		for _, u := range uses[name] {

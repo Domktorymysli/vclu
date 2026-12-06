@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -331,16 +332,107 @@ type usesCounter struct {
 	LuaExecutor
 	mu    sync.Mutex
 	asked int
+	fail  bool // the dashboards cannot answer (Lua reloading)
 }
 
 func (c *usesCounter) Execute(script string) (string, error) {
 	if script == media.UsesScript {
 		c.mu.Lock()
 		c.asked++
+		fail := c.fail
 		c.mu.Unlock()
 		time.Sleep(5 * time.Millisecond) // misses at once overlap
+		if fail {
+			return "", errors.New("lua: reloading")
+		}
 	}
 	return c.LuaExecutor.Execute(script)
+}
+
+func (c *usesCounter) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.asked
+}
+
+// A picture a dashboard's function just started showing is let through at once, not after
+// mediaUsesTTL; misses ask Lua at most once per mediaUsesRetry.
+func TestMediaFile_FunctionPictureAtOnce(t *testing.T) {
+	e := newMediaEnv(t)
+	lua := &usesCounter{LuaExecutor: e.s.luaExecutor}
+	e.s.luaExecutor = lua
+	if _, err := lua.Execute(`PIC = 'media:salon'
+		Dashboard.new('fn'):section('S'):image('i', 'Ogród', function() return PIC end):build()`); err != nil {
+		t.Fatal(err)
+	}
+	dashCache.Invalidate()
+	salon, _ := e.store.Put("salon", "", "test", mediaJPEG(t, 10, 10), false)
+	noc, _ := e.store.Put("ogrod_noc", "", "test", mediaJPEG(t, 12, 10), false)
+	loose, _ := e.store.Put("luzem", "", "test", mediaJPEG(t, 13, 10), false)
+	if w := e.req("GET", salon.URL(), nil, "", ""); w.Code != 200 {
+		t.Fatalf("public picture: %d", w.Code)
+	}
+
+	// a burst of misses within a second of the last answer does not ask again
+	before := lua.count()
+	var wg sync.WaitGroup
+	burst := func() {
+		for i := 0; i < 20; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if w := e.req("GET", loose.URL(), nil, "", ""); w.Code != http.StatusUnauthorized {
+					t.Errorf("a picture no dashboard names: %d", w.Code)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	burst()
+	if n := lua.count() - before; n != 0 {
+		t.Fatalf("asked %d times within a second of the answer", n)
+	}
+	// a second later the burst asks once
+	e.s.mediaUsesCache.tried = time.Now().Add(-mediaUsesRetry)
+	burst()
+	if n := lua.count() - before; n != 1 {
+		t.Fatalf("asked %d times for a burst of misses", n)
+	}
+
+	// the function switches; the viewer's page has run it, the answer kept is still fresh
+	if _, err := lua.Execute(`PIC = 'media:ogrod_noc'; Dashboard.API.getDefinition('fn')`); err != nil {
+		t.Fatal(err)
+	}
+	e.s.mediaUsesCache.tried = time.Now().Add(-mediaUsesRetry)
+	if w := e.req("GET", noc.URL(), nil, "", ""); w.Code != 200 {
+		t.Fatalf("the picture the function now shows: %d", w.Code)
+	}
+}
+
+// A failed answer from Lua is not kept: the next try a moment later lets the viewer in.
+func TestMediaFile_FailedUsesNotKept(t *testing.T) {
+	e := newMediaEnv(t)
+	lua := &usesCounter{LuaExecutor: e.s.luaExecutor, fail: true}
+	e.s.luaExecutor = lua
+	it, _ := e.store.Put("salon", "", "test", mediaJPEG(t, 10, 10), false)
+	if w := e.req("GET", it.URL(), nil, "", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("while Lua fails: %d", w.Code)
+	}
+	if e.s.mediaUsesCache.uses != nil {
+		t.Fatal("a failed answer was kept")
+	}
+	// within a second the failure is not asked again
+	n := lua.count()
+	if w := e.req("GET", it.URL(), nil, "", ""); w.Code != http.StatusUnauthorized || lua.count() != n {
+		t.Fatalf("right after a failure: %d, asked %d more", w.Code, lua.count()-n)
+	}
+	lua.mu.Lock()
+	lua.fail = false
+	lua.mu.Unlock()
+	e.s.mediaUsesCache.tried = time.Now().Add(-mediaUsesRetry)
+	if w := e.req("GET", it.URL(), nil, "", ""); w.Code != 200 {
+		t.Fatalf("after Lua answers again: %d", w.Code)
+	}
 }
 
 // A picture served without a session asks the dashboards once per change, not per request.

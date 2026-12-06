@@ -163,3 +163,16 @@ func TestDashboardMedia_Uses(t *testing.T) {
 		t.Fatalf("a function's picture after the definition: %v", u)
 	}
 }
+
+// Missing names a function keeps changing log at most 200 lines, then one more, until a reload.
+func TestDashboardMedia_LoggedNamesCapped(t *testing.T) {
+	engine := newMediaEngine(t, `
+		WARNED = {}
+		Logger.getShared = function() return { warn = function(_, fmt) WARNED[#WARNED + 1] = fmt end } end
+		for i = 1, 300 do Dashboard._mediaUrl('media:brak' .. i, 'm', 'fn') end
+		Dashboard._mediaUrl('media:brak1', 'm', 'fn')`)
+	out := mustExec(t, engine, `return #WARNED .. ' ' .. WARNED[#WARNED] .. ' ' .. Dashboard._mediaLogged['#']`)
+	if !strings.HasPrefix(out, "201 [DASHBOARD] more missing media names") || !strings.HasSuffix(out, " 201") {
+		t.Fatalf("logged %q", out)
+	}
+}

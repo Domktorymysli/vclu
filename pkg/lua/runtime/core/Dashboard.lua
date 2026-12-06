@@ -5668,12 +5668,18 @@ end
 
 -- Names a dashboard's functions gave (an image's url, artwork): [dashboard][name] = widget
 Dashboard._mediaSeen = {}
--- Missing names and dropped wallpapers already logged, by "dashboard/place/value"
-Dashboard._mediaLogged = {}
+-- Missing names and dropped wallpapers already logged, by "dashboard/place/value"; at most 200
+Dashboard._mediaLogged = { ['#'] = 0 }
 
 function Dashboard._mediaLog(key, fmt, ...)
-    if Dashboard._mediaLogged[key] then return end
-    Dashboard._mediaLogged[key] = true
+    local logged = Dashboard._mediaLogged
+    if logged[key] or logged['#'] > 200 then return end
+    logged['#'] = logged['#'] + 1
+    if logged['#'] > 200 then
+        Logger:getShared():warn('[DASHBOARD] more missing media names, not logged until a reload')
+        return
+    end
+    logged[key] = true
     Logger:getShared():warn(fmt, ...)
 end
 
