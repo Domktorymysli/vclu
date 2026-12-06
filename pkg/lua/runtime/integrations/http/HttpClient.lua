@@ -210,7 +210,7 @@ function HTTP:request(method, url, body, headers)
 
     -- Call Go backend if available (defensive type check)
     if type(__go_http_request) == "function" then
-        local status, responseBody, responseHeaders, _, cookiesJson = __go_http_request(
+        local status, responseBody, responseHeaders, requestErr, cookiesJson = __go_http_request(
             self._instanceId,
             method,
             fullUrl,
