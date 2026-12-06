@@ -10,7 +10,7 @@ Go code, and `pkg/scene/testdata` holds what a client tests itself against:
 
 | File | What it is |
 |---|---|
-| `pkg/scene/testdata/vectors.json` | Inputs and results of every computation below: hashing, random numbers, formatting, colours, bindings, tweens, dragging, behaviours |
+| `pkg/scene/testdata/vectors.json` | Inputs and results of every computation below: hashing, random numbers, formatting, colours, bindings, tweens, dragging and its value text, behaviours, SVG path data, hit tests |
 | `pkg/scene/testdata/fixtures/*.json` | Nine widgets as a client gets them (scene, values of one poll) and the tap and drag regions with their labels in Polish and English |
 | `pkg/scene/testdata/reference/scene.js` | The prototype renderer (canvas 2D) the fixtures were drawn with: a reference for porting, not shipped |
 
@@ -24,11 +24,20 @@ Vocabulary version 1. Status: draft until stage 1 of #228 is merged; the JSON be
   the definition's ETag stays the same between polls and between languages.
 - **Values** (`/values` or the dashboard WebSocket): the widget's entry is an object of its
   variables, `{"temp": 25.5, "light": true, "dir": "pobór"}`. It is the whole set every time:
-  replace, never merge. Values are numbers, booleans or strings.
+  replace, never merge. The socket's `patch` carries the whole entry of every widget that
+  changed, never a difference inside one; a widget in its `removed` has no values, so its
+  bindings have no result and properties fall back to their defaults. Values are numbers,
+  booleans or strings.
 - **Actions** (`POST /api/dashboard/:id/action`): `{"widgetId": "akwa", "action": "<the region's
   action>", "value": <the tap's arg, or the dragged number>}`, with `actionId`, `confirmed` and
   `held` as for every widget. Access, `readonly`, `confirm`, PIN and remote roles answer as they do
   for other widgets.
+- **Actions that ask first:** the widget's definition may describe its actions next to the scene,
+  `"actions": {"open": {"hold": 800, "confirm": true}}`. Every region with that action needs the
+  press held for `hold` ms (the client shows the progress and sends `held: true`) or a question
+  answered first (`confirmed: true`), as the other widgets' `hold` and `confirm`. The server checks
+  both; a client that skips them gets the action refused. (The Lua side that writes them is stage
+  4 of #228.)
 - **Unknown version:** a scene whose `draw` is higher than the client knows shows the placeholder
   tile with a request to update the app (section 12).
 
@@ -67,14 +76,14 @@ constant, a binding (section 5) or, inside a symbol, a parameter `{"p": "name"}`
 |---|---|
 | `rect` | `x`, `y` (0), `w`, `h`, `r` corner radius (0, at most half the side), fill and stroke |
 | `ellipse` | `cx`, `cy` (0), `rx`, `ry` (= `rx`), `arc` `[start, end]` (only the arc, for strokes; nothing when end ≤ start), fill and stroke |
-| `path` | `d`: SVG path data, every command including arcs; fill and stroke |
-| `text` | `text`, `x`, `y`, `size` (12), `weight` (400), `align` `left` / `center` / `right` (center), `mono` (false), `fill` (`$text`). One line, vertically centred on `y`, the system sans (or monospace) font |
+| `path` | `d`: SVG path data (section 3.3); fill and stroke |
+| `text` | `text`, `x`, `y`, `size` (12), `weight` (400), `align` `left` / `center` / `right` (center), `mono` (false), `maxW`, `fill` (`$text`). One line, vertically centred on `y`, the system sans (or monospace) font. A text wider than `maxW` shrinks to fit, down to 60 % of `size`, then is cut with an ellipsis |
 | `icon` | `name` (section 3.1), `x`, `y` (the centre), `size` (24), `sw` (2), `fill` (`$text`, the stroke colour) |
-| `image` | `href`, `x`, `y`, `w`, `h`: the image stretched to the box. `href` is a data URI (`data:image/png|jpeg|webp|svg+xml`) or a file of the plugin; a client that cannot load it leaves the box empty |
+| `image` | `href`, `x`, `y`, `w`, `h`: the picture stretched to the box (section 3.2) |
 | `group` | `x`, `y`, `rotate`, `scale` (1), `z`, `fog`, `clip`, `behave`, `press`, `children` |
 | `use` | `symbol`, `x`, `y`, `scale` (1), `params`: draws the symbol's nodes there with these parameters |
 
-**Fill and stroke:** `fill`, `stroke` (colours, section 6), `sw` stroke width (1), `cap` `butt` /
+**Fill and stroke:** `fill` (filled by the nonzero rule; an open subpath fills as if closed), `stroke` (colours, section 6), `sw` stroke width (1), `cap` `butt` /
 `round` / `square` (butt), joins always round, `dash` a dash pattern, `flow` (section 8). A
 gradient is `{"linear": [x0, y0, x1, y1], "stops": [[0, "#3fb5ad"], [1, "#0b2e38"]]}` or
 `{"radial": [cx, cy, r], "stops": [...]}`, in the node's coordinates.
@@ -91,6 +100,28 @@ The icon set is `scene.Icons` in `pkg/scene/validate.go`: SVG path data on a 24 
 with round caps and joins in the icon's colour, `sw` wide in grid units, scaled to `size` and
 centred on `x`, `y`. Names: alert, bulb, drop, fan, filter, flame, home, lock, power, pylon, shield,
 sun, thermo, unlock, walk. A new icon is a vocabulary addition (a new version).
+
+### 3.2 Pictures
+
+`href` is one of:
+
+- a picture of the media library: `/media/<sha256>.jpg` or `.png`. Lua writes `"media:plan"`; vclu
+  puts the stored file's address in the definition. The file at an address never changes, so a
+  client keeps it by its name for as long as it likes, fetches it once, and may ask for a smaller
+  one with `?w=<pixels>` (the widths the media library offers). It is served to the people who see
+  the dashboards, on the LAN and (once the media library's stage 3 is in) through the cloud.
+- a small PNG or JPEG as a `data:` URI in base64, within the limit of section 13.
+
+No SVG: drawings are `path` nodes, which scale and take the theme's colours. A client that cannot
+load a picture leaves its box empty.
+
+### 3.3 Path data
+
+`d` is SVG 1.1 path data: `M L H V C S Q T A Z` in both cases, numbers as SVG writes them (`1-2`,
+`.5.5`, `1e-3`), arc flags without spaces (`a1 1 0 01 2 2`), repeated arguments repeating the
+command (after `M`, a line), arcs whose radii are too small scaled up (SVG 1.1 F.6.6), radii of
+zero drawn as a line. A path starts with `M`. `scene.ParsePath` (`pkg/scene/path.go`) is the
+reference; `vectors.json` lists paths with their bounds and points inside and outside.
 
 ## 4. Symbols
 
@@ -135,24 +166,25 @@ alpha in hex). Tokens follow the app's theme, so a widget matches the app in lig
 and widgets from different plugins match each other. Fixed colours remain for things that have
 one (water, a breaker's red window).
 
-| Token | Dark | Light |
-|---|---|---|
-| `bg` | `#141A21` | `#F2F5F8` |
-| `surface` | `#1B2430` | `#FFFFFF` |
-| `surface2` | `#1E2833` | `#EEF2F5` |
-| `raised` | `#26313D` | `#E4E9EE` |
-| `border` | `#2A3441` | `#D4DAE0` |
-| `dim` | `#2A3441` | `#C9D0D6` |
-| `text` | `#E6EDF3` | `#141A21` |
-| `text2` | `#9DA7B3` | `#6B7785` |
-| `accent` | `#27C2A8` | `#1FA88E` |
-| `onAccent` | `#10161C` | `#FFFFFF` |
-| `warn` | `#FF7A45` | `#E8692F` |
-| `danger` | `#F2545B` | `#D93F46` |
-| `ok` | `#2FAE5F` | `#2A9D57` |
+A token names a role, not a colour. A client maps each role to its own palette, the one the
+viewer chose included; the values below are the defaults (the panel's), `scene.Themes` in
+`pkg/scene/color.go`, and screenshots of fixtures are compared with them.
 
-The values are `scene.Themes` in `pkg/scene/color.go`. A client may map them to its own theme's
-colours of the same role.
+| Token | Role | Dark | Light |
+|---|---|---|---|
+| `bg` | the app's background | `#141A21` | `#F2F5F8` |
+| `surface` | a tile's surface | `#1B2430` | `#FFFFFF` |
+| `surface2` | a surface on a surface | `#1E2833` | `#EEF2F5` |
+| `raised` | a raised element (an off button) | `#26313D` | `#E4E9EE` |
+| `border` | outlines and dividers | `#2A3441` | `#D4DAE0` |
+| `dim` | something off or unused | `#2A3441` | `#C9D0D6` |
+| `text` | text and icons | `#E6EDF3` | `#141A21` |
+| `text2` | secondary text | `#9DA7B3` | `#6B7785` |
+| `accent` | on, active, the app's accent | `#27C2A8` | `#1FA88E` |
+| `onAccent` | text and icons on the accent | `#10161C` | `#FFFFFF` |
+| `warn` | a warning | `#FF7A45` | `#E8692F` |
+| `danger` | an error, an alarm | `#F2545B` | `#D93F46` |
+| `ok` | a good state | `#2FAE5F` | `#2A9D57` |
 
 ## 7. Depth
 
@@ -165,8 +197,8 @@ without 3D.
 
 `behave` on a group is one behaviour or a list. Each behaviour keeps its own clock, advanced by the
 frame's time (at most 50 ms per frame) times its speed, so a change of a bound speed never makes a
-node jump. With reduced motion (the system setting) the clocks stand still and particles stop
-being born; tweens still run.
+node jump. With reduced motion (the system setting, and if the client wants, battery saving) the
+clocks stand still and particles stop being born; tweens still run.
 
 **Node ids and seeds.** Behaviours are seeded so that every screen shows the same: the seed of a
 node is `Hash(widgetID + nodeID)`, `Hash` FNV-1a 32-bit over UTF-8 bytes, random numbers from
@@ -194,14 +226,21 @@ The first frame shows the result.
 
 ## 9. Tapping, dragging and screen readers
 
-A `rect`, `ellipse`, `path` or `group` may have a `tap` or a `drag`. The region is the shape itself,
-or for a group its `area` `[x, y, w, h]` in the group's coordinates. A tap goes to the last region
-drawn that contains the point. A node hidden by `show`, or inside a group whose opacity is 0, has
-no region. `pkg/scene/regions.go` lists a scene's regions in order; the fixtures list them for
-every widget.
+A `rect`, `ellipse`, `path` or `group` may have a `tap` or a `drag`. The region of a shape is its
+fill by the nonzero rule (the stroke does not count), so a shape with a region has a `fill`
+(`#00000000` is invisible) and an `ellipse` with `arc` cannot have one; a group's region is its
+`area` `[x, y, w, h]` in the group's coordinates. A node hidden by `show`, or inside a group whose
+opacity is 0, has no region. `pkg/scene/regions.go` lists a scene's regions in order; the fixtures
+list them for every widget, `vectors.json` has hit tests of shapes.
 
-- **Tap:** `{"action": "toggle", "arg": ..., "label": ..., "area": ...}` sends the action with `arg`
-  as its value; `{"layer": "battery", ...}` opens the widget's layer of ordinary widgets instead
+**Which region a touch goes to:** the last region drawn that contains the point. A client may make
+regions smaller than its platform's minimum touch target larger for touch, without changing the
+drawing: when no region contains the point, the touch goes to the enlarged region whose centre is
+nearest. Authors keep regions at least about a ninth of the scene's shorter side.
+
+- **Tap:** `{"action": "toggle", "arg": ..., "label": ..., "state": ..., "area": ...}` sends the
+  action with `arg` as its value; `state` (truthy, usually a binding) makes it a switch that is on
+  or off, which a screen reader says in the client's own words; `{"layer": "battery", ...}` opens the widget's layer of ordinary widgets instead
   (how a layer is defined is settled in stage 4; until then a client may do nothing). A group with
   a tap and `press` (0.94) scales to `press` while the finger is down (a 90 ms tween).
 - **Drag:** `{"bind": "setpoint", "action": "set_temp", "axis": "angle", "center": [0, 0],
@@ -211,11 +250,14 @@ every widget.
   (`pkg/scene/drag.go`): an angle beyond the ends counts as the nearest end, the value is rounded
   to the step (half up), then to 4 decimals, and kept in the range. While dragging the client
   shows its own value for `bind` at once; on release it sends one action with the value and goes
-  back to the polled values.
+  back to the polled values. `value` is how its value is said: a format such as `"%.1f °C"`,
+  translated like the others; without it the number has as many decimals as the step
+  (`Drag.ValueText`).
 - **Labels:** every region has a `label` (a string, a binding or a parameter), translated (section
-  10). A client exposes one accessible element per region in drawing order: a tap as a button, a
-  drag as an adjustable element (slider) whose increment and decrement move by `step`, with the
-  label as its text. TalkBack and VoiceOver read the scene by these; the canvas itself is hidden
+  10). A client exposes one accessible element per region in drawing order: a tap as a button (a
+  switch with its state when it has `state`), a drag as an adjustable element (slider) whose
+  increment and decrement move by `step`, with the label as its name and the value text as its
+  value. TalkBack and VoiceOver read the scene by these; the canvas itself is hidden
   from them.
 
 ## 10. Language
@@ -231,6 +273,10 @@ follow the language (section 5.1).
 A client animates a scene only while the tile is visible: off screen, in a background tab or app,
 nothing runs, and on return the clocks go on (a frame's time is at most 50 ms). The first frame of
 a tile is complete: tweens start at their results, behaviours at their clocks' zero.
+
+**Static surfaces.** A client that shows a scene where nothing moves and nothing is touched (a
+home screen widget, a preview) draws the first frame with reduced motion, or its usual plain tile
+with the widget's name; the choice is the client's. Such a surface has no regions.
 
 ## 12. Versions and unknown elements
 
@@ -248,20 +294,21 @@ a tile is complete: tweens start at their results, behaviours at their clocks' z
 
 vclu refuses scenes over them (`pkg/scene/scene.go`): 2000 nodes (symbols included), groups nested
 24 deep, 60 members per school, 80 live particles per emitter, 200 characters per text, 256 KiB
-per image data URI, 1 MiB of JSON per scene.
+per picture given as a data URI, 1 MiB of JSON per scene.
 
 ## 14. Testing a client
 
 1. Unit-test the computations against `vectors.json`: `hash`, `rand`, `format`, `token`, `mix`,
    `eval` (bindings, with their values, parameters, language and theme), `tween`, `drag`,
-   `wander`, `school`, `sway`, `emit`, `pulse`, `particleAlpha`, `depth`. Floats agree within 1e-9,
-   colours within 1 per channel (alpha 0.01).
+   `valueText`, `wander`, `school`, `sway`, `emit`, `pulse`, `particleAlpha`, `depth`, `path`
+   (parse, bounds within 0.05, inside and outside; `error` ones refused) and `hit`. Floats agree
+   within 1e-9, colours within 1 per channel (alpha 0.01).
 2. For every fixture and both languages, list the regions of `scene` with `values` and compare with
-   `regions`: ids, order, kind, label, action, layer, arg, bind.
+   `regions`: ids, order, kind, label, action, layer, arg, bind, value, state.
 3. Draw every fixture in both themes at the first frame and keep screenshots; a change in them is
    reviewed like code. The fixtures with unknown nodes must still draw everything else.
 4. Drag: for the `thermostat` fixture, dragging the dial to its top gives 21, beyond the left end
-   16; the blind's top 0 and bottom 100.
+   16; the blind's top 0 and bottom 100; a screen reader says the dial as "21,5 °C" in Polish.
 
 A change of a result in `vectors.json` or of a fixture's regions is a contract change in vclu
 (`Contract change:` in the PR) and needs a new version when it alters what an existing scene shows.
