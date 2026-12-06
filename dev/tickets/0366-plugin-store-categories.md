@@ -35,7 +35,8 @@ A plugin with `"code": true` in form.json writes a module (`plugin:moduleCode`) 
 - [ ] `category` is a known manifest key: vclu logs nothing about it.
 - [ ] The card shows the plugin's namespace (`@vclu`, `@author`) as its origin, styled the same for every repository; the repository's name is not shown.
 - [ ] The panel shows search (name, description, tags, id), category chips with counts after the search, sections per category under All with Other always last, a namespace filter; one column on a phone, chips scroll sideways.
-- [ ] The install dialog says, from the plugin.json it already reads, when the plugin writes a module that runs outside its sandbox (`TestPreviewWritesModule`).
+- [ ] The install dialog says, from one more fetch of the form file plugin.json names (checked against the index's digest), when the plugin writes a module that runs outside its sandbox, and that it could not check when the form cannot be read (`TestPreviewWritesModule`).
+- [ ] The install refuses (`changed_since_preview`) a downloaded plugin that writes a module the dialog did not show, also when the dialog could not check (`TestInstallRefusesModuleNotSeen`).
 - [ ] An installed plugin that writes a module has a mark on its card; the uninstall confirmation says its module stays in `modules/plugins/` turned off.
 - [ ] Category names, Other, the search placeholder, the filter and the empty result are in `pl.json` and `en.json`.
 - [ ] `go test ./...` passes.

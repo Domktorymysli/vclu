@@ -39,6 +39,7 @@ type PluginMetadata struct {
 	Author      string   `json:"author"`
 	Path        string   `json:"path"`
 	Tags        []string `json:"tags"`
+	Category    string   `json:"category"` // one of plugins.Categories or "other"
 	GitTag      string   `json:"tag,omitempty"`
 }
 
@@ -200,6 +201,7 @@ func (s *Server) handlePluginsAPIAvailable(c *gin.Context) {
 			"description":      p.Description,
 			"author":           p.Author,
 			"tags":             p.Tags,
+			"category":         p.Category,
 			"gitTag":           p.GitTag,
 			"path":             p.Path,
 			"repository":       a.Repo.Name,
@@ -337,6 +339,8 @@ type installedPluginView struct {
 	PendingActions []string                `json:"pendingActions,omitempty"`
 	// its time on the run loop, and whether it is off for going over its limit
 	Usage *pluginUsageView `json:"usage,omitempty"`
+	// its wizard writes a module (form.json "code": true); uninstall leaves it turned off
+	WritesModule bool `json:"writesModule,omitempty"`
 }
 
 func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []installedPluginView {
@@ -352,6 +356,9 @@ func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []inst
 			Actions: v.Actions, PendingActions: pending.Actions}
 		if u, ok := usage[p.ID]; ok {
 			view.Usage = &u
+		}
+		if form, _, err := loader.Form(p.ID); err == nil && form != nil {
+			view.WritesModule = form.Code
 		}
 		out = append(out, view)
 	}
@@ -409,6 +416,8 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 	if dashboards == nil {
 		dashboards = plugins.ManifestDashboards{}
 	}
+	seen := plugins.SeenOf(preview.Requested, preview.API)
+	seen.Module = preview.WritesModule != nil && *preview.WritesModule
 	c.JSON(http.StatusOK, gin.H{
 		"version":       preview.Version,
 		"api":           preview.API,
@@ -423,7 +432,8 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 		"warnings":      preview.Requested.Warnings(),
 		"actions":       actions,
 		"dashboards":    dashboards,
-		"seen":          plugins.SeenOf(preview.Requested, preview.API), // sent back with the install
+		"writesModule":  preview.WritesModule,
+		"seen":          seen, // sent back with the install
 		"all":           plugins.AllPermissions.Names(),
 	})
 }
@@ -580,7 +590,7 @@ func (s *Server) handlePluginsAPIInstall(c *gin.Context) {
 	}
 
 	// The files first: the config then never names a version that is not on disk (#112)
-	if err := loader.DownloadPluginSeen(*targetRepo, fullId, req.Seen.API); err != nil {
+	if err := loader.DownloadPluginSeen(*targetRepo, fullId, *req.Seen); err != nil {
 		if errors.Is(err, plugins.ErrAPIDowngrade) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "api_downgrade"})
 			return
@@ -1178,6 +1188,7 @@ func fetchRegistryFromRepoCtx(ctx context.Context, repo config.PluginRepository)
 			Author:      p.Author,
 			Path:        p.Path,
 			Tags:        p.Categories,
+			Category:    p.Category.Name(),
 			GitTag:      p.GitTag,
 		})
 	}

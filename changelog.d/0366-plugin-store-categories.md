@@ -1,0 +1,4 @@
+### Plugins
+
+- **Categories and search among available plugins** - the author picks a `category` in plugin.json and plugins.json (`devices`, `energy`, `security`, `notifications`, `dashboards`, `apps`, `tools`); one missing or not from the list is Other, never a refusal. The Available tab has a search, category chips with counts, a section per category and a namespace filter. A card shows the plugin's namespace (`@vclu`, `@author`) as its origin instead of the repository's name ([#366](https://github.com/Domktorymysli/vclu/issues/366)).
+- **A module before install** - the install dialog says when a plugin's wizard writes a module, which runs as any module of the house, outside the plugin's sandbox. An installed plugin that writes one has a mark, and uninstalling says the module stays in `modules/plugins/` turned off ([#366](https://github.com/Domktorymysli/vclu/issues/366)).
