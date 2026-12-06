@@ -247,12 +247,28 @@
     }
    },
    {
-    "kind": "image",
-    "href": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20400%20280%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%238d969e%22%20stroke-linecap%3D%22round%22%3E%0A%3Cpath%20stroke-width%3D%226%22%20d%3D%22M14%2014%20H386%20V266%20H330%20M290%20266%20H14%20V14%22%2F%3E%0A%3Cpath%20stroke-width%3D%224%22%20d%3D%22M214%2014%20V60%20M214%2092%20V190%20M214%20222%20V266%20M14%20164%20H150%20M186%20164%20H214%20M214%20124%20H300%20M340%20124%20H386%22%2F%3E%0A%3Cpath%20stroke-width%3D%221.5%22%20opacity%3D%22.7%22%20d%3D%22M40%20106%20h100%20v30%20h-100%20z%20M40%20106%20v-6%20h100%20v6%20M230%2028%20H372%20V100%20M230%2046%20H354%20V100%20M40%20186%20h80%20v62%20h-80%20z%20M44%20190%20h34%20v14%20h-34%20z%20M82%20190%20h34%20v14%20h-34%20z%20M160%20186%20h40%20v70%20h-40%20z%20M352%20196%20h22%20v54%20h-22%20z%22%2F%3E%0A%3Cellipse%20cx%3D%2290%22%20cy%3D%2270%22%20rx%3D%2220%22%20ry%3D%2211%22%20stroke-width%3D%221.5%22%20opacity%3D%22.7%22%2F%3E%3Ccircle%20cx%3D%22286%22%20cy%3D%2280%22%20r%3D%2215%22%20stroke-width%3D%221.5%22%20opacity%3D%22.7%22%2F%3E%0A%3Cpath%20stroke-width%3D%221.5%22%20opacity%3D%22.7%22%20d%3D%22M290%20266%20A40%2040%200%200%201%20330%20226%20M150%20164%20A36%2036%200%200%200%20186%20128%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E",
-    "x": 0,
-    "y": 0,
-    "w": 400,
-    "h": 280
+    "kind": "path",
+    "d": "M14 14 H386 V266 H330 M290 266 H14 V14",
+    "stroke": "$text2",
+    "sw": 6,
+    "cap": "round",
+    "opacity": 1
+   },
+   {
+    "kind": "path",
+    "d": "M214 14 V60 M214 92 V190 M214 222 V266 M14 164 H150 M186 164 H214 M214 124 H300 M340 124 H386",
+    "stroke": "$text2",
+    "sw": 4,
+    "cap": "round",
+    "opacity": 1
+   },
+   {
+    "kind": "path",
+    "d": "M40 106 h100 v30 h-100 z M40 106 v-6 h100 v6 M230 28 H372 V100 M230 46 H354 V100 M40 186 h80 v62 h-80 z M44 190 h34 v14 h-34 z M82 190 h34 v14 h-34 z M160 186 h40 v70 h-40 z M352 196 h22 v54 h-22 z M110 70 a20 11 0 1 0 -40 0 a20 11 0 1 0 40 0 M301 80 a15 15 0 1 0 -30 0 a15 15 0 1 0 30 0 M290 266 A40 40 0 0 1 330 226 M150 164 A36 36 0 0 0 186 128",
+    "stroke": "$text2",
+    "sw": 1.5,
+    "cap": "round",
+    "opacity": 0.7
    },
    {
     "kind": "group",
@@ -265,6 +281,9 @@
        "true": "Salon, światło włączone",
        "false": "Salon, światło wyłączone"
       }
+     },
+     "state": {
+      "bind": "l_salon"
      },
      "area": [
       14,
@@ -324,6 +343,9 @@
        "false": "Kuchnia, światło wyłączone"
       }
      },
+     "state": {
+      "bind": "l_kuchnia"
+     },
      "area": [
       214,
       14,
@@ -382,6 +404,9 @@
        "false": "Sypialnia, światło wyłączone"
       }
      },
+     "state": {
+      "bind": "l_sypialnia"
+     },
      "area": [
       14,
       164,
@@ -439,6 +464,9 @@
        "true": "Hol, światło włączone",
        "false": "Hol, światło wyłączone"
       }
+     },
+     "state": {
+      "bind": "l_hol"
      },
      "area": [
       214,
@@ -705,62 +733,70 @@
  "regions": {
   "pl": [
    {
-    "id": "n/13",
+    "id": "n/15",
     "kind": "tap",
     "label": "Salon, światło włączone",
     "action": "toggle",
-    "arg": "l_salon"
-   },
-   {
-    "id": "n/14",
-    "kind": "tap",
-    "label": "Kuchnia, światło wyłączone",
-    "action": "toggle",
-    "arg": "l_kuchnia"
-   },
-   {
-    "id": "n/15",
-    "kind": "tap",
-    "label": "Sypialnia, światło wyłączone",
-    "action": "toggle",
-    "arg": "l_sypialnia"
+    "arg": "l_salon",
+    "state": true
    },
    {
     "id": "n/16",
     "kind": "tap",
+    "label": "Kuchnia, światło wyłączone",
+    "action": "toggle",
+    "arg": "l_kuchnia",
+    "state": false
+   },
+   {
+    "id": "n/17",
+    "kind": "tap",
+    "label": "Sypialnia, światło wyłączone",
+    "action": "toggle",
+    "arg": "l_sypialnia",
+    "state": false
+   },
+   {
+    "id": "n/18",
+    "kind": "tap",
     "label": "Hol, światło włączone",
     "action": "toggle",
-    "arg": "l_hol"
+    "arg": "l_hol",
+    "state": true
    }
   ],
   "en": [
    {
-    "id": "n/13",
+    "id": "n/15",
     "kind": "tap",
     "label": "Living room, light on",
     "action": "toggle",
-    "arg": "l_salon"
-   },
-   {
-    "id": "n/14",
-    "kind": "tap",
-    "label": "Kitchen, light off",
-    "action": "toggle",
-    "arg": "l_kuchnia"
-   },
-   {
-    "id": "n/15",
-    "kind": "tap",
-    "label": "Bedroom, light off",
-    "action": "toggle",
-    "arg": "l_sypialnia"
+    "arg": "l_salon",
+    "state": true
    },
    {
     "id": "n/16",
     "kind": "tap",
+    "label": "Kitchen, light off",
+    "action": "toggle",
+    "arg": "l_kuchnia",
+    "state": false
+   },
+   {
+    "id": "n/17",
+    "kind": "tap",
+    "label": "Bedroom, light off",
+    "action": "toggle",
+    "arg": "l_sypialnia",
+    "state": false
+   },
+   {
+    "id": "n/18",
+    "kind": "tap",
     "label": "Hall, light on",
     "action": "toggle",
-    "arg": "l_hol"
+    "arg": "l_hol",
+    "state": true
    }
   ]
  }

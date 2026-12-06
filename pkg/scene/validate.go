@@ -60,7 +60,7 @@ var (
 		"rect":    append([]string{"x", "y", "w", "h", "r", "fill"}, stroke...),
 		"ellipse": append([]string{"cx", "cy", "rx", "ry", "arc", "fill"}, stroke...),
 		"path":    append([]string{"d", "fill"}, stroke...),
-		"text":    {"text", "x", "y", "size", "weight", "align", "mono", "fill"},
+		"text":    {"text", "x", "y", "size", "weight", "align", "mono", "maxW", "fill"},
 		"icon":    {"name", "x", "y", "size", "sw", "fill"},
 		"image":   {"href", "x", "y", "w", "h"},
 		"group":   {"x", "y", "rotate", "scale", "z", "fog", "clip", "behave", "press", "children"},
@@ -76,15 +76,15 @@ var (
 		"spin":   {"type", "speed"},
 		"pulse":  {"type", "period", "phase", "mode", "scale", "opacity", "when"},
 	}
-	tapKeys     = []string{"action", "arg", "layer", "label", "area"}
-	dragKeys    = []string{"bind", "action", "axis", "center", "angles", "track", "range", "step", "area", "label"}
+	tapKeys     = []string{"action", "arg", "layer", "label", "state", "area"}
+	dragKeys    = []string{"bind", "action", "axis", "center", "angles", "track", "range", "step", "area", "label", "value"}
 	bindingKeys = []string{"bind", "map", "range", "to", "colors", "format", "abs", "tween"}
-	numberProps = []string{"x", "y", "w", "h", "r", "cx", "cy", "rx", "ry", "sw", "size", "rotate", "scale", "z", "opacity", "weight", "press"}
+	numberProps = []string{"x", "y", "w", "h", "r", "cx", "cy", "rx", "ry", "sw", "size", "rotate", "scale", "z", "opacity", "weight", "press", "maxW"}
 	colorProps  = []string{"fill", "stroke", "fog"}
 	hexColor    = regexp.MustCompile(`^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 	tokenColor  = regexp.MustCompile(`^\$([A-Za-z0-9]+)(/[0-9a-fA-F]{2})?$`)
-	pluginFile  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
-	dataImage   = regexp.MustCompile(`^data:image/(png|jpeg|webp|svg\+xml)[;,]`)
+	mediaFile   = regexp.MustCompile(`^/media/[0-9a-f]{64}\.(jpg|png)$`)
+	dataImage   = regexp.MustCompile(`^data:image/(png|jpeg);base64,[A-Za-z0-9+/]+=*$`)
 )
 
 type checker struct {
@@ -222,6 +222,11 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 	}
 	switch kind {
 	case "text":
+		if w, ok := n["maxW"]; ok {
+			if v, ok := number(w); ok && v <= 0 {
+				k.fail(path+".maxW", "must be above 0")
+			}
+		}
 		if t, ok := n["text"].(string); ok && len([]rune(t)) > MaxText {
 			k.fail(path+".text", "longer than %d characters", MaxText)
 		} else if !ok {
@@ -243,12 +248,14 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 			if len(href) > MaxImageDataURI {
 				k.fail(path+".href", "image is %d bytes, at most %d", len(href), MaxImageDataURI)
 			}
-		case !pluginFile.MatchString(href) || strings.Contains(href, ".."):
-			k.fail(path+".href", "must be a file of the plugin or a data:image URI")
+		case !mediaFile.MatchString(href):
+			k.fail(path+".href", "must be a picture of the media library (/media/<sha256>.jpg or .png, from \"media:name\") or a PNG or JPEG data URI in base64")
 		}
 	case "path":
 		if d, ok := n["d"].(string); !ok || strings.TrimSpace(d) == "" {
 			k.fail(path+".d", "must be SVG path data")
+		} else if _, err := ParsePath(d); err != nil {
+			k.fail(path+".d", "%v", err)
 		}
 	case "use":
 		name, _ := n["symbol"].(string)
@@ -286,6 +293,14 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 		}
 		k.list(path+".children", n["children"], depth+1, inSym, gen)
 	}
+	if (n["tap"] != nil || n["drag"] != nil) && kind != "group" {
+		if n["fill"] == nil {
+			k.fail(path, "a tapped or dragged shape needs a fill (it is the region; #00000000 is invisible)")
+		}
+		if n["arc"] != nil {
+			k.fail(path, "an arc is no region: put the tap or drag on a group with an area")
+		}
+	}
 	if t, ok := n["tap"]; ok {
 		k.region(path+".tap", "tap", t, kind, inSym, inGen)
 	}
@@ -313,6 +328,9 @@ func (k *checker) region(path, what string, v any, kind string, inSym, inGen boo
 		if arg, ok := r["arg"]; ok {
 			k.value(path+".arg", arg, inSym)
 		}
+		if st, ok := r["state"]; ok {
+			k.value(path+".state", st, inSym)
+		}
 	} else {
 		k.keys(path, r, dragKeys)
 		if s, _ := r["action"].(string); s == "" {
@@ -328,6 +346,11 @@ func (k *checker) region(path, what string, v any, kind string, inSym, inGen boo
 			k.fail(path+".axis", "must be angle, x or y")
 		}
 		k.pair(path+".range", r["range"], true)
+		if f, ok := r["value"]; ok {
+			if _, ok := f.(string); !ok {
+				k.fail(path+".value", "must be a format like \"%%.1f °C\"")
+			}
+		}
 		for _, f := range []string{"center", "angles"} {
 			if x, ok := r[f]; ok {
 				k.pair(path+"."+f, x, true)

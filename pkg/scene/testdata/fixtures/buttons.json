@@ -20,6 +20,9 @@
        "false": "Salon, światło wyłączone"
       }
      },
+     "state": {
+      "bind": "light"
+     },
      "area": [
       -40,
       -40,
@@ -341,6 +344,9 @@
        "false": "Wentylator, wyłączony"
       }
      },
+     "state": {
+      "bind": "fan"
+     },
      "area": [
       -40,
       -40,
@@ -497,6 +503,9 @@
        "true": "Drzwi, zamknięte",
        "false": "Drzwi, otwarte"
       }
+     },
+     "state": {
+      "bind": "lock"
      },
      "area": [
       -40,
@@ -668,7 +677,8 @@
     "kind": "tap",
     "label": "Salon, światło włączone",
     "action": "toggle",
-    "arg": "light"
+    "arg": "light",
+    "state": true
    },
    {
     "id": "n/1",
@@ -681,14 +691,16 @@
     "kind": "tap",
     "label": "Wentylator, wyłączony",
     "action": "toggle",
-    "arg": "fan"
+    "arg": "fan",
+    "state": false
    },
    {
     "id": "n/3",
     "kind": "tap",
     "label": "Drzwi, zamknięte",
     "action": "toggle",
-    "arg": "lock"
+    "arg": "lock",
+    "state": true
    }
   ],
   "en": [
@@ -697,7 +709,8 @@
     "kind": "tap",
     "label": "Living room, light on",
     "action": "toggle",
-    "arg": "light"
+    "arg": "light",
+    "state": true
    },
    {
     "id": "n/1",
@@ -710,14 +723,16 @@
     "kind": "tap",
     "label": "Fan, off",
     "action": "toggle",
-    "arg": "fan"
+    "arg": "fan",
+    "state": false
    },
    {
     "id": "n/3",
     "kind": "tap",
     "label": "Door, locked",
     "action": "toggle",
-    "arg": "lock"
+    "arg": "lock",
+    "state": true
    }
   ]
  }

@@ -19,6 +19,9 @@
        "false": "Alarm, rozbrojony"
       }
      },
+     "state": {
+      "bind": "armed"
+     },
      "area": [
       -43,
       -75,
@@ -346,6 +349,9 @@
        "false": "Podlewanie, wyłączone"
       }
      },
+     "state": {
+      "bind": "water"
+     },
      "area": [
       -43,
       -75,
@@ -477,6 +483,9 @@
        "true": "Ogrzewanie, włączone",
        "false": "Ogrzewanie, wyłączone"
       }
+     },
+     "state": {
+      "bind": "heat"
      },
      "area": [
       -43,
@@ -637,7 +646,8 @@
     "id": "n/0",
     "kind": "tap",
     "label": "Alarm, uzbrojony",
-    "action": "arm"
+    "action": "arm",
+    "state": true
    },
    {
     "id": "n/1",
@@ -649,13 +659,15 @@
     "id": "n/2",
     "kind": "tap",
     "label": "Podlewanie, włączone",
-    "action": "water"
+    "action": "water",
+    "state": true
    },
    {
     "id": "n/3",
     "kind": "tap",
     "label": "Ogrzewanie, włączone",
-    "action": "heat"
+    "action": "heat",
+    "state": true
    }
   ],
   "en": [
@@ -663,7 +675,8 @@
     "id": "n/0",
     "kind": "tap",
     "label": "Alarm, armed",
-    "action": "arm"
+    "action": "arm",
+    "state": true
    },
    {
     "id": "n/1",
@@ -675,13 +688,15 @@
     "id": "n/2",
     "kind": "tap",
     "label": "Watering, on",
-    "action": "water"
+    "action": "water",
+    "state": true
    },
    {
     "id": "n/3",
     "kind": "tap",
     "label": "Heating, on",
-    "action": "heat"
+    "action": "heat",
+    "state": true
    }
   ]
  }

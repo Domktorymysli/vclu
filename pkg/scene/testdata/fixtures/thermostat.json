@@ -33,10 +33,8 @@
       184,
       184
      ],
-     "label": {
-      "bind": "setpoint",
-      "format": "Termostat salon, nastawa %.1f °C"
-     }
+     "label": "Termostat salon, nastawa",
+     "value": "%.1f °C"
     },
     "children": [
      {
@@ -251,10 +249,8 @@
       112,
       152
      ],
-     "label": {
-      "bind": "blind",
-      "format": "Roleta sypialnia, zasłonięta w %d%%"
-     }
+     "label": "Roleta sypialnia, zasłonięcie",
+     "value": "%d%%"
     },
     "children": [
      {
@@ -416,11 +412,11 @@
   ],
   "i18n": {
    "en": {
-    "Termostat salon, nastawa %.1f °C": "Living room thermostat, set point %.1f °C",
+    "Termostat salon, nastawa": "Living room thermostat, set point",
     "nastawa": "set point",
     "W pokoju %.1f °C": "Room %.1f °C",
     "grzeje": "heating",
-    "Roleta sypialnia, zasłonięta w %d%%": "Bedroom blind, %d%% closed",
+    "Roleta sypialnia, zasłonięcie": "Bedroom blind, closed",
     "Roleta %d%%": "Blind %d%%"
    }
   }
@@ -436,32 +432,36 @@
    {
     "id": "n/0",
     "kind": "drag",
-    "label": "Termostat salon, nastawa 21,5 °C",
+    "label": "Termostat salon, nastawa",
     "action": "set_temp",
-    "bind": "setpoint"
+    "bind": "setpoint",
+    "value": "21,5 °C"
    },
    {
     "id": "n/1",
     "kind": "drag",
-    "label": "Roleta sypialnia, zasłonięta w 40%",
+    "label": "Roleta sypialnia, zasłonięcie",
     "action": "set_blind",
-    "bind": "blind"
+    "bind": "blind",
+    "value": "40%"
    }
   ],
   "en": [
    {
     "id": "n/0",
     "kind": "drag",
-    "label": "Living room thermostat, set point 21.5 °C",
+    "label": "Living room thermostat, set point",
     "action": "set_temp",
-    "bind": "setpoint"
+    "bind": "setpoint",
+    "value": "21.5 °C"
    },
    {
     "id": "n/1",
     "kind": "drag",
-    "label": "Bedroom blind, 40% closed",
+    "label": "Bedroom blind, closed",
     "action": "set_blind",
-    "bind": "blind"
+    "bind": "blind",
+    "value": "40%"
    }
   ]
  }

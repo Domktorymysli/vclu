@@ -1571,6 +1571,9 @@
        },
        "label": {
         "p": "n1"
+       },
+       "state": {
+        "bind": "$o1"
        }
       }
      },
@@ -1640,6 +1643,9 @@
        },
        "label": {
         "p": "n2"
+       },
+       "state": {
+        "bind": "$o2"
        }
       }
      },
@@ -1709,6 +1715,9 @@
        },
        "label": {
         "p": "n3"
+       },
+       "state": {
+        "bind": "$o3"
        }
       }
      },
@@ -1778,6 +1787,9 @@
        },
        "label": {
         "p": "n4"
+       },
+       "state": {
+        "bind": "$o4"
        }
       }
      },
@@ -1827,7 +1839,10 @@
        "arg": {
         "p": "v"
        },
-       "label": "Stycznik KM1"
+       "label": "Stycznik KM1",
+       "state": {
+        "bind": "$v"
+       }
       }
      },
      {
@@ -2641,91 +2656,104 @@
     "kind": "tap",
     "label": "Stycznik KM1",
     "action": "output",
-    "arg": "km1"
+    "arg": "km1",
+    "state": false
    },
    {
     "id": "n/30/17",
     "kind": "tap",
     "label": "Wyjście Q1",
     "action": "output",
-    "arg": "q1"
+    "arg": "q1",
+    "state": true
    },
    {
     "id": "n/30/21",
     "kind": "tap",
     "label": "Wyjście Q2",
     "action": "output",
-    "arg": "q2"
+    "arg": "q2",
+    "state": false
    },
    {
     "id": "n/30/25",
     "kind": "tap",
     "label": "Wyjście Q3",
     "action": "output",
-    "arg": "q3"
+    "arg": "q3",
+    "state": true
    },
    {
     "id": "n/30/29",
     "kind": "tap",
     "label": "Wyjście Q4",
     "action": "output",
-    "arg": "q4"
+    "arg": "q4",
+    "state": true
    },
    {
     "id": "n/31/17",
     "kind": "tap",
     "label": "Wyjście Q5",
     "action": "output",
-    "arg": "q5"
+    "arg": "q5",
+    "state": false
    },
    {
     "id": "n/31/21",
     "kind": "tap",
     "label": "Wyjście Q6",
     "action": "output",
-    "arg": "q6"
+    "arg": "q6",
+    "state": false
    },
    {
     "id": "n/31/25",
     "kind": "tap",
     "label": "Wyjście Q7",
     "action": "output",
-    "arg": "q7"
+    "arg": "q7",
+    "state": true
    },
    {
     "id": "n/31/29",
     "kind": "tap",
     "label": "Wyjście Q8",
     "action": "output",
-    "arg": "q8"
+    "arg": "q8",
+    "state": false
    },
    {
     "id": "n/32/17",
     "kind": "tap",
     "label": "Wyjście Q9",
     "action": "output",
-    "arg": "q9"
+    "arg": "q9",
+    "state": false
    },
    {
     "id": "n/32/21",
     "kind": "tap",
     "label": "Wyjście Q10",
     "action": "output",
-    "arg": "q10"
+    "arg": "q10",
+    "state": true
    },
    {
     "id": "n/32/25",
     "kind": "tap",
     "label": "Wyjście Q11",
     "action": "output",
-    "arg": "q11"
+    "arg": "q11",
+    "state": false
    },
    {
     "id": "n/32/29",
     "kind": "tap",
     "label": "Wyjście Q12",
     "action": "output",
-    "arg": "q12"
+    "arg": "q12",
+    "state": false
    },
    {
     "id": "n/33/0",
@@ -2874,91 +2902,104 @@
     "kind": "tap",
     "label": "Contactor KM1",
     "action": "output",
-    "arg": "km1"
+    "arg": "km1",
+    "state": false
    },
    {
     "id": "n/30/17",
     "kind": "tap",
     "label": "Output Q1",
     "action": "output",
-    "arg": "q1"
+    "arg": "q1",
+    "state": true
    },
    {
     "id": "n/30/21",
     "kind": "tap",
     "label": "Output Q2",
     "action": "output",
-    "arg": "q2"
+    "arg": "q2",
+    "state": false
    },
    {
     "id": "n/30/25",
     "kind": "tap",
     "label": "Output Q3",
     "action": "output",
-    "arg": "q3"
+    "arg": "q3",
+    "state": true
    },
    {
     "id": "n/30/29",
     "kind": "tap",
     "label": "Output Q4",
     "action": "output",
-    "arg": "q4"
+    "arg": "q4",
+    "state": true
    },
    {
     "id": "n/31/17",
     "kind": "tap",
     "label": "Output Q5",
     "action": "output",
-    "arg": "q5"
+    "arg": "q5",
+    "state": false
    },
    {
     "id": "n/31/21",
     "kind": "tap",
     "label": "Output Q6",
     "action": "output",
-    "arg": "q6"
+    "arg": "q6",
+    "state": false
    },
    {
     "id": "n/31/25",
     "kind": "tap",
     "label": "Output Q7",
     "action": "output",
-    "arg": "q7"
+    "arg": "q7",
+    "state": true
    },
    {
     "id": "n/31/29",
     "kind": "tap",
     "label": "Output Q8",
     "action": "output",
-    "arg": "q8"
+    "arg": "q8",
+    "state": false
    },
    {
     "id": "n/32/17",
     "kind": "tap",
     "label": "Output Q9",
     "action": "output",
-    "arg": "q9"
+    "arg": "q9",
+    "state": false
    },
    {
     "id": "n/32/21",
     "kind": "tap",
     "label": "Output Q10",
     "action": "output",
-    "arg": "q10"
+    "arg": "q10",
+    "state": true
    },
    {
     "id": "n/32/25",
     "kind": "tap",
     "label": "Output Q11",
     "action": "output",
-    "arg": "q11"
+    "arg": "q11",
+    "state": false
    },
    {
     "id": "n/32/29",
     "kind": "tap",
     "label": "Output Q12",
     "action": "output",
-    "arg": "q12"
+    "arg": "q12",
+    "state": false
    },
    {
     "id": "n/33/0",

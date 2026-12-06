@@ -3,6 +3,7 @@ package scene
 import (
 	"math"
 	"strconv"
+	"strings"
 )
 
 // Drag is a drag region's mapping from a point to a value.
@@ -15,9 +16,28 @@ type Drag struct {
 	Step   float64    `json:"step,omitempty"`   // 0: no step
 }
 
+// ValueText is how a screen reader says a drag's value: by the region's value format (already
+// translated), else with as many decimals as the step has (none for whole steps, 2 without a step).
+func (d Drag) ValueText(v any, format, lang string) string {
+	if format != "" {
+		return Format(format, v, lang)
+	}
+	prec := 2
+	if d.Step > 0 {
+		prec = 0
+		for s := Fixed(d.Step, 4); prec < 4 && s[len(s)-4+prec:] != strings.Repeat("0", 4-prec); prec++ {
+		}
+	}
+	if prec == 0 {
+		return Format("%d", v, lang)
+	}
+	return Format("%."+strconv.Itoa(prec)+"f", v, lang)
+}
+
 // Value is the value at a point given in the region's own coordinates (the client inverts the
 // region's transform). An angle beyond the ends counts as the nearest end. The value is rounded
-// to the step (half up), then to 4 decimals, and kept inside the range.
+// to the step, then to 4 decimals, both half away from zero as Format rounds, and kept inside the
+// range.
 func (d Drag) Value(x, y float64) float64 {
 	var k float64
 	if d.Axis == "angle" {
@@ -37,7 +57,8 @@ func (d Drag) Value(x, y float64) float64 {
 	r0, r1 := d.Range[0], d.Range[1]
 	v := r0 + (r1-r0)*k
 	if d.Step > 0 {
-		v = math.Floor(v/d.Step+.5) * d.Step
+		n, _ := strconv.ParseFloat(Fixed(v/d.Step, 0), 64)
+		v = n * d.Step
 	}
 	v, _ = strconv.ParseFloat(Fixed(v, 4), 64)
 	return math.Max(math.Min(r0, r1), math.Min(math.Max(r0, r1), v))

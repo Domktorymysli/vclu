@@ -1603,6 +1603,9 @@
          "false": "Napowietrzanie, wyłączone"
         }
        },
+       "state": {
+        "bind": "aq.pump"
+       },
        "area": [
         -18,
         -18,
@@ -1651,6 +1654,9 @@
          "true": "Światło w akwarium, włączone",
          "false": "Światło w akwarium, wyłączone"
         }
+       },
+       "state": {
+        "bind": "aq.light"
        },
        "area": [
         -18,
@@ -2192,6 +2198,9 @@
          "false": "Salon, światło wyłączone"
         }
        },
+       "state": {
+        "bind": "btn.light"
+       },
        "area": [
         -40,
         -40,
@@ -2513,6 +2522,9 @@
          "false": "Wentylator, wyłączony"
         }
        },
+       "state": {
+        "bind": "btn.fan"
+       },
        "area": [
         -40,
         -40,
@@ -2669,6 +2681,9 @@
          "true": "Drzwi, zamknięte",
          "false": "Drzwi, otwarte"
         }
+       },
+       "state": {
+        "bind": "btn.lock"
        },
        "area": [
         -40,
@@ -2831,13 +2846,15 @@
     "id": "n/0/29",
     "kind": "tap",
     "label": "Napowietrzanie, włączone",
-    "action": "aq.toggle_pump"
+    "action": "aq.toggle_pump",
+    "state": true
    },
    {
     "id": "n/0/30",
     "kind": "tap",
     "label": "Światło w akwarium, włączone",
-    "action": "aq.toggle_light"
+    "action": "aq.toggle_light",
+    "state": true
    },
    {
     "id": "n/1/13",
@@ -2850,7 +2867,8 @@
     "kind": "tap",
     "label": "Salon, światło włączone",
     "action": "btn.toggle",
-    "arg": "light"
+    "arg": "light",
+    "state": true
    },
    {
     "id": "n/2/2",
@@ -2863,14 +2881,16 @@
     "kind": "tap",
     "label": "Wentylator, wyłączony",
     "action": "btn.toggle",
-    "arg": "fan"
+    "arg": "fan",
+    "state": false
    },
    {
     "id": "n/2/4",
     "kind": "tap",
     "label": "Drzwi, zamknięte",
     "action": "btn.toggle",
-    "arg": "lock"
+    "arg": "lock",
+    "state": true
    }
   ],
   "en": [
@@ -2878,13 +2898,15 @@
     "id": "n/0/29",
     "kind": "tap",
     "label": "Aeration, on",
-    "action": "aq.toggle_pump"
+    "action": "aq.toggle_pump",
+    "state": true
    },
    {
     "id": "n/0/30",
     "kind": "tap",
     "label": "Aquarium light, on",
-    "action": "aq.toggle_light"
+    "action": "aq.toggle_light",
+    "state": true
    },
    {
     "id": "n/1/13",
@@ -2897,7 +2919,8 @@
     "kind": "tap",
     "label": "Living room, light on",
     "action": "btn.toggle",
-    "arg": "light"
+    "arg": "light",
+    "state": true
    },
    {
     "id": "n/2/2",
@@ -2910,14 +2933,16 @@
     "kind": "tap",
     "label": "Fan, off",
     "action": "btn.toggle",
-    "arg": "fan"
+    "arg": "fan",
+    "state": false
    },
    {
     "id": "n/2/4",
     "kind": "tap",
     "label": "Door, locked",
     "action": "btn.toggle",
-    "arg": "lock"
+    "arg": "lock",
+    "state": true
    }
   ]
  },

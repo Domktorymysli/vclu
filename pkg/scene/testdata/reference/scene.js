@@ -6,6 +6,7 @@
 // A Tile draws one widget: new Tile(canvas, { id, scene, sim, values(sim), fire(region, value) },
 // srElement) and tile.frame(performance.now()) on every animation frame while it is visible.
 // ───────────────────────── Scene renderer (the part every client implements once) ─────────────────────────
+// ───────────────────────── Scene renderer (the part every client implements once) ─────────────────────────
 const TAU = Math.PI * 2, DEG = Math.PI / 180;
 const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 const MONO = "'SF Mono', 'JetBrains Mono', Consolas, monospace";
@@ -139,7 +140,8 @@ function addHit(path, o, cx) {
   const spec = o.tap || o.drag;
   const h = { path, m: cx.ctx.getTransform(), id: cx.id, tap: o.tap, drag: o.drag, label: spec.label !== undefined ? tr(String(resolve(spec.label, cx, null)), cx) : null };
   if (o.tap && o.tap.arg !== undefined) h.arg = resolve(o.tap.arg, cx, null);
-  if (o.drag) { h.varName = varName(o.drag.bind, cx); h.value = cx.values[h.varName]; }
+  if (o.tap && o.tap.state !== undefined) h.state = truthy(resolve(o.tap.state, cx, null));
+  if (o.drag) { h.varName = varName(o.drag.bind, cx); h.value = cx.values[h.varName]; h.valueText = valueText(o.drag, h.value, cx); }
   cx.hits.push(h);
 }
 
@@ -172,7 +174,15 @@ function drawText(n, cx) {
   ctx.font = `${n.weight || 400} ${P(n, 'size', cx, 12)}px ${n.mono ? MONO : SANS}`;
   ctx.textAlign = n.align || 'center'; ctx.textBaseline = 'middle';
   ctx.globalAlpha = cx.alpha * op; ctx.fillStyle = f;
-  ctx.fillText(tr(String(t), cx), P(n, 'x', cx, 0), P(n, 'y', cx, 0));
+  let s = tr(String(t), cx);
+  const maxW = P(n, 'maxW', cx, 0);
+  if (maxW > 0 && ctx.measureText(s).width > maxW) {
+    // shrink to fit, down to 60 % of the size, then cut with an ellipsis
+    const size = P(n, 'size', cx, 12), w = ctx.measureText(s).width;
+    ctx.font = `${n.weight || 400} ${Math.max(size * .6, size * maxW / w)}px ${n.mono ? MONO : SANS}`;
+    while (s.length > 1 && ctx.measureText(s).width > maxW) s = s.slice(0, -2) + '…';
+  }
+  ctx.fillText(s, P(n, 'x', cx, 0), P(n, 'y', cx, 0));
 }
 
 const ICONS = {
@@ -340,6 +350,14 @@ function drawNode(n, cx) {
 }
 function drawChildren(list, cx) { if (!list) return; const id = cx.id; list.forEach((c, i) => { cx.id = id + '/' + i; drawNode(c, cx); }); cx.id = id; }
 
+// How a screen reader says a drag's value: its format, else as many decimals as the step has.
+function valueText(d, v, cx) {
+  if (d.value) return fmt(tr(d.value, cx), v, cx.lang);
+  let prec = 2;
+  if (d.step) { const s = d.step.toFixed(4); prec = 0; while (prec < 4 && s.slice(s.length - 4 + prec) !== '0'.repeat(4 - prec)) prec++; }
+  return fmt(prec ? '%.' + prec + 'f' : '%d', v, cx.lang);
+}
+
 // The value a drag gives at a point, in the region's own coordinates.
 function dragValue(h, px, py) {
   const d = h.drag, p = h.m.inverse().transformPoint(new DOMPoint(px, py));
@@ -353,7 +371,7 @@ function dragValue(h, px, py) {
     k = clamp((c - t0) / (t1 - t0), 0, 1);
   }
   const [r0, r1] = d.range, st = d.step || 0;
-  let v = lerp(r0, r1, k); if (st) v = Math.round(v / st) * st;
+  let v = lerp(r0, r1, k); if (st) v = Number((v / st).toFixed(0)) * st; // half away from zero
   return clamp(+v.toFixed(4), Math.min(r0, r1), Math.max(r0, r1));
 }
 
@@ -434,8 +452,11 @@ class Tile {
     }
     for (const el of this.sr.children) {
       const h = hs.find(x => x.id === el.dataset.id); if (!h) continue;
-      if (h.drag) { el.setAttribute('aria-valuenow', h.value); el.setAttribute('aria-valuetext', h.label); el.setAttribute('aria-label', h.label); }
-      else if (el.textContent !== h.label) el.textContent = h.label;
+      if (h.drag) { el.setAttribute('aria-valuenow', h.value); el.setAttribute('aria-valuetext', h.valueText); el.setAttribute('aria-label', h.label); }
+      else {
+        if (el.textContent !== h.label) el.textContent = h.label;
+        if (h.state === undefined) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', String(h.state));
+      }
     }
   }
 }

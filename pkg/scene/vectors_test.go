@@ -30,6 +30,9 @@ type vectors struct {
 	Pulse  []vPulse  `json:"pulse"`
 	Alpha  []vAlpha  `json:"particleAlpha"`
 	Depth  []vDepth  `json:"depth"`
+	Value  []vValue  `json:"valueText"`
+	Path   []vPath   `json:"path"`
+	Hit    []vHit    `json:"hit"`
 }
 
 type (
@@ -114,6 +117,29 @@ type (
 	vAlpha struct {
 		K   float64 `json:"k"`
 		Out float64 `json:"out"`
+	}
+	vValue struct {
+		Drag   Drag    `json:"drag"`
+		Value  float64 `json:"value"`
+		Format string  `json:"format"`
+		Lang   string  `json:"lang"`
+		Out    string  `json:"out"`
+	}
+	// path: the data, its bounds (within 0.05) and points inside and outside by the nonzero rule
+	vPath struct {
+		Note    string       `json:"note"`
+		D       string       `json:"d"`
+		Error   bool         `json:"error,omitempty"` // the data is refused
+		Bounds  [4]float64   `json:"bounds"`
+		Inside  [][2]float64 `json:"inside"`
+		Outside [][2]float64 `json:"outside"`
+	}
+	// hit: a shape as a region, a point, and whether it is inside
+	vHit struct {
+		Shape map[string]any `json:"shape"`
+		X     float64        `json:"x"`
+		Y     float64        `json:"y"`
+		In    bool           `json:"in"`
 	}
 	vDepth struct {
 		Z     float64 `json:"z"`
@@ -204,6 +230,9 @@ func buildVectors() vectors {
 		{blind, 0, -68}, {blind, 0, 0}, {blind, 0, 33.3}, {blind, 0, 200},
 		{Drag{Axis: "x", Track: [2]float64{0, 100}, Range: [2]float64{100, 0}, Step: 5}, 12, 0},
 		{Drag{Axis: "x", Track: [2]float64{0, 3}, Range: [2]float64{0, 1}}, 1, 0},
+		{Drag{Axis: "x", Track: [2]float64{0, 20}, Range: [2]float64{-10, 10}, Step: 5}, 7.5, 0}, // -2.5 steps: -3, half away from zero
+		{Drag{Axis: "x", Track: [2]float64{0, 20}, Range: [2]float64{-10, 10}, Step: 1}, 7.5, 0},
+		{Drag{Axis: "x", Track: [2]float64{0, 20}, Range: [2]float64{-10, 10}, Step: 1}, 12.5, 0},
 	} {
 		v.Drag = append(v.Drag, vDrag{c.d, c.x, c.y, c.d.Value(c.x, c.y)})
 	}
@@ -235,7 +264,94 @@ func buildVectors() vectors {
 		s, f := Depth(z)
 		v.Depth = append(v.Depth, vDepth{z, s, f})
 	}
+	for _, c := range []struct {
+		d      Drag
+		v      float64
+		format string
+		lang   string
+	}{
+		{dial, 21.5, "", "pl"}, {dial, 21, "", "en"}, {blind.withStep(1), 40, "", "pl"}, {blind.withStep(0.25), 40, "", "en"},
+		{Drag{Axis: "x", Range: [2]float64{0, 1}}, 1.0 / 3, "", "pl"}, {dial, 21.5, "%.1f °C", "pl"}, {blind, 40, "%d%%", "en"},
+	} {
+		v.Value = append(v.Value, vValue{c.d, c.v, c.format, c.lang, c.d.ValueText(c.v, c.format, c.lang)})
+	}
+	for _, c := range []vPath{
+		{Note: "square", D: "M0 0 H10 V10 H0 Z", Inside: [][2]float64{{5, 5}, {1, 9}}, Outside: [][2]float64{{11, 5}, {-1, -1}}},
+		{Note: "relative and implicit lines after m", D: "m10 10 10 0 0 10 -10 0z", Inside: [][2]float64{{15, 15}}, Outside: [][2]float64{{5, 5}, {25, 15}}},
+		{Note: "packed numbers", D: "M0,0L10-0 10,10-0,10z M2.5.5h1v1h-1z", Inside: [][2]float64{{5, 5}}, Outside: [][2]float64{{-.5, 5}}},
+		{Note: "exponents", D: "M0 0h1e1v1E1h-10z", Inside: [][2]float64{{5, 5}}, Outside: [][2]float64{{10.5, 5}}},
+		{Note: "open path fills as closed", D: "M0 0 L20 0 L20 20", Inside: [][2]float64{{15, 5}}, Outside: [][2]float64{{5, 15}}},
+		{Note: "nonzero: a square inside a square, same direction", D: "M0 0H30V30H0Z M10 10H20V20H10Z", Inside: [][2]float64{{15, 15}, {5, 5}}, Outside: [][2]float64{{35, 15}}},
+		{Note: "nonzero: the inner square reversed makes a hole", D: "M0 0H30V30H0Z M10 10V20H20V10Z", Inside: [][2]float64{{5, 5}}, Outside: [][2]float64{{15, 15}}},
+		{Note: "cubic and smooth cubic", D: "M0 20 C0 0 20 0 20 20 S40 40 40 20 Z", Inside: [][2]float64{{10, 12}, {30, 28}}, Outside: [][2]float64{{10, 30}, {30, 8}}},
+		{Note: "quadratic and smooth quadratic", D: "M0 20 Q10 0 20 20 T40 20 Z", Inside: [][2]float64{{10, 14}, {30, 26}}, Outside: [][2]float64{{10, 4}, {30, 32}}},
+		{Note: "arc flags without spaces", D: "M0 10 a10 10 0 01 20 0 Z", Inside: [][2]float64{{10, 5}}, Outside: [][2]float64{{10, 12}, {1, 1}}},
+		{Note: "large arc, sweep", D: "M10 0 A10 10 0 1 1 9.99 0 Z", Inside: [][2]float64{{10, 10}, {10, 18}}, Outside: [][2]float64{{0.5, 0.5}, {21, 10}}},
+		{Note: "radii too small are scaled up", D: "M0 0 A1 1 0 0 1 20 0 Z", Inside: [][2]float64{{10, -5}}, Outside: [][2]float64{{10, 5}}},
+		{Note: "rotated ellipse arc", D: "M0 0 A20 10 45 0 0 20 20 Z", Inside: [][2]float64{{8, 12}}, Outside: [][2]float64{{12, 8}, {3, 17}}},
+		{Note: "zero radius is a line", D: "M0 0 A0 5 0 0 1 10 10 L0 10 Z", Inside: [][2]float64{{2, 8}}, Outside: [][2]float64{{8, 2}}},
+		{Note: "refused: no M", D: "L10 10", Error: true},
+		{Note: "refused: a missing number", D: "M0 0 L10", Error: true},
+		{Note: "refused: an arc flag of 2", D: "M0 0 a1 1 0 2 1 5 5", Error: true},
+	} {
+		p, err := ParsePath(c.D)
+		if err != nil {
+			c.Error, c.Inside, c.Outside = true, nil, nil
+		} else {
+			c.Bounds = p.Bounds()
+			for i := range c.Bounds {
+				c.Bounds[i] = math.Round(c.Bounds[i]*100) / 100
+			}
+			for _, q := range c.Inside {
+				if !p.Contains(q[0], q[1]) {
+					panic(c.Note + ": an inside point is outside")
+				}
+			}
+			for _, q := range c.Outside {
+				if p.Contains(q[0], q[1]) {
+					panic(c.Note + ": an outside point is inside")
+				}
+			}
+		}
+		v.Path = append(v.Path, c)
+	}
+	for _, c := range []vHit{
+		{Shape: m("kind", "rect", "x", 0, "y", 0, "w", 40, "h", 20, "r", 8), X: 1, Y: 1},
+		{Shape: m("kind", "rect", "x", 0, "y", 0, "w", 40, "h", 20, "r", 8), X: 4, Y: 4},
+		{Shape: m("kind", "rect", "x", 0, "y", 0, "w", 40, "h", 20, "r", 30), X: 10, Y: 1}, // r clamped to 10
+		{Shape: m("kind", "rect", "x", 0, "y", 0, "w", 40, "h", 20), X: 39, Y: 19},
+		{Shape: m("kind", "ellipse", "cx", 10, "cy", 10, "rx", 10, "ry", 5), X: 17, Y: 12},
+		{Shape: m("kind", "ellipse", "cx", 10, "cy", 10, "rx", 10, "ry", 5), X: 17, Y: 14},
+		{Shape: m("kind", "ellipse", "rx", 6), X: 0, Y: -5.5}, // ry defaults to rx
+		{Shape: m("kind", "path", "d", "M0 0 L20 0 L20 20"), X: 15, Y: 5},
+		{Shape: m("kind", "path", "d", "M0 0 L20 0 L20 20"), X: 5, Y: 15},
+	} {
+		c.In = shapeContains(c.Shape, c.X, c.Y)
+		v.Hit = append(v.Hit, c)
+	}
 	return v
+}
+
+func (d Drag) withStep(s float64) Drag { d.Step = s; return d }
+
+// shapeContains is the hit test of a shape with constant properties.
+func shapeContains(n map[string]any, x, y float64) bool {
+	f := func(k string, def float64) float64 {
+		if v, ok := number(n[k]); ok {
+			return v
+		}
+		return def
+	}
+	switch n["kind"] {
+	case "rect":
+		return RectContains(f("x", 0), f("y", 0), f("w", 0), f("h", 0), f("r", 0), x, y)
+	case "ellipse":
+		return EllipseContains(f("cx", 0), f("cy", 0), f("rx", 1), f("ry", f("rx", 1)), x, y)
+	case "path":
+		p, err := ParsePath(n["d"].(string))
+		return err == nil && p.Contains(x, y)
+	}
+	return false
 }
 
 func m(kv ...any) map[string]any {

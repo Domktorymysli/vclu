@@ -1554,6 +1554,9 @@
        "false": "Napowietrzanie, wyłączone"
       }
      },
+     "state": {
+      "bind": "pump"
+     },
      "area": [
       -18,
       -18,
@@ -1602,6 +1605,9 @@
        "true": "Światło w akwarium, włączone",
        "false": "Światło w akwarium, wyłączone"
       }
+     },
+     "state": {
+      "bind": "light"
      },
      "area": [
       -18,
@@ -1661,13 +1667,15 @@
     "id": "n/28",
     "kind": "tap",
     "label": "Napowietrzanie, włączone",
-    "action": "toggle_pump"
+    "action": "toggle_pump",
+    "state": true
    },
    {
     "id": "n/29",
     "kind": "tap",
     "label": "Światło w akwarium, włączone",
-    "action": "toggle_light"
+    "action": "toggle_light",
+    "state": true
    }
   ],
   "en": [
@@ -1675,13 +1683,15 @@
     "id": "n/28",
     "kind": "tap",
     "label": "Aeration, on",
-    "action": "toggle_pump"
+    "action": "toggle_pump",
+    "state": true
    },
    {
     "id": "n/29",
     "kind": "tap",
     "label": "Aquarium light, on",
-    "action": "toggle_light"
+    "action": "toggle_light",
+    "state": true
    }
   ]
  },

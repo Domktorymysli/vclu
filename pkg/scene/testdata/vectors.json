@@ -906,6 +906,81 @@
    "x": 1,
    "y": 0,
    "out": 0.3333
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     20
+    ],
+    "range": [
+     -10,
+     10
+    ],
+    "step": 5
+   },
+   "x": 7.5,
+   "y": 0,
+   "out": -5
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     20
+    ],
+    "range": [
+     -10,
+     10
+    ],
+    "step": 1
+   },
+   "x": 7.5,
+   "y": 0,
+   "out": -3
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     20
+    ],
+    "range": [
+     -10,
+     10
+    ],
+    "step": 1
+   },
+   "x": 12.5,
+   "y": 0,
+   "out": 3
   }
  ],
  "wander": [
@@ -1123,6 +1198,690 @@
    "z": 1,
    "scale": 0.55,
    "fog": 0.75
+  }
+ ],
+ "valueText": [
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "value": 21.5,
+   "format": "",
+   "lang": "pl",
+   "out": "21,5"
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "value": 21,
+   "format": "",
+   "lang": "en",
+   "out": "21.0"
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "value": 40,
+   "format": "",
+   "lang": "pl",
+   "out": "40"
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 0.25
+   },
+   "value": 40,
+   "format": "",
+   "lang": "en",
+   "out": "40.00"
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     0,
+     1
+    ]
+   },
+   "value": 0.3333333333333333,
+   "format": "",
+   "lang": "pl",
+   "out": "0,33"
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "value": 21.5,
+   "format": "%.1f °C",
+   "lang": "pl",
+   "out": "21,5 °C"
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "value": 40,
+   "format": "%d%%",
+   "lang": "en",
+   "out": "40%"
+  }
+ ],
+ "path": [
+  {
+   "note": "square",
+   "d": "M0 0 H10 V10 H0 Z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ],
+    [
+     1,
+     9
+    ]
+   ],
+   "outside": [
+    [
+     11,
+     5
+    ],
+    [
+     -1,
+     -1
+    ]
+   ]
+  },
+  {
+   "note": "relative and implicit lines after m",
+   "d": "m10 10 10 0 0 10 -10 0z",
+   "bounds": [
+    10,
+    10,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     15,
+     15
+    ]
+   ],
+   "outside": [
+    [
+     5,
+     5
+    ],
+    [
+     25,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "packed numbers",
+   "d": "M0,0L10-0 10,10-0,10z M2.5.5h1v1h-1z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     -0.5,
+     5
+    ]
+   ]
+  },
+  {
+   "note": "exponents",
+   "d": "M0 0h1e1v1E1h-10z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     10.5,
+     5
+    ]
+   ]
+  },
+  {
+   "note": "open path fills as closed",
+   "d": "M0 0 L20 0 L20 20",
+   "bounds": [
+    0,
+    0,
+    20,
+    20
+   ],
+   "inside": [
+    [
+     15,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     5,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "nonzero: a square inside a square, same direction",
+   "d": "M0 0H30V30H0Z M10 10H20V20H10Z",
+   "bounds": [
+    0,
+    0,
+    30,
+    30
+   ],
+   "inside": [
+    [
+     15,
+     15
+    ],
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     35,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "nonzero: the inner square reversed makes a hole",
+   "d": "M0 0H30V30H0Z M10 10V20H20V10Z",
+   "bounds": [
+    0,
+    0,
+    30,
+    30
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     15,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "cubic and smooth cubic",
+   "d": "M0 20 C0 0 20 0 20 20 S40 40 40 20 Z",
+   "bounds": [
+    0,
+    5,
+    40,
+    30
+   ],
+   "inside": [
+    [
+     10,
+     12
+    ],
+    [
+     30,
+     28
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     30
+    ],
+    [
+     30,
+     8
+    ]
+   ]
+  },
+  {
+   "note": "quadratic and smooth quadratic",
+   "d": "M0 20 Q10 0 20 20 T40 20 Z",
+   "bounds": [
+    0,
+    10,
+    40,
+    20
+   ],
+   "inside": [
+    [
+     10,
+     14
+    ],
+    [
+     30,
+     26
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     4
+    ],
+    [
+     30,
+     32
+    ]
+   ]
+  },
+  {
+   "note": "arc flags without spaces",
+   "d": "M0 10 a10 10 0 01 20 0 Z",
+   "bounds": [
+    0,
+    0,
+    20,
+    10
+   ],
+   "inside": [
+    [
+     10,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     12
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "note": "large arc, sweep",
+   "d": "M10 0 A10 10 0 1 1 9.99 0 Z",
+   "bounds": [
+    -0,
+    0,
+    20,
+    20
+   ],
+   "inside": [
+    [
+     10,
+     10
+    ],
+    [
+     10,
+     18
+    ]
+   ],
+   "outside": [
+    [
+     0.5,
+     0.5
+    ],
+    [
+     21,
+     10
+    ]
+   ]
+  },
+  {
+   "note": "radii too small are scaled up",
+   "d": "M0 0 A1 1 0 0 1 20 0 Z",
+   "bounds": [
+    0,
+    -10,
+    20,
+    10
+   ],
+   "inside": [
+    [
+     10,
+     -5
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     5
+    ]
+   ]
+  },
+  {
+   "note": "rotated ellipse arc",
+   "d": "M0 0 A20 10 45 0 0 20 20 Z",
+   "bounds": [
+    0,
+    0,
+    20,
+    20
+   ],
+   "inside": [
+    [
+     8,
+     12
+    ]
+   ],
+   "outside": [
+    [
+     12,
+     8
+    ],
+    [
+     3,
+     17
+    ]
+   ]
+  },
+  {
+   "note": "zero radius is a line",
+   "d": "M0 0 A0 5 0 0 1 10 10 L0 10 Z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     2,
+     8
+    ]
+   ],
+   "outside": [
+    [
+     8,
+     2
+    ]
+   ]
+  },
+  {
+   "note": "refused: no M",
+   "d": "L10 10",
+   "error": true,
+   "bounds": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "inside": null,
+   "outside": null
+  },
+  {
+   "note": "refused: a missing number",
+   "d": "M0 0 L10",
+   "error": true,
+   "bounds": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "inside": null,
+   "outside": null
+  },
+  {
+   "note": "refused: an arc flag of 2",
+   "d": "M0 0 a1 1 0 2 1 5 5",
+   "error": true,
+   "bounds": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "inside": null,
+   "outside": null
+  }
+ ],
+ "hit": [
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "r": 8,
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 1,
+   "y": 1,
+   "in": false
+  },
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "r": 8,
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 4,
+   "y": 4,
+   "in": true
+  },
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "r": 30,
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 10,
+   "y": 1,
+   "in": true
+  },
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 39,
+   "y": 19,
+   "in": true
+  },
+  {
+   "shape": {
+    "cx": 10,
+    "cy": 10,
+    "kind": "ellipse",
+    "rx": 10,
+    "ry": 5
+   },
+   "x": 17,
+   "y": 12,
+   "in": true
+  },
+  {
+   "shape": {
+    "cx": 10,
+    "cy": 10,
+    "kind": "ellipse",
+    "rx": 10,
+    "ry": 5
+   },
+   "x": 17,
+   "y": 14,
+   "in": false
+  },
+  {
+   "shape": {
+    "kind": "ellipse",
+    "rx": 6
+   },
+   "x": 0,
+   "y": -5.5,
+   "in": true
+  },
+  {
+   "shape": {
+    "d": "M0 0 L20 0 L20 20",
+    "kind": "path"
+   },
+   "x": 15,
+   "y": 5,
+   "in": true
+  },
+  {
+   "shape": {
+    "d": "M0 0 L20 0 L20 20",
+    "kind": "path"
+   },
+   "x": 5,
+   "y": 15,
+   "in": false
   }
  ]
 }

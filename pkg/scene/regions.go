@@ -12,7 +12,9 @@ type Region struct {
 	Action string `json:"action,omitempty"`
 	Layer  string `json:"layer,omitempty"`
 	Arg    any    `json:"arg,omitempty"`
-	Bind   string `json:"bind,omitempty"` // a drag's variable
+	Bind   string `json:"bind,omitempty"`  // a drag's variable
+	Value  string `json:"value,omitempty"` // a drag's value as a screen reader says it
+	State  *bool  `json:"state,omitempty"` // a tap's on/off state, when it has one
 }
 
 // Regions lists the active regions of a scene in drawing order, so the last one containing a
@@ -115,6 +117,10 @@ func (w *walker) add(n map[string]any, id string) {
 		if a, ok := t["arg"]; ok {
 			r.Arg = w.c.Resolve(a)
 		}
+		if st, ok := t["state"]; ok {
+			on := Truthy(w.c.Resolve(st))
+			r.State = &on
+		}
 		w.out = append(w.out, r)
 	}
 	if d, ok := n["drag"].(map[string]any); ok {
@@ -122,6 +128,12 @@ func (w *walker) add(n map[string]any, id string) {
 		r.Action, _ = d["action"].(string)
 		bind, _ := d["bind"].(string)
 		r.Bind = w.c.Var(bind)
+		dr := dragOf(d)
+		format, _ := d["value"].(string)
+		if format != "" {
+			format = w.c.Tr(format)
+		}
+		r.Value = dr.ValueText(w.c.Values[r.Bind], format, w.c.Lang)
 		w.out = append(w.out, r)
 	}
 }
@@ -141,4 +153,18 @@ func behaviours(n map[string]any) []map[string]any {
 		return out
 	}
 	return nil
+}
+
+// dragOf reads a drag region's mapping from its JSON.
+func dragOf(d map[string]any) Drag {
+	pair := func(v any) (out [2]float64) {
+		if a, ok := v.([]any); ok && len(a) == 2 {
+			out[0], _ = number(a[0])
+			out[1], _ = number(a[1])
+		}
+		return out
+	}
+	axis, _ := d["axis"].(string)
+	step, _ := number(d["step"])
+	return Drag{Axis: axis, Center: pair(d["center"]), Angles: pair(d["angles"]), Track: pair(d["track"]), Range: pair(d["range"]), Step: step}
 }
