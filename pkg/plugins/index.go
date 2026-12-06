@@ -199,6 +199,7 @@ func singlePluginIndex(repoURL string, manifestBody []byte) (*RepositoryIndex, e
 			Description: m.Description.In("pl"),
 			Author:      m.Author,
 			Categories:  m.Tags,
+			Category:    m.Category,
 		}},
 	}, nil
 }

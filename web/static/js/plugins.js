@@ -9,6 +9,9 @@ function PluginsManager(options) {
     this.availablePlugins = [];
     this.pluginDocs = {};
     this.currentConfigPlugin = null;
+    // the Available tab: what is searched, the chosen category and namespace
+    this.store = [];
+    this.storeCategory = 'all';
 
     // DOM elements (cached after init)
     this.elements = {};
@@ -25,6 +28,9 @@ PluginsManager.prototype.init = function() {
         availableLoading: document.getElementById('availableLoading'),
         availableError: document.getElementById('availableError'),
         availableList: document.getElementById('availableList'),
+        storeSearch: document.getElementById('storeSearch'),
+        storeNamespace: document.getElementById('storeNamespace'),
+        storeChips: document.getElementById('storeChips'),
         installedList: document.getElementById('installedList'),
         installedCount: document.getElementById('installedCount'),
 
@@ -65,6 +71,7 @@ PluginsManager.prototype.init = function() {
 
     // Setup tab switching
     this._setupTabs();
+    this._setupStore();
 
     // Load available plugins
     this.refreshAvailable();
@@ -89,6 +96,24 @@ PluginsManager.prototype._setupTabs = function() {
             self.switchTab(tabName);
         });
     });
+};
+
+/**
+ * Search, namespace filter and category chips of the Available tab; filtering is on the client
+ */
+PluginsManager.prototype._setupStore = function() {
+    var self = this;
+    var render = function() { self._renderStore(); };
+    if (this.elements.storeSearch) this.elements.storeSearch.addEventListener('input', render);
+    if (this.elements.storeNamespace) this.elements.storeNamespace.addEventListener('change', render);
+    if (this.elements.storeChips) {
+        this.elements.storeChips.addEventListener('click', function(e) {
+            var chip = e.target.closest('[data-category]');
+            if (!chip) return;
+            self.storeCategory = chip.dataset.category;
+            self._renderStore();
+        });
+    }
 };
 
 /**
@@ -188,6 +213,11 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
     var repoUrl = plugin.repoUrl || '';
     var tags = plugin.tags || [];
     var enabled = plugin.enabled !== false;
+    // origin: the namespace, the same badge for every repository
+    var namespace = (fullId.match(/^@[^\/]+/) || [''])[0];
+    var originHtml = namespace ? '<span class="badge plugin-origin" title="' + VCLU.esc(pt('source_title')) + '">' + VCLU.esc(namespace) + '</span>' : '';
+    // the store has hundreds of cards: native titles, no Bootstrap tooltips to set up on each filter
+    var tip = options.isInstalled ? 'data-bs-toggle="tooltip" data-bs-placement="top" ' : '';
 
     // Tags: quiet, they only help finding a plugin
     var tagsHtml = '';
@@ -205,6 +235,10 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
         }
         if (plugin.configured === false) {
             statusBadge += ' <span class="badge bg-warning text-dark">not configured</span>';
+        }
+        if (plugin.writesModule) {
+            statusBadge += ' <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle fw-normal" title="' +
+                           VCLU.esc(pt('module_mark_title')) + '"><i class="bi bi-file-earmark-code me-1"></i>' + VCLU.esc(pt('module_mark')) + '</span>';
         }
         if (plugin.sourceMoved) {
             statusBadge += ' <span class="badge bg-warning text-dark" title="' + VCLU.esc(pt('source_moved_title')) + '">' + VCLU.esc(pt('source_moved')) + '</span>';
@@ -262,16 +296,22 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
 
     // Link buttons
     var linkBtns = '';
-    // Docs button (hidden by default, shown by checkPluginDocs)
-    linkBtns += '<button class="btn btn-sm btn-outline-info doc-btn me-1" ' +
-               'data-plugin-id="' + VCLU.esc(id) + '" ' +
-               'data-repository="' + VCLU.esc(repository) + '" ' +
-               'style="display:none;" data-bs-toggle="tooltip" data-bs-placement="top" title="Documentation">' +
-               '<i class="bi bi-book"></i></button>';
+    // Docs button: installed cards ask once (checkPluginDocs), store cards on click
+    if (options.isInstalled) {
+        linkBtns += '<button class="btn btn-sm btn-outline-info doc-btn me-1" ' +
+                   'data-plugin-id="' + VCLU.esc(id) + '" ' +
+                   'data-repository="' + VCLU.esc(repository) + '" ' +
+                   'style="display:none;" ' + tip + 'title="Documentation">' +
+                   '<i class="bi bi-book"></i></button>';
+    } else {
+        linkBtns += '<button class="btn btn-sm btn-outline-info me-1" ' +
+                   'onclick="pluginsManager.openDocs(\'' + VCLU.esc(id) + '\', \'' + VCLU.esc(repository) + '\')" ' +
+                   'title="Documentation"><i class="bi bi-book"></i></button>';
+    }
     // Repo link
     if (repoUrl) {
-        linkBtns += '<a href="' + VCLU.esc(repoUrl) + '" target="_blank" ' +
-                   'class="btn btn-sm btn-outline-secondary me-1" data-bs-toggle="tooltip" data-bs-placement="top" title="View repository">' +
+        linkBtns += '<a href="' + VCLU.esc(repoUrl) + '" target="_blank" rel="noopener" ' +
+                   'class="btn btn-sm btn-outline-secondary me-1" ' + tip + 'title="View repository">' +
                    '<i class="bi bi-github"></i></a>';
     }
 
@@ -354,10 +394,10 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
            '<div class="d-flex justify-content-between align-items-start mb-2">' +
            '<h6 class="card-title mb-0">' + VCLU.esc(name) +
            ' <span class="small fw-normal text-body-secondary">v' + VCLU.esc(version) + '</span></h6>' +
-           '<div class="text-end">' + statusBadge + '</div>' +
+           '<div class="text-end">' + originHtml + (statusBadge ? ' ' + statusBadge : '') + '</div>' +
            '</div>' +
            '<p class="card-text small text-body-secondary mb-2">' + ['<code>' + VCLU.esc(fullId) + '</code>']
-               .concat([repository, author].filter(Boolean).map(function(t) { return VCLU.esc(t); })).join(' · ') + '</p>' +
+               .concat([author].filter(Boolean).map(function(t) { return VCLU.esc(t); })).join(' · ') + '</p>' +
            (description ? '<p class="card-text small mb-2 plugin-desc" title="' + VCLU.esc(description) + '">' + VCLU.esc(description) + '</p>' : '') +
            tagsHtml +
            permsHtml +
@@ -370,36 +410,102 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
 };
 
 /**
- * Render available plugins list
+ * Render available plugins list: each card's HTML and search text once per load
  * @param {Array} plugins - Array of available plugins
  */
 PluginsManager.prototype._renderAvailablePlugins = function(plugins) {
     var self = this;
-    var list = this.elements.availableList;
 
     // Store for later use
     this.availablePlugins = plugins || [];
+    this.store = this.availablePlugins.map(function(p) {
+        return {
+            category: STORE_CATEGORIES.indexOf(p.category) >= 0 ? p.category : 'other',
+            namespace: p.namespace ? '@' + p.namespace : '',
+            text: [p.name, p.description, (p.tags || []).join(' '), p.fullId || p.id].join(' ').toLowerCase(),
+            html: self._renderPluginCard(p, { isInstalled: false })
+        };
+    });
 
-    if (!plugins || plugins.length === 0) {
-        list.innerHTML = '<p class="text-muted text-center py-4">No plugins available</p>';
-    } else {
-        var html = '<div class="row">';
-        plugins.forEach(function(p) {
-            html += self._renderPluginCard(p, { isInstalled: false });
-        });
-        html += '</div>';
-        list.innerHTML = html;
+    // the namespaces found, keeping the chosen one while it is there
+    var select = this.elements.storeNamespace;
+    if (select) {
+        var chosen = select.value;
+        var namespaces = this.store.map(function(e) { return e.namespace; })
+            .filter(function(n, i, all) { return n && all.indexOf(n) === i; }).sort();
+        while (select.options.length > 1) select.remove(1);
+        namespaces.forEach(function(n) { select.add(new Option(n, n)); });
+        select.value = namespaces.indexOf(chosen) >= 0 ? chosen : '';
     }
-    list.style.display = 'block';
+    this._renderStore();
+    this.elements.availableList.style.display = 'block';
 
     // Re-render installed plugins now that we have available plugins data (for author, description, etc.)
     this._renderInstalledPlugins();
+};
 
-    // Check for docs on newly rendered cards
-    this.checkPluginDocs();
+/**
+ * Render the Available tab from the search, the namespace and the category: chips count what
+ * the search leaves, All shows a section per category with Other last
+ */
+PluginsManager.prototype._renderStore = function() {
+    var list = this.elements.availableList;
+    if (!this.store.length) {
+        list.innerHTML = '<p class="text-muted text-center py-4">' + VCLU.esc(pt('no_plugins')) + '</p>';
+        if (this.elements.storeChips) this.elements.storeChips.innerHTML = '';
+        return;
+    }
+    var words = (this.elements.storeSearch ? this.elements.storeSearch.value : '').toLowerCase().split(/\s+/).filter(Boolean);
+    var namespace = this.elements.storeNamespace ? this.elements.storeNamespace.value : '';
+    var found = this.store.filter(function(e) {
+        return (!namespace || e.namespace === namespace) &&
+               words.every(function(w) { return e.text.indexOf(w) >= 0; });
+    });
+    var counts = {all: found.length};
+    STORE_CATEGORIES.forEach(function(c) { counts[c] = 0; });
+    found.forEach(function(e) { counts[e.category]++; });
+    // Other only when some plugin is in it
+    var hasOther = this.store.some(function(e) { return e.category === 'other'; });
+    var chips = ['all'].concat(STORE_CATEGORIES).filter(function(c) { return c !== 'other' || hasOther; });
+    if (chips.indexOf(this.storeCategory) < 0) this.storeCategory = 'all';
+    var current = this.storeCategory;
 
-    // Initialize tooltips
-    this._initTooltips();
+    if (this.elements.storeChips) {
+        this.elements.storeChips.innerHTML = chips.map(function(c) {
+            var on = c === current;
+            return '<button type="button" class="btn btn-sm rounded-pill ' + (on ? 'btn-primary' : 'btn-outline-secondary') + '" ' +
+                   'data-category="' + c + '" aria-pressed="' + on + '">' +
+                   '<i class="bi ' + STORE_ICONS[c] + ' me-1"></i>' + VCLU.esc(categoryName(c)) +
+                   '<span class="count">' + counts[c] + '</span></button>';
+        }).join('');
+    }
+
+    var html = '';
+    (current === 'all' ? STORE_CATEGORIES : [current]).forEach(function(c) {
+        var cards = found.filter(function(e) { return e.category === c; });
+        if (!cards.length) return;
+        html += '<section><h2 class="store-section-title">' + VCLU.esc(categoryName(c)) + ' <span class="count">' + cards.length + '</span></h2>' +
+                '<div class="row">' + cards.map(function(e) { return e.html; }).join('') + '</div></section>';
+    });
+    list.innerHTML = html || '<p class="text-muted text-center py-4">' + VCLU.esc(pt('store_empty')) + '</p>';
+};
+
+/**
+ * Documentation of a plugin not installed: asked only when its button is clicked
+ */
+PluginsManager.prototype.openDocs = function(id, repository) {
+    var self = this;
+    fetch('/api/plugins/' + encodeURIComponent(id) + '/schema?repository=' + encodeURIComponent(repository))
+        .then(function(r) { return r.json(); })
+        .then(function(schema) {
+            if (!schema.docs || !schema.docs.length) {
+                VCLU.showToast(pt('no_docs'), 'info');
+                return;
+            }
+            self.pluginDocs[id] = { docs: schema.docs, repository: repository };
+            self.showDoc(id, 0);
+        })
+        .catch(function(err) { VCLU.showToast(err.message, 'danger'); });
 };
 
 /**
@@ -462,6 +568,7 @@ PluginsManager.prototype._renderInstalledPlugins = function() {
             pendingActions: p.pendingActions || [],
             usage: p.usage || null,
             api: p.api || 0,
+            writesModule: !!p.writesModule,
             updateAvailable: available.updateAvailable,
             sourceMoved: (self.availablePlugins || []).some(function(a) { return a.fullId === p.id && a.sourceMoved; }),
             availableVersion: available.version
@@ -633,6 +740,11 @@ PluginsManager.prototype._confirmInstall = function(id, repository, preview) {
     if ((preview.links || []).length > 0) {
         html += '<div class="small fw-semibold mt-3 mb-1">' + VCLU.esc(pt('links_title')) + '</div>' + linksHtml(preview.links);
     }
+    // a module runs as any module of the house, outside the plugin's sandbox; null: not known
+    if (preview.writesModule || preview.writesModule === null) {
+        html += '<div class="alert alert-info small py-2 px-3 mb-2 d-flex gap-2"><i class="bi bi-file-earmark-code"></i><div>' +
+            VCLU.esc(pt(preview.writesModule ? 'writes_module' : 'writes_module_unknown')) + '</div></div>';
+    }
     this.elements.installPermissions.innerHTML = html;
 
     var notes = [];
@@ -704,7 +816,8 @@ PluginsManager.prototype._install = function(id, repository, accept, seen) {
  */
 PluginsManager.prototype.uninstall = function(id) {
     var self = this;
-    if (!confirm('Uninstall plugin "' + id + '"?')) return;
+    var plugin = this.installedPlugins[id] || {};
+    if (!confirm(pt('uninstall_confirm', id) + (plugin.writesModule ? '\n\n' + pt('uninstall_module') : ''))) return;
 
     fetch('/api/plugins/' + encodeURIComponent(id), { method: 'DELETE' })
         .then(function(r) { return r.json(); })
@@ -881,6 +994,18 @@ function linksHtml(links) {
             (l.invert ? ' · ' + VCLU.esc(pt('link_invert')) : '') +
             (note ? ' · ' + VCLU.esc(note) : '') + '</li>';
     }).join('') + '</ul>';
+}
+
+// Categories of the Available tab in their order (plugins.Categories), Other last
+var STORE_CATEGORIES = ['devices', 'energy', 'security', 'notifications', 'dashboards', 'apps', 'tools', 'other'];
+
+var STORE_ICONS = {
+    all: 'bi-grid', devices: 'bi-plug', energy: 'bi-lightning-charge', security: 'bi-shield-check',
+    notifications: 'bi-bell', dashboards: 'bi-grid-1x2', apps: 'bi-app-indicator', tools: 'bi-tools', other: 'bi-three-dots'
+};
+
+function categoryName(c) {
+    return c === 'all' ? pt('store_all') : pt('cat_' + c);
 }
 
 // A text of plugin.json: a string or {pl, en}, in the panel's language
@@ -1325,7 +1450,8 @@ PluginsManager.prototype.saveConfig = function() {
 PluginsManager.prototype.checkPluginDocs = function() {
     var self = this;
 
-    document.querySelectorAll('.doc-btn').forEach(function(btn) {
+    // installed cards only: the store's hundreds ask on click (openDocs)
+    document.querySelectorAll('#installedList .doc-btn').forEach(function(btn) {
         var pluginId = btn.dataset.pluginId;
         var repository = btn.dataset.repository;
 

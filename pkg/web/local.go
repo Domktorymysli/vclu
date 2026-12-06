@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
+	"github.com/Domktorymysli/vclu/pkg/lanif"
 	"github.com/gin-gonic/gin"
 )
 
@@ -361,7 +362,7 @@ func lanAddresses(port int) []string {
 	ifaces, _ := net.Interfaces()
 	var ips []net.IP
 	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || virtualIface(ifc.Name) {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || lanif.Virtual(ifc) {
 			continue
 		}
 		addrs, _ := ifc.Addrs()
@@ -379,15 +380,6 @@ func lanAddresses(port int) []string {
 		out = append(out, net.JoinHostPort(ip.String(), strconv.Itoa(port)))
 	}
 	return out
-}
-
-func virtualIface(name string) bool {
-	for _, p := range []string{"docker", "br-", "bridge", "veth", "virbr", "tun", "tap", "utun", "wg", "tailscale", "zt", "lxc", "cni", "flannel"} {
-		if strings.HasPrefix(name, p) {
-			return true
-		}
-	}
-	return false
 }
 
 // SetLocalAccess turns on local tokens: the tunnel issues them and LocalHandler takes them.

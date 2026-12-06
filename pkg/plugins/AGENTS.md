@@ -48,6 +48,16 @@ the object at the path now (a replaced registry entry is linked again). bind get
 home object (`homeSide`), never the object; nothing of PluginBindings is in the sandbox. Tests:
 `pkg/lua/plugin_links_test.go`, `pkg/plugins/links_test.go`, `pkg/web/plugin_links_test.go`.
 
+## Category: where the store shows a plugin (#366)
+`"category"` in plugin.json and in its entry of plugins.json is one of `devices`, `energy`, `security`,
+`notifications`, `dashboards`, `apps`, `tools` (`Categories` in `category.go`), picked by the author;
+vclu does not guess it from `tags`. Missing, unknown, differently cased (`"Energy"`) or not a string is
+`other`: never a refusal, never logged. The available list takes it from the index; a repository with
+only a plugin.json, from that file. The panel's card shows the plugin's namespace as its origin, never
+the repository's configured name. The preview answers `writesModule` from the form's `"code": true`
+(`null` when the form cannot be read or differs from the index's digest) and `seen.module`; the
+install refuses a downloaded module unless `seen.module` is true (`changed_since_preview`).
+
 ## Secrets stay out of the registry
 A plugin keeps a secret from `plugin:secret` in a local variable. Never in a sensor, an exposed
 object, `createObject`, an event or a log line: other plugins, agents over MCP, dashboards and
@@ -145,6 +155,12 @@ callback, `true`/`false` on a change, no call for the state at registration) fol
 client: `true` comes with its internal `resubscribed` event, emitted after `connect` once the
 stored subscriptions are sent again (modules' `onConnect` keeps its place), `false` with
 `disconnect`; cleanup removes the hooks. Tests: `pkg/lua/plugin_mqtt_contract_test.go`.
+
+An HTTP response (`plugin:httpRequest`, API 1's `HTTP:new()`, sync and async) has `status`, `body`,
+`headers` (the first value of each) and `cookies`: every cookie it sets by name, parsed in Go, the
+last of a repeated name; a cookie that is not valid by RFC 6265 (a non-ASCII value, a name with a space) is left out. Cookies set by a redirect the client followed are not included; a login that
+needs them sets `followRedirects = false` and opens the next address itself. Cookie values are never
+logged. Tests: `pkg/lua/http_cookies_test.go`.
 
 ## What a module gets of a plugin (API 2)
 `PluginSandbox.moduleFacade` (PluginSandbox.lua): `Plugin.getPlugin(id)` and `_:get("@ns/id")` give a
@@ -284,3 +300,10 @@ internet list, also without a permission of its own: TLS only (`mqtts://`, `ssl:
 a local address or this machine is refused before and after DNS. `mqttLimitConn` ends a packet
 announced over 1 MiB before paho allocates it. It does not reconnect; subscriptions are kept and
 sent on connect. `SetOnPolicy` closes it with the WebSockets (`recheckMQTT`).
+
+`plugin:lanSubnets()` (`pkg/lua/lan_subnets.go`, #361) needs `lan` and returns this machine's
+private IPv4 networks on interfaces that are up (`{address, prefix}`), without loopback and
+containers and VPNs (`pkg/lanif`), so a plugin finds devices by id without guessing a /24.
+A token a plugin refreshes itself goes to `kvSet(key, v, {secure = true})`; secrets are the user's.
+Only files listed in plugin.json `files` are installed; a module template the user copies by
+hand is documentation, not a plugin file.

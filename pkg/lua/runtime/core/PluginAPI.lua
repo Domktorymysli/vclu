@@ -169,7 +169,7 @@ function Plugin:setInterval(intervalMs, callback)
         timerId = self._sandbox.api.setInterval(intervalMs, callback)
     else
         -- Fallback to global function
-        timerId = setInterval(intervalMs, callback)
+        timerId = setInterval(callback, intervalMs)
         table.insert(self.timers, timerId)
     end
     return timerId
@@ -188,7 +188,7 @@ function Plugin:setTimeout(delayMs, callback)
         timerId = self._sandbox.api.setTimeout(delayMs, callback)
     else
         -- Fallback to global function
-        timerId = setTimeout(delayMs, callback)
+        timerId = setTimeout(callback, delayMs)
         table.insert(self.timers, timerId)
     end
     return timerId
@@ -517,6 +517,14 @@ function Plugin:udpSocket(opts)
     return sandboxAPI(self, "udpSocket").udpSocket(opts)
 end
 
+--- vclu's own IPv4 networks in the house (permission lan): private addresses on interfaces that
+-- are up, without loopback and container bridges
+-- @return table { {address = "192.168.1.10", prefix = 24}, ... }, empty when there is none
+-- @usage for _, n in ipairs(plugin:lanSubnets()) do plugin:log("info", n.address .. "/" .. n.prefix) end
+function Plugin:lanSubnets()
+    return sandboxAPI(self, "lanSubnets").lanSubnets()
+end
+
 --- A TCP connection to a device on the local network (permission tcp), to a port in
 -- plugin.json's permissions.tcp.ports
 -- @param opts table {host = "192.168.1.20", port = 23, timeout = 5}: an IPv4 address, seconds 1-30
@@ -594,7 +602,7 @@ end
 
 --- Make an HTTP request with full options (NEW API)
 -- @param opts table Request options (see PluginHelpers.httpRequest)
--- @param callback function Callback(response, err)
+-- @param callback function Callback(response, err); response.cookies has every cookie it set, by name
 function Plugin:httpRequest(opts, callback)
     if self._sandbox and self._sandbox.api then
         return self._sandbox.api.httpRequest(opts, callback)

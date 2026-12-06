@@ -564,6 +564,9 @@ local function loggerFor(pluginId)
 end
 
 --- Make HTTP request with retry, parseJson, errCode support
+-- The response has status, body, headers (first value of each), cookies (by name), json, errCode.
+-- Cookies set by a redirect the client followed are not included; a login that needs them sets
+-- followRedirects = false and opens the next address itself.
 -- @param pluginId string Plugin identifier
 -- @param opts table Request options
 -- @param callback function Callback(response, err)
@@ -613,6 +616,7 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
 
     -- TLS options
     local insecure = opts.tls and opts.tls.insecure or false
+    local followRedirects = opts.followRedirects ~= false
 
     -- Digest auth: { user = ..., password = ... }, answered in Go on a 401 challenge
     local digest = opts.digest
@@ -652,6 +656,7 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
                 status = 0,
                 body = "",
                 headers = {},
+                cookies = {},
                 elapsed = 0,
                 attempt = 0,
                 ok = false,
@@ -711,11 +716,12 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
     end
 
     -- Build response object
-    local function buildResponse(status, respBody, respHeaders, elapsed, attempt, err)
+    local function buildResponse(status, respBody, respHeaders, elapsed, attempt, err, cookies)
         local response = {
             status = status or 0,
             body = respBody or "",
             headers = respHeaders or {},
+            cookies = cookies or {},
             elapsed = totalElapsed,
             attempt = attempt,
             ok = status and status >= 200 and status < 300,
@@ -782,7 +788,7 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
             body,
             timeout,
             not insecure,  -- verifySSL
-            true,          -- followRedirects
+            followRedirects,
             digest and digest.user,
             digest and digest.password
         )
@@ -797,7 +803,7 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
 
             -- Ask for this request's own response: nil until it is ready.
             if type(__go_http_get_async_response) == "function" then
-                local status, respBody, respHeadersJson, err = __go_http_get_async_response(requestId)
+                local status, respBody, respHeadersJson, err, cookiesJson = __go_http_get_async_response(requestId)
                 if status ~= nil then
                     local attemptElapsed = (os.clock() * 1000) - attemptStart
                     totalElapsed = (os.clock() * 1000) - startTime
@@ -814,6 +820,8 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
                         end
                     end
 
+                    local cookies = cookiesJson and PluginHelpers.decodeJson(cookiesJson) or {}
+
                     -- Record retry info
                     table.insert(retries, {
                         attempt = attempt,
@@ -826,7 +834,7 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
                     local backoffMs = nil
 
                     if attempt < retryAttempts and (err or (status and status >= 400)) then
-                        local response = buildResponse(status, respBody, respHeaders, attemptElapsed, attempt, err)
+                        local response = buildResponse(status, respBody, respHeaders, attemptElapsed, attempt, err, cookies)
 
                         if retryShouldRetry then
                             -- Custom retry logic
@@ -858,7 +866,7 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
                         end
                     else
                         -- Final response
-                        local response = buildResponse(status, respBody, respHeaders, attemptElapsed, attempt, err)
+                        local response = buildResponse(status, respBody, respHeaders, attemptElapsed, attempt, err, cookies)
 
                         if attempt > 1 and (err or not response.ok) then
                             response.errCode = PluginHelpers.ERR_CODES.RETRY_EXHAUSTED
