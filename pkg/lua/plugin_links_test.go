@@ -422,6 +422,30 @@ func TestPluginBindReplacedTarget(t *testing.T) {
 		env().report("a", 1)
 		return tostring(old:getValue()) .. " " .. tostring(DOUT:getValue())
 	end)()`, "0 1")
+	// replaced again (an import that runs exposeRegistry): the home side reaches the plugin
+	// before it reports anything
+	mustLua(t, engine, `(function()
+		local old = DOUT
+		DOUT = VirtualSwitch:new("Lampa salon")
+		_registry["CLU1.DOU1"] = DOUT
+		exposeRegistry()
+		DOUT:switchOff()
+		old:switchOn()
+		return sent()
+	end)()`, "level=40,a=0")
+	// replaced by an object of a type the field does not take: skipped with a log line
+	mustLua(t, engine, `(function()
+		local link
+		for _, l in ipairs(PluginBindings._links["@jan/relay"]) do if l.object == "relay_a" then link = l end end
+		link.objectTypes = { "dout" }
+		local dim = VirtualDimmer:new("Kinkiet 2")
+		_registry["CLU1.DOU1"] = dim
+		PluginBindings:refresh()
+		dim:setValue(1)
+		local logged = 0
+		for _, w in ipairs(WARN) do if w:find("skipped: is a DIMMER, the field takes dout", 1, true) then logged = logged + 1 end end
+		return link.state .. " " .. logged .. " " .. sent()
+	end)()`, "skipped 1 level=40,a=0")
 }
 
 // A link stored by the wizard is applied; a field the user filled that got bind later (an

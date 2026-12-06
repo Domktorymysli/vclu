@@ -8,6 +8,7 @@ PluginBindings = {
     ready = false, -- the house is loaded (start); before that links wait
     RATE = 30,     -- writes to the home object a link may make per RATE_SECONDS
     RATE_SECONDS = 60,
+    REFRESH_MS = 30000, -- how often a home object replaced at a link's path is looked for
     now = os.time,
 }
 
@@ -281,6 +282,17 @@ local function shown(link, v)
     return tostring(v)
 end
 
+-- The home object's type against the field's objectTypes, matched as the wizard's picker does
+local function wrongType(link, obj)
+    if #link.objectTypes == 0 then return nil end
+    local h = handleOf(link.target, obj)
+    local own, kind = tostring(obj._type or ""):lower(), tostring(h and h.type or ""):lower()
+    for _, t in ipairs(link.objectTypes) do
+        if t == own or t == kind then return nil end
+    end
+    return "is a " .. tostring(obj._type) .. ", the field takes " .. table.concat(link.objectTypes, ", ")
+end
+
 applyLink = function(pluginId, link)
     unbindLink(link)
     local sandbox = PluginSandbox.sandboxes[pluginId]
@@ -297,9 +309,12 @@ applyLink = function(pluginId, link)
     if toPlugin and obj._type ~= "control" then
         return skip(pluginId, link, link.object .. " is a sensor; to-plugin needs a control")
     end
-    local why = PluginBindings.refusal(link.target, not toPlugin)
+    -- the object linked now, so refresh sees when another one takes its path
+    local target = resolve(link.target)
+    link.seen, link.home = true, target
+    local why = PluginBindings.refusal(link.target, not toPlugin) or wrongType(link, target)
     if why then return skip(pluginId, link, why) end
-    local home = homeSide(pluginId, link, resolve(link.target))
+    local home = homeSide(pluginId, link, target)
     local map, unmap = PluginBindings.converters(link.preset, link.invert)
     local ok, unbind
     if toPlugin then
@@ -323,13 +338,17 @@ local PRESET_OK = { [""] = true, onoff = true, percent = true, fraction = true }
 -- Only the fields Go sent, as strings
 local function clean(l)
     if type(l) ~= "table" or type(l.object) ~= "string" or type(l.target) ~= "string" then return nil end
+    local types = {}
+    for _, t in ipairs(type(l.objectTypes) == "table" and l.objectTypes or {}) do
+        if type(t) == "string" then types[#types + 1] = t:lower() end
+    end
     local preset = type(l.preset) == "string" and l.preset or ""
     local direction = type(l.direction) == "string" and l.direction or ""
     if not PRESET_OK[preset] or (direction ~= "" and direction ~= "to-plugin") then return nil end
     return {
         object = l.object, target = l.target, preset = preset, direction = direction,
         field = tostring(l.field or ""), row = tonumber(l.row) or 0, state = "waiting",
-        invert = l.invert == true,
+        invert = l.invert == true, objectTypes = types,
     }
 end
 
@@ -357,6 +376,24 @@ function PluginBindings:start()
     for pluginId, list in pairs(self._links) do
         for _, link in ipairs(list) do
             if not link.unbind then applyLink(pluginId, link) end
+        end
+    end
+    if not self._timer and EventBus then
+        self._timer = EventBus:getShared():setInterval(function() PluginBindings:refresh() end, self.REFRESH_MS)
+    end
+end
+
+--- Another home object at a link's path (an import, exposeRegistry, a module reloaded): the
+-- link follows it both ways. Runs every REFRESH_MS and after exposeRegistry.
+function PluginBindings:refresh()
+    if not self.ready then return end
+    for pluginId, list in pairs(self._links) do
+        for _, link in ipairs(list) do
+            local now = link.seen and not link.dead and resolve(link.target)
+            if now and now ~= link.home then
+                log("info", "%s: %s -> %s: the object was replaced, linked again", pluginId, link.object, link.target)
+                applyLink(pluginId, link)
+            end
         end
     end
 end

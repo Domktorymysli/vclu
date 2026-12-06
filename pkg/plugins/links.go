@@ -141,14 +141,16 @@ func checkHomePath(s string) error {
 // setLinks hands the links the user confirmed to the core (PluginBindings.lua), which applies
 // them once the house is loaded; one the current form or config no longer makes is left out.
 func (l *Loader) setLinks(pluginID, localDir string, cfg map[string]any, stored []Link) {
-	links := []Link{}
+	links := []coreLink{}
 	if len(stored) > 0 {
 		form, _, err := ReadForm(localDir)
 		if err != nil {
 			log.Printf("[PLUGINS] %s: links not applied: %v", pluginID, err)
 		}
 		apply, waiting, dropped := ConfirmedLinks(form, cfg, stored)
-		links = append(links, apply...)
+		for _, a := range apply {
+			links = append(links, coreLink{Link: a, ObjectTypes: form.fieldOf(a).ObjectTypes})
+		}
 		for _, d := range dropped {
 			log.Printf("[PLUGINS] %s: link %s (%s -> %s) not applied: the form or settings changed; confirm it in the wizard", pluginID, d.Where(), d.Object, d.Target)
 		}
@@ -161,6 +163,23 @@ func (l *Loader) setLinks(pluginID, localDir string, cfg map[string]any, stored 
 		luastr.Quote(pluginID), luastr.Quote(string(data)))); err != nil {
 		log.Printf("[PLUGINS] %s: links: %v", pluginID, err)
 	}
+}
+
+// coreLink: a link as the core gets it, with the object types its field takes, so a home
+// object replaced by one of another type is not linked
+type coreLink struct {
+	Link
+	ObjectTypes []string `json:"objectTypes,omitempty"`
+}
+
+func (f *Form) fieldOf(l Link) FormField {
+	if l.Row == 0 {
+		return f.Settings[l.Field]
+	}
+	if f.Devices == nil {
+		return FormField{}
+	}
+	return f.Devices.Fields[l.Field]
 }
 
 // CheckLinkTargets asks the core why a target of links cannot be linked now (read-only, hidden

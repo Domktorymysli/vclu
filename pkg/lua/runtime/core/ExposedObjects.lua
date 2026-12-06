@@ -1744,6 +1744,8 @@ function ExposedObjects:exposeRegistry(options, newOnly)
         end
         Logger:getShared():info(msg)
     end
+    -- a plugin's link follows a home object replaced at its path
+    if PluginBindings then PluginBindings:refresh() end
 
     return count
 end

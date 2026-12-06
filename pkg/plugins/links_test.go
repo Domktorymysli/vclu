@@ -104,11 +104,15 @@ func TestLoaderSetsLinks(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "plugin.json", `{"id": "x", "version": "1.0.0", "form": "form.json"}`)
 	writeFile(t, dir, "form.json", linkForm)
-	cfg := map[string]any{"mirror": "vclu:temp", "from": "CLU1.DIM1"}
-	stored := []Link{{Field: "mirror", Object: "temp", Target: "vclu:temp"}}
+	cfg := map[string]any{"mirror": "vclu:temp", "from": "CLU1.DIM1",
+		"devices": []any{map[string]any{"id": "a", "relay": 1.0, "lamp": "CLU1.DOU1"}}}
+	stored := []Link{{Field: "mirror", Object: "temp", Target: "vclu:temp"},
+		{Field: "lamp", Row: 1, Object: "relay_a_1", Target: "CLU1.DOU1", Preset: "onoff"}}
 	l.setLinks("@jan/x", dir, cfg, stored)
+	// the core gets the field's object types to check a replaced home object against
 	if len(exec.scripts) != 1 || !strings.Contains(exec.scripts[0], `PluginBindings:set("@jan/x"`) ||
-		!strings.Contains(exec.scripts[0], `\"object\":\"temp\"`) || strings.Contains(exec.scripts[0], "CLU1.DIM1") {
+		!strings.Contains(exec.scripts[0], `\"object\":\"temp\"`) || strings.Contains(exec.scripts[0], "CLU1.DIM1") ||
+		!strings.Contains(exec.scripts[0], `\"preset\":\"onoff\",\"objectTypes\":[\"DOUT\"]`) {
 		t.Fatalf("scripts: %q", exec.scripts)
 	}
 	exec.scripts = nil
