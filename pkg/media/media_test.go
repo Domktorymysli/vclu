@@ -354,3 +354,136 @@ func TestStore_ReloadAfterRestore(t *testing.T) {
 		t.Fatalf("after reload %+v, %d changes", l, calls)
 	}
 }
+
+func TestProcess_BrokenExifDoesNotStopIt(t *testing.T) {
+	jpg := jpegBytes(t, testImage(16, 16, 255))
+	app1 := func(payload []byte, size int) []byte {
+		out := []byte{0xFF, 0xD8, 0xFF, 0xE1}
+		out = binary.BigEndian.AppendUint16(out, uint16(size))
+		out = append(out, payload...)
+		return append(out, jpg[2:]...)
+	}
+	exif := func(tiff string) []byte { return append([]byte("Exif\x00\x00"), tiff...) }
+	cases := map[string][]byte{
+		"size past the end":      app1(exif("MM\x00\x2a\x00\x00\x00\x08"), 4000),
+		"size below 2":           app1(nil, 1),
+		"no byte order":          app1(exif("XX\x00\x2a\x00\x00\x00\x08\x00"), 17),
+		"IFD past the end":       app1(exif("II\x2a\x00\xff\xff\xff\x7f\x00"), 17),
+		"IFD before the header":  app1(exif("MM\x00\x2a\x00\x00\x00\x02\x00"), 17),
+		"more entries than room": app1(exif("MM\x00\x2a\x00\x00\x00\x08\xff\xff\x01\x12"), 20),
+		"orientation 99":         app1(exif("MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x63\x00\x00"), 30),
+		"only SOI":               {0xFF, 0xD8},
+		"cut in the header":      {0xFF, 0xD8, 0xFF, 0xE1, 0x00},
+	}
+	for name, data := range cases {
+		o := exifOrientation(data)
+		if o != 1 && o != 99 {
+			t.Errorf("%s: orientation %d", name, o)
+		}
+		_ = progressiveCoeffs(data, 1)
+		_, _ = Process(data) // decodes or refuses, never panics
+	}
+}
+
+func TestProcess_CMYKJPEG(t *testing.T) {
+	data, err := os.ReadFile("testdata/cmyk.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic, err := Process(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Type != "image/jpeg" || pic.Width != 150 || pic.Height != 103 {
+		t.Fatalf("%s %dx%d", pic.Type, pic.Width, pic.Height)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(pic.Data)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProcess_WebPWithAlphaBecomesPNG(t *testing.T) {
+	data, err := os.ReadFile("testdata/alpha.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic, err := Process(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Type != "image/png" || pic.Ext != "png" {
+		t.Fatalf("type %s", pic.Type)
+	}
+	if _, err := png.Decode(bytes.NewReader(pic.Data)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMediaStore_ConcurrentPutDelete(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	pics := [][]byte{jpegBytes(t, testImage(20, 10, 255)), jpegBytes(t, testImage(10, 20, 255))}
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			name := []string{"salon", "kuchnia"}[g%2]
+			for i := 0; i < 10; i++ {
+				_, _ = s.Put(name, "", "", pics[(g+i)%2], true)
+				_ = s.Delete(name)
+				s.List()
+				s.Lookup(strings.Repeat("0", 64) + ".jpg")
+			}
+		}(g)
+	}
+	wg.Wait()
+	// what is left in the index has its file, and no file is left without an entry
+	files, _ := filepath.Glob(filepath.Join(s.Dir(), "*.jpg"))
+	if len(files) != len(s.List()) {
+		t.Fatalf("%d files for %d pictures", len(files), len(s.List()))
+	}
+	for _, it := range s.List() {
+		if _, err := os.Stat(filepath.Join(s.Dir(), it.File())); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOpen_RemovesFilesTheIndexDoesNotName(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	it, err := s.Put("salon", "", "", jpegBytes(t, testImage(10, 10, 255)), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphan := strings.Repeat("a", 64) + ".png"
+	for _, name := range []string{orphan, "notes.txt", strings.Repeat("b", 63) + ".jpg"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, orphan)); !os.IsNotExist(err) {
+		t.Fatal("orphan kept")
+	}
+	for _, kept := range []string{it.File(), "notes.txt", strings.Repeat("b", 63) + ".jpg", "index.json"} {
+		if _, err := os.Stat(filepath.Join(dir, kept)); err != nil {
+			t.Fatalf("%s: %v", kept, err)
+		}
+	}
+}
+
+func TestLookup_TypeByExtension(t *testing.T) {
+	dir := t.TempDir()
+	hash := strings.Repeat("c", 64)
+	idx := `{"items":{"a":{"hash":"` + hash + `","ext":"png","type":"text/html"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "index.json"), []byte(idx), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := Open(dir)
+	if _, ctype, _, ok := s.Lookup(hash + ".png"); !ok || ctype != "image/png" {
+		t.Fatalf("%q %v", ctype, ok)
+	}
+}

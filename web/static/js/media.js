@@ -88,6 +88,40 @@
         document.getElementById('mediaUploadBtn').disabled = false;
     }
 
+    // A picture over MAX_SIDE is scaled down here first, upright as its camera noted, so the
+    // board decodes less; the server still writes every picture again. On any failure: the file.
+    var MAX_SIDE = 2048;
+    function shrink(file) {
+        if (!window.createImageBitmap || !/^image\/(jpeg|png|webp)$/.test(file.type)) return Promise.resolve(file);
+        return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function(bmp) {
+            var scale = MAX_SIDE / Math.max(bmp.width, bmp.height);
+            if (scale >= 1) {
+                bmp.close();
+                return file;
+            }
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(bmp.width * scale));
+            canvas.height = Math.max(1, Math.round(bmp.height * scale));
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+            bmp.close();
+            var type = file.type !== 'image/jpeg' && hasAlpha(ctx, canvas.width, canvas.height) ? 'image/png' : 'image/jpeg';
+            return new Promise(function(resolve) {
+                canvas.toBlob(function(blob) {
+                    resolve(blob ? new File([blob], file.name.replace(/\.[^.]*$/, '') + (type === 'image/png' ? '.png' : '.jpg'), { type: type }) : file);
+                }, type, 0.9);
+            });
+        }).catch(function() { return file; });
+    }
+
+    function hasAlpha(ctx, w, h) {
+        var px = ctx.getImageData(0, 0, w, h).data;
+        for (var i = 3; i < px.length; i += 4) {
+            if (px[i] < 255) return true;
+        }
+        return false;
+    }
+
     function upload(replace) {
         if (!chosen) return;
         var name = document.getElementById('mediaName').value.trim();
@@ -95,15 +129,18 @@
             if (!confirm(t('replace_confirm', { name: name }))) return;
             replace = true;
         }
-        var fd = new FormData();
-        fd.append('file', chosen);
-        fd.append('name', name);
-        fd.append('description', document.getElementById('mediaDesc').value);
-        if (replace) fd.append('replace', '1');
         var btn = document.getElementById('mediaUploadBtn');
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + esc(t('uploading'));
-        VCLU.fetchJSON('/api/media', { method: 'POST', body: fd }).then(function() {
+        var desc = document.getElementById('mediaDesc').value;
+        shrink(chosen).then(function(file) {
+            var fd = new FormData();
+            fd.append('file', file);
+            fd.append('name', name);
+            fd.append('description', desc);
+            if (replace) fd.append('replace', '1');
+            return VCLU.fetchJSON('/api/media', { method: 'POST', body: fd });
+        }).then(function() {
             VCLU.showToast(t('uploaded'), 'success');
             chosen = null;
             document.getElementById('mediaForm').reset();

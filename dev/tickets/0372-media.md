@@ -17,7 +17,7 @@ A picture of a room, a floor plan or a wallpaper is uploaded once, named, and us
 ## Context
 Dashboards took images only as URLs: nothing in vclu stored a picture, an agent could not add one, and the apps fetch every image again on each refresh. The wallpaper of `:theme` went into the page's CSS unchecked.
 
-A picture is stored under the hash of its content in `<data>/clu/media/<sha256>.<ext>`; `media/index.json` names it (name, hash, type, dimensions, size, description, who and when). On upload vclu decodes it and writes it again: metadata (EXIF, with a phone photo's location) is dropped, the picture is turned upright as the camera noted, the long side is at most 2048 px; JPEG out, PNG when a pixel is not opaque (a PNG above 4 MB is scaled down). Limits: 10 MB per upload, about 1 MB stored, 200 MB in all. `/media/` answers the people a dashboard does; it is not on the tunnel or the LAN app listener yet.
+A picture is stored under the hash of its content in `<data>/clu/media/<sha256>.<ext>`; `media/index.json` names it (name, hash, type, dimensions, size, description, who and when). On upload vclu decodes it and writes it again: metadata (EXIF, with a phone photo's location) is dropped, the picture is turned upright as the camera noted, the long side is at most 2048 px; JPEG out, PNG when a pixel is not opaque (a PNG above 4 MB is scaled down). Limits: 10 MB per upload, 24 megapixels and 100 MB decoded (a Raspberry Pi has 512 MB-1 GB), about 1 MB stored, 200 MB in all. The colour profile (ICC) is dropped with the rest, so a wide-gamut photo may look slightly paler. A picture a dashboard built by a function showed once stays reachable by its viewers until the next Lua reload (`Dashboard._mediaSeen`), and a hidden widget counts as use. `/media/` answers the people a dashboard does; it is not on the tunnel or the LAN app listener yet.
 
 Stages: 1 core and panel, 2 MCP tools (this ticket); 3 phones (`/media/` through the tunnel, the LAN listener and the cloud, the apps keep pictures by hash, `?w=` widths, the apps draw the wallpaper; separate PRs in the apps and the cloud); 4 the floor plan's background (#357).
 
@@ -33,7 +33,9 @@ Stages: 1 core and panel, 2 MCP tools (this ticket); 3 phones (`/media/` through
 
 ## Acceptance criteria
 - [ ] An upload drops EXIF and GPS (`TestProcess_DropsExifAndGPS`), is turned upright (`TestProcess_TurnsUprightByOrientation`), keeps transparency as PNG (`TestProcess_AlphaStaysPNG`), is at most 2048 px (`TestProcess_ScalesLongSide`).
-- [ ] SVG and anything not JPEG, PNG or WebP by content is refused (`TestProcess_RefusesSVGAndOthers`); over 10 MB before decoding (`TestProcess_TooLargeRefusedBeforeDecoding`), over 50 megapixels by the header (`TestProcess_RefusesDecodeBomb`); 200 MB in all (`TestStore_TotalLimit`).
+- [ ] SVG and anything not JPEG, PNG or WebP by content is refused (`TestProcess_RefusesSVGAndOthers`); over 10 MB before decoding (`TestProcess_TooLargeRefusedBeforeDecoding`), over 24 megapixels or 100 MB decoded by the header (`TestProcess_RefusesDecodeBomb`, `TestProcess_PeakHeapWithinBudget`, `TestProcess_ProgressiveJPEGCountsItsCoefficients`); 200 MB in all (`TestStore_TotalLimit`).
+- [ ] The largest picture allowed is processed in under 250 MB of heap, one upload at a time (`TestProcess_PeakHeapWithinBudget`, `TestMediaStore_ConcurrentPutDelete`); the panel scales a photo to 2048 px before sending it.
+- [ ] A stored file the index does not name (a stop between the two writes) is removed on start and after a restore (`TestOpen_RemovesFilesTheIndexDoesNotName`); the type served follows the extension (`TestLookup_TypeByExtension`).
 - [ ] The same picture is one file; its last name removes it (`TestStore_SamePictureOneFile`); names are 1-64 of `a-z0-9_-` (`TestValidName`); the index is written whole and read back (`TestStore_IndexWrittenWholeAndReadBack`).
 - [ ] `media:<name>` is resolved in `:image` (string and function), the wallpaper and artwork (`TestDashboardMedia_ImageResolved`, `TestDashboardMedia_Wallpaper`, `TestDashboardMedia_Artwork`).
 - [ ] A missing name logs one line with the dashboard and widget and leaves the tile empty (`TestDashboardMedia_MissingLoggedOnceEmptyTile`).
@@ -47,3 +49,4 @@ Stages: 1 core and panel, 2 MCP tools (this ticket); 3 phones (`/media/` through
 
 ## Contract impact
 New contract: Media (CONTRIBUTING.md). `:theme`'s `wallpaper` now drops a value that is not `media:`, a `/path` or `https://` (an `http://` wallpaper stops showing), logged once per dashboard.
+A theme colour takes `/` (`rgb(0 0 0 / 0.5)`) and, in the page as in its CSS, no function that loads a file (`url(`, `image-set(` …). A multipart POST with a session needs the `X-CSRF-Token` header; the `_csrf` field is read from plain forms only (`TestCSRF_MultipartNeedsTheHeader`).

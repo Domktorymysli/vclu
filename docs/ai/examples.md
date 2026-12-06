@@ -1177,7 +1177,9 @@ local salon = mc:create({ id = "salon", ip = "192.168.1.50", name = "Salon" })
 A picture is uploaded once (panel → Media, or `vclu_media_upload` with base64 up to 2 MB) and named,
 e.g. `salon`. Wherever a picture's address goes, write `"media:salon"`: vclu puts its `/media/` address
 in the definition. vclu drops the picture's metadata (a phone photo's GPS too), scales it to 2048 px
-and keeps one file per content; it never downloads a picture from an address.
+and keeps one file per content; it never downloads a picture from an address. The colour profile goes
+too, so a wide-gamut photo may look slightly paler. A picture is at most 24 megapixels (a 16-bit PNG
+about half that); the panel scales a larger photo down before sending it.
 
 ```lua
 Dashboard.new('dom')

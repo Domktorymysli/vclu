@@ -22,7 +22,7 @@ import (
 // Limits of the library.
 const (
 	MaxUpload      = 10 << 20  // bytes of one upload, checked before decoding
-	MaxPixels      = 50 << 20  // width × height a picture may declare (about 50 megapixels)
+	MaxPixels      = 24 << 20  // width × height a picture may declare (about 24 megapixels)
 	MaxSide        = 2048      // the long side of a stored picture
 	TargetSize     = 1 << 20   // a JPEG above it is written again at a lower quality
 	MaxTotal       = 200 << 20 // all stored pictures together
@@ -35,7 +35,7 @@ var (
 	ErrExists      = errors.New("a picture of that name exists")
 	ErrNotImage    = errors.New("only JPEG, PNG and WebP pictures are taken")
 	ErrTooLarge    = fmt.Errorf("a picture is at most %d MB", MaxUpload>>20)
-	ErrTooManyPx   = fmt.Errorf("a picture is at most %d megapixels", MaxPixels>>20)
+	ErrTooManyPx   = fmt.Errorf("picture too large: at most %d megapixels; make it smaller", MaxPixels>>20)
 	ErrLibraryFull = fmt.Errorf("the pictures together take at most %d MB: delete some first", MaxTotal>>20)
 	ErrDescription = fmt.Errorf("description: at most %d characters of text", MaxDescription)
 )
@@ -74,6 +74,7 @@ type Store struct {
 	mu       sync.Mutex
 	items    map[string]Item
 	onChange func()
+	process  sync.Mutex // one picture decoded at a time: each may take MaxDecoded
 }
 
 type indexFile struct {
@@ -85,6 +86,9 @@ func Open(dir string) (*Store, error) {
 	s := &Store{dir: dir, items: map[string]Item{}}
 	items, err := readIndex(dir)
 	s.items = items
+	if err == nil {
+		s.dropOrphans()
+	}
 	return s, err
 }
 
@@ -97,8 +101,25 @@ func (s *Store) Reload() error {
 	s.mu.Lock()
 	s.items = items
 	s.mu.Unlock()
+	s.dropOrphans()
 	s.changed()
 	return nil
+}
+
+// dropOrphans removes stored files the index does not name, left by a stop between writing a
+// file and the index. Other files in the directory are not touched.
+func (s *Store) dropOrphans() {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range entries {
+		if e.Type().IsRegular() && fileRe.MatchString(e.Name()) && !s.storedLocked(e.Name()) {
+			_ = os.Remove(filepath.Join(s.dir, e.Name()))
+		}
+	}
 }
 
 func readIndex(dir string) (map[string]Item, error) {
@@ -173,7 +194,7 @@ func (s *Store) URL(name string) (string, bool) {
 	return it.URL(), true
 }
 
-// Lookup gives the stored file's path, its content type and the names that use it,
+// Lookup gives the stored file's path, its content type (by the extension) and the names that use it,
 // for a file name as /media/ serves it.
 func (s *Store) Lookup(file string) (path, ctype string, names []string, ok bool) {
 	m := fileRe.FindStringSubmatch(file)
@@ -184,7 +205,6 @@ func (s *Store) Lookup(file string) (path, ctype string, names []string, ok bool
 	defer s.mu.Unlock()
 	for name, it := range s.items {
 		if it.Hash == m[1] && it.Ext == m[2] {
-			ctype = it.Type
 			names = append(names, name)
 		}
 	}
@@ -192,6 +212,10 @@ func (s *Store) Lookup(file string) (path, ctype string, names []string, ok bool
 		return "", "", nil, false
 	}
 	sort.Strings(names)
+	ctype = "image/png"
+	if m[2] == "jpg" {
+		ctype = "image/jpeg"
+	}
 	return filepath.Join(s.dir, file), ctype, names, true
 }
 
@@ -237,7 +261,9 @@ func (s *Store) put(name, description, by string, data []byte, replace bool) (It
 			return Item{}, ErrExists
 		}
 	}
+	s.process.Lock()
 	pic, err := Process(data)
+	s.process.Unlock()
 	if err != nil {
 		return Item{}, err
 	}

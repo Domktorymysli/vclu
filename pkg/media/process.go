@@ -3,7 +3,9 @@ package media
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
@@ -42,8 +44,8 @@ func Process(data []byte) (Picture, error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return Picture{}, ErrNotImage
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
-		return Picture{}, ErrTooManyPx
+	if err := checkBudget(cfg, data); err != nil {
+		return Picture{}, err
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -107,10 +109,126 @@ func scale(img image.Image) image.Image {
 	return resize(img, w, h)
 }
 
+// resize scales img to w×h within little memory: halving while it is over four times the size,
+// then Catmull-Rom from exactly twice the size, a band of rows at a time.
 func resize(img image.Image, w, h int) image.Image {
-	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	b := img.Bounds()
+	for b.Dx() >= 4*w && b.Dy() >= 4*h {
+		half := image.NewRGBA(image.Rect(0, 0, b.Dx()/2, b.Dy()/2))
+		xdraw.ApproxBiLinear.Scale(half, half.Bounds(), img, b, xdraw.Src, nil)
+		img, b = half, half.Bounds()
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	twice := image.Rect(0, 0, 2*w, 2*h)
+	// one buffer and one scaler for every band of the full height
+	full := 2 * (bandRows + 2*bandMargin)
+	pix := make([]uint8, 2*w*4*full)
+	scaler := xdraw.CatmullRom.NewScaler(w, full/2, 2*w, full)
+	for y0 := 0; y0 < h; y0 += bandRows {
+		y1 := min(y0+bandRows, h)
+		// the band with the margin the kernel reaches into, at twice the size
+		m0, m1 := max(0, y0-bandMargin), min(h, y1+bandMargin)
+		band := &image.RGBA{Pix: pix[:2*w*4*2*(m1-m0)], Stride: 2 * w * 4, Rect: image.Rect(0, 2*m0, 2*w, 2*m1)}
+		xdraw.ApproxBiLinear.Scale(band, twice, img, b, xdraw.Src, nil)
+		out := dst.SubImage(image.Rect(0, y0, w, y1)).(*image.RGBA)
+		scaler.Scale(out, image.Rect(0, m0, w, m1), band, band.Bounds(), xdraw.Src, nil)
+	}
 	return dst
+}
+
+// bandRows and bandMargin are the rows resize makes at once and the rows around them it reads
+// (Catmull-Rom halving reaches 4 source rows, 2 of these).
+const (
+	bandRows   = 64
+	bandMargin = 4
+)
+
+// MaxDecoded is the memory decoding one picture may take (see decodedSize).
+const MaxDecoded = 100 << 20
+
+// checkBudget refuses a picture whose header promises more pixels, or more memory to decode,
+// than allowed.
+func checkBudget(cfg image.Config, data []byte) error {
+	px := int64(cfg.Width) * int64(cfg.Height)
+	if px > MaxPixels {
+		return ErrTooManyPx
+	}
+	if size := decodedSize(cfg, data); size > MaxDecoded {
+		return tooManyPx{mp: max(1, px*MaxDecoded/size>>20)}
+	}
+	return nil
+}
+
+// tooManyPx is ErrTooManyPx for a kind of picture that takes more memory per pixel.
+type tooManyPx struct{ mp int64 }
+
+func (e tooManyPx) Error() string {
+	return fmt.Sprintf("picture too large: at most %d megapixels for this kind of picture; make it smaller", e.mp)
+}
+
+func (e tooManyPx) Is(target error) bool { return target == ErrTooManyPx }
+
+// decodedSize is the bytes the decoder holds: the pixels in its own format, and the
+// coefficients of a progressive JPEG.
+func decodedSize(cfg image.Config, data []byte) int64 {
+	px := int64(cfg.Width) * int64(cfg.Height)
+	bpp := int64(8)
+	if _, ok := cfg.ColorModel.(color.Palette); ok {
+		bpp = 1
+	} else {
+		switch cfg.ColorModel {
+		case color.GrayModel, color.AlphaModel:
+			bpp = 1
+		case color.Gray16Model, color.Alpha16Model:
+			bpp = 2
+		case color.YCbCrModel:
+			bpp = 3 // 4:4:4 at most
+		case color.NRGBAModel, color.RGBAModel, color.CMYKModel, color.NYCbCrAModel:
+			bpp = 4
+		}
+	}
+	return px*bpp + progressiveCoeffs(data, px)
+}
+
+// progressiveCoeffs is the memory a progressive JPEG's coefficients take while decoding
+// (4 bytes a sample of each component); 0 for any other picture.
+func progressiveCoeffs(data []byte, px int64) int64 {
+	if len(data) < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+		return 0
+	}
+	p := 2
+	for p+4 <= len(data) && data[p] == 0xFF {
+		marker := data[p+1]
+		if marker == 0xDA || marker == 0xD9 {
+			return 0
+		}
+		size := int(binary.BigEndian.Uint16(data[p+2:]))
+		if size < 2 || p+2+size > len(data) {
+			return 0
+		}
+		seg := data[p+4 : p+2+size]
+		if marker == 0xC0 || marker == 0xC1 {
+			return 0
+		}
+		if marker == 0xC2 {
+			if len(seg) < 6 || len(seg) < 6+3*int(seg[5]) {
+				return 0
+			}
+			n := int(seg[5])
+			var hmax, vmax, sum int64 = 1, 1, 0
+			for i := 0; i < n; i++ {
+				hv := seg[6+3*i+1]
+				hmax, vmax = max(hmax, int64(hv>>4)), max(vmax, int64(hv&15))
+			}
+			for i := 0; i < n; i++ {
+				hv := seg[6+3*i+1]
+				sum += int64(hv>>4) * int64(hv&15)
+			}
+			return 4 * px * sum / (hmax * vmax)
+		}
+		p += 2 + size
+	}
+	return 0
 }
 
 func opaque(img image.Image) bool {
