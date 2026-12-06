@@ -1225,6 +1225,30 @@
       "api1_short": "Old API: unrestricted",
       "no_permissions": "No network or device access",
       "waiting_consent": "waits for consent"
+    },
+    "store": {
+      "search_placeholder": "Search: name, description, tag",
+      "categories": "Categories",
+      "all": "All",
+      "cat_devices": "Devices",
+      "cat_energy": "Energy",
+      "cat_security": "Security",
+      "cat_notifications": "Notifications",
+      "cat_dashboards": "Dashboards",
+      "cat_apps": "Apps",
+      "cat_tools": "Tools",
+      "cat_other": "Other",
+      "source": "Source",
+      "source_all": "all",
+      "source_title": "The plugin's namespace, where it comes from (@vclu, @author)",
+      "empty": "Nothing matches. Try another word or the All category.",
+      "no_plugins": "No plugins available",
+      "writes_module": "The plugin writes a module to modules/plugins/ (you see its code on the wizard's last step). The module runs as any module of the house, outside the plugin's sandbox.",
+      "module_mark": "module",
+      "module_mark_title": "The plugin writes a module to modules/plugins/ that runs outside its sandbox",
+      "uninstall_confirm": "Uninstall plugin {0}?",
+      "uninstall_module": "Its module stays in modules/plugins/, turned off (its require line commented out).",
+      "no_docs": "This plugin has no documentation."
     }
   },
   "sync": {

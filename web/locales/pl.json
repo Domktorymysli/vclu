@@ -1225,6 +1225,30 @@
       "api1_short": "Stare API: bez ograniczeń",
       "no_permissions": "Bez dostępu do sieci i urządzeń",
       "waiting_consent": "czeka na zgodę"
+    },
+    "store": {
+      "search_placeholder": "Szukaj: nazwa, opis, tag",
+      "categories": "Kategorie",
+      "all": "Wszystkie",
+      "cat_devices": "Urządzenia",
+      "cat_energy": "Energia",
+      "cat_security": "Bezpieczeństwo",
+      "cat_notifications": "Powiadomienia",
+      "cat_dashboards": "Dashboardy",
+      "cat_apps": "Aplikacje",
+      "cat_tools": "Narzędzia",
+      "cat_other": "Inne",
+      "source": "Źródło",
+      "source_all": "wszystkie",
+      "source_title": "Przestrzeń nazw pluginu, z której pochodzi (@vclu, @autor)",
+      "empty": "Nic nie pasuje. Spróbuj innego słowa albo kategorii „Wszystkie”.",
+      "no_plugins": "Brak dostępnych pluginów",
+      "writes_module": "Plugin zapisze moduł w modules/plugins/ (zobaczysz jego kod w ostatnim kroku kreatora). Moduł działa jak każdy moduł domu, poza sandboxem pluginu.",
+      "module_mark": "moduł",
+      "module_mark_title": "Plugin zapisuje moduł w modules/plugins/, który działa poza jego sandboxem",
+      "uninstall_confirm": "Odinstalować plugin {0}?",
+      "uninstall_module": "Jego moduł zostanie w modules/plugins/, wyłączony (linia require zakomentowana).",
+      "no_docs": "Ten plugin nie ma dokumentacji."
     }
   },
   "sync": {
