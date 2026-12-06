@@ -52,6 +52,7 @@ var knownManifestKeys = map[string]bool{
 	"license": true, "tags": true, "dependencies": true, "configSchema": true, "docs": true, "files": true,
 	"api": true, "permissions": true, "requires": true, "form": true, "config": true, "dashboards": true,
 	"actions": true, "exports": true, "factory": true, "profiles": true, "icon": true,
+	"category": true,
 }
 
 // movedManifestKeys: top-level keys of plugin API 1 that plugin API 2 reads elsewhere.

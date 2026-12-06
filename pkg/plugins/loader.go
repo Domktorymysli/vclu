@@ -49,6 +49,7 @@ type PluginManifest struct {
 	Homepage     string              `json:"homepage,omitempty"`
 	License      string              `json:"license,omitempty"`
 	Tags         []string            `json:"tags,omitempty"`
+	Category     Category            `json:"category,omitempty"` // the store's section, see Categories
 	Dependencies []string            `json:"dependencies,omitempty"`
 	ConfigSchema []ConfigFieldSchema `json:"configSchema,omitempty"`
 	Docs         []PluginDoc         `json:"docs,omitempty"`
@@ -102,8 +103,9 @@ type PluginListing struct {
 	Description string   `json:"description"`
 	Author      string   `json:"author"`
 	Path        string   `json:"path"`
-	Categories  []string `json:"tags,omitempty"` // JSON: "tags" (category tags, not git tags)
-	GitTag      string   `json:"tag,omitempty"`  // JSON: "tag" (git tag for immutable download)
+	Categories  []string `json:"tags,omitempty"` // JSON: "tags" (search tags, not git tags)
+	Category    Category `json:"category,omitempty"`
+	GitTag      string   `json:"tag,omitempty"` // JSON: "tag" (git tag for immutable download)
 	// SHA256: file name -> hex digest of each file the version downloads, plugin.json too
 	SHA256 map[string]string `json:"sha256,omitempty"`
 }

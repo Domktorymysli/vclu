@@ -39,6 +39,7 @@ type PluginMetadata struct {
 	Author      string   `json:"author"`
 	Path        string   `json:"path"`
 	Tags        []string `json:"tags"`
+	Category    string   `json:"category"` // one of plugins.Categories or "other"
 	GitTag      string   `json:"tag,omitempty"`
 }
 
@@ -200,6 +201,7 @@ func (s *Server) handlePluginsAPIAvailable(c *gin.Context) {
 			"description":      p.Description,
 			"author":           p.Author,
 			"tags":             p.Tags,
+			"category":         p.Category,
 			"gitTag":           p.GitTag,
 			"path":             p.Path,
 			"repository":       a.Repo.Name,
@@ -1178,6 +1180,7 @@ func fetchRegistryFromRepoCtx(ctx context.Context, repo config.PluginRepository)
 			Author:      p.Author,
 			Path:        p.Path,
 			Tags:        p.Categories,
+			Category:    p.Category.Name(),
 			GitTag:      p.GitTag,
 		})
 	}
