@@ -669,6 +669,7 @@
     "part_metrics": "Metrics",
     "part_backups": "Backups",
     "part_plugins": "Plugins",
+    "part_media": "Media",
     "part_other": "Rest of the data directory",
     "growth": "Growth",
     "history_24h": "History written in the last 24 h",

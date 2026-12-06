@@ -104,6 +104,7 @@ func dataDir(t *testing.T) (data, updates string) {
 	writeFile(t, filepath.Join(data, "clu/history/2026-11-09.jsonl"), 400<<10)
 	writeFile(t, filepath.Join(data, "clu/metrics/a.b/2026-11-09.ts"), 300<<10)
 	writeFile(t, filepath.Join(data, "clu/plugins/@vclu/weather/init.lua"), 200<<10)
+	writeFile(t, filepath.Join(data, "clu/media/ab.jpg"), 150<<10)
 	writeFile(t, filepath.Join(data, "clu/workspace/backups/x.lua.bak"), 100<<10)
 	writeFile(t, filepath.Join(data, "backup/vclu-backup.zip"), 100<<10)
 	writeFile(t, filepath.Join(data, "clu/user.lua"), 50<<10)
@@ -136,11 +137,11 @@ func TestMonitor_PartsMatchDu(t *testing.T) {
 	for _, p := range s.Parts {
 		names = append(names, p.Name)
 	}
-	if strings.Join(names, ",") != "history,metrics,backups,plugins,other" {
+	if strings.Join(names, ",") != "history,metrics,backups,plugins,media,other" {
 		t.Fatalf("parts %v", names)
 	}
 	// at least the bytes written, plus directories and block rounding
-	for name, min := range map[string]int64{PartHistory: 1200 << 10, PartMetrics: 300 << 10, PartPlugins: 200 << 10,
+	for name, min := range map[string]int64{PartHistory: 1200 << 10, PartMetrics: 300 << 10, PartPlugins: 200 << 10, PartMedia: 150 << 10,
 		PartBackups: 700 << 10, PartOther: 50 << 10} {
 		if got[name] < min {
 			t.Errorf("%s: %d, want at least %d", name, got[name], min)
@@ -165,7 +166,7 @@ func TestMonitor_PartsMatchDu(t *testing.T) {
 		n, _ := strconv.ParseInt(strings.Fields(string(out))[0], 10, 64)
 		return n << 10
 	}
-	for name, dir := range map[string]string{PartHistory: "clu/history", PartMetrics: "clu/metrics", PartPlugins: "clu/plugins"} {
+	for name, dir := range map[string]string{PartHistory: "clu/history", PartMetrics: "clu/metrics", PartPlugins: "clu/plugins", PartMedia: "clu/media"} {
 		want := duKiB(filepath.Join(data, dir))
 		if diff := got[name] - want; diff*100 > want || -diff*100 > want {
 			t.Errorf("%s: %d, du says %d", name, got[name], want)

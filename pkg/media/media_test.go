@@ -1,0 +1,311 @@
+package media
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func testImage(w, h int, alpha uint8) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{uint8(x), uint8(y), 128, alpha})
+		}
+	}
+	return img
+}
+
+func jpegBytes(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func pngBytes(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// withExif puts an APP1 EXIF segment after SOI: orientation, and a GPS marker text a phone
+// photo would carry.
+func withExif(t *testing.T, jpg []byte, orientation uint16) []byte {
+	t.Helper()
+	var tiff bytes.Buffer
+	tiff.WriteString("MM")
+	_ = binary.Write(&tiff, binary.BigEndian, uint16(42))
+	_ = binary.Write(&tiff, binary.BigEndian, uint32(8))
+	_ = binary.Write(&tiff, binary.BigEndian, uint16(1))                          // one entry
+	_ = binary.Write(&tiff, binary.BigEndian, []uint16{0x0112, 3})                // orientation, SHORT
+	_ = binary.Write(&tiff, binary.BigEndian, uint32(1))                          // count
+	_ = binary.Write(&tiff, binary.BigEndian, []uint16{orientation, 0})           // value
+	_ = binary.Write(&tiff, binary.BigEndian, uint32(0))                          // next IFD
+	tiff.WriteString("GPSLatitude 52.1234 N GPSLongitude 20.5678 E secret-house") // payload to find
+	seg := append([]byte("Exif\x00\x00"), tiff.Bytes()...)
+	out := []byte{0xFF, 0xD8, 0xFF, 0xE1}
+	out = binary.BigEndian.AppendUint16(out, uint16(len(seg)+2))
+	out = append(out, seg...)
+	return append(out, jpg[2:]...)
+}
+
+func TestProcess_DropsExifAndGPS(t *testing.T) {
+	src := withExif(t, jpegBytes(t, testImage(64, 32, 255)), 1)
+	if !bytes.Contains(src, []byte("GPSLatitude")) || exifOrientation(src) != 1 {
+		t.Fatal("test picture has no EXIF")
+	}
+	pic, err := Process(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Type != "image/jpeg" || pic.Ext != "jpg" {
+		t.Fatalf("type %s", pic.Type)
+	}
+	if bytes.Contains(pic.Data, []byte("Exif")) || bytes.Contains(pic.Data, []byte("GPS")) ||
+		bytes.Contains(pic.Data, []byte("secret-house")) {
+		t.Fatal("metadata kept")
+	}
+	for p := 2; p+4 <= len(pic.Data) && pic.Data[p] == 0xFF; {
+		if pic.Data[p+1] == 0xE1 {
+			t.Fatal("APP1 segment kept")
+		}
+		if pic.Data[p+1] == 0xDA {
+			break
+		}
+		p += 2 + int(binary.BigEndian.Uint16(pic.Data[p+2:]))
+	}
+}
+
+func TestProcess_TurnsUprightByOrientation(t *testing.T) {
+	pic, err := Process(withExif(t, jpegBytes(t, testImage(64, 32, 255)), 6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Width != 32 || pic.Height != 64 {
+		t.Fatalf("size %dx%d, want 32x64 (turned)", pic.Width, pic.Height)
+	}
+}
+
+func TestProcess_RefusesSVGAndOthers(t *testing.T) {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	for name, data := range map[string][]byte{
+		"svg":         svg,
+		"svg+xml":     append([]byte(`<?xml version="1.0"?>`), svg...),
+		"text":        []byte("hello"),
+		"gif":         []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"),
+		"broken jpeg": {0xFF, 0xD8, 0xFF, 0xE0, 0, 0},
+	} {
+		if _, err := Process(data); !errors.Is(err, ErrNotImage) {
+			t.Errorf("%s: %v, want ErrNotImage", name, err)
+		}
+	}
+}
+
+func TestProcess_TooLargeRefusedBeforeDecoding(t *testing.T) {
+	data := make([]byte, MaxUpload+1)
+	copy(data, jpegBytes(t, testImage(8, 8, 255)))
+	if _, err := Process(data); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("%v, want ErrTooLarge", err)
+	}
+}
+
+func TestProcess_RefusesDecodeBomb(t *testing.T) {
+	// a PNG header declaring 20000 x 20000 pixels, its data a few bytes
+	small := pngBytes(t, testImage(1, 1, 255))
+	bomb := append([]byte{}, small...)
+	binary.BigEndian.PutUint32(bomb[16:], 20000)
+	binary.BigEndian.PutUint32(bomb[20:], 20000)
+	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
+	if _, err := Process(bomb); !errors.Is(err, ErrTooManyPx) {
+		t.Fatalf("%v, want ErrTooManyPx", err)
+	}
+}
+
+func TestProcess_ScalesLongSide(t *testing.T) {
+	pic, err := Process(jpegBytes(t, testImage(3000, 1500, 255)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Width != MaxSide || pic.Height != MaxSide/2 {
+		t.Fatalf("size %dx%d", pic.Width, pic.Height)
+	}
+	if len(pic.Data) > TargetSize {
+		t.Fatalf("%d bytes stored", len(pic.Data))
+	}
+}
+
+func TestProcess_AlphaStaysPNG(t *testing.T) {
+	pic, err := Process(pngBytes(t, testImage(20, 20, 100)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Type != "image/png" {
+		t.Fatalf("type %s, want PNG", pic.Type)
+	}
+	// an opaque PNG becomes JPEG
+	pic, err = Process(pngBytes(t, testImage(20, 20, 255)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pic.Type != "image/jpeg" {
+		t.Fatalf("opaque PNG: %s", pic.Type)
+	}
+}
+
+func TestStore_SamePictureOneFile(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	data := jpegBytes(t, testImage(40, 40, 255))
+	a, err := s.Put("salon", "Salon", "panel", data, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Put("kuchnia", "", "mcp", data, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Hash != b.Hash {
+		t.Fatal("the same picture got two hashes")
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.jpg"))
+	if len(files) != 1 {
+		t.Fatalf("files %v", files)
+	}
+	if s.Total() != a.Size {
+		t.Fatalf("total %d, want %d", s.Total(), a.Size)
+	}
+	// deleting one name keeps the file the other uses
+	if err := s.Delete("salon"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, a.File())); err != nil {
+		t.Fatal("file removed while used")
+	}
+	if err := s.Delete("kuchnia"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, a.File())); !os.IsNotExist(err) {
+		t.Fatal("file kept after its last name")
+	}
+}
+
+func TestStore_ExistingNameNeedsReplace(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	if _, err := s.Put("x", "", "", jpegBytes(t, testImage(10, 10, 255)), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put("x", "", "", jpegBytes(t, testImage(12, 12, 255)), false); !errors.Is(err, ErrExists) {
+		t.Fatalf("%v, want ErrExists", err)
+	}
+	it, err := s.Put("x", "", "", jpegBytes(t, testImage(12, 12, 255)), true)
+	if err != nil || it.Width != 12 {
+		t.Fatalf("%v %+v", err, it)
+	}
+	files, _ := filepath.Glob(filepath.Join(s.Dir(), "*.jpg"))
+	if len(files) != 1 {
+		t.Fatalf("replaced file kept: %v", files)
+	}
+}
+
+func TestStore_TotalLimit(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	// a library near the limit, as the index says
+	s.items["big"] = Item{Name: "big", Hash: strings.Repeat("a", 64), Ext: "jpg", Size: MaxTotal - 100}
+	if _, err := s.Put("more", "", "", jpegBytes(t, testImage(30, 30, 255)), false); !errors.Is(err, ErrLibraryFull) {
+		t.Fatalf("%v, want ErrLibraryFull", err)
+	}
+	if _, ok := s.Get("more"); ok {
+		t.Fatal("refused picture in the index")
+	}
+}
+
+func TestValidName(t *testing.T) {
+	for _, n := range []string{"salon", "a", "rzut_parter-2", strings.Repeat("x", 64)} {
+		if !ValidName(n) {
+			t.Errorf("%q refused", n)
+		}
+	}
+	for _, n := range []string{"", "Salon", "a b", "../x", "a.jpg", "łazienka", strings.Repeat("x", 65)} {
+		if ValidName(n) {
+			t.Errorf("%q taken", n)
+		}
+	}
+	s, _ := Open(t.TempDir())
+	if _, err := s.Put("Bad Name", "", "", jpegBytes(t, testImage(4, 4, 255)), false); !errors.Is(err, ErrName) {
+		t.Fatalf("%v, want ErrName", err)
+	}
+}
+
+func TestStore_IndexWrittenWholeAndReadBack(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	var wg sync.WaitGroup
+	for i, n := range []string{"a", "b", "c", "d"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.Put(n, "opis "+n, "panel", jpegBytes(t, testImage(8+i, 8, 255)), false); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if _, err := s.Update("a", ptr("salon"), ptr("Salon od okna")); err != nil {
+		t.Fatal(err)
+	}
+	if tmp, _ := filepath.Glob(filepath.Join(dir, ".tmp-*")); len(tmp) > 0 {
+		t.Fatalf("temporary files left: %v", tmp)
+	}
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := again.List()
+	if len(got) != 4 || got[3].Name != "salon" || got[3].Description != "Salon od okna" {
+		t.Fatalf("read back %+v", got)
+	}
+	if url, ok := again.URL("salon"); !ok || !strings.HasPrefix(url, "/media/") || !strings.HasSuffix(url, ".jpg") {
+		t.Fatalf("url %q", url)
+	}
+	path, ctype, names, ok := again.Lookup(got[3].File())
+	if !ok || ctype != "image/jpeg" || len(names) != 1 || names[0] != "salon" || filepath.Dir(path) != dir {
+		t.Fatalf("lookup %q %q %v %v", path, ctype, names, ok)
+	}
+	if _, _, _, ok := again.Lookup("../index.json"); ok {
+		t.Fatal("lookup outside the hash names")
+	}
+}
+
+func TestOpen_IgnoresEntriesOutsideTheRules(t *testing.T) {
+	dir := t.TempDir()
+	idx := `{"items":{"ok":{"hash":"` + strings.Repeat("b", 64) + `","ext":"jpg"},` +
+		`"bad":{"hash":"../../etc/passwd","ext":"jpg"},"Upper":{"hash":"` + strings.Repeat("c", 64) + `","ext":"jpg"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "index.json"), []byte(idx), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := s.List(); len(l) != 1 || l[0].Name != "ok" {
+		t.Fatalf("%+v", l)
+	}
+}
+
+func ptr(s string) *string { return &s }
