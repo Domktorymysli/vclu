@@ -133,7 +133,10 @@
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + esc(t('uploading'));
         var desc = document.getElementById('mediaDesc').value;
+        var max = (window.mediaMaxUploadMB || 10) * (1 << 20);
         shrink(chosen).then(function(file) {
+            // over the server's limit (an original that could not be shrunk) it is not sent
+            if (file.size > max) throw new Error(t('too_large', { max: max >> 20 }));
             var fd = new FormData();
             fd.append('file', file);
             fd.append('name', name);

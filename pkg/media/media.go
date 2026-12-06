@@ -87,34 +87,36 @@ func Open(dir string) (*Store, error) {
 	items, err := readIndex(dir)
 	s.items = items
 	if err == nil {
-		s.dropOrphans()
+		s.mu.Lock()
+		s.dropOrphansLocked()
+		s.mu.Unlock()
 	}
 	return s, err
 }
 
-// Reload reads the index again, after a backup was restored over the directory.
+// Reload reads the index again, after a backup was restored over the directory. It holds the
+// lock throughout: a picture put meanwhile is in the index read or its file is gone.
 func (s *Store) Reload() error {
+	s.mu.Lock()
 	items, err := readIndex(s.dir)
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
-	s.mu.Lock()
 	s.items = items
+	s.dropOrphansLocked()
 	s.mu.Unlock()
-	s.dropOrphans()
 	s.changed()
 	return nil
 }
 
-// dropOrphans removes stored files the index does not name, left by a stop between writing a
-// file and the index. Other files in the directory are not touched.
-func (s *Store) dropOrphans() {
+// dropOrphansLocked removes stored files the index does not name, left by a stop between
+// writing a file and the index. Other files in the directory are not touched.
+func (s *Store) dropOrphansLocked() {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, e := range entries {
 		if e.Type().IsRegular() && fileRe.MatchString(e.Name()) && !s.storedLocked(e.Name()) {
 			_ = os.Remove(filepath.Join(s.dir, e.Name()))

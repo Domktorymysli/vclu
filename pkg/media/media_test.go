@@ -449,6 +449,50 @@ func TestMediaStore_ConcurrentPutDelete(t *testing.T) {
 	}
 }
 
+// A picture put while a restore is reloaded is in the index or its file is gone, never a name
+// without its file.
+func TestMediaStore_ConcurrentPutReload(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	var wg sync.WaitGroup
+	put := map[string]Item{}
+	var mu sync.Mutex
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 6; i++ {
+				name := "p" + string(rune('a'+g)) + string(rune('a'+i))
+				it, err := s.Put(name, "", "", jpegBytes(t, testImage(10+g, 10+i, 255)), false)
+				if err == nil {
+					mu.Lock()
+					put[name] = it
+					mu.Unlock()
+				}
+			}
+		}(g)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 20; i++ {
+			_ = s.Reload()
+		}
+	}()
+	wg.Wait()
+	for _, it := range s.List() {
+		if _, err := os.Stat(filepath.Join(s.Dir(), it.File())); err != nil {
+			t.Fatalf("%s indexed without its file: %v", it.Name, err)
+		}
+	}
+	for name, it := range put {
+		_, indexed := s.Get(name)
+		_, err := os.Stat(filepath.Join(s.Dir(), it.File()))
+		if !indexed && err == nil {
+			t.Fatalf("%s: not indexed, its file left", name)
+		}
+	}
+}
+
 func TestOpen_RemovesFilesTheIndexDoesNotName(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := Open(dir)

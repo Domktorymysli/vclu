@@ -1333,6 +1333,7 @@
     "uploading": "Wgrywanie...",
     "uploaded": "Obrazek zapisany",
     "rules": "JPEG, PNG lub WebP do {max} MB. vclu usuwa metadane (także położenie GPS ze zdjęć z telefonu) i zmniejsza dłuższy bok do 2048 px. SVG nie jest przyjmowany.",
+    "too_large": "obrazek może mieć najwyżej {max} MB",
     "replace_confirm": "Obrazek o nazwie {name} już jest. Zastąpić go?",
     "library": "Biblioteka",
     "usage": "{used} z {limit}",

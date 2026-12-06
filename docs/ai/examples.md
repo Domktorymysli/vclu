@@ -1179,7 +1179,8 @@ e.g. `salon`. Wherever a picture's address goes, write `"media:salon"`: vclu put
 in the definition. vclu drops the picture's metadata (a phone photo's GPS too), scales it to 2048 px
 and keeps one file per content; it never downloads a picture from an address. The colour profile goes
 too, so a wide-gamut photo may look slightly paler. A picture is at most 24 megapixels (a 16-bit PNG
-about half that); the panel scales a larger photo down before sending it.
+about half that, a progressive JPEG about 11 for 4:2:0, as the decoder keeps its coefficients); the
+panel scales a larger photo down before sending it, an agent sends at most 2048 px.
 
 ```lua
 Dashboard.new('dom')

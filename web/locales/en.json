@@ -1333,6 +1333,7 @@
     "uploading": "Uploading...",
     "uploaded": "Picture saved",
     "rules": "JPEG, PNG or WebP up to {max} MB. vclu drops the metadata (also the GPS location of a phone photo) and scales the long side to 2048 px. SVG is not taken.",
+    "too_large": "a picture is at most {max} MB",
     "replace_confirm": "A picture named {name} exists. Replace it?",
     "library": "Library",
     "usage": "{used} of {limit}",
