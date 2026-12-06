@@ -152,7 +152,10 @@ local function refusedNow(pluginId, link, writes)
         end
         return true
     end
-    if link.state == "skipped" then link.state, link.reason = "on", nil end
+    -- only a check as strict as the link's own puts it back on
+    if link.state == "skipped" and (writes or link.direction == "to-plugin") then
+        link.state, link.reason = "on", nil
+    end
     return false
 end
 
