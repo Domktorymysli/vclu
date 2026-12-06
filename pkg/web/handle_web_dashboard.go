@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"net/url"
@@ -32,6 +33,7 @@ type dashboardCache struct {
 	metrics map[string]*cacheEntry // dashId\x00path → usesMetric JSON (drawn metrics only)
 	cals    map[string]*cacheEntry // dashId\x00widget\x00from\x00to → calendarRange JSON
 	bars    map[string]*cacheEntry // dashId\x00widget → aggregated bars JSON
+	gen     uint64                 // counts Invalidate: caches kept elsewhere compare it
 }
 
 // calendarCacheMax bounds the calendar answers kept: a caller walking dates cannot grow it.
@@ -172,6 +174,14 @@ func (dc *dashboardCache) Invalidate() {
 	dc.metrics = make(map[string]*cacheEntry)
 	dc.cals = make(map[string]*cacheEntry)
 	dc.bars = make(map[string]*cacheEntry)
+	dc.gen++
+}
+
+// generation changes with every Invalidate.
+func (dc *dashboardCache) generation() uint64 {
+	dc.mu.RLock()
+	defer dc.mu.RUnlock()
+	return dc.gen
 }
 
 // dashCache is the singleton cache instance, initialized lazily.
@@ -302,28 +312,7 @@ func (s *Server) handleDashboardPage(c *gin.Context) {
 	}
 	// auth == "public" → always allow
 
-	// Parse theme for CSS vars
-	themeVars := ""
-	if theme, ok := def["theme"].(map[string]interface{}); ok {
-		vars := ":root{"
-		themeKeys := []struct{ lua, css string }{
-			{"accent", "--dash-accent"},
-			{"background", "--dash-bg"},
-			{"cardBg", "--dash-card-bg"},
-			{"text", "--dash-text"},
-		}
-		for _, tk := range themeKeys {
-			if v, ok := theme[tk.lua].(string); ok {
-				vars += tk.css + ":" + v + ";"
-			}
-		}
-		// Wallpaper as url()
-		if wp, ok := theme["wallpaper"].(string); ok && wp != "" {
-			vars += "--dash-wallpaper:url(" + wp + ");"
-		}
-		vars += "}"
-		themeVars = vars
-	}
+	themeVars := themeCSS(def["theme"])
 
 	app := newDashApp(id, def)
 	c.HTML(http.StatusOK, "dashboard.html", gin.H{
@@ -357,6 +346,79 @@ type dashApp struct {
 }
 
 // newDashApp reads name, width and the theme's background from a definition or getAppInfo.
+// themeColor is a CSS colour as a theme may give it: no quotes, braces, semicolons or tags;
+// / for the alpha of rgb(r g b / a). No function that loads a file (themeColorOK).
+var themeColor = regexp.MustCompile(`^[#A-Za-z0-9 .,%()/-]{1,200}$`)
+
+var cssFunc = regexp.MustCompile(`[A-Za-z-]*\(`)
+
+// cssLoads are the functions that fetch a file, written without a vendor prefix.
+var cssLoads = map[string]bool{"url(": true, "src(": true, "image(": true, "image-set(": true, "cross-fade(": true, "element(": true}
+
+var vendorPrefix = regexp.MustCompile(`^-[a-z]+-`)
+
+// themeColorOK says whether v may be a theme's colour; dashboard.js checks the same.
+func themeColorOK(v string) bool {
+	if !themeColor.MatchString(v) {
+		return false
+	}
+	for _, f := range cssFunc.FindAllString(v, -1) {
+		if cssLoads[vendorPrefix.ReplaceAllString(strings.ToLower(f), "")] {
+			return false
+		}
+	}
+	return true
+}
+
+// themeCSS is the theme's colours and wallpaper as CSS variables. A colour that is not a plain
+// value is left out; the wallpaper is a path of this vclu or https:// only, written escaped.
+func themeCSS(t interface{}) template.CSS {
+	theme, ok := t.(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	vars := ":root{"
+	for _, tk := range []struct{ lua, css string }{
+		{"accent", "--dash-accent"},
+		{"background", "--dash-bg"},
+		{"cardBg", "--dash-card-bg"},
+		{"text", "--dash-text"},
+	} {
+		if v, ok := theme[tk.lua].(string); ok && themeColorOK(v) {
+			vars += tk.css + ":" + v + ";"
+		}
+	}
+	if wp, ok := theme["wallpaper"].(string); ok && wallpaperOK(wp) {
+		vars += "--dash-wallpaper:" + cssURL(wp) + ";"
+	}
+	return template.CSS(vars + "}")
+}
+
+func wallpaperOK(u string) bool {
+	if len(u) > 2048 {
+		return false
+	}
+	if strings.HasPrefix(u, "/") {
+		return len(u) > 1 && u[1] != '/' && u[1] != '\\'
+	}
+	return len(u) > 8 && strings.EqualFold(u[:8], "https://") && u[8] != '/'
+}
+
+// cssURL is url("u") with every character outside a plain URL's written as a CSS escape.
+func cssURL(u string) string {
+	var b strings.Builder
+	b.WriteString(`url("`)
+	for _, r := range u {
+		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/:._~?&=%+,#-", r)) {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, "\\%x ", r)
+		}
+	}
+	b.WriteString(`")`)
+	return b.String()
+}
+
 func newDashApp(id string, def map[string]interface{}) dashApp {
 	name, _ := def["name"].(string)
 	if name == "" {

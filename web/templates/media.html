@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="{{.lang}}" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{index .t "media.title"}} - vclu</title>
+    <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
+    <meta name="csrf-token" content="{{.csrfToken}}">
+</head>
+<body>
+    <div class="app-container">
+        {{template "sidebar" .}}
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="topbar">
+                <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
+                <h1 class="page-title">{{index .t "media.title"}}</h1>
+                <div class="topbar-actions">
+                    <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+                        <i class="bi bi-moon-fill"></i>
+                        <i class="bi bi-sun-fill"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn-icon dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-globe"></i>
+                            <span class="lang-label">{{if eq .lang "pl"}}PL{{else}}EN{{end}}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item {{if eq .lang "pl"}}active{{end}}" href="?lang=pl">Polski</a></li>
+                            <li><a class="dropdown-item {{if eq .lang "en"}}active{{end}}" href="?lang=en">English</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <div class="page-content">
+                <div class="content-wrapper wide">
+                    <p class="text-muted small">{{index .t "media.subtitle"}}</p>
+
+                    <!-- Upload -->
+                    <div class="card mb-3">
+                        <div class="card-header"><i class="bi bi-cloud-upload"></i> {{index .t "media.upload_section"}}</div>
+                        <div class="card-body">
+                            <label id="mediaDrop" class="media-drop d-block text-center p-4 mb-3 rounded border border-2 border-secondary-subtle" style="border-style: dashed !important; cursor: pointer;">
+                                <i class="bi bi-image fs-2 d-block mb-1"></i>
+                                <span id="mediaDropText">{{index .t "media.drop"}}</span>
+                                <input type="file" id="mediaFile" accept="image/*" class="d-none">
+                            </label>
+                            <form id="mediaForm" class="row g-2 align-items-end" onsubmit="return false;">
+                                <div class="col-12 col-md-4">
+                                    <label for="mediaName" class="form-label mb-0 small">{{index .t "media.name"}}</label>
+                                    <input type="text" class="form-control form-control-sm font-monospace" id="mediaName" maxlength="64" pattern="[a-z0-9_-]{1,64}" autocomplete="off" required>
+                                    <div class="form-text">{{index .t "media.name_hint"}}</div>
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label for="mediaDesc" class="form-label mb-0 small">{{index .t "media.description"}}</label>
+                                    <input type="text" class="form-control form-control-sm" id="mediaDesc" maxlength="500">
+                                    <div class="form-text">{{index .t "media.description_hint"}}</div>
+                                </div>
+                                <div class="col-12 col-md-2 pb-md-4">
+                                    <button type="button" class="btn btn-sm btn-primary w-100" id="mediaUploadBtn" disabled>
+                                        <i class="bi bi-upload"></i> {{index .t "media.upload"}}
+                                    </button>
+                                </div>
+                            </form>
+                            <div class="form-text" id="mediaRules"></div>
+                        </div>
+                    </div>
+
+                    <!-- Library -->
+                    <div class="card mb-3">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-images"></i> {{index .t "media.library"}}</span>
+                            <span class="small text-muted" id="mediaUsage"></span>
+                        </div>
+                        <div class="card-body">
+                            <div id="mediaMissing" class="alert alert-warning small" style="display: none;"></div>
+                            <div id="mediaEmpty" class="text-muted" style="display: none;">{{index .t "media.empty"}}</div>
+                            <div id="mediaList" class="row g-3"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Rename / description -->
+    <div class="modal fade" id="mediaEditModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">{{index .t "media.edit"}}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <label for="mediaEditName" class="form-label mb-0 small">{{index .t "media.name"}}</label>
+                    <input type="text" class="form-control form-control-sm font-monospace mb-1" id="mediaEditName" maxlength="64" autocomplete="off">
+                    <div class="form-text mb-2">{{index .t "media.rename_note"}}</div>
+                    <label for="mediaEditDesc" class="form-label mb-0 small">{{index .t "media.description"}}</label>
+                    <input type="text" class="form-control form-control-sm" id="mediaEditDesc" maxlength="500">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">{{index .t "media.cancel"}}</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="mediaEditSave">{{index .t "media.save"}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/utils.js?v={{.v}}"></script>
+    <script src="/static/js/csrf.js?v={{.v}}"></script>
+    <script src="/static/js/theme.js?v={{.v}}"></script>
+    <script src="/static/js/sidebar.js?v={{.v}}"></script>
+    <script type="application/json" id="mediaI18n">{{json (tprefix .t "media.")}}</script>
+    <script>window.mediaMaxUploadMB = {{.maxUploadMB}};</script>
+    <script src="/static/js/media.js?v={{.v}}"></script>
+</body>
+</html>

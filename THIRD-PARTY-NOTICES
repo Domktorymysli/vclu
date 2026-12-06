@@ -62,6 +62,11 @@ golang.org/x/crypto v0.45.0
   Copyright (c) The Go Authors
   https://github.com/golang/crypto
 
+golang.org/x/image v0.46.0
+  License: BSD-3-Clause
+  Copyright (c) The Go Authors
+  https://github.com/golang/image
+
 gopkg.in/yaml.v3 v3.0.1
   License: MIT + Apache-2.0
   Copyright (c) Kirill Simonov (libyaml), Go-YAML authors

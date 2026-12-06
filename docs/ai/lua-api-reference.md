@@ -1396,7 +1396,7 @@ Add an image widget to this section.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
-- `url` (string) — |function Image URL string or function() -> string
+- `url` (string) — |function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 - `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 
 ### `SectionHandle:group(label, icon, opts)`
@@ -1440,7 +1440,7 @@ Add a media player: artwork, title and artist, previous/play-pause/next, volume,
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label (e.g. the room)
-- `src` (table) — A MusicCast device (Plugin.getPlugin("@vclu/musiccast"):create{...}) or a table of functions {getState=function()->{playing, title, artist, album, artwork (http(s) URL), volume (0-100), muted, power, online}, play?, pause?, next?, previous?, setVolume?(percent), setMute?(bool), on?, off?}; a missing function hides its button
+- `src` (table) — A MusicCast device (Plugin.getPlugin("@vclu/musiccast"):create{...}) or a table of functions {getState=function()->{playing, title, artist, album, artwork (http(s) URL or "media:<name>"), volume (0-100), muted, power, online}, play?, pause?, next?, previous?, setVolume?(percent), setMute?(bool), on?, off?}; a missing function hides its button
 - `opts` (table) — Optional: {icon=string (default "music-note-beamed"), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 
 ### `SectionHandle:forecast(id, label, src, opts)`
@@ -1657,7 +1657,7 @@ Set the poll interval in seconds. A page gets state changes at once over its Web
 
 Set the dashboard theme.
 
-- `t` (string) — Theme name (e.g., "dark", "light")
+- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
 
 ### `DashboardBuilder:tabGroup(name)`
 
@@ -1813,7 +1813,7 @@ Add an image widget to the current section.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
-- `url` (string) — |function Image URL string or function() -> string
+- `url` (string) — |function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 - `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 
 ### `DashboardBuilder:group(label, icon, opts)`

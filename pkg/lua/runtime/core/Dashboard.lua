@@ -720,7 +720,7 @@ local function finite(v) return type(v) == 'number' and v - v == 0 end
 local function gaugeColor(c)
     if type(c) ~= 'string' then return false end
     return GAUGE_COLORS[c] or c:match('^#%x%x%x%x?$') or c:match('^#%x%x%x%x%x%x$') or c:match('^#%x%x%x%x%x%x%x%x$')
-        or c:match('^rgba?%([%d%.%%,%s]+%)$') or c:match('^hsla?%([%d%.%%,%s]+%)$') or false
+        or c:match('^rgba?%([%d%.%%,%s/]+%)$') or c:match('^hsla?%([%d%.%%,%s/]+%)$') or false
 end
 
 local function gaugeWidget(id, label, getValue, opts)
@@ -1312,8 +1312,12 @@ local function playerText(v)
     return v
 end
 
--- The page sets it as an <img> src: only an absolute http(s) URL
-local function playerArtwork(v)
+-- The page sets it as an <img> src: only an absolute http(s) URL or media:<name>
+local function playerArtwork(v, dashId, wid)
+    if type(v) == 'string' and v:sub(1, 6) == 'media:' then
+        local url = Dashboard._mediaUrl(v, dashId, wid)
+        return url ~= '' and url or nil
+    end
     if type(v) ~= 'string' or #v > 2048 or not v:lower():match('^https?://[^/%s]') or v:find('[%c%s"<>\\]') then
         return nil
     end
@@ -1321,7 +1325,7 @@ local function playerArtwork(v)
 end
 
 -- What the tile shows: {playing, title, artist, album, artwork, volume, muted, power, online}, or {error}
-local function playerState(w)
+local function playerState(w, dashId)
     local ok, s = pcall(w.fns.getState)
     if not ok then return { error = tostring(s) } end
     if type(s) ~= 'table' then
@@ -1331,7 +1335,7 @@ local function playerState(w)
     local vol = tonumber(s.volume)
     if vol and vol - vol == 0 then vol = math.floor(math.max(0, math.min(100, vol)) + 0.5) else vol = nil end
     return { playing = s.playing == true, title = playerText(s.title), artist = playerText(s.artist),
-        album = playerText(s.album), artwork = playerArtwork(s.artwork), volume = vol,
+        album = playerText(s.album), artwork = playerArtwork(s.artwork, dashId, w.id), volume = vol,
         muted = bool(s.muted), power = bool(s.power), online = bool(s.online) }
 end
 
@@ -2062,7 +2066,7 @@ end
 --- Add an image widget to this section.
 -- @param id string Unique widget identifier
 -- @param label string Display label
--- @param url string|function Image URL string or function() -> string
+-- @param url string|function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 -- @param opts table Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 -- @api public
 function SectionHandle:image(id, label, url, opts)
@@ -2143,7 +2147,7 @@ end
 -- @param id string Unique widget identifier
 -- @param label string Display label (e.g. the room)
 -- @param src table A MusicCast device (Plugin.getPlugin("@vclu/musiccast"):create{...}) or a table of functions
---   {getState=function()->{playing, title, artist, album, artwork (http(s) URL), volume (0-100), muted, power, online},
+--   {getState=function()->{playing, title, artist, album, artwork (http(s) URL or "media:<name>"), volume (0-100), muted, power, online},
 --   play?, pause?, next?, previous?, setVolume?(percent), setMute?(bool), on?, off?}; a missing function hides its button
 -- @param opts table Optional: {icon=string (default "music-note-beamed"), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 -- @api public
@@ -2618,7 +2622,7 @@ function DashboardBuilder:poll(n)
 end
 
 --- Set the dashboard theme.
--- @param t string Theme name (e.g., "dark", "light")
+-- @param t table {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
 -- @api public
 function DashboardBuilder:theme(t)
     self._theme = t
@@ -2994,7 +2998,7 @@ end
 --- Add an image widget to the current section.
 -- @param id string Unique widget identifier
 -- @param label string Display label
--- @param url string|function Image URL string or function() -> string
+-- @param url string|function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 -- @param opts table Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 -- @api public
 function DashboardBuilder:image(id, label, url, opts)
@@ -4512,9 +4516,9 @@ function DashboardAPI.getDefinition(id, role)
                     widget.url = ''
                 elseif type(w.url) == 'function' then
                     local ok, u = pcall(w.url)
-                    widget.url = ok and u or ''
+                    widget.url = ok and Dashboard._mediaUrl(u, id, w.id) or ''
                 else
-                    widget.url = w.url or ''
+                    widget.url = Dashboard._mediaUrl(w.url or '', id, w.id)
                 end
                 widget.refresh = w.opts.refresh
                 widget.height = w.opts.height
@@ -4563,7 +4567,7 @@ function DashboardAPI.getDefinition(id, role)
             -- Media player: its state and the controls it has
             if w.type == 'player' then
                 if live then
-                    for k, v in pairs(playerState(w)) do widget[k] = v end
+                    for k, v in pairs(playerState(w, id)) do widget[k] = v end
                 end
                 widget.capabilities = playerCapabilities(w.fns)
             end
@@ -4745,7 +4749,7 @@ function DashboardAPI.getDefinition(id, role)
         auth = authFor(dash, role),
         poll = role ~= nil and dash._remote.poll or dash._poll,
         readonly = role ~= nil and dash._access == 'readonly' or nil,
-        theme = dash._theme,
+        theme = Dashboard._themeOut(dash, id),
         width = dash._width,
         period = Dashboard.timeOfDay(),
         sections = sections,
@@ -4851,7 +4855,7 @@ function DashboardAPI.getValues(id, role)
                 entry.disabled = safeDisabled(w.opts)
                 result[w.id] = entry
             elseif w.type == 'player' or w.type == 'forecast' then
-                local entry = w.type == 'player' and playerState(w) or forecastState(w)
+                local entry = w.type == 'player' and playerState(w, id) or forecastState(w)
                 entry.disabled = safeDisabled(w.opts)
                 result[w.id] = entry
             elseif w.type == 'list' then
@@ -5656,6 +5660,104 @@ function Dashboard._accessBuilder(pluginId, id, guard)
     })
     spec = DashAccess.store(pluginId, id, opts) -- a new chain is the whole grant, as Dashboard.new again
     return b
+end
+
+-- ==========================================================================
+-- Media: "media:<name>" wherever a picture's address goes (#372)
+-- ==========================================================================
+
+-- Names a dashboard's functions gave (an image's url, artwork): [dashboard][name] = widget
+Dashboard._mediaSeen = {}
+-- Missing names and dropped wallpapers already logged, by "dashboard/place/value"; at most 200
+Dashboard._mediaLogged = { ['#'] = 0 }
+
+function Dashboard._mediaLog(key, fmt, ...)
+    local logged = Dashboard._mediaLogged
+    if logged[key] or logged['#'] > 200 then return end
+    logged['#'] = logged['#'] + 1
+    if logged['#'] > 200 then
+        Logger:getShared():warn('[DASHBOARD] more missing media names, not logged until a reload')
+        return
+    end
+    logged[key] = true
+    Logger:getShared():warn(fmt, ...)
+end
+
+--- "media:<name>" as its /media/ address: '' when there is no such picture (logged once);
+-- any other value as it is
+function Dashboard._mediaUrl(v, dashId, where)
+    if type(v) ~= 'string' or v:sub(1, 6) ~= 'media:' then return v end
+    local name = v:sub(7)
+    local seen = Dashboard._mediaSeen[dashId] or { ['#'] = 0 }
+    Dashboard._mediaSeen[dashId] = seen
+    if not seen[name] and seen['#'] < 100 then
+        seen[name] = where
+        seen['#'] = seen['#'] + 1
+    end
+    local url = __go_media_url and __go_media_url(name)
+    if url then return url end
+    Dashboard._mediaLog(tostring(dashId) .. '/' .. tostring(where) .. '/' .. name,
+        '[DASHBOARD] %s/%s: no picture media:%s (Media in the panel)', tostring(dashId), tostring(where), name)
+    return ''
+end
+
+--- The theme as the page gets it: the wallpaper only as media:<name>, a path of this vclu or https://
+function Dashboard._themeOut(dash, dashId)
+    local t = dash._theme
+    if type(t) ~= 'table' or t.wallpaper == nil then return t end
+    local out = {}
+    for k, v in pairs(t) do out[k] = v end
+    local wp = Dashboard._mediaUrl(t.wallpaper, dashId, 'theme')
+    local ok = type(wp) == 'string' and #wp <= 2048 and not wp:find('[%c%s"\'\\<>()]')
+        and ((wp:sub(1, 1) == '/' and wp:sub(2, 2) ~= '/' and #wp > 1) or wp:lower():match('^https://[^/]') ~= nil)
+    if ok then
+        out.wallpaper = wp
+    else
+        out.wallpaper = nil
+        if wp ~= '' then
+            Dashboard._mediaLog(tostring(dashId) .. '/theme/' .. tostring(t.wallpaper),
+                '[DASHBOARD] %s: wallpaper dropped, it takes media:<name>, a /path or https:// only', tostring(dashId))
+        end
+    end
+    -- an empty table would go out as a JSON array
+    return next(out) ~= nil and out or nil
+end
+
+--- The pictures dashboards name: media name -> [{dashboard, widget}] ("theme": the wallpaper)
+-- @return string JSON
+function DashboardAPI.media()
+    local out = {}
+    local function add(name, dashId, where)
+        local list = out[name] or {}
+        out[name] = list
+        for _, u in ipairs(list) do
+            if u.dashboard == dashId and u.widget == where then return end
+        end
+        list[#list + 1] = { dashboard = dashId, widget = where }
+    end
+    local function named(v, dashId, where)
+        if type(v) == 'string' and v:sub(1, 6) == 'media:' then add(v:sub(7), dashId, where) end
+    end
+    local ids = {}
+    for id in pairs(_dashboards) do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+        local dash = resolveDashboard(id)
+        if dash then
+            if type(dash._theme) == 'table' then named(dash._theme.wallpaper, id, 'theme') end
+            for _, sec in ipairs(dash._sections) do
+                for _, w in ipairs(sec.widgets) do
+                    if w.type == 'image' then named(w.url, id, tostring(w.id)) end
+                end
+            end
+        end
+    end
+    for dashId, names in pairs(Dashboard._mediaSeen) do
+        for name, where in pairs(names) do
+            if name ~= '#' then add(name, dashId, where) end
+        end
+    end
+    return JSON.encode(out)
 end
 
 -- Attach API for Go calls
