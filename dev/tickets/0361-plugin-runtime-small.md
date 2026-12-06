@@ -30,7 +30,7 @@ Plugin authors stop working around the timer order, OM path syntax and a hardcod
 - [ ] `Plugin:setTimeout` and `setInterval` call the global helpers with their real argument order; a test runs the fallback path.
 - [ ] `_:get("CLU1->DOU0012")` returns the same object as `_:get("CLU1.DOU0012")`, in modules and plugins.
 - [ ] `plugin:lanSubnets()` returns vclu's own IPv4 networks as `{ {address=, prefix=} }`, no loopback, no container bridges.
-- [ ] The plugin API docs list `plugin:mqttClient`, `setSecret`, `lanSubnets`, and say only files in `files` are installed.
+- [ ] The plugin API docs list `plugin:mqttClient` and `lanSubnets`, say a refreshed token goes to secure KV, and say only files in `files` are installed.
 - [ ] `go test ./...` and `go test -race ./...` pass.
 - [ ] A changelog entry in `changelog.d/0361-plugin-runtime-small.md`.
 
