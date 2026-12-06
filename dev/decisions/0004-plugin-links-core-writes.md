@@ -19,9 +19,15 @@ house, and a consent in a form is easy to click through (#362).
 - **Direction from the object:** a sensor goes to the home, a control both ways with `revert`,
   `to-plugin` only from the home, into a control. Values convert by named presets, since
   form.json has no code.
+- **Only links the user confirmed.** The wizard's save stores the links it showed; the loader
+  applies only those the current form and settings still make the same way. A plugin update that
+  adds `bind` to a field, or changes a link's object, preset or direction, creates nothing until
+  the user confirms it in the wizard; discover never fills a target. Inverting a scale is the
+  user's choice per link, not the plugin's.
 - **Only targets the user lets integrations control.** A target read-only or hidden from
-  integrations (expose options, the Access page for MQTT or HomeKit) is refused when saved; each
-  write checks again and a skip is logged.
+  integrations (expose options, or the Access page naming the object for MQTT or HomeKit) is
+  refused when saved; each write checks again and a skip is logged. A link writes at most 30
+  times a minute.
 - **Links live as long as the plugin runs.** Applied after onInit once the house is loaded,
   removed before its cleanup on stop, turn-off, suspension, uninstall and reload.
 - Modules and `moduleCode` stay as they are; `revert` is a `bind` option modules can use too.
