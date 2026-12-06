@@ -23,6 +23,9 @@ sensor (`{field}` takes the device row's value); the value is a home path picked
 with `bind` refuses the form). Presets are `onoff`, `percent` (plugin 0..100, home 0..1) and
 `fraction` (plugin 0..1, home 0..100); an unknown preset or direction refuses the form as
 `ErrNewerVclu`. Inverting a numeric scale is the user's choice per link (`invert` in the save).
+The target is any home object of `objectTypes` (a Grenton DOUT, a module's virtual switch, a Modbus
+relay), so a field's label says a home object, not a Grenton one; with nothing to pick the wizard
+shows a note instead of an empty list, and the plugin works without the link.
 
 Consent: only links the wizard's save confirmed apply. The save stores them on the installed
 entry (`InstalledPlugin.Links`, `LinksToStore`: each step confirms its own); the loader's

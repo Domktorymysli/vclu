@@ -380,6 +380,10 @@
         if (value && !found) {
             opts.unshift('<option value="' + esc(value) + '" selected>' + esc(value + ' · ' + lt('link_not_found')) + '</option>');
         }
+        // a house with nothing of these types to link (no Grenton, no virtual objects): a note, not an empty list
+        if (!opts.length && !f.required) {
+            return '<span class="form-text small d-block">' + esc(lt('link_no_targets')) + '</span>';
+        }
         var html = '<select ' + attrs.replace('form-control', 'form-select') + '><option value="">' + esc(lt('link_none')) + '</option>' +
             opts.join('') + '</select>';
         // a numeric scale the user may turn around for this link (0 <-> 100)

@@ -1202,6 +1202,7 @@
       "link_skipped": "pominięte: {0}",
       "link_none": "— bez powiązania —",
       "link_not_found": "nie znaleziono",
+      "link_no_targets": "Brak obiektów domu do powiązania",
       "link_invert": "odwróć (0 ↔ 100)",
       "link_unconfirmed": "wymaga potwierdzenia w kreatorze",
       "link_dropped": "ta wersja go nie tworzy; otwórz kreator",

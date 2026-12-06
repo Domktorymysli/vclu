@@ -1202,6 +1202,7 @@
       "link_skipped": "skipped: {0}",
       "link_none": "— not linked —",
       "link_not_found": "not found",
+      "link_no_targets": "No home objects to link",
       "link_invert": "invert (0 ↔ 100)",
       "link_unconfirmed": "needs confirming in the wizard",
       "link_dropped": "no longer made by this version; open the wizard",

@@ -5,7 +5,7 @@
 
 ## Context
 
-Home objects are read-only to a plugin. To make a plugin's device follow a Grenton DOUT, the
+Home objects are read-only to a plugin. To make a plugin's device follow a home object (a Grenton DOUT, a virtual switch), the
 user needed a module with `bind`, written by hand or from `plugin:moduleCode`. Giving the plugin
 a handle to the object picked in the wizard would make the plugin the one that writes to the
 house, and a consent in a form is easy to click through (#362).
