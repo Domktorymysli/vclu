@@ -1500,9 +1500,12 @@ function ExposedObjects:accessList()
                and not obj._isPlugin then
                 seen[path] = true
                 local cid, oid = path:match("^([^.]+)%.(.+)$")
+                -- a plugin's object put here by expose() has no _type or _name: expose() gave them
+                local handle = self._objects[path]
+                local exposedName = handle and handle.options and handle.options.name
                 r[#r+1] = '{"path":"' .. path
-                    .. '","type":"' .. tostring(obj._type or "unknown")
-                    .. '","name":"' .. tostring(obj._name or oid or ""):gsub('"', '\\"')
+                    .. '","type":"' .. tostring(obj._type or (handle and handle.type) or "unknown")
+                    .. '","name":"' .. tostring(obj._name or exposedName or oid or ""):gsub('"', '\\"')
                     .. '","cluId":"' .. (cid or "")
                     .. '","source":"registry"}'
             end
