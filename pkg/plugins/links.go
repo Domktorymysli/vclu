@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/luastr"
 )
 
@@ -71,8 +72,10 @@ func checkLinkField(at string, f FormField, fields map[string]FormField, rows bo
 func (f *Form) Links(cfg map[string]any) ([]Link, error) {
 	var out []Link
 	for _, name := range sortedFields(f.Settings) {
-		field := f.Settings[name]
-		if l, ok := link(name, 0, field, cfg); ok {
+		if l, ok := link(name, 0, f.Settings[name], cfg); ok {
+			if err := checkHomePath(l.Target); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
 			out = append(out, l)
 		}
 	}
@@ -90,6 +93,9 @@ func (f *Form) Links(cfg map[string]any) ([]Link, error) {
 			}
 			if !linkObjectID.MatchString(l.Object) {
 				return nil, fmt.Errorf("device %d: %s: %q is not an id of the plugin's object", i+1, name, l.Object)
+			}
+			if err := checkHomePath(l.Target); err != nil {
+				return nil, fmt.Errorf("device %d: %s: %w", i+1, name, err)
 			}
 			out = append(out, l)
 		}
@@ -157,4 +163,78 @@ func (l *Loader) setLinks(pluginID, localDir string, cfg map[string]any) {
 		luastr.Quote(pluginID), luastr.Quote(string(data)))); err != nil {
 		log.Printf("[PLUGINS] %s: links: %v", pluginID, err)
 	}
+}
+
+// CheckLinkTargets asks the core why a target of links cannot be linked now (read-only, hidden
+// from integrations, not found), by the link's field (Where).
+func CheckLinkTargets(exec LuaExecutor, links []Link) (map[string]string, error) {
+	if exec == nil || len(links) == 0 {
+		return nil, nil
+	}
+	data, _ := json.Marshal(links)
+	out, err := exec.Execute(fmt.Sprintf(`return PluginBindings:check(JSON:decode(%s))`, luastr.Quote(string(data))))
+	if err != nil {
+		return nil, err
+	}
+	var byIndex map[string]string
+	if err := json.Unmarshal([]byte(out), &byIndex); err != nil {
+		return nil, fmt.Errorf("links: %w", err)
+	}
+	bad := map[string]string{}
+	for i, l := range links {
+		if why := byIndex[fmt.Sprint(i+1)]; why != "" {
+			bad[l.Where()] = l.Target + ": " + why
+		}
+	}
+	return bad, nil
+}
+
+// LinkView: a link as the plugins page shows it, with the target's name and whether the core
+// keeps it now (on, skipped, waiting, off) and why not.
+type LinkView struct {
+	Link
+	Name   string `json:"name,omitempty"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// DescribeLinks: the links of plugins with what the core knows of them; without Lua only the
+// links ("off").
+func DescribeLinks(exec LuaExecutor, byPlugin map[string][]Link) map[string][]LinkView {
+	out := map[string][]LinkView{}
+	for id, links := range byPlugin {
+		for _, l := range links {
+			out[id] = append(out[id], LinkView{Link: l, State: "off"})
+		}
+	}
+	if exec == nil || len(out) == 0 {
+		return out
+	}
+	data, _ := json.Marshal(byPlugin)
+	res, err := exec.Execute(fmt.Sprintf(`return PluginBindings:describe(JSON:decode(%s))`, luastr.Quote(string(data))))
+	if err != nil {
+		return out
+	}
+	var known map[string][]struct{ Name, State, Reason string }
+	if json.Unmarshal([]byte(res), &known) != nil {
+		return out
+	}
+	for id, views := range out {
+		for i := range views {
+			if k := known[id]; i < len(k) {
+				views[i].Name, views[i].State, views[i].Reason = k[i].Name, k[i].State, k[i].Reason
+			}
+		}
+	}
+	return out
+}
+
+// InstalledLinks: the links an installed plugin's saved config makes with its form now.
+func (l *Loader) InstalledLinks(p config.InstalledPlugin) []Link {
+	form, _, err := l.Form(p.ID)
+	if err != nil || form == nil {
+		return nil
+	}
+	links, _ := form.Links(p.Config)
+	return links
 }

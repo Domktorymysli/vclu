@@ -337,12 +337,21 @@ type installedPluginView struct {
 	PendingActions []string                `json:"pendingActions,omitempty"`
 	// its time on the run loop, and whether it is off for going over its limit
 	Usage *pluginUsageView `json:"usage,omitempty"`
+	// the links the user made in its wizard: what it controls or reads in the house
+	Links []plugins.LinkView `json:"links,omitempty"`
 }
 
 func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []installedPluginView {
 	out := []installedPluginView{}
 	loader := plugins.NewLoader(s.serverDir)
 	usage := s.pluginUsage()
+	byPlugin := map[string][]plugins.Link{}
+	for _, p := range installed {
+		if links := loader.InstalledLinks(p); len(links) > 0 {
+			byPlugin[p.ID] = links
+		}
+	}
+	links := plugins.DescribeLinks(s.luaExecutor, byPlugin)
 	for _, p := range installed {
 		v := loader.PermissionsView(p)
 		requested, pending := v.Requested, v.Pending
@@ -353,6 +362,7 @@ func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []inst
 		if u, ok := usage[p.ID]; ok {
 			view.Usage = &u
 		}
+		view.Links = links[p.ID]
 		out = append(out, view)
 	}
 	return out
@@ -386,7 +396,18 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 	}
 	// an update to a lower plugin API is refused: the panel says so before installing
 	var downgradeFrom int
+	links := []plugins.LinkView{}
 	if fullID := c.Query("fullId"); fullID != "" && plugins.ValidPluginID(fullID) {
+		// an update keeps the links made in the wizard: the dialog lists them
+		if masterConfig != nil && masterConfig.Plugins != nil {
+			for _, p := range masterConfig.Plugins.Installed {
+				if p.ID == fullID {
+					if l := loader.InstalledLinks(p); len(l) > 0 {
+						links = plugins.DescribeLinks(s.luaExecutor, map[string][]plugins.Link{fullID: l})[fullID]
+					}
+				}
+			}
+		}
 		floor, err := loader.APIFloor(fullID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -411,6 +432,7 @@ func (s *Server) handlePluginsAPIPreview(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"version":       preview.Version,
+		"links":         links,
 		"api":           preview.API,
 		"downgradeFrom": downgradeFrom,
 		"requiresVclu":  preview.RequiresVclu,

@@ -1086,6 +1086,7 @@ func (s *Server) setupRoutes() {
 		api.POST("/plugins/:id/toggle", s.handlePluginsAPIToggle)
 		api.POST("/plugins/:id/config", s.handlePluginsAPIConfig)
 		api.GET("/plugins/:id/form", s.handlePluginsAPIForm)
+		api.GET("/plugins/:id/link-targets", s.handlePluginsAPILinkTargets)
 		api.POST("/plugins/:id/form", s.handlePluginsAPISaveForm)
 		api.POST("/plugins/:id/discover", s.handlePluginsAPIDiscover)
 		api.POST("/plugins/:id/login", s.handlePluginsAPILoginStart)

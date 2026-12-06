@@ -69,6 +69,10 @@
         }
     };
     var t = T[lang] || T.en;
+    // texts from web/locales (plugins.perm), rendered into PLUGINS_I18N by plugins.html
+    function lt(key) { return (window.PLUGINS_I18N && PLUGINS_I18N[key]) || key; }
+    // home objects an object field with bind may name (GET .../link-targets), while a wizard is open
+    var linkTargets = [];
     // where a wizard closed with the X was, so opening it again goes back there
     var lastStep = {};
 
@@ -122,6 +126,13 @@
     Wizard.prototype.open = function() {
         var self = this;
         return api(this.base + '/form').then(function(data) {
+            var form = !data.form ? null : typeof data.form === 'string' ? JSON.parse(data.form) : data.form;
+            if (!hasLinks(form)) return data;
+            return api(self.base + '/link-targets').then(function(r) {
+                linkTargets = r.objects || [];
+                return data;
+            }, function() { linkTargets = []; return data; });
+        }).then(function(data) {
             if (data.formError) VCLU.showToast(data.formError, 'warning');
             if (!data.form && !data.dashboards && !data.actions) return false;
             self.data = data;
@@ -247,14 +258,14 @@
             if (!this.checkInputs(this.body, this.form.settings || {})) return Promise.reject(null);
             var settings = this.collectSettings(false);
             if (JSON.stringify(settings) === this.pristine) return Promise.resolve();
-            return this.save({ settings: settings });
+            return this.save({ settings: settings }).catch(this.markRefused.bind(this));
         }
         if (this.current === 'devices') {
             this.readRows();
             if (!this.checkInputs(this.body, this.form.devices.fields)) return Promise.reject(null);
             var devices = this.rows.filter(function(r) { return r.include; }).map(function(r) { return r.values; });
             if (JSON.stringify(devices) === JSON.stringify(this.data.devices || [])) return Promise.resolve();
-            return this.save({ devices: devices });
+            return this.save({ devices: devices }).catch(this.markRefused.bind(this));
         }
         if (this.current === 'dashboards') {
             if (!this.checkDashboards()) return Promise.reject(null);
@@ -285,6 +296,48 @@
         }
         return Promise.resolve();
     };
+
+    // vclu's refusal by field ("lamp", "device 2: lamp"): marked as the check here does
+    Wizard.prototype.markRefused = function(e) {
+        var body = this.body;
+        Object.keys((e && e.fields) || {}).forEach(function(k) {
+            var m = /^device (\d+): (.+)$/.exec(k);
+            var root = m ? body.querySelector('tr[data-index="' + (Number(m[1]) - 1) + '"]') : body;
+            var input = root && root.querySelector('[data-field="' + CSS.escape(m ? m[2] : k) + '"]');
+            if (input) markField(input, e.fields[k]);
+        });
+        throw e;
+    };
+
+    function hasLinks(form) {
+        if (!form) return false;
+        var fields = [form.settings || {}, (form.devices || {}).fields || {}];
+        return fields.some(function(fs) {
+            return Object.keys(fs).some(function(n) { return fs[n].type === 'object' && fs[n].bind; });
+        });
+    }
+
+    // the picker of an object field with bind: home objects of its objectTypes; one that is
+    // read-only (for a link that writes) or hidden from integrations shows why and cannot be chosen
+    function linkPicker(attrs, f, value) {
+        var types = (f.objectTypes || []).map(function(x) { return String(x).toLowerCase(); });
+        var writes = f.direction !== 'to-plugin';
+        var found = false;
+        var opts = linkTargets.filter(function(o) {
+            return !types.length || types.indexOf(String(o.type).toLowerCase()) >= 0 || types.indexOf(String(o.kind).toLowerCase()) >= 0;
+        }).map(function(o) {
+            var why = o.hidden || (writes ? o.readonly : '');
+            var selected = String(value) === o.path;
+            if (selected) found = true;
+            var label = (o.name && o.name !== o.path ? o.name + ' (' + o.path + ')' : o.path) + (why ? ' · ' + why : '');
+            return '<option value="' + esc(o.path) + '"' + (selected ? ' selected' : '') + (why && !selected ? ' disabled' : '') + '>' + esc(label) + '</option>';
+        });
+        if (value && !found) {
+            opts.unshift('<option value="' + esc(value) + '" selected>' + esc(value + ' · ' + lt('link_not_found')) + '</option>');
+        }
+        return '<select ' + attrs.replace('form-control', 'form-select') + '><option value="">' + esc(lt('link_none')) + '</option>' +
+            opts.join('') + '</select>';
+    }
 
     // what is wrong with one field, '' when nothing; vclu checks again on save
     function fieldError(input, f) {
@@ -368,6 +421,7 @@
         var attrs = 'data-field="' + esc(name) + '" id="pw-' + esc(name) + '" class="' + (f.type === 'boolean' ? 'form-check-input' : 'form-control' + size) + '"';
         if (opts.compact) attrs = attrs.replace(' id="pw-' + esc(name) + '"', '');
         if (opts.readonly) attrs += ' readonly';
+        if (f.type === 'object' && f.bind) return linkPicker(attrs, f, value);
         var options = f.options || f.enum;
         if (options) {
             return '<select ' + attrs.replace('form-control', 'form-select') + '>' +

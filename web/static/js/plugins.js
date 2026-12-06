@@ -252,7 +252,7 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
             chips.push(permChip(waits ? 'warning' : 'secondary', 'bi-lightning', a.name,
                 pt('actions_label') + ': ' + localText(a.description) + (a.confirm ? ' (' + pt('action_confirm') + ')' : '')));
         });
-        permsHtml = '<div class="d-flex flex-wrap gap-1 mb-1">' + chips.join('') + '</div>';
+        permsHtml = '<div class="d-flex flex-wrap gap-1 mb-1">' + chips.join('') + '</div>' + linksHtml(plugin.links);
         // its time on the run loop, on average since it was loaded
         if (plugin.usage && enabled) {
             usageHtml = '<span class="small text-body-secondary ms-1">' + VCLU.esc(pt('cpu', plugin.usage.cpuMsPerMin)) +
@@ -630,6 +630,9 @@ PluginsManager.prototype._confirmInstall = function(id, repository, preview) {
                 return '<li class="mb-1"><i class="bi bi-grid-1x2 me-1 text-body-secondary"></i>' + VCLU.esc(localText(d.name) || d.id) + '</li>';
             }).join('') + '</ul>';
     }
+    if ((preview.links || []).length > 0) {
+        html += '<div class="small fw-semibold mt-3 mb-1">' + VCLU.esc(pt('links_title')) + '</div>' + linksHtml(preview.links);
+    }
     this.elements.installPermissions.innerHTML = html;
 
     var notes = [];
@@ -860,6 +863,20 @@ var PERMISSION_WARNINGS = {
 
 // "internet": {"hosts": ["*"]} (any host) is allowed on install like a list, with this in front of it
 var INTERNET_ANY_WARNING = pt('warn_internet_any');
+
+// The links the user made in the wizard: "controls: CLU1.DOU0012 (Lampa salon)"; one the core
+// skips says why
+function linksHtml(links) {
+    if (!links || !links.length) return '';
+    return '<ul class="list-unstyled small mb-1">' + links.map(function(l) {
+        var target = l.target + (l.name ? ' (' + l.name + ')' : '');
+        var skipped = l.state === 'skipped';
+        return '<li class="' + (skipped ? 'text-warning-emphasis' : 'text-body-secondary') + '">' +
+            '<i class="bi ' + (l.direction === 'to-plugin' ? 'bi-box-arrow-in-right' : 'bi-link-45deg') + ' me-1"></i>' +
+            VCLU.esc(pt(l.direction === 'to-plugin' ? 'link_reads' : 'link_controls', target)) +
+            (skipped ? ' · ' + VCLU.esc(pt('link_skipped', l.reason || '')) : '') + '</li>';
+    }).join('') + '</ul>';
+}
 
 // A text of plugin.json: a string or {pl, en}, in the panel's language
 function localText(t) {

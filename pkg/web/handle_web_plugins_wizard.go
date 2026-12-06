@@ -217,6 +217,21 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 			values.Config[k] = v
 		}
 	}
+	// a link to a home object that is read-only or hidden from integrations is refused
+	links, err := form.Links(values.Config)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	bad, err := plugins.CheckLinkTargets(s.luaExecutor, links)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check the links: " + err.Error()})
+		return
+	}
+	if len(bad) > 0 {
+		fieldErrors(c, bad)
+		return
+	}
 	if err := plugins.SetPluginSecrets(s.serverDir, id, values.Secrets); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save secrets"})
 		return
@@ -391,6 +406,28 @@ func (s *Server) proposedModule(w PluginWizard, id string) (string, error) {
 		return "", fmt.Errorf("the plugin proposes no module")
 	}
 	return code, nil
+}
+
+// handlePluginsAPILinkTargets lists the home objects an object field with bind may name,
+// each with why it cannot be written to or followed (read-only, hidden from integrations).
+func (s *Server) handlePluginsAPILinkTargets(c *gin.Context) {
+	if _, _, ok := s.wizard(c); !ok {
+		return
+	}
+	if s.luaExecutor == nil {
+		c.JSON(http.StatusOK, gin.H{"objects": []any{}})
+		return
+	}
+	out, err := s.luaExecutor.Execute(`return PluginBindings:targets()`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	var objects []map[string]any
+	if err := json.Unmarshal([]byte(out), &objects); err != nil || objects == nil {
+		objects = []map[string]any{}
+	}
+	c.JSON(http.StatusOK, gin.H{"objects": objects})
 }
 
 // handlePluginsAPIDiscover runs the plugin's discover with its saved settings.
