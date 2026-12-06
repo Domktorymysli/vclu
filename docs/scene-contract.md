@@ -75,7 +75,7 @@ constant, a binding (section 5) or, inside a symbol, a parameter `{"p": "name"}`
 | Kind | Keys (defaults) |
 |---|---|
 | `rect` | `x`, `y` (0), `w`, `h`, `r` corner radius (0, at most half the side), fill and stroke |
-| `ellipse` | `cx`, `cy` (0), `rx`, `ry` (= `rx`), `arc` `[start, end]` (only the arc, for strokes; nothing when end ≤ start), fill and stroke |
+| `ellipse` | `cx`, `cy` (0), `rx`, `ry` (= `rx`), `arc` `[start, end]` (only the arc, for strokes; a missing start is 0, a missing end 360; nothing when end ≤ start), fill and stroke |
 | `path` | `d`: SVG path data (section 3.3); fill and stroke |
 | `text` | `text`, `x`, `y`, `size` (12), `weight` (400), `align` `left` / `center` / `right` (center), `mono` (false), `maxW`, `fill` (`$text`). One line, vertically centred on `y`, the system sans (or monospace) font. A text wider than `maxW` shrinks to fit, down to 60 % of `size`, then is cut with an ellipsis |
 | `icon` | `name` (section 3.1), `x`, `y` (the centre), `size` (24), `sw` (2), `fill` (`$text`, the stroke colour) |
@@ -83,16 +83,24 @@ constant, a binding (section 5) or, inside a symbol, a parameter `{"p": "name"}`
 | `group` | `x`, `y`, `rotate`, `scale` (1), `z`, `fog`, `clip`, `behave`, `press`, `children` |
 | `use` | `symbol`, `x`, `y`, `scale` (1), `params`: draws the symbol's nodes there with these parameters |
 
-**Fill and stroke:** `fill` (filled by the nonzero rule; an open subpath fills as if closed), `stroke` (colours, section 6), `sw` stroke width (1), `cap` `butt` /
-`round` / `square` (butt), joins always round, `dash` a dash pattern, `flow` (section 8). A
-gradient is `{"linear": [x0, y0, x1, y1], "stops": [[0, "#3fb5ad"], [1, "#0b2e38"]]}` or
-`{"radial": [cx, cy, r], "stops": [...]}`, in the node's coordinates.
+**Fill and stroke:** `fill` (filled by the nonzero rule; an open subpath fills as if closed),
+`stroke` (colours, section 6), `sw` stroke width (1), `cap` `butt` / `round` / `square` (butt),
+joins always round, `dash` a dash pattern, `flow` (section 8). A gradient is `{"linear": [x0, y0,
+x1, y1], "stops": [[0, "#3fb5ad"], [1, "#0b2e38"]]}` or `{"radial": [cx, cy, r], "stops": [...]}`,
+in the node's coordinates.
 
 **A group** applies, in this order: translate `x`, `y` (or the behaviour's position), rotate
 `rotate` plus `sway` and `spin`, scale `scale` × depth × pulse × press × facing (`wander` turns the
 group with `scale(-1, 1)` when moving left), then `clip` (a `rect`, `ellipse` or `path` in the
-group's coordinates, its size may be bound), then its children. A school draws its children once
-per member instead (section 8); an emitter once per live particle.
+group's coordinates, its size may be bound), then its children. An emitter draws its children once
+per live particle, inside the group's transform.
+
+**A school** is different: the group itself is not placed. For each member the client translates to
+the member's position (section 8), then scales by `scale` × depth × pulse × the member's `sz` ×
+facing, and draws the children; the group's opacity (a pulse's included) applies to all of them. A
+wandering group takes its position from `wander`. So a group with `school` has no `x`, `y`,
+`rotate`, `clip`, `sway`, `spin`, `wander` or `emit`, and one with `wander` no `x` or `y`;
+validation refuses them rather than letting clients ignore them.
 
 ### 3.1 Icons
 
@@ -211,10 +219,10 @@ clip `<id>.clip`.
 |---|---|---|
 | `sway` | `amp` (5, may be bound), `period` (3) | rotate by `amp × sin(2π t / period + phase)`, `phase = SwayPhase(seed)` |
 | `wander` | `bounds` `[x, y, w, h]`, `speed` (1) | the group's position is `Wander(seed, bounds, t)`; it faces left while `vx < −0.004`, right while `vx > 0.004` |
-| `school` | `bounds`, `speed`, `count` (≤ 60), `spread` `[sx, sy]` | the centre wanders as above; member `i` of `School(seed + "m", count)` is at centre + `Offset(w, spread)` (`w` the frame clock, not scaled by speed), scaled by its `sz`, all facing the centre's way |
-| `emit` | `from` `[x, y, width]`, `rate` per second (may be bound), `life` (2), `vel` `[vx, vy]`, `drift`, `max` (40, ≤ 80) | particles as `Emit` gives them, born while the rate clock passes whole numbers and fewer than `max` live; drawn at age `a` at `(x + vx a + drift sin(2.5 a + ph), y + vy a)`, scaled by `sz`, faded by `ParticleAlpha(a / life)` |
-| `spin` | `speed` revolutions per second (may be bound) | rotate by the accumulated `360 × speed × dt` |
-| `pulse` | `period` (1.5, may be bound), `phase` (0), `mode` (`ring` or none), `scale` `[s0, s1]`, `opacity` `[o0, o1]`, `when` | while `when` is truthy (or absent) the phase advances by `dt / period`; `k = Pulse(phase, ring)`; scale and opacity are multiplied by their value at `k`; when off, `k = 0`, and a ring is hidden |
+| `school` | `bounds`, `speed` (1), `count` (1 to 60, required), `spread` `[sx, sy]` (`[30, 15]`) | the centre wanders as above; member `i` of `School(seed + "m", count)` is at centre + `Offset(w, spread)` (`w` the frame clock, not scaled by speed), scaled by its `sz`, all facing the centre's way |
+| `emit` | `from` `[x, y, width]`, `rate` per second (may be bound), `life` (2), `vel` `[vx, vy]` (`[0, −20]`), `drift` (0), `max` (40, ≤ 80) | particles as `Emit` gives them, born while the rate clock passes whole numbers and fewer than `max` live; drawn at age `a` at `(x + vx a + drift sin(2.5 a + ph), y + vy a)`, scaled by `sz`, faded by `ParticleAlpha(a / life)` |
+| `spin` | `speed` revolutions per second (may be bound) | rotate by the accumulated `360 × speed × dt` (kept modulo 360) |
+| `pulse` | `period` (1.5, may be bound, at least 0.05), `phase` (0), `mode` (`ring` or none), `scale` `[s0, s1]`, `opacity` `[o0, o1]`, `when` | while `when` is truthy (or absent) the phase advances by `dt / period`; `k = Pulse(phase, ring)`; scale and opacity are multiplied by their value at `k`; when off, `k = 0`, and a ring is hidden |
 
 **Flow** (on a stroke): `{"speed": ..., "dash": [6, 10], "idle": 0.5}` draws the stroke dashed and
 moves the dashes along the path at `speed` scene units per second; a negative speed moves them
@@ -230,8 +238,9 @@ A `rect`, `ellipse`, `path` or `group` may have a `tap` or a `drag`. The region 
 fill by the nonzero rule (the stroke does not count), so a shape with a region has a `fill`
 (`#00000000` is invisible) and an `ellipse` with `arc` cannot have one; a group's region is its
 `area` `[x, y, w, h]` in the group's coordinates. A node hidden by `show`, or inside a group whose
-opacity is 0, has no region. `pkg/scene/regions.go` lists a scene's regions in order; the fixtures
-list them for every widget, `vectors.json` has hit tests of shapes.
+opacity is 0, has no region. A group with `school` or `emit` has no region, and nothing inside it
+has one (validation refuses them). `pkg/scene/regions.go` lists a scene's regions in order; the
+fixtures list them for every widget, `vectors.json` has hit tests of shapes.
 
 **Which region a touch goes to:** the last region drawn that contains the point. A client may make
 regions smaller than its platform's minimum touch target larger for touch, without changing the
@@ -240,18 +249,19 @@ nearest. Authors keep regions at least about a ninth of the scene's shorter side
 
 - **Tap:** `{"action": "toggle", "arg": ..., "label": ..., "state": ..., "area": ...}` sends the
   action with `arg` as its value; `state` (truthy, usually a binding) makes it a switch that is on
-  or off, which a screen reader says in the client's own words; `{"layer": "battery", ...}` opens the widget's layer of ordinary widgets instead
-  (how a layer is defined is settled in stage 4; until then a client may do nothing). A group with
+  or off, which a screen reader says in the client's own words; `{"layer": "battery", ...}` opens
+  the widget's layer of ordinary widgets instead (how a layer is defined is settled in stage 4;
+  until then a client may do nothing). A group with
   a tap and `press` (0.94) scales to `press` while the finger is down (a 90 ms tween).
-- **Drag:** `{"bind": "setpoint", "action": "set_temp", "axis": "angle", "center": [0, 0],
-  "angles": [-135, 135], "range": [16, 26], "step": 0.5, "label": ..., "area": ...}`, or `axis` `x`
-  / `y` with `track` `[start, end]` in the region's coordinates. The point is taken into the
-  region's coordinates (the inverse of its transform) and mapped by `Drag.Value`
-  (`pkg/scene/drag.go`): an angle beyond the ends counts as the nearest end, the value is rounded
-  to the step (half up), then to 4 decimals, and kept in the range. While dragging the client
-  shows its own value for `bind` at once; on release it sends one action with the value and goes
-  back to the polled values. `value` is how its value is said: a format such as `"%.1f °C"`,
-  translated like the others; without it the number has as many decimals as the step
+- **Drag:** `{"bind": "setpoint", "action": "set_temp", "axis": "angle", "center": [0, 0], "angles":
+  [-135, 135], "range": [16, 26], "step": 0.5, "label": ..., "area": ...}`, or `axis` `x` / `y` with
+  `track` `[start, end]` in the region's coordinates. The point is taken into the region's
+  coordinates (the inverse of its transform) and mapped by `Drag.Value` (`pkg/scene/drag.go`): an
+  angle beyond the ends counts as the nearest end, the value is rounded to the step, then to 4
+  decimals, both half away from zero, as formats round (section 5.1), and kept in the range. While
+  dragging the client shows its own value for `bind` at once; on release it sends one action with
+  the value and goes back to the polled values. `value` is how its value is said: a format such as
+  `"%.1f °C"`, translated like the others; without it the number has as many decimals as the step
   (`Drag.ValueText`).
 - **Labels:** every region has a `label` (a string, a binding or a parameter), translated (section
   10). A client exposes one accessible element per region in drawing order: a tap as a button (a

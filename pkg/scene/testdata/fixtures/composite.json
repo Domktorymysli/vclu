@@ -1704,14 +1704,14 @@
     "clip": {
      "kind": "rect",
      "w": 400,
-     "h": 300,
+     "h": 312,
      "r": 10
     },
     "children": [
      {
       "kind": "rect",
       "w": 400,
-      "h": 300,
+      "h": 312,
       "fill": "$surface"
      },
      {

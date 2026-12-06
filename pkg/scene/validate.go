@@ -288,6 +288,30 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 				k.node(path+".clip", cm, depth+1, inSym, true)
 			}
 		}
+		for _, b := range behaviours(n) {
+			switch b["type"] {
+			case "school":
+				for _, f := range []string{"x", "y", "rotate", "clip"} {
+					if _, ok := n[f]; ok {
+						k.fail(path+"."+f, "a school places its members itself: no %s on its group", f)
+					}
+				}
+				for j, o := range behaviours(n) {
+					switch o["type"] {
+					case "sway", "spin":
+						k.fail(fmt.Sprintf("%s.behave[%d]", path, j), "a school's group does not turn: no %s with school", o["type"])
+					case "wander", "emit":
+						k.fail(fmt.Sprintf("%s.behave[%d]", path, j), "a school moves and draws its members itself: no %s with school", o["type"])
+					}
+				}
+			case "wander":
+				for _, f := range []string{"x", "y"} {
+					if _, ok := n[f]; ok {
+						k.fail(path+"."+f, "a wandering group takes its position from wander: no %s", f)
+					}
+				}
+			}
+		}
 		if gen && (n["tap"] != nil || n["drag"] != nil) {
 			k.fail(path, "a school or an emitter cannot be tapped or dragged")
 		}
