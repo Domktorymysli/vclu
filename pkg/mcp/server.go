@@ -15,6 +15,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/history"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/media"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
 	"github.com/Domktorymysli/vclu/pkg/workspace"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -31,6 +32,8 @@ Sandbox pipeline (vclu_draft_write, vclu_draft_edit, vclu_draft_read, vclu_draft
 Agent memory: Use vclu_context_save to persist notes between sessions. Read vclu://context/agent-notes at start. Code patterns: vclu_read_file("ai/examples.md").
 
 Runtime schema: Use vclu_runtime_schema to get object types, dashboard widget API, plugin methods, and installed plugins with their sensors/controls. Call this when writing modules or dashboards. Libraries shipped with vCLU are required, never copied into modules/: require("lib/panel") draws a Grenton Smart Panel (see smartPanel in the schema and ai/examples.md).
+
+Pictures: vclu_media_list lists the media library; vclu_media_upload adds a picture you have (base64, at most 2 MB); a dashboard names it "media:<name>" in :image, :theme({wallpaper = ...}) or a player's artwork. vclu_media_delete removes one.
 
 Reload: Use vclu_reload to reload the Lua runtime after manual file changes (draft_promote auto-reloads).
 
@@ -92,6 +95,7 @@ type MCPServer struct {
 	sandboxLimiter   *rateLimiter
 	promoteLimiter   *rateLimiter
 	automations      *automation.Engine
+	media            *media.Store
 	enabled          atomic.Bool
 }
 
@@ -127,6 +131,7 @@ func NewMCPServer(devices DeviceProvider, access AccessChecker, cfg ConfigProvid
 	s.registerTools()
 	s.registerDevTools()
 	s.registerSandboxTools()
+	s.registerMediaTools()
 	s.registerResources()
 	s.registerPrompts()
 

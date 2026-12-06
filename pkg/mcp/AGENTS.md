@@ -24,3 +24,8 @@ too (`tool_args_test.go`).
 `print` output in `load()` before the drafts load is the runtime's and is dropped unless `verbose`
 (only `[WARN]`/`[ERROR]` lines stay). A message from the sandbox itself goes through `run.warn` or
 `__sandbox_log`, which are always kept (`TestDraftTest_LeavesOutStartupLines`).
+
+## Media tools take bytes, never an address
+`vclu_media_upload` takes the picture as base64 (at most `maxMediaUpload`, 2 MB decoded) and runs
+the panel's processing (`pkg/media`); vclu never fetches a picture from a URL an agent gives. The
+media tools are gated as the draft tools (`requireDevMode`). Contract: `tool_media_test.go`.

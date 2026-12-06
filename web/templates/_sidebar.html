@@ -62,6 +62,10 @@
             <i class="bi bi-grid"></i>
             <span class="nav-label">Dashboards</span>
         </a>
+        <a href="/media" class="nav-item {{if eq .currentPage "media"}}active{{end}}" data-tooltip="{{index .t "media.title"}}">
+            <i class="bi bi-images"></i>
+            <span class="nav-label">{{index .t "media.title"}}</span>
+        </a>
         <a href="/plugins" class="nav-item {{if eq .currentPage "plugins"}}active{{end}}" data-tooltip="Plugins">
             <i class="bi bi-plug"></i>
             <span class="nav-label">Plugins</span>
@@ -131,5 +135,6 @@
         data-largest="{{index .t "storage.banner_largest"}}" data-details="{{index .t "storage.banner_details"}}"
         data-part-history="{{index .t "storage.part_history"}}" data-part-metrics="{{index .t "storage.part_metrics"}}"
         data-part-backups="{{index .t "storage.part_backups"}}" data-part-plugins="{{index .t "storage.part_plugins"}}"
+        data-part-media="{{index .t "storage.part_media"}}"
         data-part-other="{{index .t "storage.part_other"}}"></script>
 {{end}}
