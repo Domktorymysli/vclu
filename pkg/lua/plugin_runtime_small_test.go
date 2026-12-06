@@ -19,3 +19,15 @@ _every = plugin:setInterval(1, function() _fired.every = _fired.every + 1 end)`)
 		return mustExec(t, engine, `return tostring(_fired.once == 1 and _fired.every >= 2)`) == "true"
 	})
 }
+
+// A path copied from Object Manager (CLU1->DOU0012) finds the object, in a module and a plugin.
+func TestRegistryGetAcceptsOMPath(t *testing.T) {
+	engine := sandboxEngine(t, "@t/om", "")
+	mustLua(t, engine, `
+		local s = VirtualSwitch:new("om_dout", { initial = 1 })
+		registerObject("CLU1.DOU0012", s)
+		return tostring(_:get("CLU1->DOU0012") == s) .. " " .. tostring(_:value("CLU1->DOU0012"))`, "true 1")
+	if r, e := runPlugin(t, engine, "@t/om", `return _:get("CLU1->DOU0012"):getValue()`); r != "1" {
+		t.Errorf("plugin: %s %s", r, e)
+	}
+}
