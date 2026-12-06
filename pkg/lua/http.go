@@ -55,6 +55,7 @@ type asyncHTTPResponse struct {
 	Status  int
 	Body    string
 	Headers map[string]string
+	Cookies map[string]string
 	Error   string
 	doneAt  time.Time
 }
@@ -265,10 +266,13 @@ func (hm *HTTPManager) Request(instanceID, method, url string, headers map[strin
 
 // RequestContext is Request that also ends when ctx does (a callback's time limit).
 func (hm *HTTPManager) RequestContext(ctx context.Context, instanceID, method, url string, headers map[string]string, body string, timeout int, verifySSL, followRedirects bool) (int, string, map[string]string, error) {
-	return hm.request(ctx, instanceID, method, url, headers, body, timeout, verifySSL, followRedirects, nil)
+	status, respBody, respHeaders, _, err := hm.request(ctx, instanceID, method, url, headers, body, timeout, verifySSL, followRedirects, nil)
+	return status, respBody, respHeaders, err
 }
 
-func (hm *HTTPManager) request(ctx context.Context, instanceID, method, url string, headers map[string]string, body string, timeout int, verifySSL, followRedirects bool, digest *digestAuth) (int, string, map[string]string, error) {
+// request also returns the response's cookies by name (the last one of a repeated name);
+// those of a redirect the client followed are not among them.
+func (hm *HTTPManager) request(ctx context.Context, instanceID, method, url string, headers map[string]string, body string, timeout int, verifySSL, followRedirects bool, digest *digestAuth) (int, string, map[string]string, map[string]string, error) {
 	client, policy := hm.getOrCreateClient(instanceID, timeout, verifySSL, followRedirects)
 	if digest != nil && timeout > 0 {
 		// both requests of the exchange within one timeout, as Lua waits for one; 0 is no
@@ -286,11 +290,11 @@ func (hm *HTTPManager) request(ctx context.Context, instanceID, method, url stri
 	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
 	if err != nil {
 		hm.recordRequest(true)
-		return 0, "", nil, fmt.Errorf("failed to create request: %w", err)
+		return 0, "", nil, nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	if err := policy.checkURL(req.URL); err != nil {
 		hm.recordRequest(true)
-		return 0, "", nil, err
+		return 0, "", nil, nil, err
 	}
 
 	// Set headers
@@ -307,7 +311,7 @@ func (hm *HTTPManager) request(ctx context.Context, instanceID, method, url stri
 	}
 	if err != nil {
 		hm.recordRequest(true)
-		return 0, "", nil, fmt.Errorf("request failed: %w", err)
+		return 0, "", nil, nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -315,7 +319,7 @@ func (hm *HTTPManager) request(ctx context.Context, instanceID, method, url stri
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		hm.recordRequest(true)
-		return resp.StatusCode, "", nil, fmt.Errorf("failed to read response: %w", err)
+		return resp.StatusCode, "", nil, nil, fmt.Errorf("failed to read response: %w", err)
 	}
 
 	// Extract response headers
@@ -326,8 +330,13 @@ func (hm *HTTPManager) request(ctx context.Context, instanceID, method, url stri
 		}
 	}
 
+	cookies := make(map[string]string)
+	for _, c := range resp.Cookies() {
+		cookies[c.Name] = c.Value
+	}
+
 	hm.recordRequest(false)
-	return resp.StatusCode, string(respBody), respHeaders, nil
+	return resp.StatusCode, string(respBody), respHeaders, cookies, nil
 }
 
 // recordRequest calls the metrics callback if set
@@ -355,9 +364,9 @@ func (hm *HTTPManager) asyncRequest(instanceID, requestID, method, url string, h
 	hm.asyncMu.Unlock()
 
 	go func() {
-		status, respBody, respHeaders, err := hm.request(context.Background(), instanceID, method, url, headers, body, timeout, verifySSL, followRedirects, digest)
+		status, respBody, respHeaders, cookies, err := hm.request(context.Background(), instanceID, method, url, headers, body, timeout, verifySSL, followRedirects, digest)
 
-		resp := &asyncHTTPResponse{Status: status, Body: respBody, Headers: respHeaders, doneAt: time.Now()}
+		resp := &asyncHTTPResponse{Status: status, Body: respBody, Headers: respHeaders, Cookies: cookies, doneAt: time.Now()}
 		if err != nil {
 			resp = &asyncHTTPResponse{Error: err.Error(), doneAt: resp.doneAt}
 		}
@@ -389,7 +398,7 @@ func (hm *HTTPManager) GetAsyncResponse(requestID string) *asyncHTTPResponse {
 // registerHTTPFunctions registers Go HTTP functions in Lua
 func registerHTTPFunctions(L *lua.LState, hm *HTTPManager) {
 	// __go_http_request(instanceId, method, url, headersJson, body, timeout, verifySSL, followRedirects, digestUser, digestPassword)
-	// Returns: status, body, headersJson, error
+	// Returns: status, body, headersJson, error, cookiesJson
 	L.SetGlobal("__go_http_request", L.NewFunction(func(L *lua.LState) int {
 		instanceID := L.CheckString(1)
 		method := L.CheckString(2)
@@ -410,7 +419,7 @@ func registerHTTPFunctions(L *lua.LState, hm *HTTPManager) {
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		status, respBody, respHeaders, err := hm.request(ctx, instanceID, method, url, headers, body, timeout, verifySSL, followRedirects, optDigest(L, 9))
+		status, respBody, respHeaders, cookies, err := hm.request(ctx, instanceID, method, url, headers, body, timeout, verifySSL, followRedirects, optDigest(L, 9))
 
 		L.Push(lua.LNumber(status))
 		L.Push(lua.LString(respBody))
@@ -424,8 +433,9 @@ func registerHTTPFunctions(L *lua.LState, hm *HTTPManager) {
 		} else {
 			L.Push(lua.LNil)
 		}
+		pushCookies(L, cookies)
 
-		return 4
+		return 5
 	}))
 
 	// __go_http_async_request(instanceId, requestId, method, url, headersJson, body, timeout, verifySSL, followRedirects, digestUser, digestPassword)
@@ -500,7 +510,7 @@ func registerHTTPFunctions(L *lua.LState, hm *HTTPManager) {
 	}))
 
 	// __go_http_get_async_response(requestId)
-	// Returns: status, body, headersJson, error (or nil if not ready)
+	// Returns: status, body, headersJson, error, cookiesJson (or nil if not ready)
 	L.SetGlobal("__go_http_get_async_response", L.NewFunction(func(L *lua.LState) int {
 		requestID := L.CheckString(1)
 
@@ -521,9 +531,19 @@ func registerHTTPFunctions(L *lua.LState, hm *HTTPManager) {
 		} else {
 			L.Push(lua.LNil)
 		}
+		pushCookies(L, resp.Cookies)
 
-		return 4
+		return 5
 	}))
+}
+
+// pushCookies pushes the response's cookies as a JSON object, {} when there are none.
+func pushCookies(L *lua.LState, cookies map[string]string) {
+	if cookies == nil {
+		cookies = map[string]string{}
+	}
+	j, _ := json.Marshal(cookies)
+	L.Push(lua.LString(string(j)))
 }
 
 // optDigest reads the Digest user and password at argument n; none without a user.

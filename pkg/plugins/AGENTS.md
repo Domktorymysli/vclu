@@ -113,6 +113,12 @@ client: `true` comes with its internal `resubscribed` event, emitted after `conn
 stored subscriptions are sent again (modules' `onConnect` keeps its place), `false` with
 `disconnect`; cleanup removes the hooks. Tests: `pkg/lua/plugin_mqtt_contract_test.go`.
 
+An HTTP response (`plugin:httpRequest`, API 1's `HTTP:new()`, sync and async) has `status`, `body`,
+`headers` (the first value of each) and `cookies`: every cookie it sets by name, parsed in Go, the
+last of a repeated name; a cookie that is not valid by RFC 6265 (a non-ASCII value, a name with a space) is left out. Cookies set by a redirect the client followed are not included; a login that
+needs them sets `followRedirects = false` and opens the next address itself. Cookie values are never
+logged. Tests: `pkg/lua/http_cookies_test.go`.
+
 ## What a module gets of a plugin (API 2)
 `PluginSandbox.moduleFacade` (PluginSandbox.lua): `Plugin.getPlugin(id)` and `_:get("@ns/id")` give a
 module the plugin's facade, never the instance: the plugin's own methods, the core's `get`, `on`,
@@ -251,3 +257,10 @@ internet list, also without a permission of its own: TLS only (`mqtts://`, `ssl:
 a local address or this machine is refused before and after DNS. `mqttLimitConn` ends a packet
 announced over 1 MiB before paho allocates it. It does not reconnect; subscriptions are kept and
 sent on connect. `SetOnPolicy` closes it with the WebSockets (`recheckMQTT`).
+
+`plugin:lanSubnets()` (`pkg/lua/lan_subnets.go`, #361) needs `lan` and returns this machine's
+private IPv4 networks on interfaces that are up (`{address, prefix}`), without loopback and
+containers and VPNs (`pkg/lanif`), so a plugin finds devices by id without guessing a /24.
+A token a plugin refreshes itself goes to `kvSet(key, v, {secure = true})`; secrets are the user's.
+Only files listed in plugin.json `files` are installed; a module template the user copies by
+hand is documentation, not a plugin file.

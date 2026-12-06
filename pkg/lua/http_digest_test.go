@@ -96,7 +96,7 @@ func TestHTTPDigestOneTimeout(t *testing.T) {
 	defer srv.Close()
 	hm := NewHTTPManager()
 	start := time.Now()
-	_, _, _, err := hm.request(context.Background(), "slow", "GET", srv.URL, nil, "", 200, true, true, &digestAuth{user: "admin", password: "x"})
+	_, _, _, _, err := hm.request(context.Background(), "slow", "GET", srv.URL, nil, "", 200, true, true, &digestAuth{user: "admin", password: "x"})
 	if err == nil || time.Since(start) > 280*time.Millisecond {
 		t.Errorf("after %v: %v", time.Since(start), err)
 	}
