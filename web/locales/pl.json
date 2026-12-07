@@ -832,7 +832,10 @@
     "send": "Wyślij",
     "addItem": "Dodaj",
     "deleteItem": "Usuń",
-    "notSent": "Nie wysłano, spróbuj jeszcze raz"
+    "notSent": "Nie wysłano, spróbuj jeszcze raz",
+    "sceneError": "Nie da się narysować tego widżetu",
+    "sceneUpdate": "Ten widżet wymaga nowszego panelu: odśwież stronę lub zaktualizuj aplikację",
+    "sceneConfirm": "Na pewno? {label}"
   },
   "cloud": {
     "title": "Chmura",
