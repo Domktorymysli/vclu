@@ -466,8 +466,9 @@ func (b *pluginBudget) cluCaller(L *lua.LState) (bool, lua.LValue) {
 		if err != nil || fn == nil || fn.IsG {
 			continue
 		}
+		// a plugin frame inner to a core frame is still the plugin's: the next loop finds it
 		if b.coreFrames[fn.Proto] {
-			return false, lua.LNil
+			break
 		}
 		if i, ok := b.proxyReads[fn.Proto]; ok && i < len(fn.Upvalues) {
 			owner := fn.Upvalues[i].Value()

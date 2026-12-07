@@ -56,6 +56,10 @@ function report(id, v)
     st.relay[id] = v
     plugin:get("relay_" .. id):_notify()
 end
+function readRaw()
+    local v = RAW:get(0)
+    return v
+end
 function setTemp(v)
     st.temp = v
     plugin:get("temp"):_notify()
@@ -513,6 +517,23 @@ PluginBindings:refresh()
 env().report("a", 1)
 return table.concat(CALLS, ";") .. " | " .. table.concat(WARN, ";")`)
 	if !strings.Contains(got, "DOU1:set(0, 1)") || strings.Contains(got, "clu permission") {
+		t.Errorf("got %s", got)
+	}
+}
+
+// Plugin code running under the core's write (another link's setter, a callback) is still the
+// plugin's: its own request to a CLU needs clu there too.
+func TestPluginCodeUnderCoreWriteIsThePlugins(t *testing.T) {
+	engine, _ := linksEngine(t)
+	got := mustExec(t, engine, `
+local function call() PluginSandbox.checkCluRequest() end
+local clu = { executeNoReply = function() call() end, execute = function() call(); return 0 end }
+local raw = RemoteSwitch:new(clu, "DOU2", "Raw")
+env().RAW = raw
+local ok, err = pcall(PluginSandbox.coreCall, function() return env().readRaw() end)
+local core = pcall(PluginSandbox.coreCall, function() local v = raw:get(0); return v end)
+return tostring(ok) .. " " .. tostring(err) .. " | core " .. tostring(core)`)
+	if !strings.HasPrefix(got, "false ") || !strings.Contains(got, "needs the clu permission") || !strings.HasSuffix(got, "| core true") {
 		t.Errorf("got %s", got)
 	}
 }
