@@ -24,7 +24,13 @@ local Draw = {}
 --- The builder draw(s) gets: s is the scene, s:group{...} and s:symbol(name) give builders of
 -- their own children with the same node methods.
 local DrawHandle = {}
-DrawHandle.__index = DrawHandle
+-- A builder is an empty table: its state stays here, out of reach of the drawing (a plugin's too)
+local priv = setmetatable({}, { __mode = 'k' })
+local HandleMeta = {
+    __index = DrawHandle,
+    __newindex = function() error('a scene builder has no fields to set: call its methods, s:rect{ ... }', 2) end,
+    __metatable = false,
+}
 
 local SCENE_KEYS = { values = true, actions = true, icon = true, visible = true, span = true, size = true, remote = true }
 local MAX_DEPTH = 16 -- tables inside one node's keys
@@ -67,19 +73,23 @@ local function copy(v, depth, path)
 end
 
 local function handle(st, list, node, root)
-    return setmetatable({ _st = st, _list = list, _node = node, _root = root }, DrawHandle)
+    local h = setmetatable({}, HandleMeta)
+    priv[h] = { st = st, list = list, node = node, root = root }
+    return h
 end
 
 -- Adds a node of kind to the handle's list; levels: add 1, the method 2, the drawing 3
 local function add(self, kind, t)
-    if getmetatable(self) ~= DrawHandle then error('s:' .. kind .. ': call it as a method, s:' .. kind .. '{ ... }', 3) end
+    local p = priv[self]
+    if not p then error('s:' .. kind .. ': call it as a method, s:' .. kind .. '{ ... }', 3) end
+    if p.st.closed then error('s:' .. kind .. ': the scene is built; nodes are added only while draw runs', 3) end
     if t == nil and kind == 'group' then t = {} end
     if type(t) ~= 'table' then error('s:' .. kind .. ' takes a table of the node\'s keys: s:' .. kind .. '{ ... }', 3) end
     if t.kind ~= nil then error('s:' .. kind .. ': the method gives the kind, leave kind out', 3) end
     if t.children ~= nil then
         error('s:' .. kind .. ': children are added through the group: local g = s:group{ ... }; g:rect{ ... }', 3)
     end
-    local st = self._st
+    local st = p.st
     st.count = st.count + 1
     if st.count > (__go_scene_max_nodes or 2000) then
         error('s:' .. kind .. ': more than ' .. tostring(__go_scene_max_nodes or 2000) .. ' nodes in one scene', 3)
@@ -87,11 +97,11 @@ local function add(self, kind, t)
     local ok, node = pcall(copy, t, 0, kind)
     if not ok then error('s:' .. kind .. ': ' .. tostring(node), 3) end
     node.kind = kind
-    local list = self._list
+    local list = p.list
     if not list then
         list = {}
-        self._node.children = list
-        self._list = list
+        p.node.children = list
+        p.list = list
     end
     list[#list + 1] = node
     st.lines[node] = where(3)
@@ -99,8 +109,11 @@ local function add(self, kind, t)
 end
 
 local function rootOnly(self, name)
-    if getmetatable(self) ~= DrawHandle then error('s:' .. name .. ': call it as a method, s:' .. name .. '(...)', 3) end
-    if not self._root then error(':' .. name .. ' is the scene\'s, not a group\'s or a symbol\'s: call it on s', 3) end
+    local p = priv[self]
+    if not p then error('s:' .. name .. ': call it as a method, s:' .. name .. '(...)', 3) end
+    if not p.root then error(':' .. name .. ' is the scene\'s, not a group\'s or a symbol\'s: call it on s', 3) end
+    if p.st.closed then error('s:' .. name .. ': the scene is built; it changes only while draw runs', 3) end
+    return p.st
 end
 
 --- The scene's size in its own units; the tile keeps its aspect ratio and scales it to its width.
@@ -109,11 +122,11 @@ end
 -- @return table the scene (s), for a chain
 -- @api public
 function DrawHandle:size(w, h)
-    rootOnly(self, 'size')
+    local st = rootOnly(self, 'size')
     if not finite(w) or not finite(h) then error('s:size takes two numbers above 0', 2) end
-    self._st.scene.w = w
-    self._st.scene.h = h
-    self._st.top.size = where(2)
+    st.scene.w = w
+    st.scene.h = h
+    st.top.size = where(2)
     return self
 end
 
@@ -122,10 +135,10 @@ end
 -- @return table the scene (s)
 -- @api public
 function DrawHandle:bg(color)
-    rootOnly(self, 'bg')
+    local st = rootOnly(self, 'bg')
     if type(color) ~= 'string' then error('s:bg takes a colour or a theme token', 2) end
-    self._st.scene.bg = color
-    self._st.top.bg = where(2)
+    st.scene.bg = color
+    st.top.bg = where(2)
     return self
 end
 
@@ -134,10 +147,10 @@ end
 -- @return table the scene (s)
 -- @api public
 function DrawHandle:fog(color)
-    rootOnly(self, 'fog')
+    local st = rootOnly(self, 'fog')
     if type(color) ~= 'string' then error('s:fog takes a colour or a theme token', 2) end
-    self._st.scene.fog = color
-    self._st.top.fog = where(2)
+    st.scene.fog = color
+    st.top.fog = where(2)
     return self
 end
 
@@ -147,9 +160,9 @@ end
 -- @return table the scene (s)
 -- @api public
 function DrawHandle:i18n(langs)
-    rootOnly(self, 'i18n')
+    local st = rootOnly(self, 'i18n')
     if type(langs) ~= 'table' then error('s:i18n takes { en = { ["Polish"] = "English" } }', 2) end
-    local sc = self._st.scene
+    local sc = st.scene
     sc.i18n = sc.i18n or {}
     for lang, strs in pairs(langs) do
         if type(lang) ~= 'string' or type(strs) ~= 'table' then
@@ -163,7 +176,7 @@ function DrawHandle:i18n(langs)
             sc.i18n[lang][k] = v
         end
     end
-    self._st.top.i18n = where(2)
+    st.top.i18n = where(2)
     return self
 end
 
@@ -174,15 +187,15 @@ end
 -- @usage local mcb = s:symbol('mcb'); mcb:rect{ w = 21, h = 84, fill = Draw.bind('$state', { map = { [true] = '#d9343c', [false] = '#2fae5f' } }) }
 -- @api public
 function DrawHandle:symbol(name)
-    rootOnly(self, 'symbol')
+    local st = rootOnly(self, 'symbol')
     if type(name) ~= 'string' or name == '' then error('s:symbol: the name is a non-empty string', 2) end
-    local sc = self._st.scene
+    local sc = st.scene
     sc.symbols = sc.symbols or {}
     if sc.symbols[name] then error('s:symbol: "' .. name .. '" is already defined', 2) end
     local sym = { nodes = {} }
     sc.symbols[name] = sym
-    self._st.lines[sym] = where(2)
-    return handle(self._st, sym.nodes, nil, false)
+    st.lines[sym] = where(2)
+    return handle(st, sym.nodes, nil, false)
 end
 
 --- A rectangle: x, y (0), w, h, r (corner radius), fill and stroke (stroke, sw, cap, dash, flow);
@@ -243,7 +256,7 @@ function DrawHandle:use(t) add(self, 'use', t); return self end
 -- @api public
 function DrawHandle:group(t)
     local node = add(self, 'group', t)
-    return handle(self._st, nil, node, false)
+    return handle(priv[self].st, nil, node, false)
 end
 
 --- A binding: the property follows the widget's variable name through the form's mapping
@@ -349,15 +362,45 @@ local function mediaRefs(st)
     return refs, vars
 end
 
--- Builds the scene: {scene, regions, media, hrefVars} or {error} with the module's line
-function Draw._build(draw, line, actions)
+-- Every string in v: what a widget's strings are looked up against
+local function usedStrings(v, out, depth)
+    if type(v) == 'string' then out[v] = true
+    elseif type(v) == 'table' and depth < 40 then
+        for k, x in pairs(v) do
+            if k ~= 'i18n' then usedStrings(x, out, depth + 1) end
+        end
+    end
+    return out
+end
+
+-- Translations of a widget's strings, only those the scene uses; the drawing's own s:i18n wins
+local function addStrings(sc, strings)
+    if type(strings) ~= 'table' then return end
+    local used = usedStrings(sc, {}, 0)
+    for lang, strs in pairs(strings) do
+        -- only text to text, as s:i18n takes; anything else of a type's strings is left out
+        for k, v in pairs(type(lang) == 'string' and type(strs) == 'table' and strs or {}) do
+            if used[k] and type(v) == 'string' and utf8len(v) <= 200 then
+                sc.i18n = sc.i18n or {}
+                sc.i18n[lang] = sc.i18n[lang] or {}
+                if sc.i18n[lang][k] == nil then sc.i18n[lang][k] = v end
+            end
+        end
+    end
+end
+
+-- Builds the scene: {scene, regions, media, hrefVars} or {error} with the module's line;
+-- strings: a widget type's translations
+function Draw._build(draw, line, actions, strings)
     local st = { scene = { nodes = {} }, lines = {}, top = {}, count = 0, line = line }
     local ok, err = pcall(draw, handle(st, st.scene.nodes, nil, true))
+    st.closed = true -- a builder kept past draw changes nothing
     if not ok then
         local okS, msg = pcall(tostring, err)
         return { error = okS and msg or 'the drawing failed' }
     end
     local sc = st.scene
+    addStrings(sc, strings)
     if sc.i18n and next(sc.i18n) == nil then sc.i18n = nil end
     local refs, vars = mediaRefs(st)
     local encoded, js = pcall(JSON.encode, sc)
@@ -455,7 +498,7 @@ end
 -- The widget's part of the definition: the scene (pictures given their addresses) or its error;
 -- for a viewer asked to confirm, the actions that ask (contract, section 1)
 function Draw._define(dashId, w, widget, confirm)
-    local b = w._built
+    local b = Draw._builtOf(w)
     if b.error then
         widget.error = b.error
         return
@@ -473,8 +516,9 @@ Draw.MAX_VARIABLES = 500
 
 -- The widget's entry in a poll: its variables (numbers, true/false, text), nil without any
 function Draw._values(dashId, w)
-    local fn = w.opts.values
-    if w._built.error or type(fn) ~= 'function' then return nil end
+    local b = Draw._builtOf(w)
+    local fn = b.values or w.opts.values
+    if b.error or type(fn) ~= 'function' then return nil end
     local key = tostring(dashId) .. '/' .. w.id
     local ok, vals = pcall(fn)
     if not ok then
@@ -495,7 +539,7 @@ function Draw._values(dashId, w)
         if type(k) == 'string' and scalar(v) then
             -- a text longer than an action may send is cut as the panel would never show it
             if type(v) == 'string' and #v > 1000 then v = v:sub(1, 1000) end
-            if w._built.hrefVars[k] and type(v) == 'string' then v = Dashboard._mediaUrl(v, dashId, w.id) end
+            if b.hrefVars[k] and type(v) == 'string' then v = Dashboard._mediaUrl(v, dashId, w.id) end
             out[k] = v
             n = n + 1
         else
@@ -521,7 +565,7 @@ end
 
 -- An action of a tap or a drag, after the dashboard's access checks
 function Draw._action(w, action, value)
-    local b = w._built
+    local b = Draw._builtOf(w)
     if b.error then return { error = 'The scene is not drawn' } end
     local r = type(action) == 'string' and b.regions[action]
     if not r then return { error = 'Invalid action for scene' } end
@@ -529,7 +573,8 @@ function Draw._action(w, action, value)
         return { error = #r.ranges > 0 and 'Value out of range' or 'Value not allowed' }
     end
     -- a dynamic dashboard's scene is cached: its opts of now may lack the function
-    local fn = type(w.opts.actions) == 'table' and w.opts.actions[action]
+    local acts = b.actions or w.opts.actions
+    local fn = type(acts) == 'table' and acts[action]
     if type(fn) ~= 'function' then return { error = 'No ' .. action .. ' function' } end
     local ok, ret = pcall(fn, value)
     if not ok then
@@ -539,6 +584,401 @@ function Draw._action(w, action, value)
     local result = { success = true, value = value }
     if type(ret) == 'string' then result.message = ret end
     return result
+end
+
+-- ==========================================================================
+-- Widget types: plugin:widget and Draw.widget define one, section:widget places it
+-- ==========================================================================
+
+local OPTION_TYPES = { number = true, numbers = true, string = true, color = true, bool = true, list = true,
+    value = true, object = true }
+local OPTION_KEYS = { type = true, required = true, default = true, count = true }
+local SPEC_KEYS = { options = true, draw = true, values = true, actions = true, strings = true }
+local PLACED_KEYS = { actions = true, icon = true, visible = true, span = true, size = true, remote = true }
+local NAME = '^[a-z][a-z0-9_]*$'
+local MAX_OPTIONS, MAX_TYPE_ACTIONS, MAX_STRING = 32, 32, 1000
+
+-- Types by key: a plugin's "<plugin id>.<name>", a module's "<set>.<name>"
+local pluginTypes, moduleTypes = {}, {}
+
+local function sortedKeys(t)
+    local out = {}
+    for k in pairs(t) do out[#out + 1] = tostring(k) end
+    table.sort(out)
+    return table.concat(out, ', ')
+end
+
+-- Plain data a list option may hold: numbers, text, true/false and tables of them
+local function plainData(v, depth)
+    local t = type(v)
+    if t == 'string' or t == 'boolean' then return true end
+    if t == 'number' then return finite(v) end
+    if t ~= 'table' or getmetatable(v) ~= nil or depth > 8 then return false end
+    for k, x in pairs(v) do
+        if (type(k) ~= 'string' and type(k) ~= 'number') or not plainData(x, depth + 1) then return false end
+    end
+    return true
+end
+
+local function deepCopy(v)
+    if type(v) ~= 'table' then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = deepCopy(x) end
+    return out
+end
+
+local function isColor(v)
+    if type(v) ~= 'string' then return false end
+    if v:match('^#%x+$') then
+        local n = #v - 1
+        return n == 3 or n == 4 or n == 6 or n == 8
+    end
+    local tok, alpha = v:match('^%$(%a%w*)(.*)$')
+    return tok ~= nil and (alpha == '' or alpha:match('^/%x%x$') ~= nil)
+end
+
+local function callable(obj, name)
+    local ok, f = pcall(function() return obj[name] end)
+    return ok and type(f) == 'function'
+end
+
+-- Why v is not a value of the option, nil when it is
+local function optionProblem(spec, v)
+    local t = spec.type
+    if t == 'number' then
+        if not finite(v) then return 'a number, got ' .. type(v) end
+    elseif t == 'numbers' then
+        if type(v) ~= 'table' or getmetatable(v) ~= nil then return 'a list of numbers, got ' .. type(v) end
+        local n = 0
+        for _ in pairs(v) do n = n + 1 end
+        if n ~= #v then return 'a list of numbers { 1, 2 }, not a table with names' end
+        for i = 1, #v do
+            if not finite(v[i]) then return 'a list of numbers; item ' .. i .. ' is ' .. type(v[i]) end
+        end
+        if spec.count and #v ~= spec.count then return spec.count .. ' numbers, got ' .. #v end
+    elseif t == 'string' then
+        if type(v) ~= 'string' then return 'a text, got ' .. type(v) end
+        if #v > MAX_STRING then return 'a text up to ' .. MAX_STRING .. ' bytes' end
+    elseif t == 'color' then
+        if not isColor(v) then return 'a colour ("#rrggbb", "#rgb", "#rrggbbaa" or a token such as "$accent"), got ' .. tostring(v) end
+    elseif t == 'bool' then
+        if type(v) ~= 'boolean' then return 'true or false, got ' .. type(v) end
+    elseif t == 'list' then
+        if type(v) ~= 'table' or not plainData(v, 0) then
+            return 'a list of plain data (numbers, text, true/false and tables of them), got ' .. type(v)
+        end
+    elseif t == 'value' then
+        if type(v) == 'function' or scalar(v) then return nil end
+        if type(v) == 'table' and (callable(v, 'getValue') or callable(v, 'value')) then return nil end
+        return 'a function returning the value, an object with getValue, or a constant; got ' .. type(v)
+    elseif t == 'object' then
+        if type(v) ~= 'table' or getmetatable(v) == nil then
+            return 'a home object, as _:get("CLU1->DOU1") gives it; got ' .. type(v)
+        end
+    end
+    return nil
+end
+
+-- A spec of plugin:widget or Draw.widget, checked; errors without a position (the caller adds one)
+local function checkSpec(where, spec)
+    if type(spec) ~= 'table' then error(where .. ': the spec is a table { options, draw, values, actions, strings }', 0) end
+    for k in pairs(spec) do
+        if not SPEC_KEYS[k] then
+            error(where .. ': unknown key "' .. tostring(k) .. '" (actions, draw, options, strings, values)', 0)
+        end
+    end
+    if type(spec.draw) ~= 'function' then error(where .. ': draw is a function(s, o) building the scene', 0) end
+    if spec.values ~= nil and type(spec.values) ~= 'function' then
+        error(where .. ': values is a function(o) returning the variables', 0)
+    end
+    local options, n = {}, 0
+    if spec.options ~= nil and type(spec.options) ~= 'table' then error(where .. ': options is a table { name = { type = ... } }', 0) end
+    for name, o in pairs(spec.options or {}) do
+        local w = where .. ': option ' .. tostring(name)
+        if type(name) ~= 'string' or not name:match(NAME) then error(w .. ': a name is a lower-case letter, then letters, digits and _', 0) end
+        if type(o) ~= 'table' then error(w .. ': { type = "number" | "numbers" | "string" | "color" | "bool" | "list" | "value" | "object" }', 0) end
+        for k in pairs(o) do
+            if not OPTION_KEYS[k] then error(w .. ': unknown key "' .. tostring(k) .. '" (count, default, required, type)', 0) end
+        end
+        if not OPTION_TYPES[o.type] then
+            error(w .. ': type is one of bool, color, list, number, numbers, object, string, value; got ' .. tostring(o.type), 0)
+        end
+        if o.required ~= nil and type(o.required) ~= 'boolean' then error(w .. ': required is true or false', 0) end
+        if o.count ~= nil and (o.type ~= 'numbers' or not finite(o.count) or o.count < 1 or o.count % 1 ~= 0) then
+            error(w .. ': count is a whole number of a "numbers" option', 0)
+        end
+        local opt = { type = o.type, required = o.required == true, count = o.count }
+        if o.default ~= nil then
+            if o.type == 'object' or o.type == 'value' then error(w .. ': an ' .. o.type .. ' option has no default', 0) end
+            local why = optionProblem(opt, o.default)
+            if why then error(w .. ': default: ' .. why, 0) end
+            opt.default = deepCopy(o.default)
+        end
+        n = n + 1
+        if n > MAX_OPTIONS then error(where .. ': at most ' .. MAX_OPTIONS .. ' options', 0) end
+        options[name] = opt
+    end
+    local actions, na = {}, 0
+    if spec.actions ~= nil and type(spec.actions) ~= 'table' then
+        error(where .. ': actions is a table { name = function(o, value) | "user" }', 0)
+    end
+    for name, a in pairs(spec.actions or {}) do
+        if type(name) ~= 'string' or not name:match(NAME) then
+            error(where .. ': action ' .. tostring(name) .. ': a name is a lower-case letter, then letters, digits and _', 0)
+        end
+        if type(a) ~= 'function' and a ~= 'user' then
+            error(where .. ': action ' .. name .. ' is a function(o, value), or "user" for one the user maps', 0)
+        end
+        na = na + 1
+        if na > MAX_TYPE_ACTIONS then error(where .. ': at most ' .. MAX_TYPE_ACTIONS .. ' actions', 0) end
+        actions[name] = a
+    end
+    local strings = {}
+    if spec.strings ~= nil and type(spec.strings) ~= 'table' then error(where .. ': strings is { en = { ["Polish"] = "English" } }', 0) end
+    for lang, strs in pairs(spec.strings or {}) do
+        if type(lang) ~= 'string' or not lang:match('^[a-z][a-z]$') or type(strs) ~= 'table' then
+            error(where .. ': strings is { en = { ["Polish"] = "English" } }, a language by its two letters', 0)
+        end
+        strings[lang] = {}
+        for k, v in pairs(strs) do
+            if type(k) ~= 'string' or type(v) ~= 'string' or #k > MAX_STRING or #v > MAX_STRING then
+                error(where .. ': strings.' .. lang .. ': text to text, up to ' .. MAX_STRING .. ' bytes', 0)
+            end
+            strings[lang][k] = v
+        end
+    end
+    local info = debug and debug.getinfo and debug.getinfo(spec.draw, 'S')
+    local line = info and info.linedefined and info.linedefined > 0
+        and tostring(info.short_src or info.source) .. ':' .. info.linedefined or where
+    return { options = options, draw = spec.draw, values = spec.values, actions = actions, strings = strings, line = line }
+end
+
+-- A plugin's type (PluginSandbox, for plugin:widget): spec checked here, its functions wrapped
+-- there. view(v) gives an object option as the plugin may hold it.
+function Draw._registerPlugin(pluginId, name, spec, wrap, view)
+    local where = 'plugin:widget(' .. tostring(name) .. ')'
+    if type(name) ~= 'string' or #name > 64 or not name:match(NAME) then
+        error('plugin:widget: name ' .. tostring(name) .. ' is a lower-case letter, then letters, digits and _'
+            .. ' (the type is "<plugin>.<name>")', 0)
+    end
+    local e = checkSpec(where, spec)
+    e.draw = wrap(e.draw, 'draw')
+    if e.values then e.values = wrap(e.values, 'values') end
+    for k, a in pairs(e.actions) do
+        if type(a) == 'function' then e.actions[k] = wrap(a, 'action ' .. k) end
+    end
+    e.owner, e.name, e.view = pluginId, name, view
+    e.shortId = pluginId:match('^@[^/]+/(.+)$') or pluginId
+    e.key = pluginId .. '.' .. name
+    pluginTypes[e.key] = e
+    return e.key
+end
+
+-- Removes a plugin's types (cleanup); its tiles show that the widget is not available
+function Draw._unregisterPlugin(pluginId)
+    for k, e in pairs(pluginTypes) do
+        if e.owner == pluginId then pluginTypes[k] = nil end
+    end
+end
+
+--- Defines a widget type in a module, placed with section:widget("<set>.<name>", ...). The
+-- spec is plugin:widget's: options checked at the user's line, draw(s, o) builds the scene once
+-- per definition, values(o) gives its variables on every poll, actions = { name = function(o, value) }
+-- run on its taps and drags, strings = { en = {...} } translates its Polish strings. A module's
+-- type goes before a plugin's of the same name.
+-- @param name string "<set>.<name>", lower-case letters, digits and _
+-- @param spec table { options = { size = { type = "numbers", count = 2, required = true } }, draw = function(s, o) end, values = function(o) end, actions = {}, strings = {} }
+-- @usage Draw.widget("dom.kafel", { options = { kolor = { type = "color", default = "$accent" } }, draw = function(s, o) s:size(100, 40); s:rect{ w = 100, h = 40, fill = o.kolor } end })
+-- @api public
+function Draw.widget(name, spec)
+    if type(name) ~= 'string' or not name:match('^[a-z][a-z0-9_]*%.[a-z][a-z0-9_]*$') then
+        error('Draw.widget: the name is "<set>.<name>": lower-case letters, digits and _ (got ' .. tostring(name) .. ')', 2)
+    end
+    local ok, e = pcall(checkSpec, 'Draw.widget("' .. name .. '")', spec)
+    if not ok then error(e, 2) end
+    e.key, e.name = name, name:match('%.(.+)$')
+    e.view = function(v) return v end
+    moduleTypes[name] = e
+end
+
+-- The type a name places: a module's first, then a plugin's by its full id or its short one
+local function resolve(name)
+    if type(name) ~= 'string' then return nil end
+    if moduleTypes[name] then return moduleTypes[name] end
+    if pluginTypes[name] then return pluginTypes[name] end
+    if name:sub(1, 1) == '@' then return nil end
+    local short, wname = name:match('^(.+)%.([^%.]+)$')
+    local found = {}
+    for k, e in pairs(pluginTypes) do
+        if e.shortId == short and e.name == wname then found[#found + 1] = k end
+    end
+    table.sort(found)
+    if #found > 1 then
+        return nil, 'widget type "' .. name .. '" is defined by more than one plugin (' .. table.concat(found, ', ')
+            .. '): write the full name, "' .. found[1] .. '"'
+    end
+    return found[1] and pluginTypes[found[1]] or nil
+end
+
+-- What the widget's code gets as o: options with defaults, a value option's value of the
+-- moment, an object option as entry.view gives it, tables copied
+local function optionsFor(entry, given, logKey)
+    local o = {}
+    for name, spec in pairs(entry.options) do
+        local v = given[name]
+        if v == nil then v = spec.default end
+        if v ~= nil then
+            if spec.type == 'value' then
+                local ok, r
+                if type(v) == 'function' then ok, r = pcall(v)
+                elseif type(v) == 'table' then
+                    if callable(v, 'getValue') then ok, r = pcall(function() return v:getValue() end)
+                    else ok, r = pcall(function() return v:value() end) end
+                else ok, r = true, v end
+                if not ok then
+                    Draw._log(logKey .. '/' .. name .. '/' .. tostring(r), '[DASHBOARD] %s: option %s not read: %s', logKey, name, tostring(r))
+                end
+                if not ok or not scalar(r) then v = nil else v = r end
+            elseif spec.type == 'object' then
+                v = entry.view(v)
+            else
+                v = deepCopy(v)
+            end
+        end
+        o[name] = v
+    end
+    return o
+end
+
+-- The user's options and mapped actions against the type; an error names the problem
+local function checkPlaced(w, entry)
+    local name = 'widget "' .. w.id .. '"'
+    local given = w._options
+    for k in pairs(given) do
+        if not entry.options[k] then
+            error(name .. ': ' .. w._wtype .. ' has no option "' .. tostring(k) .. '" (' ..
+                (next(entry.options) and sortedKeys(entry.options) or 'none') .. ')', 0)
+        end
+    end
+    for k, spec in pairs(entry.options) do
+        local v = given[k]
+        if v == nil then
+            if spec.required then error(name .. ': option ' .. k .. ' is required (' .. spec.type .. ')', 0) end
+        else
+            local why = optionProblem(spec, v)
+            if why then error(name .. ': option ' .. k .. ': ' .. why, 0) end
+            if spec.type == 'object' then
+                local ok, e = pcall(entry.view, v)
+                if not ok then error(name .. ': option ' .. k .. ': ' .. tostring(e), 0) end
+            end
+        end
+    end
+    local mapped = type(w.opts.actions) == 'table' and w.opts.actions or {}
+    for k in pairs(mapped) do
+        if not entry.actions[k] then
+            error(name .. ': ' .. w._wtype .. ' has no action "' .. tostring(k) .. '" (' ..
+                (next(entry.actions) and sortedKeys(entry.actions) or 'none') .. ')', 0)
+        end
+    end
+    for k, a in pairs(entry.actions) do
+        if a == 'user' and type(mapped[k]) ~= 'function' then
+            error(name .. ': action ' .. k .. ' is yours to map: opts.actions = { ' .. k .. ' = function(value) ... end }', 0)
+        end
+    end
+end
+
+-- Builds a placed widget with its type of now
+local function buildPlaced(w, entry)
+    local ok, err = pcall(checkPlaced, w, entry)
+    if not ok then return { error = w._line .. ': ' .. tostring(err) } end
+    local logKey = tostring(w._dash) .. '/' .. w.id
+    local given = w._options
+    local okO, o = pcall(optionsFor, entry, given, logKey)
+    if not okO then return { error = w._line .. ': widget "' .. w.id .. '": ' .. tostring(o) } end
+    local mapped = type(w.opts.actions) == 'table' and w.opts.actions or {}
+    local actions = {}
+    for k, a in pairs(entry.actions) do
+        if type(mapped[k]) == 'function' then
+            actions[k] = mapped[k] -- the user's own: the module's rights, not the plugin's
+        elseif type(a) == 'function' then
+            actions[k] = function(value) return a(optionsFor(entry, given, logKey), value) end
+        end
+    end
+    local built = Draw._build(function(s) entry.draw(s, o) end, entry.line, actions, entry.strings)
+    built.actions = actions
+    if entry.values then
+        built.values = function() return entry.values(optionsFor(entry, given, logKey)) end
+    end
+    return built
+end
+
+-- The built scene of a widget: a scene's own, or a placed type's for its type of now (built
+-- again when the plugin defines it again, or for a dynamic dashboard's new period)
+function Draw._builtOf(w)
+    if not w._wtype then return w._built end
+    local entry, why = resolve(w._wtype)
+    local key = tostring(w._dash) .. '/' .. w.id
+    if not entry then
+        local msg = w._line .. ': ' .. (why or ('widget type "' .. w._wtype
+            .. '" is not available: its plugin is not running or does not define it'))
+        Draw._log(key .. '/' .. msg, '[DASHBOARD] %s: %s', key, msg)
+        return { error = msg }
+    end
+    local period = w._dynamic and Dashboard.timeOfDay() or nil
+    local cache = w._dynamic and Draw._built[tostring(w._dash) .. '\0' .. w.id] or w._cache
+    if cache and cache.entry == entry and cache.period == period then return cache.built end
+    local built = buildPlaced(w, entry)
+    cache = { entry = entry, period = period, built = built }
+    if w._dynamic then Draw._built[tostring(w._dash) .. '\0' .. w.id] = cache else w._cache = cache end
+    if built.error then
+        Draw._log(key .. '/' .. built.error, '[DASHBOARD] %s: the widget is not drawn: %s', key, built.error)
+    end
+    return built
+end
+
+-- section:widget's widget: arguments checked at the module's line (level 3); with the type
+-- defined now its options too, else the tile tells why once the dashboard is read
+function Draw._placed(builder, wtype, id, label, options, opts)
+    if type(wtype) ~= 'string' or not wtype:match('^[^%.]+%.[a-z][a-z0-9_]*$') then
+        error('section:widget: the type is "<plugin>.<name>" (or a module\'s "<set>.<name>"), got ' .. tostring(wtype), 3)
+    end
+    local w = 'section:widget("' .. wtype .. '", "' .. tostring(id) .. '")'
+    if type(id) ~= 'string' or id == '' then error('section:widget("' .. wtype .. '"): id must be a non-empty string', 3) end
+    if type(label) ~= 'string' then error(w .. ': label must be a string', 3) end
+    if options ~= nil and (type(options) ~= 'table' or getmetatable(options) ~= nil) then
+        error(w .. ': options must be a table of the widget\'s options', 3)
+    end
+    if opts ~= nil and type(opts) ~= 'table' then error(w .. ': opts must be a table', 3) end
+    opts = opts or {}
+    for k in pairs(opts) do
+        if not PLACED_KEYS[k] then
+            error(w .. ': unknown option "' .. tostring(k) .. '" (actions, icon, remote, size, span, visible);'
+                .. ' the widget\'s own options go in the fourth argument', 3)
+        end
+    end
+    if opts.actions ~= nil then
+        if type(opts.actions) ~= 'table' then error(w .. ': opts.actions must be a table { name = function(value) }', 3) end
+        for k, fn in pairs(opts.actions) do
+            if type(k) ~= 'string' or type(fn) ~= 'function' then
+                error(w .. ': opts.actions must be a table { name = function(value) }', 3)
+            end
+        end
+    end
+    if opts.icon ~= nil and (type(opts.icon) ~= 'string' or not opts.icon:match('^[%w%-]+$')) then
+        error(w .. ': opts.icon must be a Bootstrap icon name (letters, digits and -)', 3)
+    end
+    local placed = {
+        id = id, type = 'scene', label = label, icon = opts.icon or 'easel', opts = opts,
+        _wtype = wtype, _options = options or {}, _line = where(3), _dash = builder._id, _dynamic = builder._dynamic,
+    }
+    local entry, why = resolve(wtype)
+    if why then error(w .. ': ' .. why, 3) end
+    if entry then
+        local ok, err = pcall(checkPlaced, placed, entry)
+        if not ok then error(tostring(err), 3) end
+        Draw._builtOf(placed) -- drawn at the module's load, as a scene
+    end
+    return placed
 end
 
 return Draw

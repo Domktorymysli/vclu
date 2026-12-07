@@ -34,9 +34,15 @@ that has it (`lineOf`), so keep recording `st.lines[node]` for every node a meth
 scene is the tile's `error` and one log line, not a failed module. Actions take only a value a region
 of the scene can send (`regionIndex`). The nine fixtures of `pkg/scene/testdata/fixtures` are drawn
 in Lua in `testdata/scenes/*.lua` (written by `gen.go` there) and must come out equal:
-`dashboard_scene_fixtures_test.go`. A plugin's dashboard has no `scene` until `plugin:widget`.
+`dashboard_scene_fixtures_test.go`. A plugin's dashboard has no `scene` or `widget`.
 JSON.lua, not Go, encodes the definition: keep a scene in the hundreds of nodes (2000 nodes cost
 ~110 ms per definition).
+
+Widget types (`plugin:widget`, `Draw.widget`, placed with `section:widget`) are in Draw.lua too:
+a placed tile is a `scene` whose build is resolved lazily (`Draw._builtOf`): the type of now, built
+again when its entry changes (a plugin reloaded) or, on a dynamic dashboard, per period. Builders
+keep their state in `priv`, never in fields, and close when draw returns: a plugin's draw gets the builder, so nothing reachable
+from it may change a checked scene. Tests: `plugin_widget_test.go` (decision 0003, addendum).
 
 ## Load order in the bootstrap matters
 `runtime/bootstrap_go.lua` loads files in a fixed order; later files use globals set by earlier
