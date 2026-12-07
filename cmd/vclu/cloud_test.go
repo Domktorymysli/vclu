@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -229,5 +230,103 @@ func TestCloudAppActions(t *testing.T) {
 	a.ID, a.Params = "a4", map[string]any{"item": "chleb"}
 	if r := run(a, time.Now().Add(time.Minute)); !r.OK {
 		t.Errorf("after a stuck one = %+v", r)
+	}
+}
+
+// A calendar with :remote() reaches the cloud as list (everyone) and, when editable, add (its
+// roles, confirmed); one without it, or a wrong call, gets nothing.
+func TestCloudCalendarActions(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(`
+		rodzina = Calendar.new('rodzina'):editable():roles('rodzice'):remote():name('Rodzina'):clock({ wait = false }):build()
+		Calendar.new('szkola'):remote():clock({ wait = false }):event('wf', { title = 'WF', date = '2027-03-10', time = '08:00', duration = '45m' }):build()
+		Calendar.new('dom'):editable():clock({ wait = false }):build()
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Execute(`Calendar.new('Duzy'):remote()`); err == nil || !strings.Contains(err.Error(), "small letters") {
+		t.Errorf("remote() on an id with a capital = %v", err)
+	}
+	l := cloudAppActions(engine)()
+	if len(l) != 3 || l[0].Plugin != "calendar/rodzina" || l[0].Name != "list" || l[0].Params["date"].Type != "date" ||
+		l[1].Name != "add" || !l[1].Confirm || len(l[1].Roles) != 1 || l[1].Roles[0] != "rodzice" ||
+		l[1].Params["time"].Type != "time" || !l[1].Params["title"].Required || l[1].Params["time"].Required ||
+		l[2].Plugin != "calendar/szkola" || l[2].Name != "list" {
+		t.Fatalf("list = %+v", l)
+	}
+
+	run := cloudAppAction(engine, nil)
+	call := func(plugin, name string, params map[string]any, confirmed bool, actor proto.Actor) proto.AppActionResult {
+		t.Helper()
+		return run(proto.AppAction{ID: "c-" + name, Plugin: plugin, Name: name, Params: params, Confirmed: confirmed, Actor: actor},
+			time.Now().Add(time.Minute))
+	}
+	text := func(r proto.AppActionResult) string {
+		m, _ := r.Result.(map[string]any)
+		s, _ := m["text"].(string)
+		return s
+	}
+	parent := proto.Actor{User: "cloud:7", Role: "member", Roles: []string{"rodzice"}}
+	child := proto.Actor{User: "cloud:8", Role: "member", Roles: []string{"dzieci"}}
+	owner := proto.Actor{User: "cloud:1", Role: "owner"}
+	meeting := map[string]any{"title": "Spotkanie z Kowalskim", "date": "2027-03-10", "time": "15:00"}
+
+	if r := call("calendar/rodzina", "add", meeting, false, parent); r.Reason != proto.ReasonConfirm {
+		t.Errorf("add unconfirmed = %+v", r)
+	}
+	if r := call("calendar/rodzina", "add", meeting, true, child); r.Reason != proto.ReasonForbidden {
+		t.Errorf("add without the role = %+v", r)
+	}
+	r := call("calendar/rodzina", "add", meeting, true, parent)
+	if !r.OK || text(r) != "Dodane do kalendarza „Rodzina”: Spotkanie z Kowalskim, środa 10.03 o 15:00." {
+		t.Fatalf("add = %+v", r)
+	}
+	if by, _ := engine.Execute(`return rodzina:_who('u1').by .. ' ' .. tostring(rodzina:_who('u1').page)`); by != "cloud:7 true" {
+		t.Errorf("added by %q", by)
+	}
+	if r := call("calendar/rodzina", "add", map[string]any{"title": "Urlop", "date": "2027-03-10"}, true, owner); !r.OK {
+		t.Errorf("an all-day one by the owner = %+v", r)
+	}
+	r = call("calendar/rodzina", "list", map[string]any{"date": "2027-03-10"}, false, child)
+	if !r.OK || text(r) != "Kalendarz „Rodzina”, środa 10.03: cały dzień: Urlop, 15:00–16:00 Spotkanie z Kowalskim." {
+		t.Errorf("list = %+v", r)
+	}
+	if r := call("calendar/szkola", "list", map[string]any{"date": "2027-03-11"}, false, child); text(r) != "Kalendarz „szkola”, czwartek 11.03: nic." {
+		t.Errorf("an empty day = %+v", r)
+	}
+	if r := call("calendar/szkola", "list", nil, false, child); !r.OK || !strings.Contains(text(r), "dziś (") {
+		t.Errorf("today = %+v", r)
+	}
+
+	for name, c := range map[string]struct {
+		plugin, action string
+		params         map[string]any
+	}{
+		"not remote":        {"calendar/dom", "list", nil},
+		"no such calendar":  {"calendar/nie", "list", nil},
+		"add, not editable": {"calendar/szkola", "add", meeting},
+		"no such action":    {"calendar/rodzina", "remove", nil},
+	} {
+		if r := call(c.plugin, c.action, c.params, true, owner); r.Reason != proto.ReasonForbidden {
+			t.Errorf("%s = %+v", name, r)
+		}
+	}
+	for name, params := range map[string]map[string]any{
+		"no such day":    {"title": "X", "date": "2027-02-30"},
+		"no such hour":   {"title": "X", "date": "2027-03-10", "time": "25:00"},
+		"a long title":   {"title": strings.Repeat("ą", 81), "date": "2027-03-10"},
+		"an empty title": {"title": " ", "date": "2027-03-10"},
+		"no date":        {"title": "X"},
+		"unknown param":  {"title": "X", "date": "2027-03-10", "every": "mo"},
+		"half a minute":  {"title": "X", "date": "2027-03-10", "time": "10:00", "duration": 0.5},
+		"a number title": {"title": 5.0, "date": "2027-03-10"},
+	} {
+		if r := call("calendar/rodzina", "add", params, true, owner); r.Reason != proto.ReasonInvalid {
+			t.Errorf("%s = %+v", name, r)
+		}
+	}
+	if r := run(proto.AppAction{ID: "late", Plugin: "calendar/rodzina", Name: "list", Actor: child}, time.Now().Add(-time.Second)); r.Reason != proto.ReasonExpired {
+		t.Errorf("past its deadline = %+v", r)
 	}
 }

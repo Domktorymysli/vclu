@@ -22,9 +22,8 @@ local CALENDAR_WIDGET_KEYS = { view = true, tags = true, schedules = true, holid
 local SCHEDULE_WIDGET_KEYS = { span = true, visible = true, disabled = true, remote = true, step = true }
 -- Minutes one tap paints: 10 for watering, 60 for a tariff; divides the day and the half hour.
 local SCHEDULE_STEPS = { [5] = true, [10] = true, [15] = true, [30] = true, [60] = true }
--- What a page may keep on a calendar: events ahead (one-off or repeating, not yet over) and how
--- far back and ahead a day may be skipped. The module's own cal:add is not bounded.
-local CAL_PAGE_EVENTS = 200
+-- How far back and ahead a page may skip a day; the events ahead it may keep are
+-- Calendar.PAGE_EVENTS. The module's own cal:add is not bounded.
 local CAL_SKIP_BACK, CAL_SKIP_AHEAD = 62, 366
 -- What a page may set on an event it adds to an editable calendar or changes; the rest is the module's.
 local CAL_EVENT_KEYS = { title = true, date = true, time = true, duration = true, every = true, from = true, to = true }
@@ -4266,19 +4265,6 @@ local function shownOn(w, ev)
     return false
 end
 
--- User events not over yet; an event of another shape (a module's cal:add) counts as ahead.
-local function liveUserEvents(cal)
-    local today, n = cal:day().date, 0
-    for _, ev in ipairs(cal._events) do
-        local who = ev.source == 'user' and cal:_who(ev.id)
-        if who and who.page then
-            local last = cal:_lastDay(ev.id)
-            if last == nil or last >= today then n = n + 1 end
-        end
-    end
-    return n
-end
-
 local function skipInReach(cal, date)
     if not date:match('^%d%d%d%d%-%d%d%-%d%d$') then return true end   -- the calendar names the error
     local noon = cal:day().starts + 12 * 3600
@@ -4316,8 +4302,8 @@ local function calendarAction(id, dash, w, action, value, ctx)
             opts.tags = saved.tags
         end
         if action == 'add' then cal:_prune() end
-        if action == 'add' and liveUserEvents(cal) >= CAL_PAGE_EVENTS then
-            return fail(400, 'the calendar has ' .. CAL_PAGE_EVENTS .. ' events ahead: remove some first')
+        if action == 'add' and cal:_livePageEvents() >= Calendar.PAGE_EVENTS then
+            return fail(400, 'the calendar has ' .. Calendar.PAGE_EVENTS .. ' events ahead: remove some first')
         end
         if action == 'add' then ok, res = pcall(cal.add, cal, opts) else ok, res = pcall(cal.update, cal, evId, opts) end
         if action == 'add' and ok then cal:_markPage(res) end

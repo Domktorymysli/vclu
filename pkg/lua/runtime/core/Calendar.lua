@@ -15,7 +15,7 @@
 -- clock jump do not fire later.
 -- @module core.Calendar
 
-local Calendar = { CHECK_S = 60, JUMP_S = 90, WAIT_POLL_S = 10, MAX_WAIT_S = 600 }
+local Calendar = { CHECK_S = 60, JUMP_S = 90, WAIT_POLL_S = 10, MAX_WAIT_S = 600, PAGE_EVENTS = 200 }
 
 local calendars = {}   -- id -> calendar
 local order = {}
@@ -588,6 +588,20 @@ function Builder:roles(...)
     return self
 end
 
+--- vclu cloud may read the calendar's days for voice ("co jutro w kalendarzu?"), to every member
+-- of the home, and add an event when the calendar is :editable(), for those :roles() allows. The
+-- cloud sees it as two actions of "calendar/<id>": list and add. Right after Calendar.new().
+-- @api public
+function Builder:remote(on)
+    checkCalendarLevel(self, 'remote()')
+    if on ~= nil and type(on) ~= 'boolean' then error('Calendar ' .. self._id .. ': remote expects true, false or nothing', 2) end
+    if on ~= false and not self._id:match('^[a-z0-9][a-z0-9_.-]*$') then
+        error('Calendar ' .. self._id .. ': remote() needs an id of small letters, digits, _ - .', 2)
+    end
+    self._remote = on ~= false
+    return self
+end
+
 -- ==========================================================================
 -- Calendar instance
 -- ==========================================================================
@@ -689,7 +703,7 @@ function Builder:build()
     local ctx = { holidays = hol, lat = self._lat, lon = self._lon }
     local where = 'Calendar ' .. self._id
     local cal = setmetatable({ id = self._id, name = self._name, icon = self._icon,
-        editable = self._editable == true, roles = self._roles,
+        editable = self._editable == true, roles = self._roles, remote = self._remote == true,
         _holidays = hol, _ctx = ctx, _notify = self._notify, _clock = self._clock,
         _events = {}, _byId = {}, _schedules = {},
         _handlers = { start = {}, ['end'] = {}, reminder = {}, change = {}, ready = {}, edit = {} },
@@ -1268,6 +1282,20 @@ function Cal:_who(id)
     return type(w) == 'table' and w or nil
 end
 
+-- User events a page added that are not over yet; an event of another shape (a module's
+-- cal:add) counts as ahead. A page, the app or voice may keep Calendar.PAGE_EVENTS of them.
+function Cal:_livePageEvents()
+    local today, n = self:day().date, 0
+    for _, ev in ipairs(self._events) do
+        local who = ev.source == 'user' and self:_who(ev.id)
+        if who and who.page then
+            local last = self:_lastDay(ev.id)
+            if last == nil or last >= today then n = n + 1 end
+        end
+    end
+    return n
+end
+
 -- Marks an event a person added through a dashboard or the app: counted against the page's
 -- limit and cleaned up a year after it ends.
 function Cal:_markPage(id)
@@ -1796,6 +1824,152 @@ function Calendar.API.agenda(id, from, to, tags, maxDays)
         out[#out + 1] = ok and res or { id = cal.id, error = tostring(res) }
     end
     return JSON.encode({ calendars = out })
+end
+
+-- ---------- vclu cloud: voice reads and adds (Builder:remote) ----------
+
+local REMOTE_PREFIX = 'calendar/'
+local REMOTE_LISTED = 20
+local WEEKDAY_PL = { mo = 'poniedziałek', tu = 'wtorek', we = 'środa', th = 'czwartek', fr = 'piątek', sa = 'sobota', su = 'niedziela' }
+
+local function remoteAnswer(err, code) return JSON.encode({ error = err, code = code }) end
+
+local function chars(s) return select(2, s:gsub('[^\128-\191]', '')) end
+
+-- "jutro (środa 9.12)", "dziś (wtorek 8.12)" or "środa 9.12"
+local function spokenDay(cal, date)
+    local d = cal:day(date)
+    local _, m, dd = d.date:match('^(%d+)%-(%d+)%-(%d+)$')
+    local name = WEEKDAY_PL[d.weekday] .. ' ' .. tonumber(dd) .. '.' .. m
+    local today = cal:day()
+    if d.date == today.date then return 'dziś (' .. name .. ')' end
+    if d.date == cal:day(today.starts + 36 * 3600).date then return 'jutro (' .. name .. ')' end
+    return name
+end
+
+-- One entry of the day: "9:00 Dentysta", "15:00–16:00 Spotkanie", "cały dzień: Urlop".
+local function spokenEvent(e, d)
+    if e.allDay or (e.at <= d.starts and (e.ends or e.at) >= d.ends) then return 'cały dzień: ' .. e.title end
+    local from = e.at > d.starts and __go_calendar_hhmm(e.at) or nil
+    local to = e.ends and e.ends < d.ends and e.ends > e.at and __go_calendar_hhmm(e.ends) or nil
+    if from and to then return from .. '–' .. to .. ' ' .. e.title end
+    if from then return from .. ' ' .. e.title end
+    return 'do ' .. to .. ' ' .. e.title
+end
+
+--- The actions vclu cloud may call on calendars with :remote(), as JSON [{plugin, name,
+-- description, params, confirm, roles}] in proto.AppActionInfo's shape.
+function Calendar._remoteActions()
+    local out = {}
+    for _, id in ipairs(order) do
+        local cal = calendars[id]
+        if cal and cal.remote then
+            out[#out + 1] = { plugin = REMOTE_PREFIX .. id, name = 'list',
+                description = { pl = 'co jest w kalendarzu danego dnia', en = 'what is in the calendar on a day' },
+                params = { date = { type = 'date', description = { pl = 'dzień, bez niego dziś', en = 'the day, today without it' } } } }
+            if cal.editable then
+                out[#out + 1] = { plugin = REMOTE_PREFIX .. id, name = 'add', confirm = true, roles = cal.roles,
+                    description = { pl = 'dodaj wydarzenie albo spotkanie do kalendarza', en = 'add an event or a meeting to the calendar' },
+                    params = {
+                        title = { type = 'string', required = true, description = { pl = 'co to za wydarzenie (tytuł)', en = 'what the event is (its title)' } },
+                        date = { type = 'date', required = true, description = { pl = 'dzień', en = 'the day' } },
+                        time = { type = 'time', description = { pl = 'godzina początku, bez niej cały dzień', en = 'when it starts, all day without it' } },
+                        duration = { type = 'number', description = { pl = 'ile minut trwa, bez tego 60', en = 'how many minutes it lasts, 60 without it' } },
+                    } }
+            end
+        end
+    end
+    if #out == 0 then return '[]' end
+    return JSON.encode(out)
+end
+
+-- Whether the person may add: the calendar's :roles(), or the home's owner and admins.
+local function remoteMayAdd(cal, role, rolesJSON)
+    if not cal.editable then return false end
+    if cal.roles == nil or role == 'owner' or role == 'admin' then return true end
+    local ok, have = pcall(JSON.decode, JSON, rolesJSON or '[]')
+    if not ok or type(have) ~= 'table' then return false end
+    for _, r in ipairs(have) do
+        for _, w in ipairs(cal.roles) do
+            if r == w then return true end
+        end
+    end
+    return false
+end
+
+local REMOTE_PARAMS = { list = { date = 'string' }, add = { title = 'string', date = 'string', time = 'string', duration = 'number' } }
+
+local function validDate(cal, s)
+    if not s:match('^%d%d%d%d%-%d%d%-%d%d$') then return false end
+    local ok, d = pcall(cal.day, cal, s)
+    return ok and d.date == s
+end
+
+--- Runs list or add of a calendar for a person through vclu cloud (called by Go, as the person):
+-- JSON {result} with result.text to read out, or {error, code}, code "forbidden", "confirm",
+-- "invalid", "expired" or "failed", as PluginSandbox._callRemote answers for a plugin.
+function Calendar._callRemote(plugin, name, paramsJSON, confirmed, rolesJSON, role, deadlineMs)
+    local id = type(plugin) == 'string' and plugin:sub(1, #REMOTE_PREFIX) == REMOTE_PREFIX and plugin:sub(#REMOTE_PREFIX + 1)
+    local cal = id and calendars[id]
+    local want = REMOTE_PARAMS[name]
+    -- one answer whether it does not exist or is not open: the cloud learns nothing it was not given
+    if not cal or not cal.remote or not want or (name == 'add' and not remoteMayAdd(cal, role, rolesJSON)) then
+        return remoteAnswer('calendar action ' .. tostring(name) .. ' is not reachable from the cloud for this person', 'forbidden')
+    end
+    local deadline = tonumber(deadlineMs)
+    local nowMs = __go_cloud_now_ms and __go_cloud_now_ms() or nil
+    if deadline and nowMs and nowMs > deadline then return remoteAnswer('the call came too late', 'expired') end
+    local ok, p = pcall(JSON.decode, JSON, paramsJSON or '{}')
+    if not ok or (p ~= nil and type(p) ~= 'table') then return remoteAnswer('params are a JSON object', 'invalid') end
+    p = p or {}
+    for k, v in pairs(p) do
+        if not want[k] then return remoteAnswer('unknown param ' .. tostring(k), 'invalid') end
+        if type(v) ~= want[k] then return remoteAnswer('param ' .. k .. ' is a ' .. want[k] .. ', got ' .. type(v), 'invalid') end
+    end
+    if p.date ~= nil and not validDate(cal, p.date) then return remoteAnswer('date expected as YYYY-MM-DD', 'invalid') end
+
+    if name == 'list' then
+        local d = cal:day(p.date)
+        local events = cal:_list(d.starts, d.ends)
+        local said, list = {}, {}
+        for i, e in ipairs(events) do
+            if i > REMOTE_LISTED then
+                said[#said + 1] = 'i ' .. (#events - REMOTE_LISTED) .. ' więcej'
+                break
+            end
+            said[#said + 1] = spokenEvent(e, d)
+            list[i] = { title = e.title, at = e.at, ends = e.ends, allDay = e.allDay or nil }
+        end
+        local text = 'Kalendarz „' .. cal.name .. '”, ' .. spokenDay(cal, d.date)
+            .. (#said > 0 and (': ' .. table.concat(said, ', ') .. '.') or ': nic.')
+        return '{"result":' .. JSON.encode({ text = text, date = d.date, events = #list > 0 and list or nil }) .. '}'
+    end
+
+    -- add: what a page may add, as the person, after they said yes
+    if confirmed ~= true then return remoteAnswer('adding an event asks for confirmation', 'confirm') end
+    if type(p.title) ~= 'string' or p.title:match('^%s*$') or chars(p.title) > 80 then
+        return remoteAnswer('title expected, at most 80 characters', 'invalid')
+    end
+    if p.date == nil then return remoteAnswer('date is required', 'invalid') end
+    local hh, mm = (p.time or ''):match('^(%d%d):(%d%d)$')
+    if p.time ~= nil and not (hh and tonumber(hh) < 24 and tonumber(mm) < 60) then
+        return remoteAnswer('time expected as HH:MM', 'invalid')
+    end
+    if p.duration ~= nil and (p.duration ~= math.floor(p.duration) or p.duration < 1 or p.duration > 24 * 60) then
+        return remoteAnswer('duration expected in minutes, 1 to 1440', 'invalid')
+    end
+    cal:_prune()
+    if cal:_livePageEvents() >= Calendar.PAGE_EVENTS then
+        return remoteAnswer('W kalendarzu jest już ' .. Calendar.PAGE_EVENTS .. ' wydarzeń przed nami. Usuń któreś na stronie.', 'failed')
+    end
+    local opts = { title = p.title, date = p.date }
+    if p.time then opts.time, opts.duration = p.time, tostring(p.duration or 60) .. 'm' end
+    local added, res = pcall(cal.add, cal, opts)
+    if not added then return remoteAnswer((tostring(res):gsub('^[^\n]-:%d+: ', '')), 'failed') end
+    cal:_markPage(res)
+    local text = 'Dodane do kalendarza „' .. cal.name .. '”: ' .. p.title .. ', ' .. spokenDay(cal, p.date)
+        .. (p.time and (' o ' .. p.time) or ', cały dzień') .. '.'
+    return '{"result":' .. JSON.encode({ text = text, id = res }) .. '}'
 end
 
 return Calendar

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -189,17 +190,22 @@ func cloudDashboards(engine *lua.LuaEngine) func() []proto.DashboardInfo {
 	}
 }
 
-// cloudAppActions lists the plugin actions the user lets the cloud call (PluginSandbox in Lua).
+// cloudAppActions lists the plugin actions the user lets the cloud call (PluginSandbox in Lua),
+// then the actions of calendars with :remote() ("calendar/<id>", Calendar._remoteActions).
 func cloudAppActions(engine *lua.LuaEngine) func() []proto.AppActionInfo {
 	return func() []proto.AppActionInfo {
-		out, err := engine.Execute("PluginSandbox:remoteActions()")
 		list := []proto.AppActionInfo{} // nil only when it could not be made
-		if err == nil {
-			err = json.Unmarshal([]byte(out), &list)
-		}
-		if err != nil {
-			log.Printf("[Cloud] plugin actions: %v", err)
-			return nil
+		for _, script := range []string{"PluginSandbox:remoteActions()", "return Calendar._remoteActions()"} {
+			out, err := engine.Execute(script)
+			var some []proto.AppActionInfo
+			if err == nil {
+				err = json.Unmarshal([]byte(out), &some)
+			}
+			if err != nil {
+				log.Printf("[Cloud] plugin actions (%s): %v", script, err)
+				return nil
+			}
+			list = append(list, some...)
 		}
 		return list
 	}
@@ -243,6 +249,11 @@ func cloudAppAction(engine *lua.LuaEngine, noteApp func(id, name string)) func(p
 		script := fmt.Sprintf("return PluginSandbox._callRemote(%s, %s, %s, %t, %s, %d, %s)", luastr.Quote(a.Plugin),
 			luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)),
 			deadline.UnixMilli(), luastr.Quote(a.Pin))
+		if strings.HasPrefix(a.Plugin, proto.CalendarActions) { // owners and admins add to any editable one
+			script = fmt.Sprintf("return Calendar._callRemote(%s, %s, %s, %t, %s, %s, %d)", luastr.Quote(a.Plugin),
+				luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)),
+				luastr.Quote(a.Actor.Role), deadline.UnixMilli())
+		}
 		out, err := engine.ExecuteAsWithTimeout("remote", actor, a.ID, script, time.Until(deadline))
 		var r struct {
 			Result any    `json:"result"`

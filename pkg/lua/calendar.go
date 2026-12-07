@@ -27,7 +27,16 @@ func registerCalendarFunctions(L *lua.LState) {
 	L.SetGlobal("__go_calendar_daylight", L.NewFunction(calendarDaylight))
 	L.SetGlobal("__go_calendar_is_day", L.NewFunction(calendarIsDay))
 	L.SetGlobal("__go_calendar_add_days", L.NewFunction(calendarAddDays))
+	L.SetGlobal("__go_calendar_hhmm", L.NewFunction(calendarHHMM))
 	L.SetGlobal("__go_calendar_zone", L.NewFunction(calendarZoneName))
+}
+
+// __go_calendar_hhmm(timestamp) -> "9:00", "15:30": the wall clock in the calendar's zone, as
+// voice reads it out (Calendar._callRemote).
+func calendarHHMM(L *lua.LState) int {
+	t := unixSec(float64(L.CheckNumber(1))).In(calendarZone(L))
+	L.Push(lua.LString(t.Format("15:04")))
+	return 1
 }
 
 // __go_calendar_add_days(timestamp, n) -> the same wall-clock time n days away (DST aware).

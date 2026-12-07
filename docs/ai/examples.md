@@ -178,6 +178,14 @@ after `new()`, lets those people add their own events on the calendar widget (da
 remove them, and skip or bring back a day of any event; the module's events stay its own.
 `dom:update(id, opts)` changes a user event from code.
 
+For voice through vclu cloud add `:remote()` (with `editable()` and `roles()`, right after `new()`):
+every member of the home may ask what is in the calendar on a day, and those the roles allow may add
+an event ("dodaj spotkanie z Kowalskim jutro o 15"), after confirming it:
+
+```lua
+local rodzina = Calendar.new('rodzina'):editable():roles('rodzice'):remote():name('Rodzina'):build()
+```
+
 ## Expose z pluginu
 
 Wrapping a plugin object. The plugin loads after the modules, so use setTimeout.

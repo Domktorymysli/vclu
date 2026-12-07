@@ -376,12 +376,18 @@ type AppActionInfo struct {
 	Pin         bool                      `json:"pin,omitempty"`     // a call needs AppAction.Pin, which only vCLU knows
 }
 
-// AppActionParam is one parameter: Type "string", "number" or "boolean".
+// AppActionParam is one parameter: Type "string", "number", "boolean", "date" or "time". A date
+// ("2026-12-09") and a time ("15:00", 24 h) go as text, in the home's time (Polish for the
+// cloud's homes); calendars use them, plugins do not yet.
 type AppActionParam struct {
 	Type        string `json:"type"`
 	Description any    `json:"description,omitempty"`
 	Required    bool   `json:"required,omitempty"`
 }
+
+// CalendarActions prefixes the Plugin of a calendar's actions ("calendar/rodzina"): a calendar
+// with :remote() in vCLU, listed and called as a plugin's, its owner and admins add whatever its roles.
+const CalendarActions = "calendar/"
 
 // MaxAppActions bounds the list in one AppActions message.
 const MaxAppActions = 200
