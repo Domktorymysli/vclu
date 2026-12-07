@@ -1102,9 +1102,10 @@ local function pack(...) return { n = select("#", ...), ... } end
 
 -- Widget methods that reach the house by name (areas, covers by path, the house calendar and
 -- its schedules, metrics): a plugin's dashboard shows only what the plugin gives it; bars only
--- from the plugin's own function (barsOwn). A scene comes to plugins with plugin:widget (#228).
+-- from the plugin's own function (barsOwn). A plugin's scene is a widget type (plugin:widget, #228)
+-- the user places on a dashboard of theirs.
 local DASH_DENY = { new = true, area = true, floor = true, room = true, covers = true, calendar = true,
-    schedule = true, chart = true, scene = true }
+    schedule = true, chart = true, scene = true, widget = true }
 
 -- bars(id, label, source, opts) with a metric path reads the house's metrics: a plugin gives a function
 local function barsOwn(args)
@@ -1242,8 +1243,9 @@ local function dashboardFacade(sandbox, raw, log)
         for name in originalPairs(DASH_DENY) do
             if name ~= "new" then
                 f[name] = function()
-                    if name == "scene" then
-                        error("dashboard:scene is not available in a plugin's dashboard yet: plugins get scenes with plugin:widget", 2)
+                    if name == "scene" or name == "widget" then
+                        error("dashboard:" .. name .. " is not available in a plugin's dashboard yet: a plugin defines a "
+                            .. "widget with plugin:widget and the user places it with section:widget", 2)
                     end
                     error("dashboard:" .. name .. " is not available in a plugin's dashboard: it reaches the house's objects", 2)
                 end
@@ -1391,6 +1393,7 @@ function PluginSandbox:create(pluginId, permissions)
         pollers = {},             -- created through the API, stopped on cleanup
         ioHandles = {},           -- Go handle id -> true: sockets, ports, transfers
         dashboards = {},          -- dashboard id -> true, removed on cleanup
+        widgets = {},             -- widget type key -> true (plugin:widget), removed on cleanup
         actions = {},             -- name -> {description, params, confirm, fn}
         dead = false,             -- set by cleanup
     }
@@ -2194,6 +2197,46 @@ function PluginSandbox:buildAPI(sandbox)
         sandbox.actions[name] = a
     end
 
+    -- A widget type the user places with section:widget("<shortId>.<name>"): its functions run
+    -- as the plugin's (errors in its log, masked), an object option reaches it as toPlugin gives it
+    api.widget = function(name, spec)
+        if not Draw then error("plugin:widget: widgets are not available", 0) end
+        local function wrap(fn, what)
+            local last
+            return function(...)
+                if sandbox.dead then error("plugin " .. pluginId .. " is stopped", 0) end
+                local res = pack(pcall(fn, ...))
+                if not res[1] then
+                    local msg = maskSecrets(sandbox, tostring(res[2]))
+                    if msg ~= last then -- a values() failing on every poll is logged once
+                        last = msg
+                        log:error("[" .. pluginId .. "] widget " .. tostring(name) .. " " .. what .. ": " .. msg)
+                    end
+                    error(msg, 0)
+                end
+                last = nil
+                local r = res[2]
+                if type(r) == "string" then return maskSecrets(sandbox, r) end
+                if type(r) == "table" and getmetatable(r) == nil then
+                    local out = {}
+                    for k, v in originalPairs(r) do
+                        out[k] = type(v) == "string" and maskSecrets(sandbox, v) or v
+                    end
+                    return out
+                end
+                return r
+            end
+        end
+        local function view(v)
+            local inner = sandbox.instance
+            if not inner then error("the plugin has no instance (Plugin:new)", 0) end
+            return toPlugin(v, inner, 0)
+        end
+        local key = Draw._registerPlugin(pluginId, name, spec, wrap, view)
+        sandbox.widgets[key] = true
+        return key
+    end
+
     -- A disabled plugin's code may still be called (a sensor getter, a pending
     -- callback); it starts nothing new
     for name, f in originalPairs(api) do
@@ -2417,6 +2460,11 @@ function PluginSandbox:buildEnvironment(sandbox)
             decode = function(_, ...) return JSON:decode(...) end,
         }, { "encode", "decode" }),
         Modbus = modbus,
+        -- bindings for plugin:widget's draw; the scene's builder comes as its argument
+        Draw = Draw and setmetatable({}, {
+            __index = { bind = Draw.bind },
+            __newindex = function() error("Read-only: plugins cannot modify Draw", 2) end,
+        }) or nil,
 
         Plugin = pluginClass,
         HTTP = legacyHTTP,
@@ -2976,6 +3024,9 @@ function PluginSandbox:cleanup(pluginId)
     end
     sandbox.dashboards = {}
     sandbox.actions = {}
+    -- its widget types: placed tiles say the widget is not available
+    if Draw and Draw._unregisterPlugin then Draw._unregisterPlugin(pluginId) end
+    sandbox.widgets = {}
     local instance = sandbox.instance
     if instance then
         for _, handle in ipairs(instance._exposedHandles or {}) do

@@ -2357,6 +2357,26 @@ function SectionHandle:scene(id, label, draw, opts)
     return self
 end
 
+--- Add a widget a plugin (plugin:widget) or a module (Draw.widget) defines: a scene drawn from
+-- the options given here, which the type checks at this line (unknown, missing or of the wrong
+-- type). A plugin's code gets value options as their value of the moment and object options
+-- read-only; it changes a home object only through an action mapped here in opts.actions, which
+-- runs as this module's code. A type whose plugin is not running is the tile's error, not the module's.
+-- @param wtype string "<plugin>.<name>" ("@ns/plugin.name" when two plugins share the short id), or a module's "<set>.<name>"
+-- @param id string Unique widget identifier
+-- @param label string Display label (a client that cannot draw scenes shows it on a plain tile)
+-- @param options table|nil The widget's options, as its type declares them
+-- @param opts table|nil {actions={name=function(value)->nil|string} (yours, in place of the plugin's), icon, visible, span, size, remote=false|"readonly"|{confirm=true}}
+-- @usage section:widget('aquarium.aquarium', 'akwa', 'Akwarium', { size = { 400, 240 }, temp = _:get('CLU1->T_AKWA'), light = _:get('CLU1->DOU_LAMPA') }, { actions = { toggle_light = function() _:get('CLU1->DOU_LAMPA'):switch() end } })
+-- @api public
+function SectionHandle:widget(wtype, id, label, options, opts)
+    if self._builder._sections[self._sectionIndex]._isHeader then
+        error('section:widget("' .. tostring(id) .. '"): a widget goes in a section, not the header', 2)
+    end
+    self._builder:_addWidget(self._sectionIndex, Draw._placed(self._builder, wtype, id, label, options, opts))
+    return self
+end
+
 local CHIP_KEYS = { color = true, link = true, disabled = true, visible = true, remote = true }
 
 -- opts.link: an http(s) URL or a path as is, anything else is a dashboard id; level as error()'s, default 3
@@ -3338,6 +3358,24 @@ function DashboardBuilder:scene(id, label, draw, opts)
         error('section:scene("' .. tostring(id) .. '"): a scene goes in a section, not the header', 2)
     end
     self:_addWidget(self._currentSection, Draw._widget(self, id, label, draw, opts))
+    return self
+end
+
+--- Add a widget a plugin or a module defines to the current section (as section:widget).
+-- @param wtype string "<plugin>.<name>" or a module's "<set>.<name>"
+-- @param id string Unique widget identifier
+-- @param label string Display label
+-- @param options table|nil The widget's options
+-- @param opts table|nil {actions, icon, visible, span, size, remote}
+-- @api public
+function DashboardBuilder:widget(wtype, id, label, options, opts)
+    if not self._currentSection then
+        error('Call :section() before adding widgets (dash:floor() ends the current section)', 2)
+    end
+    if self._sections[self._currentSection]._isHeader then
+        error('section:widget("' .. tostring(id) .. '"): a widget goes in a section, not the header', 2)
+    end
+    self:_addWidget(self._currentSection, Draw._placed(self, wtype, id, label, options, opts))
     return self
 end
 
