@@ -1102,9 +1102,9 @@ local function pack(...) return { n = select("#", ...), ... } end
 
 -- Widget methods that reach the house by name (areas, covers by path, the house calendar and
 -- its schedules, metrics): a plugin's dashboard shows only what the plugin gives it; bars only
--- from the plugin's own function (barsOwn)
+-- from the plugin's own function (barsOwn). A scene comes to plugins with plugin:widget (#228).
 local DASH_DENY = { new = true, area = true, floor = true, room = true, covers = true, calendar = true,
-    schedule = true, chart = true }
+    schedule = true, chart = true, scene = true }
 
 -- bars(id, label, source, opts) with a metric path reads the house's metrics: a plugin gives a function
 local function barsOwn(args)
@@ -1242,6 +1242,9 @@ local function dashboardFacade(sandbox, raw, log)
         for name in originalPairs(DASH_DENY) do
             if name ~= "new" then
                 f[name] = function()
+                    if name == "scene" then
+                        error("dashboard:scene is not available in a plugin's dashboard yet: plugins get scenes with plugin:widget", 2)
+                    end
                     error("dashboard:" .. name .. " is not available in a plugin's dashboard: it reaches the house's objects", 2)
                 end
             end

@@ -2336,6 +2336,27 @@ function SectionHandle:list(id, label, getItems, opts)
     return self
 end
 
+--- Add a scene: a drawing described by data (docs/scene-contract.md) that the panel and the apps draw
+-- and animate. draw(s) builds it once per definition (a reload, a dynamic dashboard's period) with
+-- s:size, s:rect{...}, s:group{...} and the other node methods (core.Draw); values() gives the variables
+-- its bindings read, on every poll; a tap or a drag runs opts.actions[action](value) through the usual
+-- access checks (readonly, remote confirm, roles), with the value a region of the scene can send.
+-- A scene that does not build (an unknown key, a region without a label, over the limits) is the tile's
+-- error with the module's line, logged once; the rest of the dashboard stays.
+-- @param id string Unique widget identifier
+-- @param label string Display label (a client that cannot draw scenes shows it on a plain tile)
+-- @param draw function Builds the scene: function(s) s:size(w, h); s:rect{...} end
+-- @param opts table Optional: {values=function()->{name=number|boolean|string}, actions={name=function(value)->nil|string}, icon=string (the plain tile's, default "easel"), visible=function()->bool, span=n, size=string, remote=false|"readonly"|{confirm=true}}
+-- @usage section:scene('akwa', 'Akwarium', function(s) s:size(400, 240); s:rect{ w = 400, h = 240, fill = '#2f8f86' } end, { values = function() return { temp = 25.5 } end })
+-- @api public
+function SectionHandle:scene(id, label, draw, opts)
+    if self._builder._sections[self._sectionIndex]._isHeader then
+        error('section:scene("' .. tostring(id) .. '"): a scene goes in a section, not the header', 2)
+    end
+    self._builder:_addWidget(self._sectionIndex, Draw._widget(self._builder, id, label, draw, opts))
+    return self
+end
+
 local CHIP_KEYS = { color = true, link = true, disabled = true, visible = true, remote = true }
 
 -- opts.link: an http(s) URL or a path as is, anything else is a dashboard id; level as error()'s, default 3
@@ -2811,8 +2832,8 @@ function DashboardBuilder:_addWidget(sectionIndex, widget)
         and not (type(r) == 'table' and next(r) == 'confirm' and next(r, 'confirm') == nil and type(r.confirm) == 'boolean') then
         error('widget "' .. tostring(widget.id) .. '": opts.remote is false, "readonly" or { confirm = true }', 3)
     end
-    if type(r) == 'table' and widget.type ~= 'button' then
-        error('widget "' .. tostring(widget.id) .. '": opts.remote = { confirm = true } is for buttons', 3)
+    if type(r) == 'table' and widget.type ~= 'button' and widget.type ~= 'scene' then
+        error('widget "' .. tostring(widget.id) .. '": opts.remote = { confirm = true } is for buttons and scenes', 3)
     end
     table.insert(sec.widgets, widget)
     self._areaView = nil
@@ -3302,6 +3323,24 @@ function DashboardBuilder:thermostat(id, label, icon, fns, opts)
     return self
 end
 
+--- Add a scene to the current section: a drawing described by data that the panel and the apps
+-- draw and animate (as section:scene).
+-- @param id string Unique widget identifier
+-- @param label string Display label
+-- @param draw function Builds the scene: function(s) s:size(w, h); s:rect{...} end
+-- @param opts table Optional: {values=function()->table, actions={name=function(value)}, icon, visible, span, size, remote}
+-- @api public
+function DashboardBuilder:scene(id, label, draw, opts)
+    if not self._currentSection then
+        error('Call :section() before adding widgets (dash:floor() ends the current section)', 2)
+    end
+    if self._sections[self._currentSection]._isHeader then
+        error('section:scene("' .. tostring(id) .. '"): a scene goes in a section, not the header', 2)
+    end
+    self:_addWidget(self._currentSection, Draw._widget(self, id, label, draw, opts))
+    return self
+end
+
 --- Conditional block: only execute fn if current time matches any of the given periods.
 -- @param periods table|string Period name(s): "morning","afternoon","evening","night"
 -- @param fn function Receives self (DashboardBuilder) as argument
@@ -3741,6 +3780,7 @@ local function resolveDashboard(id, bare)
 
     -- Dynamic: create fresh builder, call user function, auto-build
     local builder = DashboardBuilder:new(id)
+    builder._dynamic = true -- a scene is built again only when the period changes
     local ok, err = pcall(entry._builderFn, builder)
     if not ok then
         Logger:getShared():warn("[DASHBOARD] Dynamic build error for '" .. id .. "': " .. tostring(err))
@@ -4700,6 +4740,12 @@ function DashboardAPI.getDefinition(id, role)
                 widget.capabilities = { close = type(w.opts.close) == 'function', stop = type(w.opts.stop) == 'function' }
             end
 
+            -- Scene: the drawing (or why it is not drawn); its variables come with the values only
+            if w.type == 'scene' then
+                local r = role ~= nil and widgetRemote(w)
+                Draw._define(id, w, widget, type(r) == 'table' and r.confirm == true)
+            end
+
             -- Confirm dialog text (for buttons)
             if w.opts.confirm then
                 widget.confirm = w.opts.confirm
@@ -4824,6 +4870,9 @@ function DashboardAPI.getValues(id, role)
         for _, w in ipairs(sec.widgets) do
             if hidden[w] then
                 -- left out
+            elseif w.type == 'scene' then
+                -- only its variables: readonly is in the definition
+                result[w.id] = Draw._values(id, w)
             elseif w.type == 'covers' then
                 local entry = coversState(id, w, covers).entry
                 entry.disabled = safeDisabled(w.opts)
@@ -4933,7 +4982,7 @@ function DashboardAPI.getValues(id, role)
                 -- Button with disabled callback
                 result[w.id] = { disabled = safeDisabled(w.opts) }
             end
-            if role ~= nil and dash._readonly[w] and type(result[w.id]) == 'table' then
+            if role ~= nil and dash._readonly[w] and type(result[w.id]) == 'table' and w.type ~= 'scene' then
                 result[w.id].disabled = true
             end
         end
@@ -5115,6 +5164,9 @@ function DashboardAPI.executeAction(id, widgetId, action, value, ctx)
             result.items, result.total = st.items, st.total
         end
         return JSON.encode(result)
+
+    elseif widget.type == 'scene' then
+        return JSON.encode(Draw._action(widget, action, value))
 
     elseif widget.type == 'status' or widget.type == 'gauge' then
         return JSON.encode({ error = 'Read-only widget' })
