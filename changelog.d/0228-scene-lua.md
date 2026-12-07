@@ -1,0 +1,3 @@
+### Dashboards
+
+- **Your own widgets drawn in Lua (`section:scene`)** - a dashboard can hold a drawing of its own: shapes, symbols, theme colours, animations, taps and drags, built with `Draw` and bound to variables from `values()`. Only the variables travel with each poll; taps and drags run your actions with the value the drawing allows, with the same access rules as other widgets. A mistake shows on the tile with the line, the rest of the dashboard keeps working. The panel and the apps learn to draw scenes in the next steps; until then the tile shows its name ([#228](https://github.com/Domktorymysli/vclu/issues/228)).

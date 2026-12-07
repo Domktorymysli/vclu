@@ -1435,6 +1435,73 @@ end
   `today`, `icon` (default `lightning-charge`), `disabled`, `span`. Two columns wide by default,
   full width on a phone.
 
+### Scene (a drawing of your own)
+
+`:scene(id, label, draw, opts)` adds a widget you draw yourself: shapes, symbols, theme colours,
+animations and taps described as data (`docs/scene-contract.md`), which the panel and the apps draw
+and animate on their own. `draw(s)` builds the scene once (at a reload, in a dynamic dashboard once
+per period); `values()` is read on every poll and only its variables travel; `actions` run what a
+tap or a drag asks for.
+
+```lua
+local th   = _:get('CLU1->THE0001')
+local lamp = _:get('CLU1->DOU0012')
+
+:section('Salon', 'house')
+  :scene('salon', 'Salon', function(s)
+      s:size(400, 220)
+      s:i18n{ en = { ['Nastawa'] = 'Set point', ['W pokoju %.1f °C'] = 'Room %.1f °C',
+                     ['Lampa, włączona'] = 'Lamp, on', ['Lampa, wyłączona'] = 'Lamp, off' } }
+
+      -- a dial: drag around its centre from 16 to 26 °C in steps of 0.5
+      s:group{ x = 110, y = 110, drag = { bind = 'setpoint', action = 'set_temp', axis = 'angle',
+               angles = { -135, 135 }, range = { 16, 26 }, step = 0.5, area = { -100, -100, 200, 200 },
+               label = 'Nastawa', value = '%.1f °C' } }
+        :ellipse{ rx = 92, fill = '$surface2', stroke = '$border' }
+        :ellipse{ rx = 74, sw = 9, cap = 'round', stroke = '$accent',
+                  arc = { -135, Draw.bind('setpoint', { range = { 16, 26 }, to = { -135, 135 }, tween = 120 }) } }
+        :text{ y = -2, size = 34, weight = 700, text = Draw.bind('setpoint', { format = '%.1f°' }) }
+        :text{ y = 30, size = 11, fill = '$text2', text = Draw.bind('room', { format = 'W pokoju %.1f °C' }) }
+
+      -- a round button that pulses while the lamp is on
+      s:group{ x = 300, y = 110, press = 0.9, tap = { action = 'lamp', area = { -40, -40, 80, 80 },
+               state = Draw.bind('lamp'),
+               label = Draw.bind('lamp', { map = { [true] = 'Lampa, włączona', [false] = 'Lampa, wyłączona' } }) } }
+        :ellipse{ rx = 38, fill = Draw.bind('lamp', { map = { [true] = '$accent', [false] = '$raised' }, tween = 250 }) }
+        :icon{ name = 'bulb', size = 30, fill = Draw.bind('lamp', { map = { [true] = '$onAccent', [false] = '$text' } }) }
+  end, {
+      values = function()
+        return { setpoint = th:getTarget(), room = th:getValue(), lamp = lamp:getValue() == 1 }
+      end,
+      actions = {
+        set_temp = function(v) th:setSetpoint(v) end,   -- v is within 16..26: vclu refuses others
+        lamp     = function() lamp:switch() end,
+      },
+  })
+```
+
+- **Nodes:** `s:rect{}`, `s:ellipse{}`, `s:path{ d = 'M0 0 L10 10' }`, `s:text{}`, `s:icon{}`,
+  `s:image{ href = 'media:plan' }`, `s:use{ symbol = ... }`; `s:group{}` returns the group, whose
+  same methods add its children (`local g = s:group{ x = 10 }; g:rect{ ... }`). The keys are the
+  contract's (`x`, `y`, `w`, `h`, `fill`, `stroke`, `sw`, `opacity`, `show`, `z`, `clip`, `behave`, ...).
+- **Colours:** `#rrggbb`, `#rrggbbaa` or a theme token (`$accent`, `$text`, `$surface/80`) that
+  follows the app's light or dark theme; gradients as `{ linear = { x0, y0, x1, y1 }, stops = { { 0, c0 }, { 1, c1 } } }`.
+- **Bindings:** `Draw.bind(variable, { map = ... | range = ..., to = ... | colors = ... | format = ..., tween = ms })`.
+  Logic stays in `values()`: a binding only maps a value, it never computes.
+- **Symbols:** `local mcb = s:symbol('mcb')` draws once, `s:use{ symbol = 'mcb', x = 20, params = { state = 'mcb5', name = 'Obwód 5' } }`
+  places it; inside, `{ p = 'name' }` is a parameter and `Draw.bind('$state')` the variable `params.state` names.
+- **Behaviours** (the client animates them): `behave = { type = 'sway' | 'wander' | 'school' | 'emit' | 'spin' | 'pulse', ... }`;
+  `flow = { speed = ... }` moves dashes along a stroke.
+- **Taps and drags** need a `label` (screen readers say it) and, on a group, an `area`. An action
+  gets the value a region sends: a drag's within its `range`, a tap's own `arg`; vclu refuses
+  others. `remote = 'readonly'` and `remote = { confirm = true }` work as on other widgets.
+- **Strings** are Polish; `s:i18n{ en = { ... } }` gives the English the apps show.
+- **Mistakes** (an unknown key, a region without a label, a colour that is not one, more than 2000
+  nodes) do not stop the module: the tile shows the error with the line of the node, the log has
+  it once, the rest of the dashboard works.
+- opts: `values`, `actions`, `icon` (a client too old for scenes shows the label on a plain tile with it),
+  `visible`, `span`, `size`, `remote`. Not in plugins' dashboards yet.
+
 ### Select widget (dropdown)
 
 Dropdown for choosing from a list of options. Two option formats: plain strings or {value, label}.

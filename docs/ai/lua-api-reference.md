@@ -20,7 +20,8 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
-- [Dashboard](#dashboard) (89 functions)
+- [Dashboard](#dashboard) (91 functions)
+- [core.Draw](#coredraw) (14 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
 - [core.Camera](#corecamera) (2 functions)
@@ -1540,6 +1541,19 @@ Add an editable list: items from getItems(), a checkbox with onToggle, a delete 
 - `getItems` (function) — Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
 - `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 
+### `SectionHandle:scene(id, label, draw, opts)`
+
+Add a scene: a drawing described by data (docs/scene-contract.md) that the panel and the apps draw and animate. draw(s) builds it once per definition (a reload, a dynamic dashboard's period) with s:size, s:rect{...}, s:group{...} and the other node methods (core.Draw); values() gives the variables its bindings read, on every poll; a tap or a drag runs opts.actions[action](value) through the usual access checks (readonly, remote confirm, roles), with the value a region of the scene can send. A scene that does not build (an unknown key, a region without a label, over the limits) is the tile's error with the module's line, logged once; the rest of the dashboard stays.
+
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label (a client that cannot draw scenes shows it on a plain tile)
+- `draw` (function) — Builds the scene: function(s) s:size(w, h); s:rect{...} end
+- `opts` (table) — Optional: {values=function()->{name=number|boolean|string}, actions={name=function(value)->nil|string}, icon=string (the plain tile's, default "easel"), visible=function()->bool, span=n, size=string, remote=false|"readonly"|{confirm=true}}
+
+```lua
+section:scene('akwa', 'Akwarium', function(s) s:size(400, 240); s:rect{ w = 400, h = 240, fill = '#2f8f86' } end, { values = function() return { temp = 25.5 } end })
+```
+
 ### `SectionHandle:chip(id, icon, fn, opts)`
 
 Add a chip to the header: an icon and a short text from fn, hidden while fn returns nil.
@@ -1957,6 +1971,15 @@ Add a thermostat to the current section: current temperature, target and +/- for
 - `fns` (table) — {getCurrent=function()->number|nil, getTarget=function()->number|nil, setTarget=function(number)?, getState=function()->number|bool? (1/true active, 0/false off), getMode=function()->number? (0 manual, 1 holiday, 2 schedule, 3 heat-up), setMode=function(value)? (with opts.modes)}, or a thermostat object (RemoteThermostat, VirtualThermostat: getValue, getTarget, setSetpoint, getState, getMode, setMode?)
 - `opts` (table) — Optional: {min=5, max=35, step=0.5, unit="°C", readonly=bool or function()->bool (true: no buttons and no mode switch; a function locks them while it returns true), modes={ {value=number|string, label=string, icon=string?, readonly=bool? (no + and - in this mode)}, ... } or {[value]=label} (ordered by value) or false (no switch for an object), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 
+### `DashboardBuilder:scene(id, label, draw, opts)`
+
+Add a scene to the current section: a drawing described by data that the panel and the apps draw and animate (as section:scene).
+
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label
+- `draw` (function) — Builds the scene: function(s) s:size(w, h); s:rect{...} end
+- `opts` (table) — Optional: {values=function()->table, actions={name=function(value)}, icon, visible, span, size, remote}
+
 ### `DashboardBuilder:when(periods, fn)`
 
 Conditional block: only execute fn if current time matches any of the given periods.
@@ -1988,6 +2011,136 @@ Return current time-of-day period name.
 ### `Dashboard.periodLabel(period)`
 
 Return human-friendly label for a period.
+
+---
+
+## core.Draw
+
+### `DrawHandle:size(w, h) → table the scene (s), for a chain`
+
+The scene's size in its own units; the tile keeps its aspect ratio and scales it to its width.
+
+- `w` (number) — Width above 0
+- `h` (number) — Height above 0
+
+**Returns:** table the scene (s), for a chain
+
+### `DrawHandle:bg(color) → table the scene (s)`
+
+The tile's background: a colour or a theme token (default "$surface").
+
+- `color` (string) — "#rrggbb", "#rrggbbaa" or a token such as "$surface2", "$accent/55"
+
+**Returns:** table the scene (s)
+
+### `DrawHandle:fog(color) → table the scene (s)`
+
+The colour depth fades towards (a group's z); a group's own fog takes over inside it.
+
+- `color` (string) — A colour or a theme token
+
+**Returns:** table the scene (s)
+
+### `DrawHandle:i18n(langs) → table the scene (s)`
+
+Translations of the scene's strings (texts, labels, map results, formats); Polish is the source. Several calls add up.
+
+- `langs` (table) — { en = { ["Salon"] = "Living room", ["%.1f °C"] = "%.1f °C" } }
+
+**Returns:** table the scene (s)
+
+### `DrawHandle:symbol(name) → table the symbol's builder: its node methods add to the symbol`
+
+A drawing defined once and placed by s:use{ symbol = name, x, y, scale, params }. Inside it {p = "name"} is a parameter's value, and a binding to "$name" reads the variable the parameter names.
+
+- `name` (string) — The symbol's name
+
+**Returns:** table the symbol's builder: its node methods add to the symbol
+
+```lua
+local mcb = s:symbol('mcb'); mcb:rect{ w = 21, h = 84, fill = Draw.bind('$state', { map = { [true] = '#d9343c', [false] = '#2fae5f' } }) }
+```
+
+### `DrawHandle:rect(t) → table the same builder, for a chain`
+
+A rectangle: x, y (0), w, h, r (corner radius), fill and stroke (stroke, sw, cap, dash, flow); show, opacity; tap or drag makes it a region (it needs a fill and a label).
+
+- `t` (table) — The node's keys
+
+**Returns:** table the same builder, for a chain
+
+### `DrawHandle:ellipse(t) → table the same builder`
+
+An ellipse: cx, cy (0), rx, ry (= rx), arc = {start, end} (degrees, 0 at the top, clockwise; only a stroke), fill and stroke; tap or drag on a full ellipse.
+
+- `t` (table) — The node's keys
+
+**Returns:** table the same builder
+
+### `DrawHandle:path(t) → table the same builder`
+
+A path: d (SVG path data, starting with M), fill and stroke; flow = {speed, dash, idle} moves dashes along it.
+
+- `t` (table) — The node's keys
+
+**Returns:** table the same builder
+
+### `DrawHandle:text(t) → table the same builder`
+
+One line of text: text (a string or a binding with format), x, y (its middle), size (12), weight (400), align ("left", "center", "right"), mono, maxW (shrinks to fit), fill ("$text").
+
+- `t` (table) — The node's keys
+
+**Returns:** table the same builder
+
+### `DrawHandle:icon(t) → table the same builder`
+
+An icon every client ships, by name (alert, bulb, drop, fan, filter, flame, home, lock, power, pylon, shield, sun, thermo, unlock, walk): x, y (its centre), size (24), sw (2), fill ("$text").
+
+- `t` (table) — The node's keys
+
+**Returns:** table the same builder
+
+### `DrawHandle:image(t) → table the same builder`
+
+A picture stretched to x, y, w, h: href = "media:<name>" (the media library) or a PNG or JPEG data URI up to 256 KiB; a binding's value "media:<name>" is given its address too.
+
+- `t` (table) — The node's keys
+
+**Returns:** table the same builder
+
+### `DrawHandle:use(t) → table the same builder`
+
+Places a symbol: symbol (its name), x, y, scale, params = {name = value} for its {p = name} and "$name" bindings. Not inside a symbol.
+
+- `t` (table) — The node's keys
+
+**Returns:** table the same builder
+
+### `DrawHandle:group(t) → table the group's builder: its node methods add children`
+
+A group: x, y, rotate, scale, z (0 front .. 1 back), fog, clip (a rect, ellipse or path table with kind), behave (sway, wander, school, emit, spin, pulse, or a list), press, tap or drag with area = {x, y, w, h}. Its children are added through the builder it returns.
+
+- `t` (table) — |nil The group's keys
+
+**Returns:** table the group's builder: its node methods add children
+
+```lua
+s:group{ x = 336, y = 25, press = 0.86, tap = { action = 'pump', label = 'Pompa', area = { -18, -18, 36, 36 } } }:ellipse{ rx = 16, fill = '$accent' }:icon{ name = 'drop', size = 18 }
+```
+
+### `Draw.bind(name, form) → table the binding`
+
+A binding: the property follows the widget's variable name through the form's mapping (map, range with to or colors, format, abs, tween), as {bind = name, ...}.
+
+- `name` (string) — The variable from opts.values ("$name" inside a symbol: the variable its parameter names)
+- `form` (table) — |nil { map = { [true] = 1, [false] = 0, ["else"] = 0.5 } } or { range = {16, 26}, to = {-135, 135}, tween = 120 } or { format = "%.1f °C" }
+
+**Returns:** table the binding
+
+```lua
+s:text{ text = Draw.bind('temp', { format = '%.1f °C' }) }
+```
 
 ---
 

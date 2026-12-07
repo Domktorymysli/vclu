@@ -20,11 +20,15 @@ Vocabulary version 1. Status: draft until stage 1 of #228 is merged; the JSON be
 
 ## 1. In the dashboard API
 
-- **Definition** (`GET /api/dashboard/:id`): a widget `{"id": "akwa", "type": "scene", "name":
-  "Akwarium", "scene": {...}}`. The scene changes only when Lua reloads or the period changes, so
-  the definition's ETag stays the same between polls and between languages.
+- **Definition** (`GET /api/dashboard/:id`): a widget `{"id": "akwa", "type": "scene", "label":
+  "Akwarium", "icon": "easel", "scene": {...}}`, with `label` and `icon` as every widget has them
+  (a client without scenes shows them on its placeholder tile). The scene changes only when Lua
+  reloads or the period changes, so the definition's ETag stays the same between polls and between
+  languages. A scene vclu could not build comes without `scene` and with `error` (the message, with
+  the line of the module): the client shows its error tile.
 - **Values** (`/values` or the dashboard WebSocket): the widget's entry is an object of its
-  variables, `{"temp": 25.5, "light": true, "dir": "pobór"}`. It is the whole set every time:
+  variables, `{"temp": 25.5, "light": true, "dir": "pobór"}`, nothing else (no `disabled`; a
+  scene without variables has no entry). It is the whole set every time:
   replace, never merge. The socket's `patch` carries the whole entry of every widget that
   changed, never a difference inside one; a widget in its `removed` has no values, so its
   bindings have no result and properties fall back to their defaults. Values are numbers,
@@ -32,13 +36,15 @@ Vocabulary version 1. Status: draft until stage 1 of #228 is merged; the JSON be
 - **Actions** (`POST /api/dashboard/:id/action`): `{"widgetId": "akwa", "action": "<the region's
   action>", "value": <the tap's arg, or the dragged number>}`, with `actionId`, `confirmed` and
   `held` as for every widget. Access, `readonly`, `confirm`, PIN and remote roles answer as they do
-  for other widgets.
+  for other widgets. vclu runs an action only with a value a region with that action can send: a
+  drag's number within its `range`, a tap's `arg` (none for a tap without one); others are refused.
 - **Actions that ask first:** the widget's definition may describe its actions next to the scene,
   `"actions": {"open": {"hold": 800, "confirm": true}}`. Every region with that action needs the
   press held for `hold` ms (the client shows the progress and sends `held: true`) or a question
   answered first (`confirmed: true`), as the other widgets' `hold` and `confirm`. The server checks
-  both; a client that skips them gets the action refused. (The Lua side that writes them is stage
-  4 of #228.)
+  both; a client that skips them gets the action refused. vclu writes `{"confirm": true}` for
+  every action of a scene with `remote = { confirm = true }` to a viewer through the cloud; `hold`
+  and per-action settings come with stage 4 of #228.
 - **Unknown version:** a scene whose `draw` is higher than the client knows shows the placeholder
   tile with a request to update the app (section 12).
 

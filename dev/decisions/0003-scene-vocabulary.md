@@ -28,6 +28,34 @@ widget in HTML and JavaScript would run a plugin's code on the viewer and only i
 - **Composition is Lua's.** A widget made of others is built in Lua into one scene, with the inner
   widgets' variables and actions prefixed; clients see one scene.
 
+## In Lua (stage 1)
+
+- **Names.** The builder is `Draw` (`runtime/core/Draw.lua`); a dashboard adds a scene with
+  `section:scene(id, label, draw, opts)` (and `dash:scene`), as every widget: `draw(s)` builds the
+  scene, `opts.values()` gives its variables, `opts.actions = { name = function(value) }` its
+  taps and drags. `d:widget` and `s:embed` stay for `plugin:widget` (stage 4).
+- **The vocabulary as it is.** A node is a table of the contract's keys and the method gives its
+  kind: `s:rect{...}`, `s:ellipse{...}`, `s:path{...}`, `s:text{...}`, `s:icon{...}`,
+  `s:image{...}`, `s:use{...}`; `s:group{...}` and `s:symbol(name)` return a builder with the same
+  methods for their children. The scene's own keys are methods: `s:size(w, h)`, `s:bg(c)`,
+  `s:fog(c)`, `s:i18n{...}`. `Draw.bind(variable, form)` is `{bind = variable, ...form}`; a map's
+  keys become the contract's strings (`[true]` is `"true"`, `[2]` is `"2"`), also in a binding
+  written as a table. No helpers for colours or gradients: they are the contract's tables.
+- **One checker.** Lua encodes the scene and `pkg/scene.Validate` checks that JSON, the one a
+  client gets; `draw` is `NeededVersion`. A problem's path is turned into the line of the node
+  that has it.
+- **A broken scene breaks only its tile.** Arguments of `section:scene` itself fail the module
+  as every widget's do; a scene that does not build (its drawing fails, `Validate` refuses it, a
+  region's action has no function) is the tile's `error` with the line, logged once, and the rest
+  of the dashboard works, also in a dynamic dashboard that is built on every request.
+- **Built once per definition.** A static dashboard draws at the module's load; a dynamic one once
+  per period of `Dashboard.timeOfDay()`. Only the variables go out with the values.
+- **Actions take what the scene can send.** A drag's value within one of its ranges, a tap's own
+  `arg` (a parameter's value per `use`), any number, true/false or text for an `arg` bound to a
+  variable, nothing for a tap without one; anything else is refused before the action runs.
+- **Not in plugins yet.** A plugin's dashboard refuses `scene` until `plugin:widget` settles what a
+  plugin's drawing may touch.
+
 ## Consequences
 
 - A new widget needs no client release while it uses the vocabulary; a vocabulary addition needs
