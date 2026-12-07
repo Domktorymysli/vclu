@@ -211,6 +211,58 @@ for (const f of fixtures) {
     if (r.moving || r.regions[0].shape.w !== 100) fail('tween comes to rest', [r.moving, r.regions[0].shape.w], [false, 100]);
 })();
 
+// A drag without a valid range, track or axis is no region; the rest draws
+(function() {
+    const area = [0, 0, 10, 10];
+    const sc = { draw: 1, w: 100, h: 100, nodes: [
+        { kind: 'group', drag: { bind: 'v', action: 'set', axis: 'angle', label: 'no range', area } },
+        { kind: 'group', drag: { bind: 'v', action: 'set', axis: 'angle', range: [0, 'a'], label: 'bad range', area } },
+        { kind: 'group', drag: { bind: 'v', action: 'set', axis: 'x', range: [0, 1], label: 'no track', area } },
+        { kind: 'group', drag: { bind: 'v', action: 'set', axis: 'z', range: [0, 1], track: [0, 1], label: 'bad axis', area } },
+        { kind: 'group', drag: { bind: 'v', action: 'set', axis: 'y', range: [0, 1], track: [0, 1], label: 'ok', area } }] };
+    try {
+        const got = new S.Renderer(sc, { id: 'd' }).frame(context(), 0, 1, 1).map(r => r.label);
+        if (JSON.stringify(got) !== '["ok"]') fail('drags without a valid mapping', got, ['ok']);
+    } catch (e) {
+        failures.push('drags without a valid mapping: ' + e.stack);
+    }
+})();
+
+// A long bound text is cut to 200 code points before it is measured, and quickly
+(function() {
+    const long = 'ż'.repeat(20000);
+    const sc = { draw: 1, w: 100, h: 100, nodes: [
+        { kind: 'text', text: { bind: 't' }, maxW: 50 },
+        { kind: 'rect', w: 10, h: 10, fill: '#fff', tap: { action: 'a', label: { bind: 't' } } }] };
+    const r = new S.Renderer(sc, { id: 'l' });
+    r.values = { t: long };
+    const ctx = context();
+    let measured = 0, longest = 0, drawn = '';
+    const m = ctx.measureText;
+    ctx.measureText = s => { measured++; longest = Math.max(longest, s.length); return m(s); };
+    ctx.fillText = s => { drawn = s; };
+    const t0 = Date.now();
+    const regions = r.frame(ctx, 0, 1, 1);
+    if (Date.now() - t0 > 200) failures.push('a 20 000 character text takes ' + (Date.now() - t0) + ' ms');
+    if (longest > 201 || measured > 20) fail('measuring a long text', { measured, longest }, 'at most 20 calls of 201 characters');
+    if (!drawn.endsWith('…') || drawn.length > 200) fail('a long text drawn', drawn.length, 'cut with an ellipsis');
+    if (regions[0].label.length !== 200) fail('a long label', regions[0].label.length, 200);
+    if (S.cap('a😀'.repeat(150)).length !== 300) fail('cap by code points', S.cap('a😀'.repeat(150)).length, 300);
+})();
+
+// The tile keeps a ratio between 1:8 and 8:1 and fits the scene inside; the canvas stays small
+(function() {
+    const tall = S.fit({ w: 1, h: 1e7 }, 400, 2);
+    if (tall.ch !== 3200 || tall.pw > 8192 || tall.ph > 8192) fail('a very tall scene', tall, 'a 400 x 3200 tile, canvas within 8192');
+    if (!near(tall.k * 1e7, 3200, 1e-6) || !near(tall.ox, 200 - tall.k / 2, 1e-6)) fail('a very tall scene fits', tall, 'centred, full height');
+    const wide = S.fit({ w: 1e7, h: 1 }, 400, 3);
+    if (wide.ch !== 50 || !near(wide.k * 1e7, 400, 1e-6)) fail('a very wide scene', wide, 'a 400 x 50 tile, full width');
+    const huge = S.fit({ w: 100, h: 800 }, 5000, 3);
+    if (huge.pw > 8192 || huge.ph > 8192) fail('canvas size', [huge.pw, huge.ph], 'at most 8192');
+    const usual = S.fit({ w: 400, h: 240 }, 800, 2);
+    if (usual.ch !== 480 || usual.k !== 2 || usual.ox !== 0 || usual.pw !== 1600) fail('a usual scene', usual, '800 x 480, k 2');
+})();
+
 // invalid.json: refused with its code, or drawn
 for (const c of read('invalid.json').cases) {
     const code = c.bytes ? S.checkJSON(JSON.stringify({ draw: 1, w: 1, h: 1, nodes: [], pad: 'x'.repeat(c.bytes) })) : S.check(c.scene);

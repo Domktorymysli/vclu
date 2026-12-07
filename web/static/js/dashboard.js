@@ -5017,7 +5017,7 @@
                 act: function(region, value, held, onFail) {
                     var ask = sceneActionOpts(w, region.action).confirm;
                     if (ask) {
-                        if (!confirm(typeof ask === 'string' ? ask : T.sceneConfirm.replace('{label}', region.label))) {
+                        if (!confirm(typeof ask === 'string' ? ask : T.sceneConfirm.replace('{label}', function() { return region.label; }))) {
                             onFail();
                             return;
                         }

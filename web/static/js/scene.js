@@ -521,11 +521,12 @@
         return { subpaths: subpaths, ops: ops };
     }
 
-    var pathCache = {};
+    var pathCache = {}, pathCount = 0;
     // the parsed path, or null for data pkg/scene refuses
     function cachedPath(d) {
         if (typeof d !== 'string') return null;
         if (!own(pathCache, d)) {
+            if (++pathCount > 512) { pathCache = {}; pathCount = 1; }
             var p = null;
             try { if (d.trim() !== '') p = parsePath(d); } catch (e) { p = null; }
             pathCache[d] = p;
@@ -711,7 +712,7 @@
 
     // ---- The renderer: one widget's scene, its clocks and tweens ----
 
-    var images = {}; // href -> Image, shared by every tile
+    var images = {}, imageCount = 0; // href -> Image, shared by every tile
     var imageWaiters = [];
 
     function Renderer(scene, opts) {
@@ -733,20 +734,24 @@
     };
 
     // Draws one frame of dt seconds (motion 0: reduced motion); scale maps scene units to pixels
-    Renderer.prototype.frame = function(ctx, dt, scale, motion) {
+    // ox, oy: where the scene starts on the canvas, in pixels
+    Renderer.prototype.frame = function(ctx, dt, scale, motion, ox, oy) {
+        ox = ox || 0;
+        oy = oy || 0;
         var values = {}, k;
         for (k in this.values) if (own(this.values, k)) values[k] = this.values[k];
         for (k in this.local) if (own(this.local, k)) values[k] = this.local[k];
         var sc = this.scene;
         var cx = {
-            r: this, ctx: ctx, dt: dt, motion: motion, base: scale,
+            r: this, ctx: ctx, dt: dt, motion: motion, base: scale, ox: ox, oy: oy,
             values: values, params: null, lang: this.lang, i18n: sc.i18n, theme: this.theme,
             id: 'n', m: IDENTITY, alpha: 1, fogK: 0, fog: null, noRegions: false, regions: [], moving: false
         };
         this.moving = false;
-        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
-        ctx.clearRect(0, 0, sc.w, sc.h);
+        if (ctx.canvas) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.setTransform(scale, 0, 0, scale, ox, oy);
         var bg = paintOf(sc.bg != null ? sc.bg : '$surface', cx, 'n.bg');
         if (bg) {
             ctx.fillStyle = bg;
@@ -827,7 +832,7 @@
 
     function setTransform(cx) {
         var m = cx.m, k = cx.base;
-        cx.ctx.setTransform(m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k, m[5] * k);
+        cx.ctx.setTransform(m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k + cx.ox, m[5] * k + cx.oy);
     }
 
     function traceOps(ctx, ops) {
@@ -889,7 +894,7 @@
         ['tap', 'drag'].forEach(function(kind) {
             var spec = n[kind];
             if (!isObj(spec) || spec.label == null) return;
-            var r = { id: cx.id, kind: kind, label: text(resolve(spec.label, cx), cx), spec: spec, m: cx.m, shape: shape };
+            var r = { id: cx.id, kind: kind, label: cap(text(resolve(spec.label, cx), cx)), spec: spec, m: cx.m, shape: shape };
             if (kind === 'tap') {
                 if (typeof spec.action === 'string') r.action = spec.action;
                 if (typeof spec.layer === 'string') r.layer = spec.layer;
@@ -897,15 +902,31 @@
                 if (own(spec, 'state')) r.state = truthy(resolve(spec.state, cx));
                 if (!r.action && !r.layer) return;
             } else {
-                if (typeof spec.action !== 'string' || !spec.action) return;
+                if (typeof spec.action !== 'string' || !spec.action || !dragValid(spec)) return;
                 r.action = spec.action;
                 r.bind = varName(spec.bind, cx);
                 r.value = own(cx.values, r.bind) ? cx.values[r.bind] : undefined;
                 r.format = typeof spec.value === 'string' && spec.value ? tr(spec.value, cx) : '';
-                r.valueText = valueText(spec, r.value, r.format, cx.lang);
+                r.valueText = cap(valueText(spec, r.value, r.format, cx.lang));
             }
             cx.regions.push(r);
         });
+    }
+
+    function twoNumbers(v) { return Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]); }
+
+    // a drag pkg/scene's validation lets through; any other is skipped
+    function dragValid(d) {
+        if (!twoNumbers(d.range)) return false;
+        if (d.axis === 'angle') return (d.center == null || twoNumbers(d.center)) && (d.angles == null || twoNumbers(d.angles));
+        return (d.axis === 'x' || d.axis === 'y') && twoNumbers(d.track);
+    }
+
+    // at most MAX_TEXT code points: what a scene shows or says, a bound value too
+    function cap(s) {
+        if (s.length <= MAX_TEXT) return s;
+        var chars = s.slice(0, 2 * MAX_TEXT).match(/[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g);
+        return chars.length > MAX_TEXT ? chars.slice(0, MAX_TEXT).join('') : chars.join('');
     }
 
     function drawChildren(list, cx) {
@@ -994,7 +1015,7 @@
     }
 
     function drawText(n, cx) {
-        var s = text(prop(n, 'text', cx, ''), cx);
+        var s = cap(text(prop(n, 'text', cx, ''), cx));
         if (s === '') return;
         var op = numProp(n, 'opacity', cx, 1);
         if (op <= 0.001) return;
@@ -1011,13 +1032,15 @@
                 ctx.font = font(n, cx, Math.max(size * 0.6, size * maxW / w));
                 // cut by code points, then an ellipsis
                 var chars = s.match(/[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g);
-                var cut = false;
-                while (chars.length > 1 && ctx.measureText(chars.join('')).width > maxW) {
-                    if (cut) chars.splice(chars.length - 2, 1);
-                    else chars[chars.length - 1] = '…';
-                    cut = true;
+                if (ctx.measureText(s).width > maxW) {
+                    // the longest start that fits with an ellipsis, at least one character
+                    var lo = 0, hi = chars.length - 1;
+                    while (lo < hi) {
+                        var mid = (lo + hi + 1) >> 1;
+                        if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= maxW) lo = mid; else hi = mid - 1;
+                    }
+                    s = lo ? chars.slice(0, lo).join('') + '…' : '…';
                 }
-                s = chars.join('');
             }
         }
         ctx.globalAlpha = cx.alpha * op;
@@ -1055,8 +1078,9 @@
         if (typeof Image === 'undefined') return;
         var im = images[href];
         if (!im) {
+            if (++imageCount > 64) { images = {}; imageCount = 1; }
             im = images[href] = new Image();
-            im.onload = function() {
+            im.onerror = im.onload = function() {
                 var w = imageWaiters;
                 imageWaiters = [];
                 w.forEach(function(f) { f(); });
@@ -1316,6 +1340,18 @@
         return e;
     }
 
+    // The tile's height for its width: the scene's aspect ratio, kept within 1:8 and 8:1
+    function tileRatio(sc) { return clamp(sc.h / sc.w, 1 / 8, 8); }
+
+    // How a scene of a tile cw CSS pixels wide fits it: k CSS pixels per scene unit, the scene
+    // centred at ox, oy; d device pixels per CSS pixel, the canvas pw x ph, each at most 8192
+    function fit(sc, cw, dpr) {
+        var ch = cw * tileRatio(sc), k = Math.min(cw / sc.w, ch / sc.h);
+        var d = Math.min(3, dpr, 8192 / cw, 8192 / ch);
+        return { cw: cw, ch: ch, k: k, ox: (cw - sc.w * k) / 2, oy: (ch - sc.h * k) / 2, d: d,
+            pw: Math.max(1, Math.round(cw * d)), ph: Math.max(1, Math.round(ch * d)) };
+    }
+
     // host: the element the scene fills. opts: id, scene, lang, theme, texts {error, update},
     // act(region, value, held, onFail): sends an action; holdFor(action): ms to hold, 0 for none;
     // holdStart(ms, run): starts a press held on the canvas, gives cancel(hint);
@@ -1323,33 +1359,23 @@
     function Tile(host, opts) {
         this.host = host;
         this.opts = opts;
-        this.code = check(opts.scene);
+        this.timers = [];
         host.classList.add('dash-scene');
-        if (this.code) {
-            var msg = el('div', 'dash-scene-msg');
-            msg.setAttribute('role', 'note');
-            msg.textContent = this.code === 'draw_newer' ? opts.texts.update : opts.texts.error;
-            if (this.code !== 'draw_newer') {
-                var code = el('small');
-                code.textContent = this.code;
-                msg.appendChild(code);
-            }
-            host.appendChild(msg);
-            if (root.console) console.warn('scene ' + opts.id + ': ' + this.code);
-            return;
-        }
+        var code = check(opts.scene);
+        if (code) { this.refuse(code); return; }
         var self = this, sc = opts.scene;
         this.r = new Renderer(sc, opts);
         this.r.onImage = function() { self.kick(); };
         this.canvas = el('canvas', 'dash-scene-canvas');
         this.canvas.setAttribute('aria-hidden', 'true');
         this.box = el('div', 'dash-scene-box');
-        this.box.style.paddingBottom = (sc.h / sc.w * 100) + '%';
+        this.box.style.paddingBottom = (tileRatio(sc) * 100) + '%';
         this.sr = el('div', 'dash-scene-regions');
         this.box.appendChild(this.canvas);
         this.box.appendChild(this.sr);
         host.appendChild(this.box);
         this.ctx = this.canvas.getContext('2d');
+        if (!this.ctx) { this.refuse('no_canvas'); return; }
         this.cssW = 0;
         this.visible = true;
         this.raf = null;
@@ -1373,6 +1399,24 @@
         setTimeout(function() { self.kick(); }, 0); // once the tile is on the page
     }
 
+    // The error tile (a code of section 13, or the client's own), or the update tile for draw_newer
+    Tile.prototype.refuse = function(code) {
+        this.code = code;
+        this.dispose();
+        this.r = null;
+        this.host.textContent = '';
+        var msg = el('div', 'dash-scene-msg');
+        msg.setAttribute('role', 'note');
+        msg.textContent = code === 'draw_newer' ? this.opts.texts.update : this.opts.texts.error;
+        if (code !== 'draw_newer') {
+            var small = el('small');
+            small.textContent = code;
+            msg.appendChild(small);
+        }
+        this.host.appendChild(msg);
+        if (root.console) console.warn('scene ' + this.opts.id + ': ' + code);
+    };
+
     // Values of a poll: the whole set, replacing the last
     Tile.prototype.setValues = function(v) {
         if (!this.r) return;
@@ -1395,20 +1439,26 @@
     };
 
     Tile.prototype.draw = function(now) {
-        if (!this.live()) { this.last = null; return; }
+        if (!this.r || !this.live()) { this.last = null; return; }
         var sc = this.opts.scene, w = this.box.clientWidth;
         if (!w) { this.last = null; return; }
-        var dpr = Math.min(3, root.devicePixelRatio || 1);
+        var dpr = root.devicePixelRatio || 1;
         if (w !== this.cssW || dpr !== this.dpr) {
             this.cssW = w;
             this.dpr = dpr;
-            this.canvas.width = Math.round(w * dpr);
-            this.canvas.height = Math.round(w * sc.h / sc.w * dpr);
+            this.fit = fit(sc, w, dpr);
+            this.canvas.width = this.fit.pw;
+            this.canvas.height = this.fit.ph;
         }
         var dt = this.last == null ? 0 : Math.min(0.05, (now - this.last) / 1000);
-        var motion = reduced && reduced.matches ? 0 : 1;
-        this.r.frame(this.ctx, dt, this.canvas.width / sc.w, motion);
-        this.syncRegions();
+        var motion = reduced && reduced.matches ? 0 : 1, f = this.fit;
+        try {
+            this.r.frame(this.ctx, dt, f.k * f.d, motion, f.ox * f.d, f.oy * f.d);
+            this.syncRegions();
+        } catch (e) {
+            this.refuse('draw_failed');
+            return;
+        }
         if (this.r.moving) {
             this.last = now;
             this.kick();
@@ -1419,14 +1469,14 @@
 
     // the point of a pointer event in scene units
     Tile.prototype.point = function(e) {
-        var b = this.canvas.getBoundingClientRect(), k = this.opts.scene.w / (b.width || 1);
-        return [(e.clientX - b.left) * k, (e.clientY - b.top) * k];
+        var b = this.canvas.getBoundingClientRect(), f = this.fit, k = f.cw / (b.width || 1);
+        return [((e.clientX - b.left) * k - f.ox) / f.k, ((e.clientY - b.top) * k - f.oy) / f.k];
     };
 
     Tile.prototype.hit = function(e, touch) {
-        if (!this.r) return null;
-        var p = this.point(e), k = this.opts.scene.w / (this.cssW || 1);
-        return hitRegion(this.r.regions, p[0], p[1], touch ? 44 * k : 0);
+        if (!this.r || !this.fit) return null;
+        var p = this.point(e);
+        return hitRegion(this.r.regions, p[0], p[1], touch ? 44 / this.fit.k : 0);
     };
 
     // the current version of a region (labels and values change between frames)
@@ -1524,6 +1574,7 @@
 
     // back to the polled values
     Tile.prototype.release = function() {
+        if (!this.r) return;
         this.r.local = {};
         this.kick();
     };
@@ -1549,16 +1600,16 @@
             for (var k in this.els) if (own(this.els, k) && !keep[k]) this.sr.removeChild(this.els[k]);
             this.els = keep;
         }
-        var k2 = 100 / this.opts.scene.w, kh = 100 / this.opts.scene.h;
+        var f = this.fit, px = function(v) { return (Math.round(v * 10) / 10) + 'px'; };
         rs.forEach(function(r) {
             var e = self.els[r.kind + r.id], b = regionBox(r);
-            setStyle(e, 'left', (b[0] * k2).toFixed(2) + '%');
-            setStyle(e, 'top', (b[1] * kh).toFixed(2) + '%');
-            setStyle(e, 'width', (b[2] * k2).toFixed(2) + '%');
-            setStyle(e, 'height', (b[3] * kh).toFixed(2) + '%');
+            setStyle(e, 'left', px(f.ox + b[0] * f.k));
+            setStyle(e, 'top', px(f.oy + b[1] * f.k));
+            setStyle(e, 'width', px(b[2] * f.k));
+            setStyle(e, 'height', px(b[3] * f.k));
             setAttr(e, 'aria-label', r.label);
             if (r.kind === 'drag') {
-                var lo = Math.min(r.spec.range[0], r.spec.range[1]), hi = Math.max(r.spec.range[0], r.spec.range[1]);
+                var rg = pair(r.spec.range, [0, 0]), lo = Math.min(rg[0], rg[1]), hi = Math.max(rg[0], rg[1]);
                 setAttr(e, 'aria-valuemin', String(lo));
                 setAttr(e, 'aria-valuemax', String(hi));
                 setAttr(e, 'aria-valuenow', isNum(r.value) ? String(r.value) : null);
@@ -1601,8 +1652,13 @@
                 timer = setTimeout(function() {
                     self.adjusting = false;
                     var cur = self.region(id, 'drag');
-                    if (cur && self.r.local[cur.bind] !== undefined) self.fire(cur, self.r.local[cur.bind], false);
+                    if (!self.r || !cur || self.r.local[cur.bind] === undefined) return;
+                    // an action held on the canvas cannot be held from the keys
+                    if (self.opts.holdFor(cur.action)) { self.release(); self.opts.holdHint(); return; }
+                    self.fire(cur, self.r.local[cur.bind], false);
                 }, 500);
+                self.timers.push(timer);
+                if (self.timers.length > 20) self.timers.shift();
             });
         } else {
             e = el('button', 'dash-scene-region');
@@ -1627,6 +1683,8 @@
     };
 
     Tile.prototype.dispose = function() {
+        (this.timers || []).forEach(clearTimeout);
+        this.timers = [];
         if (this.io) this.io.disconnect();
         if (this.ro) this.ro.disconnect();
         if (this.raf) cancelAnimationFrame(this.raf);
@@ -1644,10 +1702,12 @@
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', kickAll);
         if (reduced && reduced.addEventListener) reduced.addEventListener('change', kickAll);
+        else if (reduced && reduced.addListener) reduced.addListener(kickAll);
         if (root.addEventListener) root.addEventListener('resize', kickAll);
     }
 
     var api = {
+        fit: fit, cap: cap,
         VERSION: VERSION, THEMES: THEMES, ICONS: ICONS,
         Tile: Tile, Renderer: Renderer, check: check, checkJSON: checkJSON, drawn: drawn,
         hash: hash, rand: rand, format: format, fixed: fixed, token: token, parseColor: parseColor, mix: mix,
@@ -1657,6 +1717,6 @@
         parsePath: parsePath, pathBounds: pathBounds, pathContains: pathContains, rectContains: rectContains,
         ellipseContains: ellipseContains, nodeContains: nodeContains, hitRegion: hitRegion, regionValue: regionValue
     };
-    if (typeof module === 'object' && module.exports) module.exports = api;
+    if (typeof module === 'object' && module.exports && typeof window === 'undefined') module.exports = api;
     else root.VCLUScene = api;
 })(typeof window !== 'undefined' ? window : this);
