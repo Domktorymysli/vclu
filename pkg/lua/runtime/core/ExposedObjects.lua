@@ -1522,10 +1522,10 @@ function ExposedObjects:accessList()
                     src = "plugin"
                 end
             end
-            r[#r+1] = '{"path":"' .. path
-                .. '","type":"' .. (handle.type or "scene")
-                .. '","name":"' .. ((handle.options and handle.options.name) or path):gsub('"', '\\"')
-                .. '","cluId":""'
+            r[#r+1] = '{"path":' .. JSON._encodeString(path)
+                .. ',"type":' .. JSON._encodeString(tostring(handle.type or "scene"))
+                .. ',"name":' .. JSON._encodeString(tostring((handle.options and handle.options.name) or path))
+                .. ',"cluId":""'
                 .. ',"source":"' .. src .. '"}'
         end
     end

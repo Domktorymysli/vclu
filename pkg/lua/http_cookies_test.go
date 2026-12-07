@@ -60,8 +60,8 @@ func TestPluginHTTPCookiesAsync(t *testing.T) {
 			return c.userId .. "|" .. c.serviceToken .. "|" .. c.dup .. "#" .. tostring(resp.headers["set-cookie"] or resp.headers["Set-Cookie"])
 		end
 		p:httpRequest({ url = "`+srv.URL+`/" }, function(resp) p.out.helper = show(resp) end)
-		p:httpRequest({ url = "`+srv.URL+`/login", followRedirects = false }, function(resp)
-			p.out.stay = resp.status .. "#" .. tostring(resp.cookies.hop) .. "#" .. show(resp)
+		p:httpRequest({ url = "`+srv.URL+`/login", followRedirects = false }, function(resp, err)
+			p.out.stay = resp.status .. "#" .. tostring(resp.cookies.hop) .. "#" .. show(resp) .. "#" .. tostring(err)
 		end)
 		p:httpRequest({ url = "`+srv.URL+`/login" }, function(resp)
 			p.out.follow = resp.status .. "#" .. tostring(resp.cookies.hop) .. "#" .. show(resp)
@@ -85,7 +85,7 @@ func TestPluginHTTPCookiesAsync(t *testing.T) {
 		t.Errorf("helper %q, client %q, want %q", got["helper"], got["client"], want)
 	}
 	// without following, the redirect's own cookies are there; following, only the last response's
-	if got["stay"] != "302#1#"+want {
+	if got["stay"] != "302#1#"+want+"#nil" {
 		t.Errorf("login without following the redirect: %q", got["stay"])
 	}
 	if got["follow"] != "200#nil#"+want {

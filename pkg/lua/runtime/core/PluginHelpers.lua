@@ -875,7 +875,8 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
                         local errMsg = nil
                         if err then
                             errMsg = err
-                        elseif not response.ok then
+                        elseif not response.ok and (followRedirects or status < 300 or status >= 400) then
+                            -- a redirect asked not to be followed is the answer, not an error
                             errMsg = "HTTP " .. status
                         end
 
