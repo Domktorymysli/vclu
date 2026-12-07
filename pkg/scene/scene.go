@@ -15,7 +15,8 @@ const Version = 1
 // Limits of one scene; a scene over them fails validation.
 const (
 	MaxNodes        = 2000       // nodes, symbols' included
-	MaxDepth        = 24         // nesting of groups
+	MaxDrawn        = 5000       // nodes drawn in a frame: per use, member and particle
+	MaxDepth        = 24         // groups inside each other
 	MaxSchool       = 60         // members of one school
 	MaxParticles    = 80         // live particles of one emitter
 	MaxText         = 200        // characters of one text

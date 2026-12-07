@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/vectors.json")
+var update = flag.Bool("update", false, "rewrite testdata/vectors.json and invalid.json")
 
 // vectors are inputs and the results this package gives for them: what a client's own
 // implementation must give too (floats within 1e-9, colours within 1 per channel). Regenerate

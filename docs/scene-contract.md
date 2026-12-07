@@ -12,6 +12,7 @@ Go code, and `pkg/scene/testdata` holds what a client tests itself against:
 |---|---|
 | `pkg/scene/testdata/vectors.json` | Inputs and results of every computation below: hashing, random numbers, formatting, colours, bindings, tweens, dragging and its value text, behaviours, SVG path data, hit tests |
 | `pkg/scene/testdata/fixtures/*.json` | Nine widgets as a client gets them (scene, values of one poll) and the tap and drag regions with their labels in Polish and English |
+| `pkg/scene/testdata/invalid.json` | Broken scenes: which ones a client refuses whole (with a code) and which it draws, skipping the problem (section 13) |
 | `pkg/scene/testdata/reference/scene.js` | The prototype renderer (canvas 2D) the fixtures were drawn with: a reference for porting, not shipped |
 
 Vocabulary version 1. Status: draft until stage 1 of #228 is merged; the JSON below is what
@@ -300,11 +301,32 @@ with the widget's name; the choice is the client's. Such a surface has no region
   unknown behaviour and an unknown icon, and draws the rest. vclu never sends one; this is a safety
   net. The `aquarium` and `composite` fixtures carry such a node (`caustics`) to test it.
 
-## 13. Limits
+## 13. Limits and broken scenes
 
-vclu refuses scenes over them (`pkg/scene/scene.go`): 2000 nodes (symbols included), groups nested
-24 deep, 60 members per school, 80 live particles per emitter, 200 characters per text, 256 KiB
-per picture given as a data URI, 1 MiB of JSON per scene.
+vclu refuses scenes over them (`pkg/scene/scene.go`): 2000 nodes (symbols' counted once, not per
+`use`), 5000 nodes drawn in a frame, 24 groups inside each other (24 pass, the 25th is refused), 60
+members per school, 80 live particles per emitter, 200 characters per text (Unicode code points),
+256 KiB per picture given as a data URI (the whole `href`), 1 MiB of JSON per scene.
+
+Nodes drawn in a frame (`scene.Drawn`) count every node once, a group's `clip` as one more, a `use`
+as one plus its symbol's nodes, and a group's children once per school member (`count`) or
+particle (`max`, 40 if not given). The largest fixture draws 433.
+
+A client checks a scene before drawing it. It refuses the whole scene, drawing an error tile
+instead of any part of it, when the scene breaks a limit, a symbol uses a symbol, `w` or `h` is not
+a number above 0, `draw` is not a whole number from 1, `nodes` is not a list or the JSON is not an
+object. A `draw` above the version the client knows shows the update tile of section 12 instead.
+Anything else wrong (an unknown node, behaviour, icon, key or token, a bad colour, a region
+without a label) the client skips and draws the rest, as section 12 says. vclu sends neither kind;
+the check keeps a broken scene from taking down the app.
+
+`testdata/invalid.json` lists such scenes, and the ones at the edges of the limits, with the
+`path` of the problem (`nodes[0].children[2]`, as `scene.Validate` names it). The ones with a
+`code` are refused whole: `bad_json`, `scene_too_big` (given as `bytes`, a scene's length, instead
+of a scene), `bad_draw`, `draw_newer`, `missing_size`, `no_nodes`, `too_many_nodes`,
+`too_many_drawn`, `too_deep`, `symbol_nested`, `school_too_big`, `too_many_particles`,
+`text_too_long`, `image_too_big`. The codes never change; a client may log them. The ones without
+a code must draw: with a `path`, skipping the problem there; without one, whole.
 
 ## 14. Testing a client
 
@@ -315,9 +337,11 @@ per picture given as a data URI, 1 MiB of JSON per scene.
    within 1e-9, colours within 1 per channel (alpha 0.01).
 2. For every fixture and both languages, list the regions of `scene` with `values` and compare with
    `regions`: ids, order, kind, label, action, layer, arg, bind, value, state.
-3. Draw every fixture in both themes at the first frame and keep screenshots; a change in them is
+3. For every case of `invalid.json`, the client refuses the scene with its `code` (and the error
+   tile; the update tile for `draw_newer`) or, without a code, draws it.
+4. Draw every fixture in both themes at the first frame and keep screenshots; a change in them is
    reviewed like code. The fixtures with unknown nodes must still draw everything else.
-4. Drag: for the `thermostat` fixture, dragging the dial to its top gives 21, beyond the left end
+5. Drag: for the `thermostat` fixture, dragging the dial to its top gives 21, beyond the left end
    16; the blind's top 0 and bottom 100; a screen reader says the dial as "21,5 °C" in Polish.
 
 A change of a result in `vectors.json` or of a fixture's regions is a contract change in vclu

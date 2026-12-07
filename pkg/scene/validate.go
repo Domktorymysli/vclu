@@ -9,19 +9,43 @@ import (
 	"strings"
 )
 
-// Error is one problem of a scene, at a path like nodes[3].children[0].fill.
-type Error struct{ Path, Msg string }
+// Error is one problem of a scene, at a path like nodes[3].children[0].fill. Code is set on the
+// problems a client refuses the whole scene for, showing an error tile; it skips the others and
+// draws the rest (sections 12 and 13 of docs/scene-contract.md).
+type Error struct{ Path, Code, Msg string }
 
 func (e Error) Error() string { return e.Path + ": " + e.Msg }
+
+// The codes of the problems a client refuses a whole scene for. They never change.
+const (
+	CodeBadJSON          = "bad_json"           // not a JSON object
+	CodeSceneTooBig      = "scene_too_big"      // over MaxSceneJSON
+	CodeBadDraw          = "bad_draw"           // draw is not a whole number from 1
+	CodeDrawNewer        = "draw_newer"         // draw above the version known: the update tile instead
+	CodeMissingSize      = "missing_size"       // w or h not a number above 0
+	CodeNoNodes          = "no_nodes"           // nodes is not a list
+	CodeTooManyNodes     = "too_many_nodes"     // over MaxNodes
+	CodeTooManyDrawn     = "too_many_drawn"     // over MaxDrawn
+	CodeTooDeep          = "too_deep"           // over MaxDepth
+	CodeSymbolNested     = "symbol_nested"      // a symbol uses a symbol
+	CodeSchoolTooBig     = "school_too_big"     // over MaxSchool
+	CodeTooManyParticles = "too_many_particles" // over MaxParticles
+	CodeTextTooLong      = "text_too_long"      // over MaxText
+	CodeImageTooBig      = "image_too_big"      // over MaxImageDataURI
+)
 
 // Parse reads a scene's JSON within MaxSceneJSON.
 func Parse(data []byte) (map[string]any, error) {
 	if len(data) > MaxSceneJSON {
-		return nil, fmt.Errorf("scene is %d bytes, at most %d", len(data), MaxSceneJSON)
+		return nil, Error{"scene", CodeSceneTooBig, fmt.Sprintf("scene is %d bytes, at most %d", len(data), MaxSceneJSON)}
 	}
 	var sc map[string]any
-	if err := json.Unmarshal(data, &sc); err != nil {
-		return nil, err
+	if err := json.Unmarshal(data, &sc); err != nil || sc == nil {
+		msg := "must be a JSON object"
+		if err != nil {
+			msg = err.Error()
+		}
+		return nil, Error{"scene", CodeBadJSON, msg}
 	}
 	return sc, nil
 }
@@ -95,7 +119,12 @@ type checker struct {
 }
 
 func (k *checker) fail(path, format string, args ...any) {
-	k.errs = append(k.errs, Error{Path: path, Msg: fmt.Sprintf(format, args...)})
+	k.refuse("", path, format, args...)
+}
+
+// refuse records a problem a client refuses the whole scene for.
+func (k *checker) refuse(code, path, format string, args ...any) {
+	k.errs = append(k.errs, Error{Path: path, Code: code, Msg: fmt.Sprintf(format, args...)})
 }
 
 // Validate lists what is wrong with a scene: unknown keys (naming the valid ones), wrong types,
@@ -105,12 +134,14 @@ func (k *checker) fail(path, format string, args ...any) {
 func Validate(sc map[string]any) []error {
 	k := &checker{sc: sc}
 	k.keys("scene", sc, sceneKeys)
-	if d, ok := number(sc["draw"]); !ok || d != float64(int(d)) || d < 1 || d > Version {
-		k.fail("draw", "must be a whole number from 1 to %d", Version)
+	if d, ok := number(sc["draw"]); !ok || d != float64(int(d)) || d < 1 {
+		k.refuse(CodeBadDraw, "draw", "must be a whole number from 1 to %d", Version)
+	} else if d > Version {
+		k.refuse(CodeDrawNewer, "draw", "must be a whole number from 1 to %d", Version)
 	}
 	for _, f := range []string{"w", "h"} {
 		if n, ok := number(sc[f]); !ok || n <= 0 {
-			k.fail(f, "must be a number above 0")
+			k.refuse(CodeMissingSize, f, "must be a number above 0")
 		}
 	}
 	for _, f := range []string{"bg", "fog"} {
@@ -149,17 +180,70 @@ func Validate(sc map[string]any) []error {
 			continue
 		}
 		k.keys(p, sym, []string{"nodes"})
-		k.list(p+".nodes", sym["nodes"], 1, true, false)
+		k.list(p+".nodes", sym["nodes"], 0, true, false)
 	}
 	nodes, ok := sc["nodes"].([]any)
 	if !ok {
-		k.fail("nodes", "must be a list of nodes")
+		k.refuse(CodeNoNodes, "nodes", "must be a list of nodes")
 	}
-	k.list("nodes", nodes, 1, false, false)
+	k.list("nodes", nodes, 0, false, false)
 	if k.nodes > MaxNodes {
-		k.fail("nodes", "%d nodes, at most %d", k.nodes, MaxNodes)
+		k.refuse(CodeTooManyNodes, "nodes", "%d nodes, at most %d", k.nodes, MaxNodes)
+	} else if Drawn(sc) > MaxDrawn {
+		k.refuse(CodeTooManyDrawn, "nodes", "more than %d nodes drawn in a frame (a symbol's per use, a school's per member, an emitter's per particle)", MaxDrawn)
 	}
 	return k.errs
+}
+
+// Drawn is how many nodes a frame of the scene draws at most: a use counts its symbol's nodes, a
+// school's children count once per member, an emitter's once per particle (max, 40 by default).
+// It stops counting past MaxDrawn.
+func Drawn(sc map[string]any) int {
+	symbols, _ := sc["symbols"].(map[string]any)
+	var list func(v any, inSym bool) int
+	node := func(v any, inSym bool) int {
+		n, ok := v.(map[string]any)
+		if !ok {
+			return 1
+		}
+		d := 1
+		if _, ok := n["clip"]; ok {
+			d++
+		}
+		switch n["kind"] {
+		case "use":
+			if sym, ok := symbols[fmt.Sprint(n["symbol"])].(map[string]any); ok && !inSym {
+				d += list(sym["nodes"], true)
+			}
+		case "group":
+			times := 1
+			for _, b := range behaviours(n) {
+				switch b["type"] {
+				case "school":
+					if c, ok := number(b["count"]); ok {
+						times = max(times, int(min(c, MaxDrawn)))
+					}
+				case "emit":
+					c, ok := number(b["max"])
+					if !ok {
+						c = 40
+					}
+					times = max(times, int(min(c, MaxDrawn)))
+				}
+			}
+			d += times * list(n["children"], inSym)
+		}
+		return min(d, MaxDrawn+1)
+	}
+	list = func(v any, inSym bool) int {
+		nodes, _ := v.([]any)
+		d := 0
+		for _, n := range nodes {
+			d = min(d+node(n, inSym), MaxDrawn+1)
+		}
+		return d
+	}
+	return list(sc["nodes"], false)
 }
 
 func (k *checker) list(path string, v any, depth int, inSym, inGen bool) {
@@ -168,10 +252,6 @@ func (k *checker) list(path string, v any, depth int, inSym, inGen bool) {
 		if v != nil {
 			k.fail(path, "must be a list of nodes")
 		}
-		return
-	}
-	if depth > MaxDepth {
-		k.fail(path, "nested deeper than %d", MaxDepth)
 		return
 	}
 	for i, n := range list {
@@ -228,7 +308,7 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 			}
 		}
 		if t, ok := n["text"].(string); ok && len([]rune(t)) > MaxText {
-			k.fail(path+".text", "longer than %d characters", MaxText)
+			k.refuse(CodeTextTooLong, path+".text", "longer than %d characters", MaxText)
 		} else if !ok {
 			k.value(path+".text", n["text"], inSym)
 		}
@@ -246,7 +326,7 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 			k.value(path+".href", n["href"], inSym)
 		case dataImage.MatchString(href):
 			if len(href) > MaxImageDataURI {
-				k.fail(path+".href", "image is %d bytes, at most %d", len(href), MaxImageDataURI)
+				k.refuse(CodeImageTooBig, path+".href", "image is %d bytes, at most %d", len(href), MaxImageDataURI)
 			}
 		case !mediaFile.MatchString(href):
 			k.fail(path+".href", "must be a picture of the media library (/media/<sha256>.jpg or .png, from \"media:name\") or a PNG or JPEG data URI in base64")
@@ -260,7 +340,7 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 	case "use":
 		name, _ := n["symbol"].(string)
 		if inSym {
-			k.fail(path, "a symbol cannot use another symbol")
+			k.refuse(CodeSymbolNested, path, "a symbol cannot use another symbol")
 		} else if _, ok := k.symbols[name]; !ok {
 			k.fail(path+".symbol", "unknown symbol %q", name)
 		}
@@ -285,7 +365,7 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 			if kind, _ := cm["kind"].(string); !ok || (kind != "rect" && kind != "ellipse" && kind != "path") {
 				k.fail(path+".clip", "must be a rect, an ellipse or a path")
 			} else {
-				k.node(path+".clip", cm, depth+1, inSym, true)
+				k.node(path+".clip", cm, depth, inSym, true)
 			}
 		}
 		for _, b := range behaviours(n) {
@@ -315,7 +395,11 @@ func (k *checker) node(path string, v any, depth int, inSym, inGen bool) {
 		if gen && (n["tap"] != nil || n["drag"] != nil) {
 			k.fail(path, "a school or an emitter cannot be tapped or dragged")
 		}
-		k.list(path+".children", n["children"], depth+1, inSym, gen)
+		if depth+1 > MaxDepth {
+			k.refuse(CodeTooDeep, path, "groups nested deeper than %d", MaxDepth)
+		} else {
+			k.list(path+".children", n["children"], depth+1, inSym, gen)
+		}
 	}
 	if (n["tap"] != nil || n["drag"] != nil) && kind != "group" {
 		if n["fill"] == nil {
@@ -403,8 +487,10 @@ func (k *checker) behave(path string, b map[string]any, inSym bool) {
 	k.keys(path, b, keys)
 	switch typ {
 	case "school":
-		if c, ok := number(b["count"]); !ok || c < 1 || c > MaxSchool {
+		if c, ok := number(b["count"]); !ok || c < 1 {
 			k.fail(path+".count", "must be 1 to %d", MaxSchool)
+		} else if c > MaxSchool {
+			k.refuse(CodeSchoolTooBig, path+".count", "must be 1 to %d", MaxSchool)
 		}
 		fallthrough
 	case "wander":
@@ -413,8 +499,10 @@ func (k *checker) behave(path string, b map[string]any, inSym bool) {
 		}
 	case "emit":
 		if m, ok := b["max"]; ok {
-			if c, ok := number(m); !ok || c < 1 || c > MaxParticles {
+			if c, ok := number(m); !ok || c < 1 {
 				k.fail(path+".max", "must be 1 to %d", MaxParticles)
+			} else if c > MaxParticles {
+				k.refuse(CodeTooManyParticles, path+".max", "must be 1 to %d", MaxParticles)
 			}
 		}
 	case "pulse":
