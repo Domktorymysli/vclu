@@ -19,7 +19,7 @@ Only public API is listed — internal/private functions are omitted.
 - [ExposedObjects](#exposedobjects) (27 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
-- [core.Calendar](#corecalendar) (47 functions)
+- [core.Calendar](#corecalendar) (48 functions)
 - [Dashboard](#dashboard) (89 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
@@ -1133,6 +1133,10 @@ People may add their own events and skip a day of any event from a dashboard, as
 ### `Builder:roles(...)`
 
 Who may change the calendar's events through a dashboard: people given one of these home roles in vclu cloud (and its owner and admins). After :editable().
+
+### `Builder:remote(on)`
+
+vclu cloud may read the calendar's days for voice ("co jutro w kalendarzu?"), to every member of the home whatever the roles of the dashboards that show it, and add an event when the calendar is :editable(), for those :roles() allows. The cloud sees it as two actions of "calendar/<id>": list and add. Right after Calendar.new(). Voice reads every event whatever tags a widget filters, and an event it adds has no tags: show it on a widget without tags.
 
 ### `Builder:build()`
 

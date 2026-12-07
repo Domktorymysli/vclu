@@ -116,7 +116,9 @@ Which actions the cloud may call is the user's too: a module grants them with
 `Plugin.getPlugin(id):action("*" | names...):remote()`, `:remote(false)`, `:roles(...)` and `:pin(p)` (a name wins
 over `"*"`; `moduleAction` in PluginSandbox.lua, refused from a plugin; `"*"` only where plugin.json declares
 actions, so one a new version adds waits for permission; a plugin on API 1 gives a module its instance, not
-the facade, so none of its actions reaches the cloud). The cloud gets one answer, `forbidden`, for an action
+the facade, so none of its actions reaches the cloud). Calendars with `:remote()` join the same list as
+`calendar/<id>` (`Calendar._remoteActions`, run by `Calendar._callRemote`; `cmd/vclu/cloud.go` dispatches on
+`proto.CalendarActions`). The cloud gets one answer, `forbidden`, for an action
 that is missing or not granted. The PIN is checked by `Cloud._checkPin`, the same check and lock as a device's, before the
 confirmation; a named grant without `:pin` overrides a `"*"` grant with one (the name wins whole). The wizard shows an Actions step
 for a plugin that declares any (one marked "waits" when its permission is not allowed yet): checked in Go
