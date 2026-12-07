@@ -63,3 +63,46 @@ widget in HTML and JavaScript would run a plugin's code on the viewer and only i
 - Effects the vocabulary cannot describe (shaders, 3D, physics) are out; a `rive` widget for
   animations drawn by a designer, or #357's HTML widget, are separate types if they come.
 - Changing a result in `vectors.json` is a contract change.
+
+## Addendum: widgets from plugins and modules (stage 4, 2026-12-08)
+
+- **Names.** A plugin defines a type with `plugin:widget(name, spec)`; a module with
+  `Draw.widget("<set>.<name>", spec)`. The user places either with
+  `section:widget(type, id, label, options, opts)` (and `dash:widget`): `options` are the type's,
+  `opts` the core's (`actions`, `icon`, `visible`, `span`, `size`, `remote`), so a type's option
+  can never shadow one of the tile's. In the definition it is an ordinary `scene`: clients need
+  nothing new.
+- **Namespaced by the plugin.** A plugin gives only the name; its type is `<plugin id>.<name>`,
+  placed as `<short id>.<name>`. A plugin cannot name a core type (every placed type has a dot and
+  becomes `scene`) or another plugin's (the key is its own id). Two plugins with the same short id
+  make the short name an error at the user's line naming both full names
+  (`@ns/short.name`), never one taking the other's place. A module's type of the same name goes
+  first: the module is the user's.
+- **Options checked by the core** at the user's line: `number`, `numbers` (`count`), `string`,
+  `color`, `bool`, `list` (plain data), `value`, `object`; `required` and `default`. Unknown or
+  missing options and mapped actions the type does not have stop the module, naming what is valid.
+  A type not defined at that moment (its plugin not running) is the tile's error instead, and
+  the tile is built again when the plugin defines it again, with the same checks as the tile's error.
+- **What the plugin's code gets** (`draw(s, o)`, `values(o)`, `actions[name](o, value)`): a
+  `value` option as its value of the moment (the core calls the user's function or `getValue` as
+  the module's code); an `object` option as the sandbox hands any home object to a plugin, the
+  read-only proxy (reads only, a CLU request needs `clu`), a plugin's own object as itself, another
+  plugin's refused; tables as copies. `s` is a builder with no fields: the scene's state is out of
+  reach, so a plugin cannot change a scene after it was checked. Its environment has `Draw.bind`
+  only.
+- **Writing to the house is the user's.** A plugin's action changes the plugin's own objects and
+  state. To act on a home object the plugin marks the action `"user"`, and the user maps it in
+  `opts.actions`; a mapped action runs the user's function as the module's code, in place of the
+  plugin's. No handle that writes reaches the plugin: this keeps the rule of 0004 (the core writes
+  on a plugin's behalf only through links the user made) without a second kind of link.
+- **The plugin's time and errors.** Its functions run on its budget and are wrapped as its
+  dashboard's are: an error goes to its log once, masked, and is the tile's error with its line;
+  values that fail give no entry. Actions go through the dashboard's path (hidden, `readonly`,
+  remote `confirm`, `visible`) as every scene's.
+- **Lifetime.** Cleanup (turned off, suspended, uninstalled, reloaded) removes the plugin's types;
+  a placed tile says the type is not available, has no values and refuses actions.
+- **Translations:** `strings` adds to the scene's `i18n` only the strings the scene uses; the
+  drawing's own `s:i18n` wins.
+- **Not yet:** `s:embed` (composition across types and plugins: prefixing, routing and what a
+  type may hand another need their own rules), per-action `hold` and `confirm` from a type, and
+  widgets on a plugin's own dashboard (it still refuses `scene` and `widget`).

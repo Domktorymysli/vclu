@@ -112,6 +112,20 @@ masked in both. Go reaches them through `actions.go` (`GET /api/plugins/actions`
 `POST /api/plugins/:id/actions/:name`, MCP `vclu_app_actions`/`vclu_app_action`, gated by the
 bot's profiles on the plugin id). Cleanup removes the plugin's dashboards and actions.
 
+`plugin:widget(name, spec)` (#228, decision 0003's addendum) defines a scene widget the user places on a
+dashboard of theirs with `section:widget("<shortId>.<name>", id, label, options, opts)`; the type is
+`<plugin id>.<name>` (`Draw._registerPlugin`, `api.widget` in PluginSandbox.lua), so a plugin never names a
+core type or another plugin's, and a short id two plugins share makes the short name an error naming both.
+The core checks the user's options against `spec.options` at the user's line. The plugin's `draw(s, o)`,
+`values(o)` and `actions[name](o, value)` are wrapped like its dashboard's functions (dead check, errors
+masked and logged once, string results masked) and run on its budget. In `o` a `value` option is its value
+of the moment and an `object` option what `toPlugin` gives (a home object read-only, so a CLU request
+needs `clu`; another plugin's object refused). The plugin writes to no home object through a widget: an
+action it marks `"user"` is mapped by the user in `opts.actions`, which runs as the module's code in place
+of the plugin's. Cleanup removes its types (`Draw._unregisterPlugin`); a placed tile then shows that the
+type is not available. A plugin's own dashboard refuses `scene` and `widget`. The sandbox gives `Draw.bind`
+only. Tests: `pkg/lua/plugin_widget_test.go`.
+
 Which actions the cloud may call is the user's too: a module grants them with
 `Plugin.getPlugin(id):action("*" | names...):remote()`, `:remote(false)`, `:roles(...)` and `:pin(p)` (a name wins
 over `"*"`; `moduleAction` in PluginSandbox.lua, refused from a plugin; `"*"` only where plugin.json declares

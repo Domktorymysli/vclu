@@ -20,15 +20,15 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
-- [Dashboard](#dashboard) (91 functions)
-- [core.Draw](#coredraw) (14 functions)
+- [Dashboard](#dashboard) (93 functions)
+- [core.Draw](#coredraw) (15 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
 - [core.Camera](#corecamera) (2 functions)
 - [GPIO_DOUT](#gpio_dout) (1 functions)
 - [GPIO_DIN](#gpio_din) (1 functions)
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
-- [PluginAPI](#pluginapi) (1 functions)
+- [PluginAPI](#pluginapi) (2 functions)
 - [Wire](#wire) (12 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
@@ -1554,6 +1554,20 @@ Add a scene: a drawing described by data (docs/scene-contract.md) that the panel
 section:scene('akwa', 'Akwarium', function(s) s:size(400, 240); s:rect{ w = 400, h = 240, fill = '#2f8f86' } end, { values = function() return { temp = 25.5 } end })
 ```
 
+### `SectionHandle:widget(wtype, id, label, options, opts)`
+
+Add a widget a plugin (plugin:widget) or a module (Draw.widget) defines: a scene drawn from the options given here, which the type checks at this line (unknown, missing or of the wrong type). A plugin's code gets value options as their value of the moment and object options read-only; it changes a home object only through an action mapped here in opts.actions, which runs as this module's code. A type whose plugin is not running is the tile's error, not the module's.
+
+- `wtype` (string) — "<plugin>.<name>" ("@ns/plugin.name" when two plugins share the short id), or a module's "<set>.<name>"
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label (a client that cannot draw scenes shows it on a plain tile)
+- `options` (table) — |nil The widget's options, as its type declares them
+- `opts` (table) — |nil {actions={name=function(value)->nil|string} (yours, in place of the plugin's), icon, visible, span, size, remote=false|"readonly"|{confirm=true}}
+
+```lua
+section:widget('aquarium.aquarium', 'akwa', 'Akwarium', { size = { 400, 240 }, temp = _:get('CLU1->T_AKWA'), light = _:get('CLU1->DOU_LAMPA') }, { actions = { toggle_light = function() _:get('CLU1->DOU_LAMPA'):switch() end } })
+```
+
 ### `SectionHandle:chip(id, icon, fn, opts)`
 
 Add a chip to the header: an icon and a short text from fn, hidden while fn returns nil.
@@ -1980,6 +1994,16 @@ Add a scene to the current section: a drawing described by data that the panel a
 - `draw` (function) — Builds the scene: function(s) s:size(w, h); s:rect{...} end
 - `opts` (table) — Optional: {values=function()->table, actions={name=function(value)}, icon, visible, span, size, remote}
 
+### `DashboardBuilder:widget(wtype, id, label, options, opts)`
+
+Add a widget a plugin or a module defines to the current section (as section:widget).
+
+- `wtype` (string) — "<plugin>.<name>" or a module's "<set>.<name>"
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label
+- `options` (table) — |nil The widget's options
+- `opts` (table) — |nil {actions, icon, visible, span, size, remote}
+
 ### `DashboardBuilder:when(periods, fn)`
 
 Conditional block: only execute fn if current time matches any of the given periods.
@@ -2140,6 +2164,17 @@ A binding: the property follows the widget's variable name through the form's ma
 
 ```lua
 s:text{ text = Draw.bind('temp', { format = '%.1f °C' }) }
+```
+
+### `Draw.widget(name, spec)`
+
+Defines a widget type in a module, placed with section:widget("<set>.<name>", ...). The spec is plugin:widget's: options checked at the user's line, draw(s, o) builds the scene once per definition, values(o) gives its variables on every poll, actions = { name = function(o, value) } run on its taps and drags, strings = { en = {...} } translates its Polish strings. A module's type goes before a plugin's of the same name.
+
+- `name` (string) — "<set>.<name>", lower-case letters, digits and _
+- `spec` (table) — { options = { size = { type = "numbers", count = 2, required = true } }, draw = function(s, o) end, values = function(o) end, actions = {}, strings = {} }
+
+```lua
+Draw.widget("dom.kafel", { options = { kolor = { type = "color", default = "$accent" } }, draw = function(s, o) s:size(100, 40); s:rect{ w = 100, h = 40, fill = o.kolor } end })
 ```
 
 ---
@@ -2772,6 +2807,19 @@ A dashboard of the plugin's own: the builder of Dashboard.new (name, icon, auth,
 
 ```lua
 Plugin.getPlugin("@vclu/zakupy"):dashboard("lista"):name("Zakupy"):auth("public"):remote({ pin = false }):roles("domownicy")
+```
+
+### `Plugin:widget(name, spec) → string The type's full name, "<plugin id>.<name>"`
+
+A dashboard widget the user places on a dashboard of theirs: section:widget("<shortId>.<name>", id, label, options, opts). The core checks the options at the user's line; draw(s, o) builds the scene once per definition (Draw's builder, docs/scene-contract.md), values(o) gives its variables on every poll, actions[name](o, value) runs on a tap or a drag after the dashboard's checks, and strings translates the scene's Polish strings. In o a "value" option is its value of the moment and an "object" option a home object read-only: the plugin changes only its own objects; an action marked "user" is one the user maps in opts.actions to act on the house. Removed when the plugin stops.
+
+- `name` (string) — Lower-case letters, digits and _; the type is "<shortId>.<name>"
+- `spec` (table) — { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
+
+**Returns:** string The type's full name, "<plugin id>.<name>"
+
+```lua
+plugin:widget("aquarium", { options = { temp = { type = "value" } }, draw = function(s, o) s:size(400, 240); s:text{ x = 200, y = 120, text = Draw.bind("temp", { format = "%.1f °C" }) } end, values = function(o) return { temp = o.temp } end })
 ```
 
 ---

@@ -1500,7 +1500,71 @@ local lamp = _:get('CLU1->DOU0012')
   nodes) do not stop the module: the tile shows the error with the line of the node, the log has
   it once, the rest of the dashboard works.
 - opts: `values`, `actions`, `icon` (a client too old for scenes shows the label on a plain tile with it),
-  `visible`, `span`, `size`, `remote`. Not in plugins' dashboards yet.
+  `visible`, `span`, `size`, `remote`. Not in plugins' dashboards: a plugin defines a widget type instead (below).
+
+### A widget from a plugin or a module (section:widget)
+
+A plugin defines a scene widget with `plugin:widget(name, spec)`; you place it on your own dashboard
+with `:widget("<plugin>.<name>", id, label, options, opts)`. The widget checks `options` at your line
+(an unknown, missing or wrong one stops the module with the line and the valid names).
+
+```lua
+local lamp = _:get('CLU1->DOU_LAMPA')
+
+Dashboard.new('dom'):section('Salon', 'house')
+  :widget('aquarium.aquarium', 'akwa', 'Akwarium', {
+      temp  = _:get('CLU1->T_AKWA'),          -- a "value" option: a function, an object with getValue, or a constant
+      light = lamp,                           -- an "object" option: the plugin reads it, never writes it
+      fish  = { { color = '#3fa9f5', count = 8 } },
+  }, {
+      -- the plugin marks toggle_light as yours ("user"): your function acts on the house
+      actions = { toggle_light = function() lamp:switch() end },
+      remote = { confirm = true },
+  })
+:build()
+```
+
+- The type is `<plugin's short id>.<name>`; when two installed plugins share the short id, write the
+  full one, `'@vclu/aquarium.aquarium'`.
+- `opts.actions` is yours: a name there runs your function instead of the plugin's. An action the
+  plugin marks `"user"` must be mapped, or the module stops at the line.
+- A plugin that is not running (turned off, suspended, uninstalled) leaves the tile with an error; the
+  module loads and the rest of the dashboard works. Started again, the tile draws again.
+- A module defines a type of its own the same way: `Draw.widget('dom.kafel', spec)` and
+  `:widget('dom.kafel', ...)`. A module's type goes before a plugin's of the same name.
+
+The plugin's side:
+
+```lua
+plugin:widget('aquarium', {
+    options = {
+        temp  = { type = 'value', required = true },
+        light = { type = 'object' },
+        water = { type = 'color', default = '#2f8f86' },
+        fish  = { type = 'list' },
+    },
+    draw = function(s, o)                     -- once per definition
+        s:size(400, 240)
+        s:rect{ w = 400, h = 240, fill = o.water }
+        s:group{ x = 374, y = 25, tap = { action = 'toggle_light', area = { -18, -18, 36, 36 },
+                 label = Draw.bind('light', { map = { [true] = 'Światło, włączone', [false] = 'Światło, wyłączone' } }) } }
+          :icon{ name = 'bulb', fill = '$text' }
+    end,
+    values = function(o)                      -- every poll
+        return { temp = o.temp, light = o.light ~= nil and o.light:getValue() == 1 }
+    end,
+    actions = {
+        feed = function(o, value) feeder:run() end,  -- the plugin's own device
+        toggle_light = 'user',                       -- the user maps it to the house
+    },
+    strings = { en = { ['Światło, włączone'] = 'Light, on', ['Światło, wyłączone'] = 'Light, off' } },
+})
+```
+
+- Option types: `number`, `numbers` (with `count`), `string`, `color`, `bool`, `list` (plain data),
+  `value` (the plugin gets its value of the moment), `object` (the plugin gets it read-only); `required`, `default`.
+- The plugin's draw, values and actions run on its own time budget; an error shows on the tile with
+  the plugin's line and goes to its log once.
 
 ### Select widget (dropdown)
 
