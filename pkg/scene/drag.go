@@ -55,7 +55,7 @@ func (d Drag) Value(x, y float64) float64 {
 		k = math.Max(0, math.Min(1, (c-d.Track[0])/(d.Track[1]-d.Track[0])))
 	}
 	r0, r1 := d.Range[0], d.Range[1]
-	v := r0 + (r1-r0)*k
+	v := r0 + float64((r1-r0)*k) // rounded before the sum, as in motion.go
 	if d.Step > 0 {
 		n, _ := strconv.ParseFloat(Fixed(v/d.Step, 0), 64)
 		v = n * d.Step

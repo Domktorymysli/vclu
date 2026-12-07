@@ -108,7 +108,7 @@ func (c *Ctx) Eval(b map[string]any) any {
 			t0, _ = number(to[0])
 			t1, _ = number(to[1])
 		}
-		return t0 + (t1-t0)*k
+		return t0 + float64((t1-t0)*k) // rounded before the sum, as in motion.go
 	}
 	if f, ok := b["format"].(string); ok {
 		return Format(c.Tr(f), raw, c.Lang)

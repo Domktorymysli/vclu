@@ -70,7 +70,7 @@ func ParseColor(s string) (RGBA, bool) {
 func Mix(a, b RGBA, k float64) RGBA {
 	var c RGBA
 	for i := range c {
-		c[i] = a[i] + (b[i]-a[i])*k
+		c[i] = a[i] + float64((b[i]-a[i])*k) // rounded before the sum, as in motion.go
 	}
 	return c
 }
