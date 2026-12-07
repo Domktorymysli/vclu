@@ -106,7 +106,7 @@ func withoutNode(t *testing.T, sc map[string]any, path string) {
 		t.Fatalf("not a node's kind: %s", path)
 	}
 	segs := strings.Split(m[1], ".")
-	var holder map[string]any = sc
+	holder := sc
 	for _, seg := range segs[:len(segs)-1] {
 		name, rest, _ := strings.Cut(seg, "[")
 		next := holder[name]
