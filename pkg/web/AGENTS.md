@@ -52,3 +52,13 @@ function may have just switched pictures), and a failed answer is not kept. A pi
 function-built dashboard showed once stays reachable by its viewers until the next Lua reload
 (`Dashboard._mediaSeen`), at most 100 different names per dashboard; a hidden widget counts as use.
 `csrfMiddleware` never reads a multipart body: the panel's uploads send `X-CSRF-Token`.
+
+## Scene widgets (`web/static/js/scene.js`, #228)
+- docs/scene-contract.md is the format and `pkg/scene` the reference of every rule; scene.js
+  ports them and `TestSceneClient` runs `testdata/scene_client.js` in node against
+  `pkg/scene/testdata` (vectors, the fixtures' regions in both languages, invalid.json). A change
+  there is a contract change, not a fix in scene.js alone.
+- dashboard.js loads scene.js only for a dashboard with a scene and hands it the action call,
+  `holdPress`/`bindHold` and the texts; scene.js has no texts of its own (`TestDashboardJSHasNoTexts`).
+- A tile draws frames only while it is on screen, the tab is visible and something moves; with
+  reduced motion only tweens run. Regions are hit-tested on its own geometry, not the canvas.

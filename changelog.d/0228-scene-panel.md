@@ -1,0 +1,3 @@
+### Dashboards
+
+- **The panel draws scene widgets** - a `scene` widget is drawn on a canvas in the dashboard's light or dark palette, in Polish or English, with its animations (swaying, wandering, schools, bubbles, spinning, pulsing, flowing lines, smooth changes of values). Taps and drags send the widget's actions as other tiles do, a drag shows its value at once and sends it on release, and every tap or drag region is a button or slider for the keyboard and screen readers. Nothing animates off screen, in a hidden tab or with reduced motion; a scene the panel cannot draw shows an error tile, one from a newer vclu a request to reload ([#228](https://github.com/Domktorymysli/vclu/issues/228)).
