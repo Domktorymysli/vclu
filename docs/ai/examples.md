@@ -181,7 +181,8 @@ remove them, and skip or bring back a day of any event; the module's events stay
 For voice through vclu cloud add `:remote()` (with `editable()` and `roles()`, right after `new()`):
 every member of the home may ask what is in the calendar on a day (the roles of the dashboards
 showing it do not apply), and those the roles allow may add
-an event ("dodaj spotkanie z Kowalskim jutro o 15"), after confirming it:
+an event ("dodaj spotkanie z Kowalskim jutro o 15"), after confirming it. Voice reads every event
+whatever tags a widget filters, and one it adds has no tags, so show it on a widget without tags:
 
 ```lua
 local rodzina = Calendar.new('rodzina'):editable():roles('rodzice'):remote():name('Rodzina'):build()

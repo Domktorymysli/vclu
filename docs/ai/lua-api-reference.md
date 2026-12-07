@@ -1136,7 +1136,7 @@ Who may change the calendar's events through a dashboard: people given one of th
 
 ### `Builder:remote(on)`
 
-vclu cloud may read the calendar's days for voice ("co jutro w kalendarzu?"), to every member of the home whatever the roles of the dashboards that show it, and add an event when the calendar is :editable(), for those :roles() allows. The cloud sees it as two actions of "calendar/<id>": list and add. Right after Calendar.new().
+vclu cloud may read the calendar's days for voice ("co jutro w kalendarzu?"), to every member of the home whatever the roles of the dashboards that show it, and add an event when the calendar is :editable(), for those :roles() allows. The cloud sees it as two actions of "calendar/<id>": list and add. Right after Calendar.new(). Voice reads every event whatever tags a widget filters, and an event it adds has no tags: show it on a widget without tags.
 
 ### `Builder:build()`
 

@@ -249,7 +249,8 @@ func cloudAppAction(engine *lua.LuaEngine, noteApp func(id, name string)) func(p
 		script := fmt.Sprintf("return PluginSandbox._callRemote(%s, %s, %s, %t, %s, %d, %s)", luastr.Quote(a.Plugin),
 			luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)),
 			deadline.UnixMilli(), luastr.Quote(a.Pin))
-		if strings.HasPrefix(a.Plugin, proto.CalendarActions) { // owners and admins add to any editable one
+		// a calendar's actions: Calendar checks the person itself (owner and admins add whatever its roles)
+		if strings.HasPrefix(a.Plugin, proto.CalendarActions) {
 			script = fmt.Sprintf("return Calendar._callRemote(%s, %s, %s, %t, %s, %s, %d)", luastr.Quote(a.Plugin),
 				luastr.Quote(a.Name), luastr.Quote(string(paramsJSON)), a.Confirmed, luastr.Quote(string(rolesJSON)),
 				luastr.Quote(a.Actor.Role), deadline.UnixMilli())

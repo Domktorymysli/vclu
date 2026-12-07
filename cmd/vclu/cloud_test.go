@@ -324,6 +324,20 @@ func TestCloudCalendarActions(t *testing.T) {
 	if got, _ := engine.Execute(`return edits[#edits] or 'none'`); got != "remote cloud:7" {
 		t.Errorf("edit by %q", got)
 	}
+	// a paused occurrence does not happen, so voice leaves it out
+	if _, err := engine.Execute(fmt.Sprintf(`ferie = Calendar.new('ferie'):remote():clock({ wait = false })
+		:event('lekcja', { title = 'Lekcja', date = '%[1]s', time = '09:00' })
+		:event('kolo', { title = 'Kółko', date = '%[1]s', time = '12:00', tags = { 'zajecia' } })
+		:build()
+		ferie:pause('%[1]s..%[1]s', { tags = { 'zajecia' } })`, day)); err != nil {
+		t.Fatal(err)
+	}
+	if r := call("calendar/ferie", "list", map[string]any{"date": day}, false, child); text(r) != "Kalendarz „ferie”, "+said(at)+": 09:00 Lekcja." {
+		t.Errorf("a paused one = %+v", r)
+	}
+	if _, err := engine.Execute(`Calendar.new('ferie'):clock({ wait = false }):build()`); err != nil {
+		t.Fatal(err)
+	}
 	if r := call("calendar/szkola", "list", nil, false, child); !r.OK || !strings.Contains(text(r), "dziś (") {
 		t.Errorf("today = %+v", r)
 	}

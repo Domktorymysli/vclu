@@ -591,7 +591,8 @@ end
 --- vclu cloud may read the calendar's days for voice ("co jutro w kalendarzu?"), to every member
 -- of the home whatever the roles of the dashboards that show it, and add an event when the
 -- calendar is :editable(), for those :roles() allows. The cloud sees it as two actions of
--- "calendar/<id>": list and add. Right after Calendar.new().
+-- "calendar/<id>": list and add. Right after Calendar.new(). Voice reads every event whatever
+-- tags a widget filters, and an event it adds has no tags: show it on a widget without tags.
 -- @api public
 function Builder:remote(on)
     checkCalendarLevel(self, 'remote()')
@@ -1933,7 +1934,11 @@ function Calendar._callRemote(plugin, name, paramsJSON, confirmed, rolesJSON, ro
 
     if name == 'list' then
         local d = cal:day(p.date)
-        local events = cal:_list(d.starts, d.ends)
+        -- a paused occurrence does not happen, so voice leaves it out
+        local events = {}
+        for _, e in ipairs(cal:_list(d.starts, d.ends)) do
+            if not e.paused then events[#events + 1] = e end
+        end
         local said, list = {}, {}
         for i, e in ipairs(events) do
             if i > REMOTE_LISTED then
@@ -1972,7 +1977,10 @@ function Calendar._callRemote(plugin, name, paramsJSON, confirmed, rolesJSON, ro
     local opts = { title = p.title, date = p.date }
     if p.time then opts.time, opts.duration = p.time, tostring(p.duration or 60) .. 'm' end
     local added, res = pcall(cal.add, cal, opts)
-    if not added then return remoteAnswer((tostring(res):gsub('^[^\n]-:%d+: ', '')), 'failed') end
+    if not added then
+        log():warn('[CALENDAR] ' .. cal._id .. ': an event from the cloud not added: ' .. tostring(res))
+        return remoteAnswer('Nie udało się dodać wydarzenia.', 'failed')
+    end
     cal:_markPage(res)
     local text = 'Dodane do kalendarza „' .. cal.name .. '”: ' .. p.title .. ', ' .. spokenDay(cal, p.date)
         .. (p.time and (' o ' .. p.time) or ', cały dzień') .. '.'
