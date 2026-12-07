@@ -38,6 +38,7 @@ func TestActionValueLua(t *testing.T) {
 		want lua.LValue
 	}{
 		{true, lua.LTrue}, {false, lua.LFalse}, {21.5, lua.LNumber(21.5)}, {"a\"b", lua.LString("a\"b")},
+		{1234567.5, lua.LNumber(1234567.5)}, // all its digits, not %g's six
 		{nil, lua.LNil}, {[]interface{}{1.0}, lua.LNil},
 	} {
 		if got := eval(tc.in); got != tc.want {

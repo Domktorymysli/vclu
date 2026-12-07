@@ -15,8 +15,7 @@ Go code, and `pkg/scene/testdata` holds what a client tests itself against:
 | `pkg/scene/testdata/invalid.json` | Broken scenes: which ones a client refuses whole (with a code) and which it draws, skipping the problem (section 13) |
 | `pkg/scene/testdata/reference/scene.js` | The prototype renderer (canvas 2D) the fixtures were drawn with: a reference for porting, not shipped |
 
-Vocabulary version 1. Status: draft until stage 1 of #228 is merged; the JSON below is what
-`pkg/scene` validates.
+Vocabulary version 1. The JSON below is what `pkg/scene` validates.
 
 ## 1. In the dashboard API
 
@@ -32,12 +31,13 @@ Vocabulary version 1. Status: draft until stage 1 of #228 is merged; the JSON be
   replace, never merge. The socket's `patch` carries the whole entry of every widget that
   changed, never a difference inside one; a widget in its `removed` has no values, so its
   bindings have no result and properties fall back to their defaults. Values are numbers,
-  booleans or strings.
+  booleans or strings: at most 500 of them, a text at most 1000 bytes.
 - **Actions** (`POST /api/dashboard/:id/action`): `{"widgetId": "akwa", "action": "<the region's
   action>", "value": <the tap's arg, or the dragged number>}`, with `actionId`, `confirmed` and
   `held` as for every widget. Access, `readonly`, `confirm`, PIN and remote roles answer as they do
   for other widgets. vclu runs an action only with a value a region with that action can send: a
   drag's number within its `range`, a tap's `arg` (none for a tap without one); others are refused.
+  A tap whose `arg` is a binding takes any number, true/false or text up to 1000 characters.
 - **Actions that ask first:** the widget's definition may describe its actions next to the scene,
   `"actions": {"open": {"hold": 800, "confirm": true}}`. Every region with that action needs the
   press held for `hold` ms (the client shows the progress and sends `held: true`) or a question

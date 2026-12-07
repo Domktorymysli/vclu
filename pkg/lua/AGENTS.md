@@ -35,6 +35,8 @@ scene is the tile's `error` and one log line, not a failed module. Actions take 
 of the scene can send (`regionIndex`). The nine fixtures of `pkg/scene/testdata/fixtures` are drawn
 in Lua in `testdata/scenes/*.lua` (written by `gen.go` there) and must come out equal:
 `dashboard_scene_fixtures_test.go`. A plugin's dashboard has no `scene` until `plugin:widget`.
+JSON.lua, not Go, encodes the definition: keep a scene in the hundreds of nodes (2000 nodes cost
+~110 ms per definition).
 
 ## Load order in the bootstrap matters
 `runtime/bootstrap_go.lua` loads files in a fixed order; later files use globals set by earlier

@@ -1,6 +1,6 @@
 # 0003: Scene widgets: one vocabulary of data for every client
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-06
 
 ## Context

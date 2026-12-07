@@ -40,6 +40,9 @@ end
 
 local function finite(v) return type(v) == 'number' and v - v == 0 end
 
+-- characters (code points) of a text
+local function utf8len(s) local _, n = s:gsub('[^\128-\191]', '') return n end
+
 local function scalar(v)
     local t = type(v)
     return t == 'string' or t == 'boolean' or finite(v)
@@ -107,6 +110,7 @@ end
 -- @api public
 function DrawHandle:size(w, h)
     rootOnly(self, 'size')
+    if not finite(w) or not finite(h) then error('s:size takes two numbers above 0', 2) end
     self._st.scene.w = w
     self._st.scene.h = h
     self._st.top.size = where(2)
@@ -119,6 +123,7 @@ end
 -- @api public
 function DrawHandle:bg(color)
     rootOnly(self, 'bg')
+    if type(color) ~= 'string' then error('s:bg takes a colour or a theme token', 2) end
     self._st.scene.bg = color
     self._st.top.bg = where(2)
     return self
@@ -130,6 +135,7 @@ end
 -- @api public
 function DrawHandle:fog(color)
     rootOnly(self, 'fog')
+    if type(color) ~= 'string' then error('s:fog takes a colour or a theme token', 2) end
     self._st.scene.fog = color
     self._st.top.fog = where(2)
     return self
@@ -150,7 +156,12 @@ function DrawHandle:i18n(langs)
             error('s:i18n takes { en = { ["Polish"] = "English" } }', 2)
         end
         sc.i18n[lang] = sc.i18n[lang] or {}
-        for k, v in pairs(strs) do sc.i18n[lang][k] = v end
+        for k, v in pairs(strs) do
+            if type(k) ~= 'string' or type(v) ~= 'string' or utf8len(v) > 200 then
+                error('s:i18n: ' .. lang .. '["' .. tostring(k) .. '"]: a translation is text to text, at most 200 characters', 2)
+            end
+            sc.i18n[lang][k] = v
+        end
     end
     self._st.top.i18n = where(2)
     return self
@@ -349,7 +360,9 @@ function Draw._build(draw, line, actions)
     local sc = st.scene
     if sc.i18n and next(sc.i18n) == nil then sc.i18n = nil end
     local refs, vars = mediaRefs(st)
-    local version, problems = __go_scene_check(JSON.encode(sc))
+    local encoded, js = pcall(JSON.encode, sc)
+    if not encoded then return { error = line .. ': the scene could not be written as JSON: ' .. tostring(js) } end
+    local version, problems = __go_scene_check(js)
     if #problems > 0 then
         local msgs = {}
         for i, p in ipairs(problems) do
@@ -455,6 +468,9 @@ function Draw._define(dashId, w, widget, confirm)
     end
 end
 
+-- Variables one scene sends in a poll; more are left out
+Draw.MAX_VARIABLES = 500
+
 -- The widget's entry in a poll: its variables (numbers, true/false, text), nil without any
 function Draw._values(dashId, w)
     local fn = w.opts.values
@@ -472,7 +488,13 @@ function Draw._values(dashId, w)
     end
     local out, n = {}, 0
     for k, v in pairs(vals) do
+        if n >= Draw.MAX_VARIABLES then
+            Draw._log(key .. '/count', '[DASHBOARD] %s: more than %d variables, the rest left out', key, Draw.MAX_VARIABLES)
+            break
+        end
         if type(k) == 'string' and scalar(v) then
+            -- a text longer than an action may send is cut as the panel would never show it
+            if type(v) == 'string' and #v > 1000 then v = v:sub(1, 1000) end
             if w._built.hrefVars[k] and type(v) == 'string' then v = Dashboard._mediaUrl(v, dashId, w.id) end
             out[k] = v
             n = n + 1

@@ -386,3 +386,39 @@ func TestDashboardScene_Media(t *testing.T) {
 		t.Errorf("values = %v (only a variable bound to an href is a picture)", v)
 	}
 }
+
+// Translations are text to text and a scene's settings take what they say; a mistake there is the
+// tile's, the dashboard stays. A poll carries at most Draw.MAX_VARIABLES variables, texts cut.
+func TestDashboardScene_SettingsAndPollLimits(t *testing.T) {
+	logs := captureLog(t)
+	engine := sceneEngine(t, `
+		local loop = {}; loop.t = loop
+		Dashboard.new('s'):section('S', 'grid')
+			:status('t', 'Temp', 'thermometer', function() return 21 end, '°C')
+			:scene('cycle', 'C', function(s) s:size(10, 10); s:i18n{ en = { a = loop } } end)
+			:scene('bg', 'B', function(s) s:size(10, 10); s:bg(function() end) end)
+			:scene('size', 'Z', function(s) s:size(0/0, 10) end)
+			:scene('many', 'M', function(s) s:size(10, 10) end, { values = function()
+				local v = { long = string.rep('x', 5000) }
+				for i = 1, 3000 do v['v' .. i] = i end
+				return v
+			end })
+			:build()`)
+	def := mustExec(t, engine, `return Dashboard.API.getDefinition("s")`)
+	for _, want := range []string{"a translation is text to text", "s:bg takes a colour", "s:size takes two numbers", `"id":"t"`} {
+		if !strings.Contains(def, want) {
+			t.Errorf("definition lacks %q:\n%s", want, def)
+		}
+	}
+	var vals map[string]map[string]any
+	dashJSON(t, engine, `Dashboard.API.getValues("s")`, &vals)
+	if n := len(vals["many"]); n != 500 {
+		t.Errorf("%d variables in a poll, want 500", n)
+	}
+	if s, ok := vals["many"]["long"].(string); ok && len(s) != 1000 {
+		t.Errorf("a text of %d bytes in a poll, want 1000", len(s))
+	}
+	if !strings.Contains(logs.String(), "more than 500 variables") {
+		t.Errorf("logs:\n%s", logs.String())
+	}
+}
