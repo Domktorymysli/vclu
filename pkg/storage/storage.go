@@ -50,10 +50,11 @@ const (
 	PartMetrics = "metrics"
 	PartBackups = "backups"
 	PartPlugins = "plugins"
+	PartMedia   = "media"
 	PartOther   = "other"
 )
 
-var partOrder = []string{PartHistory, PartMetrics, PartBackups, PartPlugins, PartOther}
+var partOrder = []string{PartHistory, PartMetrics, PartBackups, PartPlugins, PartMedia, PartOther}
 
 // Thresholds returns the free space below which the disk is low and critical:
 // 10 % or 500 MB and 3 % or 100 MB, whichever is larger.
@@ -102,7 +103,7 @@ type FileSystem struct {
 
 // Part is one part of what vCLU keeps, with its size on disk.
 type Part struct {
-	Name  string `json:"name" enums:"history,metrics,backups,plugins,other"`
+	Name  string `json:"name" enums:"history,metrics,backups,plugins,media,other"`
 	Bytes int64  `json:"bytes"`
 }
 
@@ -326,6 +327,8 @@ func partOf(rel string) string {
 		return PartMetrics
 	case under("clu/plugins"):
 		return PartPlugins
+	case under("clu/media"):
+		return PartMedia
 	case under("clu/workspace/backups"), under("backup"),
 		strings.HasPrefix(rel, "clu/backups"), strings.HasPrefix(rel, "backup-"):
 		return PartBackups

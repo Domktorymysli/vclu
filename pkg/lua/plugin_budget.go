@@ -49,13 +49,14 @@ type pluginBudget struct {
 	runtimePath string
 	onSuspend   func(pluginID string)
 	proxyReads  map[*lua.FunctionProto]int // the sandbox's proxy read methods -> their owner upvalue
+	coreFrames  map[*lua.FunctionProto]bool
 }
 
 func newPluginBudget(runtimePath string) *pluginBudget {
 	return &pluginBudget{
 		envs: map[*lua.LTable]string{}, byID: map[string]*lua.LTable{}, usage: map[string]*pluginUsage{},
 		call: DefaultPluginCallBudget, load: DefaultPluginLoadBudget, runtimePath: filepath.Clean(runtimePath),
-		proxyReads: map[*lua.FunctionProto]int{},
+		proxyReads: map[*lua.FunctionProto]int{}, coreFrames: map[*lua.FunctionProto]bool{},
 	}
 }
 
@@ -84,6 +85,7 @@ func (b *pluginBudget) reset() {
 	b.mu.Lock()
 	b.envs, b.byID = map[*lua.LTable]string{}, map[string]*lua.LTable{}
 	b.proxyReads = map[*lua.FunctionProto]int{}
+	b.coreFrames = map[*lua.FunctionProto]bool{}
 	b.mu.Unlock()
 }
 
@@ -431,6 +433,14 @@ func registerPluginBudgetFunctions(L *lua.LState, b *pluginBudget) {
 		L.RaiseError("__go_proxy_read_method: no owner upvalue")
 		return 0
 	}))
+	// __go_core_frame(fn): a request to a CLU under fn is the core's (PluginBindings writes a link)
+	L.SetGlobal("__go_core_frame", L.NewFunction(func(L *lua.LState) int {
+		fn := L.CheckFunction(1)
+		b.mu.Lock()
+		b.coreFrames[fn.Proto] = true
+		b.mu.Unlock()
+		return 0
+	}))
 	// __go_clu_caller() -> viaProxy, pluginId | nil: whose request to a CLU this is
 	L.SetGlobal("__go_clu_caller", L.NewFunction(func(L *lua.LState) int {
 		proxy, owner := b.cluCaller(L)
@@ -442,7 +452,7 @@ func registerPluginBudgetFunctions(L *lua.LState, b *pluginBudget) {
 
 // cluCaller: a read through a proxy is its owner's (false: not known), from the stack, so an
 // error or a stopped callback leaves nothing behind. Else the plugin whose frame comes first,
-// before a module's frame or a tail call (which hides who called).
+// before a module's frame, a core frame or a tail call (which hides who called).
 func (b *pluginBudget) cluCaller(L *lua.LState) (bool, lua.LValue) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -455,6 +465,10 @@ func (b *pluginBudget) cluCaller(L *lua.LState) (bool, lua.LValue) {
 		fn, _ := f.(*lua.LFunction)
 		if err != nil || fn == nil || fn.IsG {
 			continue
+		}
+		// a plugin frame inner to a core frame is still the plugin's: the next loop finds it
+		if b.coreFrames[fn.Proto] {
+			break
 		}
 		if i, ok := b.proxyReads[fn.Proto]; ok && i < len(fn.Upvalues) {
 			owner := fn.Upvalues[i].Value()
@@ -473,6 +487,9 @@ func (b *pluginBudget) cluCaller(L *lua.LState) (bool, lua.LValue) {
 		fn, _ := f.(*lua.LFunction)
 		if err != nil || fn == nil || fn.IsG {
 			continue
+		}
+		if b.coreFrames[fn.Proto] {
+			return false, lua.LNil
 		}
 		if id, ok := b.envs[fn.Env]; ok {
 			return false, lua.LString(id)

@@ -31,6 +31,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/lua"
 	"github.com/Domktorymysli/vclu/pkg/luastr"
 	mcppkg "github.com/Domktorymysli/vclu/pkg/mcp"
+	"github.com/Domktorymysli/vclu/pkg/media"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
 	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
@@ -217,6 +218,8 @@ type Server struct {
 	selfUpdater      *selfupdate.Updater  // nil: no "Update" button
 	storage          *storage.Monitor     // nil: GET /api/storage answers 503
 	notifier         *notify.Store        // the bell; nil adds nothing
+	media            *media.Store         // pictures for dashboards (#372); nil: 503
+	mediaUsesCache   mediaUsesCache       // which pictures dashboards name, for /media/ without a session
 	loginLocks       *lockout             // panel logins per address
 	pluginCheck      atomic.Bool          // a background check of the plugin registries runs
 }
@@ -418,7 +421,8 @@ func (s *Server) authMiddleware() gin.HandlerFunc {
 		path := c.Request.URL.Path
 
 		// Always allow these paths without auth
-		publicPaths := []string{"/login", "/static/", "/wizard", "/setup", "/api/health", "/mcp", "/d/", "/api/dashboard/", "/api/v1/"}
+		// /media/ checks its own access: a session, or a dashboard the viewer may see (handleMediaFile)
+		publicPaths := []string{"/login", "/static/", "/wizard", "/setup", "/api/health", "/mcp", "/d/", "/api/dashboard/", "/api/v1/", "/media/"}
 		if s.wizardOpen(path) {
 			c.Next()
 			return
@@ -515,9 +519,10 @@ func (s *Server) csrfMiddleware() gin.HandlerFunc {
 		}
 
 		sessionToken, _ := c.Cookie(sessionCookieName)
-		// Check X-CSRF-Token header first, then fall back to form field
+		// Check X-CSRF-Token header first, then fall back to form field; a multipart body is
+		// not read here (before the handler limits its size): it needs the header
 		csrfToken := c.GetHeader("X-CSRF-Token")
-		if csrfToken == "" {
+		if csrfToken == "" && !strings.HasPrefix(c.ContentType(), "multipart/") {
 			csrfToken = c.PostForm("_csrf")
 		}
 
@@ -797,6 +802,9 @@ func (s *Server) setupRoutes() {
 
 	// Backup page
 	s.router.GET("/backup", s.handleBackup)
+	s.router.GET("/media", s.handleMediaPage)
+	s.router.GET("/media/:file", s.handleMediaFile)
+	s.router.HEAD("/media/:file", s.handleMediaFile)
 	s.router.GET("/history", s.handleHistory)
 
 	// Grenton page
@@ -1030,6 +1038,11 @@ func (s *Server) setupRoutes() {
 		api.GET("/backup/list", s.handleAPIBackupList)
 		api.GET("/backup/download/:filename", s.handleAPIBackupDownload)
 		api.DELETE("/backup/:filename", s.handleAPIBackupDelete)
+
+		api.GET("/media", s.handleAPIMediaList)
+		api.POST("/media", s.handleAPIMediaUpload)
+		api.PATCH("/media/:name", s.handleAPIMediaUpdate)
+		api.DELETE("/media/:name", s.handleAPIMediaDelete)
 		api.POST("/backup/restore", s.handleAPIBackupRestore)
 		api.GET("/backup/settings", s.handleAPIBackupSettings)
 
@@ -1086,6 +1099,7 @@ func (s *Server) setupRoutes() {
 		api.POST("/plugins/:id/toggle", s.handlePluginsAPIToggle)
 		api.POST("/plugins/:id/config", s.handlePluginsAPIConfig)
 		api.GET("/plugins/:id/form", s.handlePluginsAPIForm)
+		api.GET("/plugins/:id/link-targets", s.handlePluginsAPILinkTargets)
 		api.POST("/plugins/:id/form", s.handlePluginsAPISaveForm)
 		api.POST("/plugins/:id/discover", s.handlePluginsAPIDiscover)
 		api.POST("/plugins/:id/login", s.handlePluginsAPILoginStart)

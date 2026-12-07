@@ -40,3 +40,15 @@
 - `c.Request.FormFile` parses with net/http's 32 MB and ignores `MaxMultipartMemory`; `c.FormFile`
   honours it, which is how `TestProjectUploadKeepsNothingElse` makes the upload spool to a
   temporary file and checks the handler removes it.
+
+## Media (`handle_web_media.go`, `pkg/media`)
+`/media/<hash>.<ext>` is a public path for the login middleware and checks access itself: the
+panel's session or API key, or a dashboard naming the picture that the viewer may open
+(`dashboardAccess`, so public and PIN dashboards work). It is not on the tunnel or the LAN app
+listener yet (#372 stage 3). `Dashboard.API.media()` is the one source of "used in"; `/media/`
+without a session reads it through `cachedMediaUses` (one Lua call per `dashCache.Invalidate` or
+10 s), never per request; a viewer the answer does not let in asks again at most once a second (a
+function may have just switched pictures), and a failed answer is not kept. A picture a
+function-built dashboard showed once stays reachable by its viewers until the next Lua reload
+(`Dashboard._mediaSeen`), at most 100 different names per dashboard; a hidden widget counts as use.
+`csrfMiddleware` never reads a multipart body: the panel's uploads send `X-CSRF-Token`.

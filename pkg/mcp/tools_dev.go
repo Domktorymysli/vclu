@@ -700,7 +700,7 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 				"link":       "section:link(id, label, icon, url, opts)",
 				"chart":      "section:chart(id, label, metricPath, {range='2h' (any duration: '30m', '24h', '7d'), unit, min, max (Y axis), fill=true, refresh=seconds, color, visible, span}) — a line of a metric() series, read by the page from /api/metrics/data",
 				"select":     "section:select(id, label, icon, options, getValueFn, onSelectFn, opts) — options = {'A', 'B'} or {{value, label}, ...} (a list, not a function); onSelectFn(value) may return a toast text",
-				"image":      "section:image(id, label, url|fn, {refresh=seconds, height=px, align='center'|'right', visible, span})",
+				"image":      "section:image(id, label, url|'media:<name>'|fn, {refresh=seconds, height=px, align='center'|'right', visible, span}); media:<name> is a picture of vclu_media_list, also in :theme({wallpaper=...}) and a player's artwork",
 				"cover":      "section:cover(id, label, icon, fns, opts) — fns={getPosition,getState,open,close,stop,set?,getTilt?,setTilt?} (slat slider 0-90° with both)",
 				"covers":     "section:covers(id, label, list, {icon, disabled, visible, span, size, color}) — one tile for several covers: list = covers or paths, _:byTag(...), or a function returning one (read each time); up/stop/down/position on each, 50 ms apart (a new movement or slat command drops the rest of the previous one of its kind, stop ends both), slats only on covers reporting getTilt; shows the counts and the average position",
 				"dimmer":     "section:dimmer(id, label, icon, fns, opts) — fns={get?,set,switchOn?,switchOff?,isOn?}",

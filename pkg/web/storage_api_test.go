@@ -86,7 +86,7 @@ func TestStorageAPI_ShapeAndLogin(t *testing.T) {
 	if got["level"] != "low" || got["largest"] != "history" || fs["freePercent"] != 8.0 {
 		t.Errorf("level %v largest %v free %v", got["level"], got["largest"], fs["freePercent"])
 	}
-	if p := got["parts"].([]any); len(p) != 5 || p[0].(map[string]any)["name"] != "history" {
+	if p := got["parts"].([]any); len(p) != 6 || p[0].(map[string]any)["name"] != "history" {
 		t.Errorf("parts %v", p)
 	}
 	if w.Header().Get("Cache-Control") != "no-store" {

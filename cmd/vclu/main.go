@@ -24,6 +24,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/homekit"
 	"github.com/Domktorymysli/vclu/pkg/logstream"
 	"github.com/Domktorymysli/vclu/pkg/mcp"
+	"github.com/Domktorymysli/vclu/pkg/media"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
@@ -194,6 +195,14 @@ func main() {
 	cameraManager := camera.NewManager()
 	luaEngine.SetCameraManager(cameraManager)
 
+	// Pictures for dashboards: "media:<name>" in Lua becomes the /media/ address (#372)
+	mediaStore, err := media.Open(filepath.Join(cluDir, "media"))
+	if err != nil {
+		log.Printf("[MEDIA] %v; the library starts empty", err)
+	}
+	mediaStore.OnChange(web.GetDashboardCacheInvalidator())
+	luaEngine.SetMediaResolver(mediaStore.URL)
+
 	if err := srv.Start(); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
@@ -214,6 +223,7 @@ func main() {
 		webSrv.NotifyStateChanged()
 	})
 
+	webSrv.SetMediaStore(mediaStore)
 	webSrv.SetVersion(version)                          // Version shown in the sidebar
 	plugins.SetVcluVersion(version)                     // what plugin.json's requires.vclu is checked against
 	webSrv.SetCLUCommander(srv)                         // Wire up CLU commander for sending commands
@@ -298,6 +308,7 @@ func main() {
 	mcpSrv.SetLuaExecutor(luaEngine)
 	mcpSrv.SetMetricsCollector(metricsCollector)
 	mcpSrv.SetHistoryStore(historyStore)
+	mcpSrv.SetMediaStore(mediaStore)
 
 	mcpSrv.SetBroker(srv.GetMQTTBroker())
 	mcpSrv.SetMQTTCredentialProvider(luaEngine.GetMQTTManager())
@@ -353,6 +364,10 @@ func main() {
 		// Auto-expose remaining registry objects (respects AccessControl + manual expose)
 		if _, err := luaEngine.Execute("exposeRegistry()"); err != nil {
 			log.Printf("   ⚠️  Failed to auto-expose registry: %v", err)
+		}
+		// links from plugins' wizards, now that the house's objects and their access are known
+		if _, err := luaEngine.Execute("PluginBindings:start()"); err != nil {
+			log.Printf("   ⚠️  Plugin links not applied: %v", err)
 		}
 		// Open dashboards fetch their definition again
 		webSrv.DashboardsReloaded()

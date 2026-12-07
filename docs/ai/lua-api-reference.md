@@ -19,7 +19,7 @@ Only public API is listed — internal/private functions are omitted.
 - [ExposedObjects](#exposedobjects) (27 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
-- [core.Calendar](#corecalendar) (47 functions)
+- [core.Calendar](#corecalendar) (48 functions)
 - [Dashboard](#dashboard) (89 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
@@ -1134,6 +1134,10 @@ People may add their own events and skip a day of any event from a dashboard, as
 
 Who may change the calendar's events through a dashboard: people given one of these home roles in vclu cloud (and its owner and admins). After :editable().
 
+### `Builder:remote(on)`
+
+vclu cloud may read the calendar's days for voice ("co jutro w kalendarzu?"), to every member of the home whatever the roles of the dashboards that show it, and add an event when the calendar is :editable(), for those :roles() allows. The cloud sees it as two actions of "calendar/<id>": list and add. Right after Calendar.new(). Voice reads every event whatever tags a widget filters, and an event it adds has no tags: show it on a widget without tags.
+
 ### `Builder:build()`
 
 Register the calendar and start it. Replaces a calendar with the same id. @api public
@@ -1396,7 +1400,7 @@ Add an image widget to this section.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
-- `url` (string) — |function Image URL string or function() -> string
+- `url` (string) — |function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 - `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 
 ### `SectionHandle:group(label, icon, opts)`
@@ -1440,7 +1444,7 @@ Add a media player: artwork, title and artist, previous/play-pause/next, volume,
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label (e.g. the room)
-- `src` (table) — A MusicCast device (Plugin.getPlugin("@vclu/musiccast"):create{...}) or a table of functions {getState=function()->{playing, title, artist, album, artwork (http(s) URL), volume (0-100), muted, power, online}, play?, pause?, next?, previous?, setVolume?(percent), setMute?(bool), on?, off?}; a missing function hides its button
+- `src` (table) — A MusicCast device (Plugin.getPlugin("@vclu/musiccast"):create{...}) or a table of functions {getState=function()->{playing, title, artist, album, artwork (http(s) URL or "media:<name>"), volume (0-100), muted, power, online}, play?, pause?, next?, previous?, setVolume?(percent), setMute?(bool), on?, off?}; a missing function hides its button
 - `opts` (table) — Optional: {icon=string (default "music-note-beamed"), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 
 ### `SectionHandle:forecast(id, label, src, opts)`
@@ -1657,7 +1661,7 @@ Set the poll interval in seconds. A page gets state changes at once over its Web
 
 Set the dashboard theme.
 
-- `t` (string) — Theme name (e.g., "dark", "light")
+- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
 
 ### `DashboardBuilder:tabGroup(name)`
 
@@ -1813,7 +1817,7 @@ Add an image widget to the current section.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
-- `url` (string) — |function Image URL string or function() -> string
+- `url` (string) — |function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 - `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 
 ### `DashboardBuilder:group(label, icon, opts)`
@@ -2737,7 +2741,7 @@ Keeps two objects in step. A change of a is written to b, and with two ways a ch
 
 - `a` (table) — An object with onChange and a value (switch, dimmer, cover, sensor, plugin control)
 - `b` (table) — The other object
-- `opts` (table) — Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a}
+- `opts` (table) — Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a; revert = true: a write to b that fails, that b answers with another value, or after which b reports nothing within Bind.REVERT_SECONDS, sets a back to b's value with a log line; a function(why, value) instead of true is called in place of the line}
 
 **Returns:** function Call it to remove the binding; a Lua reload removes every binding
 

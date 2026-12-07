@@ -144,6 +144,25 @@ func (s *Server) handlePluginsAPIForm(c *gin.Context) {
 		resp["devices"] = devices
 		resp["rowKey"] = form.Devices.RowKey()
 	}
+	invert := []string{}
+	for _, l := range entry.Links {
+		if l.Invert {
+			invert = append(invert, l.Where())
+		}
+	}
+	resp["invert"] = invert
+	// links a save of their step confirms or clears, even with no value changed
+	states := map[string]string{}
+	sets := plugins.LinkSetsOf(form, *entry)
+	for _, l := range sets.Waiting {
+		states[l.Where()] = "unconfirmed"
+	}
+	for _, l := range sets.Dropped {
+		if states[l.Where()] == "" {
+			states[l.Where()] = "dropped"
+		}
+	}
+	resp["linkStates"] = states
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -160,6 +179,8 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 		Devices    []map[string]any           `json:"devices"`
 		Dashboards map[string]json.RawMessage `json:"dashboards"`
 		Actions    map[string]json.RawMessage `json:"actions"`
+		// Invert: the links (by field, "device 2: lamp") the user inverted; nil keeps them
+		Invert []string `json:"invert"`
 	}
 	dec := json.NewDecoder(c.Request.Body)
 	dec.DisallowUnknownFields()
@@ -190,6 +211,7 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 		return
 	}
 	keepDevices := req.Devices == nil
+	settingsStep := req.Settings != nil
 	if req.Settings == nil {
 		// devices only: the saved settings stay
 		req.Settings = map[string]any{}
@@ -217,6 +239,22 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 			values.Config[k] = v
 		}
 	}
+	// the links this save confirms; one to a home object that is read-only or hidden from
+	// integrations is refused
+	links, err := plugins.LinksToStore(form, values.Config, entry.Links, settingsStep, !keepDevices, req.Invert)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	bad, err := plugins.CheckLinkTargets(s.luaExecutor, links)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check the links: " + err.Error()})
+		return
+	}
+	if len(bad) > 0 {
+		fieldErrors(c, bad)
+		return
+	}
 	if err := plugins.SetPluginSecrets(s.serverDir, id, values.Secrets); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save secrets"})
 		return
@@ -233,6 +271,7 @@ func (s *Server) handlePluginsAPISaveForm(c *gin.Context) {
 				continue
 			}
 			p.Config = values.Config
+			p.Links = links
 			enabled = p.Enabled
 			// a narrowed lan grant gets the hosts of the form
 			if p.Grants != nil && p.Grants.LAN != nil && p.Grants.LAN.Hosts != nil {
@@ -391,6 +430,28 @@ func (s *Server) proposedModule(w PluginWizard, id string) (string, error) {
 		return "", fmt.Errorf("the plugin proposes no module")
 	}
 	return code, nil
+}
+
+// handlePluginsAPILinkTargets lists the home objects an object field with bind may name,
+// each with why it cannot be written to or followed (read-only, hidden from integrations).
+func (s *Server) handlePluginsAPILinkTargets(c *gin.Context) {
+	if _, _, ok := s.wizard(c); !ok {
+		return
+	}
+	if s.luaExecutor == nil {
+		c.JSON(http.StatusOK, gin.H{"objects": []any{}})
+		return
+	}
+	out, err := s.luaExecutor.Execute(`return PluginBindings:targets()`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	var objects []map[string]any
+	if err := json.Unmarshal([]byte(out), &objects); err != nil || objects == nil {
+		objects = []map[string]any{}
+	}
+	c.JSON(http.StatusOK, gin.H{"objects": objects})
 }
 
 // handlePluginsAPIDiscover runs the plugin's discover with its saved settings.

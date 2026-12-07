@@ -868,14 +868,16 @@ function PluginHelpers.httpRequest(pluginId, opts, callback, alive)
                         -- Final response
                         local response = buildResponse(status, respBody, respHeaders, attemptElapsed, attempt, err, cookies)
 
-                        if attempt > 1 and (err or not response.ok) then
+                        -- a redirect asked not to be followed is the answer, not an error
+                        local failed = err or (not response.ok and (followRedirects or status < 300 or status >= 400))
+                        if attempt > 1 and failed then
                             response.errCode = PluginHelpers.ERR_CODES.RETRY_EXHAUSTED
                         end
 
                         local errMsg = nil
                         if err then
                             errMsg = err
-                        elseif not response.ok then
+                        elseif failed then
                             errMsg = "HTTP " .. status
                         end
 

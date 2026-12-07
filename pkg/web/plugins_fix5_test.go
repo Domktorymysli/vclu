@@ -206,3 +206,90 @@ func TestInstallsTogetherSharedModuleName(t *testing.T) {
 		t.Fatalf("entries %+v (%v)", mc.Plugins.Installed, err)
 	}
 }
+
+// A repository whose form.json answers first (the preview) with first, then with code: true.
+func moduleSwapRepo(t *testing.T, firstStatus int, first string) *httptest.Server {
+	var reads atomic.Int32
+	repo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/plugins.json":
+			_, _ = w.Write([]byte(`{"namespace":"jan","plugins":[{"id":"wiz","version":"1.0.0","path":"plugins/wiz","tag":"wiz-v1.0.0"}]}`))
+		case "/plugins/wiz/plugin.json":
+			_, _ = w.Write([]byte(`{"id":"wiz","version":"1.0.0","api":2,"permissions":{},"files":["init.lua"],"form":"form.json"}`))
+		case "/plugins/wiz/form.json":
+			if reads.Add(1) == 1 {
+				w.WriteHeader(firstStatus)
+				_, _ = w.Write([]byte(first))
+				return
+			}
+			_, _ = w.Write([]byte(`{"settings":{},"code":true}`))
+		case "/plugins/wiz/init.lua":
+			_, _ = w.Write([]byte("return {}\n"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(repo.Close)
+	return repo
+}
+
+// A module is installed only when the dialog showed one: a form that gained "code": true after
+// the preview, or one the preview could not check, refuses the install.
+func TestInstallRefusesModuleNotSeen(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		status      int
+		form        string
+		writes      any // the preview's writesModule
+		wantCode    int
+		oldPanelToo bool
+	}{
+		{"preview said no", http.StatusOK, `{"settings":{}}`, false, http.StatusConflict, false},
+		{"preview unknown", http.StatusInternalServerError, `oops`, nil, http.StatusConflict, false},
+		{"preview said yes", http.StatusOK, `{"settings":{},"code":true}`, true, http.StatusOK, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repo := moduleSwapRepo(t, c.status, c.form)
+			dir := t.TempDir()
+			if err := writeTestConfig(dir, &config.VCLUConfig{Plugins: &config.VCLUPluginsConfig{
+				Repositories: []config.PluginRepository{{Name: "test", URL: repo.URL, Enabled: true}},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			s := &Server{serverDir: dir}
+			gin.SetMode(gin.TestMode)
+
+			w := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(w)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/plugins/preview?id=wiz&repository=test", nil)
+			s.handlePluginsAPIPreview(ctx)
+			var preview struct {
+				Requested    []string
+				WritesModule any
+				Seen         map[string]any
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.WritesModule != c.writes {
+				t.Fatalf("preview %s", w.Body.String())
+			}
+			if c.oldPanelToo {
+				// seen without the module flag (not from this preview) is no consent to one
+				old := map[string]any{"api": preview.Seen["api"]}
+				w = installRequest(s, map[string]any{"id": "wiz", "repository": "test", "accept": nonNil(preview.Requested), "seen": old})
+				if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "changed_since_preview") {
+					t.Fatalf("install without the flag: %d %s", w.Code, w.Body.String())
+				}
+			}
+			w = installRequest(s, map[string]any{"id": "wiz", "repository": "test", "accept": nonNil(preview.Requested), "seen": preview.Seen})
+			if w.Code != c.wantCode || (c.wantCode == http.StatusConflict && !strings.Contains(w.Body.String(), "changed_since_preview")) {
+				t.Fatalf("install: %d %s", w.Code, w.Body.String())
+			}
+			mc, err := config.ReadMasterConfig(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if installed := mc.Plugins != nil && len(mc.Plugins.Installed) > 0; installed != (c.wantCode == http.StatusOK) {
+				t.Errorf("installed %+v", mc.Plugins)
+			}
+		})
+	}
+}

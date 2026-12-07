@@ -470,10 +470,10 @@
         if (def.theme) {
             var themeMap = {accent:'--dash-accent', background:'--dash-bg', cardBg:'--dash-card-bg', text:'--dash-text'};
             for (var key in themeMap) {
-                if (def.theme[key]) document.documentElement.style.setProperty(themeMap[key], def.theme[key]);
+                if (themeColorOk(def.theme[key])) document.documentElement.style.setProperty(themeMap[key], def.theme[key]);
             }
-            if (def.theme.wallpaper) {
-                document.documentElement.style.setProperty('--dash-wallpaper', 'url(' + def.theme.wallpaper + ')');
+            if (wallpaperOk(def.theme.wallpaper)) {
+                document.documentElement.style.setProperty('--dash-wallpaper', cssUrl(def.theme.wallpaper));
             } else {
                 document.documentElement.style.removeProperty('--dash-wallpaper');
             }
@@ -3927,6 +3927,28 @@
             min: wMin != null ? wMin : Math.floor(lo * 10) / 10,
             max: wMax != null ? wMax : Math.ceil(hi * 10) / 10
         };
+    }
+
+    // A theme's colour as the server takes it (themeColorOK): plain characters, no function that loads a file
+    var CSS_LOADS = ['url(', 'src(', 'image(', 'image-set(', 'cross-fade(', 'element('];
+    function themeColorOk(v) {
+        if (typeof v !== 'string' || !/^[#A-Za-z0-9 .,%()\/-]{1,200}$/.test(v)) return false;
+        return (v.match(/[A-Za-z-]*\(/g) || []).every(function(f) {
+            return CSS_LOADS.indexOf(f.toLowerCase().replace(/^-[a-z]+-/, '')) < 0;
+        });
+    }
+
+    // The wallpaper is a path of this vclu or an https:// address (media: is resolved by the server)
+    function wallpaperOk(u) {
+        return typeof u === 'string' && u.length <= 2048 &&
+            ((u.charAt(0) === '/' && u.charAt(1) !== '/' && u.charAt(1) !== '\\') || /^https:\/\/[^\/]/i.test(u));
+    }
+
+    // url("...") with every character outside a plain URL's written as a CSS escape
+    function cssUrl(u) {
+        return 'url("' + u.replace(/[^A-Za-z0-9\/:._~?&=%+,#-]/gu, function(c) {
+            return '\\' + c.codePointAt(0).toString(16) + ' ';
+        }) + '")';
     }
 
     // The theme's accent as a value a canvas can draw with

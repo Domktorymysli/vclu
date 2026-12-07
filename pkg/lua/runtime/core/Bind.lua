@@ -11,6 +11,9 @@ Bind.ECHO_SECONDS = 10
 Bind.SETTLE_MS = 2000
 -- How often a side without a value yet is read for the start (ms)
 Bind.WAIT_MS = 1000
+-- With revert, how long (s) b may stay silent after a write: a device polled for its state
+-- reports within it; a report of another value reverts at once
+Bind.REVERT_SECONDS = 60
 Bind.now = os.time
 
 -- Bindings by pair (weak), so binding a pair again replaces the binding
@@ -25,7 +28,7 @@ local function pairEntry(x, y, make)
     return t
 end
 
-local OPTIONS = { oneWay = true, initial = true, map = true, unmap = true }
+local OPTIONS = { oneWay = true, initial = true, map = true, unmap = true, revert = true }
 
 local function isVirtual(obj)
     local mt = getmetatable(obj)
@@ -144,9 +147,13 @@ local function classify(s, v)
         end
     end
     local last = keep[#keep]
-    if last and continuous(s.obj, v, last.v) then return "moving" end
+    if last and continuous(s.obj, v, last.v) then
+        last.moved = true
+        return "moving"
+    end
     s.pending = {}
-    return "change"
+    -- a change while a write waited: the side did not take it
+    return "change", last ~= nil
 end
 
 --- Keeps two objects in step. A change of a is written to b, and with two ways a change of
@@ -154,9 +161,10 @@ end
 -- @api public
 -- @param a table An object with onChange and a value (switch, dimmer, cover, sensor, plugin control)
 -- @param b table The other object
--- @param opts table Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a}
+-- @param opts table Optional: {oneWay = true: only a to b; initial = a|b|false: whose value is copied at start (default a); map = function(v) a to b, unmap = function(v) b to a; revert = true: a write to b that fails, that b answers with another value, or after which b reports nothing within Bind.REVERT_SECONDS, sets a back to b's value with a log line; a function(why, value) instead of true is called in place of the line}
 -- @return function Call it to remove the binding; a Lua reload removes every binding
 -- @usage bind(dout, relay)
+-- @usage bind(dout, wifiRelay, { revert = true }) -- the DOUT goes back when the relay does not switch
 -- @usage bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) return v / 100 end })
 function bind(a, b, opts)
     if opts ~= nil and type(opts) ~= "table" then
@@ -184,6 +192,12 @@ function bind(a, b, opts)
     if initial == b and not twoWay then
         error("bind: a one-way bind copies a to b; initial = b needs two ways", 2)
     end
+    if opts.revert ~= nil and type(opts.revert) ~= "boolean" and type(opts.revert) ~= "function" then
+        error("bind: revert must be true, false or a function", 2)
+    end
+    if opts.revert and not twoWay then
+        error("bind: revert sets a back from b; it needs two ways", 2)
+    end
 
     local st = { a = side(a, "a", true, twoWay), b = side(b, "b", twoWay, true), unsubs = {} }
     local prev = (pairEntry(a, b) or {})[b] or (pairEntry(b, a) or {})[a]
@@ -195,11 +209,38 @@ function bind(a, b, opts)
     st.a.convert = opts.map
     st.b.other = st.a
     st.b.convert = opts.unmap
+    st.b.revert = opts.revert
 
-    local function copy(from, v)
+    local copy
+
+    -- b did not take a write: a goes back to b's value
+    local function revert(why)
+        st.b.pending = {}
+        local v = copy(st.b)
+        if v == nil then return end
+        if type(opts.revert) == "function" then
+            local ok, err = pcall(opts.revert, why, v)
+            if not ok then Logger:getShared():warn("bind %s -> %s: revert: %s", label(a), label(b), tostring(err)) end
+            return
+        end
+        Logger:getShared():warn("bind %s -> %s: %s; %s set back to %s", label(a), label(b), why, label(a), tostring(v))
+    end
+
+    -- with revert: b has REVERT_SECONDS to confirm the write p or report a move towards it
+    local function watch(p)
+        EventBus:getShared():setTimeout(function()
+            if st.dead or p.moved or st.b.pending[#st.b.pending] ~= p then return end
+            local now = readSide(st.b)
+            if now ~= nil and confirms(now, p.v) then return end
+            revert("did not follow")
+        end, Bind.REVERT_SECONDS * 1000)
+    end
+
+    copy = function(from, v)
         if v == nil then v = readSide(from) end
         if v == nil then return end
         local to = from.other
+        local writing, wrote = false, nil
         local ok, err = pcall(function()
             local out = v
             if from.convert then out = from.convert(v) end
@@ -210,13 +251,19 @@ function bind(a, b, opts)
             local last = to.pending[#to.pending]
             if last then cur = last.v end
             if Bind.same(cur, out) then return end
-            if to.listened then to.pending[#to.pending + 1] = { v = out, t = Bind.now() } end
+            local p = { v = out, t = Bind.now() }
+            if to.listened then to.pending[#to.pending + 1] = p end
+            writing = true
             to.write(out)
+            wrote = out
+            if to.revert then watch(p) end
         end)
         if not ok then
             to.pending = {}
             Logger:getShared():warn("bind %s -> %s: %s", label(from.obj), label(to.obj), tostring(err))
+            if to.revert and writing then revert("the write failed") end
         end
+        return wrote
     end
 
     local function stopWaiting()
@@ -243,7 +290,10 @@ function bind(a, b, opts)
             local last = s.pending[#s.pending]
             s.pending = {}
             local now = readSide(s)
-            if last and now ~= nil and not confirms(now, last.v) then copy(s, now) end
+            if last and now ~= nil and not confirms(now, last.v) then
+                if s.revert then return revert("did not follow") end
+                copy(s, now)
+            end
         end, Bind.SETTLE_MS)
     end
 
@@ -253,11 +303,12 @@ function bind(a, b, opts)
             if st.dead then return end
             local now = readSide(s)
             if now == nil then now = v end
-            local kind = classify(s, now)
+            local kind, waited = classify(s, now)
             if kind == "moving" then return settleLater(s) end
             stopSettle(s)
             if kind == "echo" then return end
             stopWaiting()
+            if waited and s.revert then return revert("did not follow") end
             copy(s, now)
         end)
         st.unsubs[#st.unsubs + 1] = unsub

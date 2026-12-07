@@ -1522,10 +1522,10 @@ function ExposedObjects:accessList()
                     src = "plugin"
                 end
             end
-            r[#r+1] = '{"path":"' .. path
-                .. '","type":"' .. (handle.type or "scene")
-                .. '","name":"' .. ((handle.options and handle.options.name) or path):gsub('"', '\\"')
-                .. '","cluId":""'
+            r[#r+1] = '{"path":' .. JSON._encodeString(path)
+                .. ',"type":' .. JSON._encodeString(tostring(handle.type or "scene"))
+                .. ',"name":' .. JSON._encodeString(tostring((handle.options and handle.options.name) or path))
+                .. ',"cluId":""'
                 .. ',"source":"' .. src .. '"}'
         end
     end
@@ -1747,6 +1747,8 @@ function ExposedObjects:exposeRegistry(options, newOnly)
         end
         Logger:getShared():info(msg)
     end
+    -- a plugin's link follows a home object replaced at its path
+    if PluginBindings then PluginBindings:refresh() end
 
     return count
 end

@@ -127,6 +127,7 @@ type LuaEngine struct {
 	metricsCollector       *metrics.Collector
 	historyStore           *history.Store
 	cameraManager          *camera.Manager
+	mediaResolver          atomic.Pointer[MediaResolver]
 	commandSender          CommandSender
 	commandNoReply         CommandNoReplySender
 	homeKitStateHandler    HomeKitStateHandler
@@ -291,6 +292,7 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 	registerMetricsFunctions(L, le.metricsCollector)
 	registerHistoryFunctions(L, le.historyStore)
 	registerCameraFunctions(L, le.cameraManager)
+	le.registerMediaFunction(L)
 	// the new state registers its cameras again: one removed from Lua must not keep serving
 	// its snapshot or handing out its stream (with its credentials) until a restart
 	if le.cameraManager != nil {

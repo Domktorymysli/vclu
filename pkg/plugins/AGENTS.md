@@ -15,6 +15,52 @@ and reach only their plugin as `plugin:secret(name)`. A plugin's older `config` 
 Uninstall keeps the module and comments out its require line with `-- off: plugin uninstalled`
 (`TurnOffModule`); installing again or the wizard turns it on, a line the user commented stays off.
 
+## Links from the wizard: the core writes, never the plugin (#362)
+An `object` field with `bind` (`{"type": "object", "bind": "relay_{id}", "preset": "onoff",
+"direction": "to-plugin", "objectTypes": [...]}`, `links.go`) names the plugin's own control or
+sensor (`{field}` takes the device row's value); the value is a home path picked in the wizard
+(`GET /api/plugins/:id/link-targets`), never filled by discover (`DiscoveredRows` drops it, `readonly`
+with `bind` refuses the form). Presets are `onoff`, `percent` (plugin 0..100, home 0..1) and
+`fraction` (plugin 0..1, home 0..100); an unknown preset or direction refuses the form as
+`ErrNewerVclu`. Inverting a numeric scale is the user's choice per link (`invert` in the save).
+The target is any home object of `objectTypes` (a Grenton DOUT, a module's virtual switch, a Modbus
+relay), so a field's label says a home object, not a Grenton one; with nothing to pick the wizard
+shows a note instead of an empty list, and the plugin works without the link.
+
+Consent: only links the wizard's save confirmed apply. The save stores them on the installed
+entry (`InstalledPlugin.Links`, `LinksToStore`: each step confirms its own); the loader's
+`setLinks` passes `ConfirmedLinks` of them, those the current form and config still make the
+same way (field, object id, preset, direction, target). A field that gets `bind` in an update,
+or a changed id or preset, waits for the wizard ("unconfirmed" on the card and in the update
+dialog, which reads the new version's form, `Preview.Form`). `PluginBindings:set` gets them after
+onInit as the core; `PluginBindings:start()` (main, after `exposeRegistry`) applies them once the
+house is loaded, a control made later when it appears (`objectAdded`, made by `plugin:control`
+under its own `_id`). `unload.lua` and `PluginSandbox:cleanup` remove them before the plugin's
+cleanup runs.
+
+A sensor goes to the home, a control both ways (`initial` the device, `revert`), `to-plugin`
+home to a control only. Revert waits `Bind.REVERT_SECONDS` (60 s) for a silent device and reverts
+one that settles on another value, with one `[PLUGIN LINK]` line: **a control's setter should
+update its getter (and `_notify`) when the device confirms**, else a minute later the home object
+goes back. `PluginBindings.refusal` refuses a target that is a plugin's, hidden by expose, read-only
+by expose (when written to), or named hidden/read-only on the Access page (its own entry or an
+assigned profile's; a default such as `DEFAULT_MQTT` does not count); the save checks it
+(`CheckLinkTargets`), each write checks it again and logs a skip. Writes to the home are numbers,
+booleans and text, at most `RATE` (30) a minute per link (then "paused", one line, a minute), to
+the object at the path now (a replaced registry entry is linked again). bind gets a wrapper of the
+home object (`homeSide`), never the object; nothing of PluginBindings is in the sandbox. Tests:
+`pkg/lua/plugin_links_test.go`, `pkg/plugins/links_test.go`, `pkg/web/plugin_links_test.go`.
+
+## Category: where the store shows a plugin (#366)
+`"category"` in plugin.json and in its entry of plugins.json is one of `devices`, `energy`, `security`,
+`notifications`, `dashboards`, `apps`, `tools` (`Categories` in `category.go`), picked by the author;
+vclu does not guess it from `tags`. Missing, unknown, differently cased (`"Energy"`) or not a string is
+`other`: never a refusal, never logged. The available list takes it from the index; a repository with
+only a plugin.json, from that file. The panel's card shows the plugin's namespace as its origin, never
+the repository's configured name. The preview answers `writesModule` from the form's `"code": true`
+(`null` when the form cannot be read or differs from the index's digest) and `seen.module`; the
+install refuses a downloaded module unless `seen.module` is true (`changed_since_preview`).
+
 ## Secrets stay out of the registry
 A plugin keeps a secret from `plugin:secret` in a local variable. Never in a sensor, an exposed
 object, `createObject`, an event or a log line: other plugins, agents over MCP, dashboards and
@@ -70,7 +116,9 @@ Which actions the cloud may call is the user's too: a module grants them with
 `Plugin.getPlugin(id):action("*" | names...):remote()`, `:remote(false)`, `:roles(...)` and `:pin(p)` (a name wins
 over `"*"`; `moduleAction` in PluginSandbox.lua, refused from a plugin; `"*"` only where plugin.json declares
 actions, so one a new version adds waits for permission; a plugin on API 1 gives a module its instance, not
-the facade, so none of its actions reaches the cloud). The cloud gets one answer, `forbidden`, for an action
+the facade, so none of its actions reaches the cloud). Calendars with `:remote()` join the same list as
+`calendar/<id>` (`Calendar._remoteActions`, run by `Calendar._callRemote`; `cmd/vclu/cloud.go` dispatches on
+`proto.CalendarActions`). The cloud gets one answer, `forbidden`, for an action
 that is missing or not granted. The PIN is checked by `Cloud._checkPin`, the same check and lock as a device's, before the
 confirmation; a named grant without `:pin` overrides a `"*"` grant with one (the name wins whole). The wizard shows an Actions step
 for a plugin that declares any (one marked "waits" when its permission is not allowed yet): checked in Go
@@ -116,7 +164,8 @@ stored subscriptions are sent again (modules' `onConnect` keeps its place), `fal
 An HTTP response (`plugin:httpRequest`, API 1's `HTTP:new()`, sync and async) has `status`, `body`,
 `headers` (the first value of each) and `cookies`: every cookie it sets by name, parsed in Go, the
 last of a repeated name; a cookie that is not valid by RFC 6265 (a non-ASCII value, a name with a space) is left out. Cookies set by a redirect the client followed are not included; a login that
-needs them sets `followRedirects = false` and opens the next address itself. Cookie values are never
+needs them sets `followRedirects = false`: the redirect itself comes back without an error (`ok`
+false) and the plugin opens the next address itself. Cookie values are never
 logged. Tests: `pkg/lua/http_cookies_test.go`.
 
 ## What a module gets of a plugin (API 2)

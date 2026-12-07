@@ -971,6 +971,8 @@ function Plugin:sensor(id, getter)
     }
 
     self._sensors[id] = sensor
+    -- a link from the wizard waiting for it
+    if PluginBindings and self._isPlugin then PluginBindings:objectAdded(self.id, id) end
     return sensor
 end
 
@@ -1033,6 +1035,8 @@ function Plugin:control(id, getter, setter)
     }
 
     self._controls[id] = control
+    -- a link from the wizard waiting for it
+    if PluginBindings and self._isPlugin then PluginBindings:objectAdded(self.id, id) end
     return control
 end
 
