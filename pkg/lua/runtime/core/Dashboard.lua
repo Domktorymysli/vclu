@@ -2361,8 +2361,9 @@ end
 -- the options given here, which the type checks at this line (unknown, missing or of the wrong
 -- type). A plugin's code gets value options as their value of the moment and object options
 -- read-only; it changes a home object only through an action mapped here in opts.actions, which
--- runs as this module's code. A type whose plugin is not running is the tile's error, not the module's.
--- @param wtype string "<plugin>.<name>" ("@ns/plugin.name" when two plugins share the short id), or a module's "<set>.<name>"
+-- runs as this module's code; a mapped function checks value itself: the plugin's scene decides what
+-- a tap or drag sends. A type whose plugin is not running is the tile's error, not the module's.
+-- @param wtype string "<short id>.<name>" (the short id is the part after the slash; "@ns/short.name" when two plugins share it), or a module's "<set>.<name>"
 -- @param id string Unique widget identifier
 -- @param label string Display label (a client that cannot draw scenes shows it on a plain tile)
 -- @param options table|nil The widget's options, as its type declares them

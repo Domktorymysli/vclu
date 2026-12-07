@@ -2218,14 +2218,21 @@ function PluginSandbox:buildAPI(sandbox)
                 local r = res[2]
                 if type(r) == "string" then return maskSecrets(sandbox, r) end
                 if type(r) == "table" and getmetatable(r) == nil then
-                    local out = {}
+                    -- a bounded copy: the core's scan of a huge table is not the plugin's time
+                    local out, n, cap = {}, 0, 2 * (Draw.MAX_VARIABLES or 500)
                     for k, v in originalPairs(r) do
+                        n = n + 1
+                        if n > cap then break end
                         out[k] = type(v) == "string" and maskSecrets(sandbox, v) or v
                     end
                     return out
                 end
                 return r
             end
+        end
+        -- defined once while the plugin runs: a definition rebuilds every placed tile
+        if type(name) == "string" and sandbox.widgets[pluginId .. "." .. name] then
+            error("plugin:widget(" .. name .. "): already defined; it is defined once, cleanup clears it", 0)
         end
         local function view(v)
             local inner = sandbox.instance

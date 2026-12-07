@@ -1524,10 +1524,12 @@ Dashboard.new('dom'):section('Salon', 'house')
 :build()
 ```
 
-- The type is `<plugin's short id>.<name>`; when two installed plugins share the short id, write the
-  full one, `'@vclu/aquarium.aquarium'`.
+- The type is `<short id>.<name>`, the short id being the part of the plugin's id after the slash
+  (`@vclu/aquarium` → `aquarium`); when two installed plugins share it, write the full one,
+  `'@vclu/aquarium.aquarium'`.
 - `opts.actions` is yours: a name there runs your function instead of the plugin's. An action the
-  plugin marks `"user"` must be mapped, or the module stops at the line.
+  plugin marks `"user"` must be mapped, or the module stops at the line. A mapped function checks
+  `value` itself: the plugin's scene decides what a tap or drag sends.
 - A plugin that is not running (turned off, suspended, uninstalled) leaves the tile with an error; the
   module loads and the rest of the dashboard works. Started again, the tile draws again.
 - A module defines a type of its own the same way: `Draw.widget('dom.kafel', spec)` and

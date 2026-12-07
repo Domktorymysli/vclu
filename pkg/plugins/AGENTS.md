@@ -115,7 +115,8 @@ bot's profiles on the plugin id). Cleanup removes the plugin's dashboards and ac
 `plugin:widget(name, spec)` (#228, decision 0003's addendum) defines a scene widget the user places on a
 dashboard of theirs with `section:widget("<shortId>.<name>", id, label, options, opts)`; the type is
 `<plugin id>.<name>` (`Draw._registerPlugin`, `api.widget` in PluginSandbox.lua), so a plugin never names a
-core type or another plugin's, and a short id two plugins share makes the short name an error naming both.
+core type or another plugin's, and a short id (the part after the slash) two plugins share makes the short
+name an error naming both. A name is defined once while the plugin runs (a second call is refused).
 The core checks the user's options against `spec.options` at the user's line. The plugin's `draw(s, o)`,
 `values(o)` and `actions[name](o, value)` are wrapped like its dashboard's functions (dead check, errors
 masked and logged once, string results masked) and run on its budget. In `o` a `value` option is its value

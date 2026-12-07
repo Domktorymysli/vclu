@@ -227,7 +227,7 @@ func TestDashboardScene_ValuesPerPoll(t *testing.T) {
 	if out := mustExec(t, engine, `return G.draws .. ' ' .. G.reads`); out != "4 6" {
 		t.Errorf("draws and reads = %s, want 4 6 (each scene drawn once, three read per poll)", out)
 	}
-	if n := strings.Count(logs.String(), "s/th: variable nested left out"); n != 1 {
+	if n := strings.Count(logs.String(), "s/th: variables left out (1, fn, nested)"); n != 1 {
 		t.Errorf("%d log lines for nested:\n%s", n, logs.String())
 	}
 

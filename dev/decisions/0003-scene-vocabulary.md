@@ -103,6 +103,14 @@ widget in HTML and JavaScript would run a plugin's code on the viewer and only i
   a placed tile says the type is not available, has no values and refuses actions.
 - **Translations:** `strings` adds to the scene's `i18n` only the strings the scene uses; the
   drawing's own `s:i18n` wins.
+- **A mapped action checks its value.** The plugin's scene decides what a tap or a drag sends (a
+  drag's range, a tap's `arg`); the user's function gets that value and checks it itself. A type
+  declaring an action's value range for the user's mapping is not yet.
+- **Bounded for the core.** A type is defined once while its plugin runs (a second `plugin:widget`
+  of the name is refused; cleanup clears it), so a plugin cannot make every read rebuild its tiles.
+  A poll scans at most `Draw.MAX_VARIABLES` entries of what `values()` returns (the wrapper copies
+  at most twice that), and the log keeps a cap per tile, so a noisy tile leaves others their lines.
+  `strings` holds at most 2000 per language.
 - **Not yet:** `s:embed` (composition across types and plugins: prefixing, routing and what a
   type may hand another need their own rules), per-action `hold` and `confirm` from a type, and
   widgets on a plugin's own dashboard (it still refuses `scene` and `widget`).

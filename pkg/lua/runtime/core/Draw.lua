@@ -434,12 +434,19 @@ end
 -- Built scenes of dynamic dashboards, by dashboard and widget: rebuilt when the period changes
 Draw._built = {}
 
--- Errors already logged, by "dashboard/widget/message"; at most 200
+-- Errors already logged, by "dashboard/widget/message": at most LOG_PER_WIDGET per widget, so
+-- one noisy tile leaves the others theirs, and LOG_ALL in all
 Draw._logged = { ['#'] = 0 }
+Draw._loggedBy = {}
+local LOG_PER_WIDGET, LOG_ALL = 10, 2000
 
 function Draw._log(key, fmt, ...)
     local logged = Draw._logged
-    if logged[key] or logged['#'] >= 200 then return end
+    if logged[key] or logged['#'] >= LOG_ALL then return end
+    local scope = key:match('^[^/]*/[^/]*') or key
+    local n = Draw._loggedBy[scope] or 0
+    if n >= LOG_PER_WIDGET then return end
+    Draw._loggedBy[scope] = n + 1
     logged['#'] = logged['#'] + 1
     logged[key] = true
     Logger:getShared():warn(fmt, ...)
@@ -530,9 +537,11 @@ function Draw._values(dashId, w)
         Draw._log(key .. '/table', '[DASHBOARD] %s: values must return a table of variables, got %s', key, type(vals))
         return nil
     end
-    local out, n = {}, 0
+    -- every entry looked at counts, also the ones left out: a huge table costs a bounded scan
+    local out, n, scanned, left = {}, 0, 0, {}
     for k, v in pairs(vals) do
-        if n >= Draw.MAX_VARIABLES then
+        scanned = scanned + 1
+        if scanned > Draw.MAX_VARIABLES then
             Draw._log(key .. '/count', '[DASHBOARD] %s: more than %d variables, the rest left out', key, Draw.MAX_VARIABLES)
             break
         end
@@ -542,10 +551,14 @@ function Draw._values(dashId, w)
             if b.hrefVars[k] and type(v) == 'string' then v = Dashboard._mediaUrl(v, dashId, w.id) end
             out[k] = v
             n = n + 1
-        else
-            Draw._log(key .. '/' .. tostring(k), '[DASHBOARD] %s: variable %s left out: a variable is named by text and is a number, true/false or text',
-                key, tostring(k))
+        elseif #left < 3 then
+            left[#left + 1] = tostring(k)
         end
+    end
+    if #left > 0 then
+        table.sort(left)
+        Draw._log(key .. '/left', '[DASHBOARD] %s: variables left out (%s): a variable is named by text and is a number, true/false or text',
+            key, table.concat(left, ', '))
     end
     if n == 0 then return nil end
     return out
@@ -596,7 +609,7 @@ local OPTION_KEYS = { type = true, required = true, default = true, count = true
 local SPEC_KEYS = { options = true, draw = true, values = true, actions = true, strings = true }
 local PLACED_KEYS = { actions = true, icon = true, visible = true, span = true, size = true, remote = true }
 local NAME = '^[a-z][a-z0-9_]*$'
-local MAX_OPTIONS, MAX_TYPE_ACTIONS, MAX_STRING = 32, 32, 1000
+local MAX_OPTIONS, MAX_TYPE_ACTIONS, MAX_STRING, MAX_TYPE_STRINGS = 32, 32, 1000, 2000
 
 -- Types by key: a plugin's "<plugin id>.<name>", a module's "<set>.<name>"
 local pluginTypes, moduleTypes = {}, {}
@@ -740,7 +753,10 @@ local function checkSpec(where, spec)
             error(where .. ': strings is { en = { ["Polish"] = "English" } }, a language by its two letters', 0)
         end
         strings[lang] = {}
+        local count = 0
         for k, v in pairs(strs) do
+            count = count + 1
+            if count > MAX_TYPE_STRINGS then error(where .. ': strings.' .. lang .. ': at most ' .. MAX_TYPE_STRINGS .. ' strings', 0) end
             if type(k) ~= 'string' or type(v) ~= 'string' or #k > MAX_STRING or #v > MAX_STRING then
                 error(where .. ': strings.' .. lang .. ': text to text, up to ' .. MAX_STRING .. ' bytes', 0)
             end
@@ -939,7 +955,7 @@ end
 -- section:widget's widget: arguments checked at the module's line (level 3); with the type
 -- defined now its options too, else the tile tells why once the dashboard is read
 function Draw._placed(builder, wtype, id, label, options, opts)
-    if type(wtype) ~= 'string' or not wtype:match('^[^%.]+%.[a-z][a-z0-9_]*$') then
+    if type(wtype) ~= 'string' or not wtype:match('^.+%.[a-z][a-z0-9_]*$') then
         error('section:widget: the type is "<plugin>.<name>" (or a module\'s "<set>.<name>"), got ' .. tostring(wtype), 3)
     end
     local w = 'section:widget("' .. wtype .. '", "' .. tostring(id) .. '")'

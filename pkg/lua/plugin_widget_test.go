@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // plugin:widget (#228, stage 4): a plugin defines a scene widget, the user places it with
@@ -588,5 +589,67 @@ func TestContract_PluginWidget_Aquarium(t *testing.T) {
 	dashJSON(t, engine, `Dashboard.API.getValues("fx")`, &vals)
 	if vals["w"]["pump"] != false || vals["w"]["light"] != false {
 		t.Errorf("after the taps: %v", vals["w"])
+	}
+}
+
+// A plugin's values() giving a huge table costs the poll a bounded scan, logged once; its noisy
+// tile does not use up the log lines of a module's tile.
+func TestPluginWidget_HugeValues(t *testing.T) {
+	logs := captureLog(t)
+	engine := widgetEngine(t)
+	if _, e := runPlugin(t, engine, "@jan/aquarium", `local p = Plugin.getPlugin("@jan/aquarium")
+		local big = {}
+		for i = 1, 300000 do big["v" .. i] = i end
+		p:widget("big", { draw = function(s) s:size(1, 1) end, values = function() return big end })
+		p:widget("noisy", { draw = function(s) s:size(1, 1) end, values = function()
+			local t = { ok = 1 }
+			for i = 1, 400 do t[i] = i end
+			return t
+		end })`); e != "nil" {
+		t.Fatal(e)
+	}
+	if e := inModule(t, engine, "duze", `Dashboard.new('h'):section('S'):widget('aquarium.big', 'big', 'B'):widget('aquarium.noisy', 'noisy', 'N')
+		:scene('mine', 'M', function(s) s:size(1, 1) end, { values = function() return { bad = {} } end }):build()`); e != "" {
+		t.Fatal(e)
+	}
+	var vals map[string]map[string]any
+	start := time.Now()
+	for i := 0; i < 5; i++ {
+		dashJSON(t, engine, `Dashboard.API.getValues("h")`, &vals)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("5 polls took %v", d)
+	}
+	if n := len(vals["big"]); n == 0 || n > 500 {
+		t.Errorf("big: %d variables", n)
+	}
+	out := logs.String()
+	if c := strings.Count(out, "h/big: more than 500 variables"); c != 1 {
+		t.Errorf("%d lines for big:\n%s", c, out)
+	}
+	if c := strings.Count(out, "h/noisy: variables left out"); c != 1 {
+		t.Errorf("%d lines for noisy", c)
+	}
+	if !strings.Contains(out, "h/mine: variables left out (bad)") {
+		t.Errorf("the module's tile did not log:\n%s", out)
+	}
+}
+
+// A type is defined once while its plugin runs; a dotted short id places by its last dot.
+func TestPluginWidget_DefinedOnceAndDottedIds(t *testing.T) {
+	engine := widgetEngine(t)
+	_, e := runPlugin(t, engine, "@jan/aquarium", `Plugin.getPlugin("@jan/aquarium"):widget("tank", { draw = function(s) s:size(1, 1) end })`)
+	if !strings.Contains(e, "already defined; it is defined once, cleanup clears it") {
+		t.Errorf("a second definition: %s", e)
+	}
+	mustExec(t, engine, `PluginSandbox:create("@jan/aqua.rium", {api = 2})`)
+	if _, e := runPlugin(t, engine, "@jan/aqua.rium", `Plugin:new("aqua.rium", {}):widget("tank", { draw = function(s) s:size(4, 4) end })`); e != "nil" {
+		t.Fatal(e)
+	}
+	if e := inModule(t, engine, "kropka", `Dashboard.new('d'):section('S'):widget('aqua.rium.tank', 't', 'T'):build()`); e != "" {
+		t.Fatal(e)
+	}
+	if sc, _ := sceneWidget(t, engine, "d", "t")["scene"].(map[string]any); sc == nil || sc["w"] != float64(4) {
+		t.Errorf("dotted short id: %v", sceneWidget(t, engine, "d", "t"))
 	}
 }
