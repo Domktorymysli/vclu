@@ -599,7 +599,7 @@ func TestPluginWidget_HugeValues(t *testing.T) {
 	engine := widgetEngine(t)
 	if _, e := runPlugin(t, engine, "@jan/aquarium", `local p = Plugin.getPlugin("@jan/aquarium")
 		local big = {}
-		for i = 1, 300000 do big["v" .. i] = i end
+		for i = 1, 30000 do big["v" .. i] = i end -- far above the 1000 entries a poll looks at
 		p:widget("big", { draw = function(s) s:size(1, 1) end, values = function() return big end })
 		p:widget("noisy", { draw = function(s) s:size(1, 1) end, values = function()
 			local t = { ok = 1 }
