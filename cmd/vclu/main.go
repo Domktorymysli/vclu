@@ -365,6 +365,10 @@ func main() {
 		if _, err := luaEngine.Execute("exposeRegistry()"); err != nil {
 			log.Printf("   ⚠️  Failed to auto-expose registry: %v", err)
 		}
+		// links from plugins' wizards, now that the house's objects and their access are known
+		if _, err := luaEngine.Execute("PluginBindings:start()"); err != nil {
+			log.Printf("   ⚠️  Plugin links not applied: %v", err)
+		}
 		// Open dashboards fetch their definition again
 		webSrv.DashboardsReloaded()
 		// Rebuild the bridge if the exposed objects changed, then let Home app

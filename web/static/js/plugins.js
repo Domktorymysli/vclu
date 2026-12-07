@@ -286,7 +286,7 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
             chips.push(permChip(waits ? 'warning' : 'secondary', 'bi-lightning', a.name,
                 pt('actions_label') + ': ' + localText(a.description) + (a.confirm ? ' (' + pt('action_confirm') + ')' : '')));
         });
-        permsHtml = '<div class="d-flex flex-wrap gap-1 mb-1">' + chips.join('') + '</div>';
+        permsHtml = '<div class="d-flex flex-wrap gap-1 mb-1">' + chips.join('') + '</div>' + linksHtml(plugin.links);
         // its time on the run loop, on average since it was loaded
         if (plugin.usage && enabled) {
             usageHtml = '<span class="small text-body-secondary ms-1">' + VCLU.esc(pt('cpu', plugin.usage.cpuMsPerMin)) +
@@ -737,6 +737,9 @@ PluginsManager.prototype._confirmInstall = function(id, repository, preview) {
                 return '<li class="mb-1"><i class="bi bi-grid-1x2 me-1 text-body-secondary"></i>' + VCLU.esc(localText(d.name) || d.id) + '</li>';
             }).join('') + '</ul>';
     }
+    if ((preview.links || []).length > 0) {
+        html += '<div class="small fw-semibold mt-3 mb-1">' + VCLU.esc(pt('links_title')) + '</div>' + linksHtml(preview.links);
+    }
     // a module runs as any module of the house, outside the plugin's sandbox; null: not known
     if (preview.writesModule || preview.writesModule === null) {
         html += '<div class="alert alert-info small py-2 px-3 mb-2 d-flex gap-2"><i class="bi bi-file-earmark-code"></i><div>' +
@@ -973,6 +976,25 @@ var PERMISSION_WARNINGS = {
 
 // "internet": {"hosts": ["*"]} (any host) is allowed on install like a list, with this in front of it
 var INTERNET_ANY_WARNING = pt('warn_internet_any');
+
+// The links the user made in the wizard: "controls: CLU1.DOU0012 (Lampa salon)"; one the core
+// holds back says why, one an update makes waits for the wizard
+function linksHtml(links) {
+    if (!links || !links.length) return '';
+    return '<ul class="list-unstyled small mb-1">' + links.map(function(l) {
+        var target = l.target + (l.name ? ' (' + l.name + ')' : '');
+        // skipped or paused: the core holds it back; unconfirmed or dropped: the wizard decides
+        var note = '';
+        if (l.state === 'skipped' || l.state === 'paused') note = pt('link_skipped', l.reason || '');
+        else if (l.state === 'unconfirmed') note = pt('link_unconfirmed');
+        else if (l.state === 'dropped') note = pt('link_dropped');
+        return '<li class="' + (note ? 'text-warning-emphasis' : 'text-body-secondary') + '">' +
+            '<i class="bi ' + (l.direction === 'to-plugin' ? 'bi-box-arrow-in-right' : 'bi-link-45deg') + ' me-1"></i>' +
+            VCLU.esc(pt(l.direction === 'to-plugin' ? 'link_reads' : 'link_controls', target)) +
+            (l.invert ? ' · ' + VCLU.esc(pt('link_invert')) : '') +
+            (note ? ' · ' + VCLU.esc(note) : '') + '</li>';
+    }).join('') + '</ul>';
+}
 
 // Categories of the Available tab in their order (plugins.Categories), Other last
 var STORE_CATEGORIES = ['devices', 'energy', 'security', 'notifications', 'dashboards', 'apps', 'tools', 'other'];

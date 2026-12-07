@@ -344,3 +344,108 @@ return b:log()`)
 		t.Errorf("got %s", got)
 	}
 }
+
+// revert = true: a write b does not take sets a back to b's value: one that fails at once,
+// one b does not confirm within REVERT_SECONDS; a confirmed one and one b reports moving
+// towards stay; a bind without revert keeps the written value.
+func TestBindRevert(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local out = {}
+-- a relay that fails: the DOUT goes back at once
+local dout = VirtualSwitch:new("dout")
+local broken = { v = 0, cbs = {}, _name = "broken" }
+function broken:getValue() return self.v end
+function broken:setValue(v) error("offline") end
+function broken:onChange(cb) self.cbs[#self.cbs + 1] = cb return function() end end
+bind(dout, broken, { revert = true, initial = broken })
+dout:switchOn()
+out[#out + 1] = "failed " .. tostring(dout:getValue())
+
+-- a relay that never answers: the DOUT goes back after the timeout
+local dout2 = VirtualSwitch:new("dout2")
+local silent = device("silent", VirtualSwitch)
+silent:report(0)
+bind(dout2, silent, { revert = true, initial = silent })
+dout2:switchOn()
+local before = dout2:getValue()
+settle()
+out[#out + 1] = "silent " .. tostring(before) .. ">" .. tostring(dout2:getValue()) .. " " .. silent:log()
+
+-- one that confirms keeps the value
+local dout3 = VirtualSwitch:new("dout3")
+local good = device("good", VirtualSwitch)
+good:report(0)
+bind(dout3, good, { revert = true, initial = good })
+dout3:switchOn()
+good:report(1)
+settle()
+out[#out + 1] = "confirmed " .. tostring(dout3:getValue())
+
+-- a cover moving towards the position is following
+local cover = VirtualCover:new("cover", { initial = 0 })
+local motor = device("motor", nil, { initial = 0 })
+bind(cover, motor, { revert = true, initial = motor })
+local logger = Logger:getShared()
+local warn = logger.warn
+local reverted = { n = 0 }
+logger.warn = function(self, fmt, ...) if string.format(fmt, ...):find("did not follow") then reverted.n = reverted.n + 1 end end
+cover:setPosition(80)
+motor:report(20)
+-- the silence timeout comes while it moves: not reverted
+local watchTimeout = TIMEOUTS[1]
+TIMEOUTS = {}
+watchTimeout()
+motor:report(80)
+settle()
+logger.warn = warn
+out[#out + 1] = "moving " .. reverted.n
+
+-- without revert the DOUT keeps what was set
+local dout4 = VirtualSwitch:new("dout4")
+local silent2 = device("silent2", VirtualSwitch)
+silent2:report(0)
+bind(dout4, silent2, { initial = silent2 })
+dout4:switchOn()
+settle()
+out[#out + 1] = "plain " .. tostring(dout4:getValue())
+return table.concat(out, " | ")`)
+	if got != "failed 0 | silent 1>0 1 | confirmed 1 | moving 0 | plain 1" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A device that settles on another value than the written one is reverted once it stops
+// moving (SETTLE_MS), with the reason and the value a went back to given to a revert function;
+// the 60 s wait is only for silence.
+func TestBindRevertContraryReport(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local seen = {}
+local level = VirtualNumber:new("level")
+local dev = device("dev")
+dev:report(2)
+bind(level, dev, { initial = dev, revert = function(why, v) seen[#seen + 1] = why .. " " .. tostring(v) end })
+level:setValue(5)
+dev:report(3)
+settle()
+return tostring(level:getValue()) .. " " .. table.concat(seen, ",") .. " " .. Bind.REVERT_SECONDS`)
+	if got != "3 did not follow 3 60" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// revert needs two ways and a boolean, at the caller's line.
+func TestBindRevertErrors(t *testing.T) {
+	engine := newBindEngine(t)
+	for code, want := range map[string]string{
+		`bind(VirtualSwitch:new("x"), VirtualSwitch:new("y"), { oneWay = true, revert = true })`: "needs two ways",
+		`bind(VirtualSwitch:new("x"), VirtualSwitch:new("y"), { revert = 5 })`:                   "revert must be true, false or a function",
+	} {
+		engine.SetGlobal("CODE", lua.LString(code))
+		got := mustExec(t, engine, `local f = loadstring(CODE, "module") local ok, err = pcall(f) return tostring(ok) .. " " .. tostring(err)`)
+		if !strings.HasPrefix(got, "false module:1: bind: ") || !strings.Contains(got, want) {
+			t.Errorf("%s: %s", code, got)
+		}
+	}
+}

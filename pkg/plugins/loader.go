@@ -321,6 +321,8 @@ type Preview struct {
 	// RequiresVclu: the vclu version it needs (">=X.Y.Z"); NeedsNewer when this one is older
 	RequiresVclu string
 	NeedsNewer   bool
+	// Form: that version's wizard (nil without one or unreadable), for the links it makes
+	Form *Form
 	// WritesModule: its form has "code": true, a module that runs outside the plugin's sandbox;
 	// nil when the form could not be checked
 	WritesModule *bool
@@ -398,10 +400,17 @@ func (l *Loader) PreviewPermissions(repo config.PluginRepository, pluginID strin
 	if m.Requires != nil {
 		pv.RequiresVclu = m.Requires.Vclu
 	}
+	// one fetch of the form: the module line and the links both come from the checked body
+	var formBody []byte
 	pv.WritesModule = previewWritesModule(repo, *listing, m.Form, func(name string) ([]byte, error) {
-		return get(tag, name, maxFormFile+1)
+		body, err := get(tag, name, maxFormFile+1)
+		formBody = body
+		return body, err
 	})
 	pv.NeedsNewer = m.checkRequires() != nil
+	if pv.WritesModule != nil && formBody != nil {
+		pv.Form, _ = ParseForm(formBody)
+	}
 	return pv, nil
 }
 
@@ -1037,6 +1046,14 @@ func (l *Loader) LoadPlugin(pluginID string, pluginConfig map[string]interface{}
 	}
 
 	_, _ = l.luaExecutor.Execute(fmt.Sprintf(`if __go_plugin_budget_loading then __go_plugin_budget_loading(%s, false) end`, luastr.Quote(pluginID)))
+
+	// 5. The links the user made in the wizard: the core applies them, not the plugin
+	var stored []Link
+	if ok {
+		stored = inst.Links
+	}
+	l.setLinks(pluginID, localDir, pluginConfig, stored)
+
 	if ok && inst.StartedVersion != manifest.Version {
 		l.recordStarted(pluginID, manifest.Version)
 	}

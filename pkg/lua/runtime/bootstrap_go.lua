@@ -137,6 +137,8 @@ require("Helpers")
 
 -- LAYER 11a: bind(a, b) keeps two objects in step (needs VirtualObject, EventBus)
 Bind = require("Bind")
+-- links from plugins' wizards, kept with bind (needs Bind, PluginSandbox, ExposedObjects)
+PluginBindings = require("PluginBindings")
 
 -- LAYER 11b: myGrenton interface widgets on dashboards (needs Dashboard, RemoteObject, Registry)
 Wire = require("Wire")

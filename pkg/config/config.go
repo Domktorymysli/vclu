@@ -404,6 +404,28 @@ type InstalledPlugin struct {
 	InstalledAt    string                 `json:"installedAt,omitempty"` // ISO timestamp
 	Config         map[string]interface{} `json:"config,omitempty"`      // Plugin-specific config (simple key-value)
 	Grants         *PluginGrants          `json:"grants,omitempty"`      // What the user allowed; nil: what plugin.json asks for
+	// Links: those the user confirmed in the wizard; only these are applied (pkg/plugins/links.go)
+	Links []PluginLink `json:"links,omitempty"`
+}
+
+// PluginLink: a link between a plugin's control or sensor and a home object, as the user saved
+// it in the plugin's wizard.
+type PluginLink struct {
+	Field     string `json:"field"`
+	Row       int    `json:"row,omitempty"` // 1-based device row; 0 for a setting
+	Object    string `json:"object"`        // the plugin's control or sensor
+	Target    string `json:"target"`        // the home object's path
+	Preset    string `json:"preset,omitempty"`
+	Direction string `json:"direction,omitempty"`
+	Invert    bool   `json:"invert,omitempty"` // the user's choice: 0 <-> 100 on a numeric preset
+}
+
+// Where: the link's field as the wizard names it ("lamp", "device 2: lamp").
+func (l PluginLink) Where() string {
+	if l.Row == 0 {
+		return l.Field
+	}
+	return fmt.Sprintf("device %d: %s", l.Row, l.Field)
 }
 
 // PluginGrants is what the user allowed a plugin, in the shape of plugin.json's permissions.
