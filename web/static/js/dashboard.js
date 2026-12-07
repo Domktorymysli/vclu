@@ -26,6 +26,8 @@
     var actionSeq = {};   // widgetId -> the latest action's number: only its answer counts
     var chartInstances = {}; // widgetId -> Chart.js instance
     var chartTimers = {};   // widgetId -> per-chart refresh timer
+    // ?v= of this script, for the scripts it loads later (scene.js)
+    var assetVersion = (/\?v=[^&#]*/.exec((document.currentScript || {}).src || '') || [''])[0];
 
     // Texts in the viewer's language: the "dashboard" section of web/locales, put in by the server
     var T = (function() {
@@ -41,7 +43,7 @@
         chart: 'graph-up', select: 'list-ul', image: 'image', cover: 'arrows-expand', covers: 'window', dimmer: 'lightbulb',
         color: 'palette', calendar: 'calendar3', schedule: 'calendar-week', player: 'music-note-beamed', forecast: 'cloud-sun',
         room: 'door-open', thermostat: 'thermometer-half', table: 'table', gauge: 'speedometer2', gate: 'door-closed', bars: 'bar-chart', colorTemp: 'lightbulb', energy: 'lightning-charge',
-        latency: 'speedometer2', input: 'input-cursor-text', list: 'list-check'
+        latency: 'speedometer2', input: 'input-cursor-text', list: 'list-check', scene: 'easel'
     };
 
     // 23.9 -> "23,9" in Polish; with decimals rounded to them (21 -> "21,0"); text as it is
@@ -294,7 +296,7 @@
         var d = el._data || (el._data = {});
         for (var k in data) if (data.hasOwnProperty(k)) d[k] = data[k];
         var type = el.dataset.type;
-        if (type === 'chart' || type === 'bars' || type === 'image' || type === 'calendar') return;
+        if (type === 'chart' || type === 'bars' || type === 'image' || type === 'calendar' || type === 'scene') return;
         var st = tileState(type, w, d);
         setState(el, st[0], st[1]);
         if (type === 'player') updatePlayer(el, d);
@@ -458,6 +460,7 @@
         roomRoot.innerHTML = '';
         roomLayers = {};
         energyPrune();
+        scenePrune();
 
         // Apply time-of-day period (from server or local fallback)
         applyPeriod(def.period || calcPeriod());
@@ -602,8 +605,8 @@
         el.dataset.widgetId = w.id;
         el.dataset.type = w.type;
 
-        // Span (stored as data-attr; CSS responsive rules can override); a player, a forecast, a table and an energy flow are two wide
-        var wide = w.type === 'player' || w.type === 'forecast' || w.type === 'table' || w.type === 'energy';
+        // Span (stored as data-attr; CSS responsive rules can override); a player, a forecast, a table, an energy flow and a scene are two wide
+        var wide = w.type === 'player' || w.type === 'forecast' || w.type === 'table' || w.type === 'energy' || w.type === 'scene';
         var span = w.span || (wide && cols > 1 ? 2 : 0);
         if (span > 1) {
             el.style.gridColumn = 'span ' + span;
@@ -690,6 +693,8 @@
             renderGauge(el, w);
         } else if (w.type === 'gate') {
             renderGate(el, w);
+        } else if (w.type === 'scene') {
+            renderScene(el, w);
         }
 
         refreshTile(el, w, w);
@@ -737,49 +742,40 @@
         else VCLU.showToast(T.hold, 'info');
     }
 
-    // run() after the press on target lasts ms (mouse, touch, or Enter/Space held); releasing
-    // early, leaving target or a scroll cancels. The ring fills on el's icon.
-    function bindHold(target, el, ms, run) {
-        var timer = null, pointer = null, ring = null;
-        target.classList.add('dash-hold');
-        if (target.tagName !== 'BUTTON') {
-            target.tabIndex = 0;
-            if (!target.getAttribute('role')) target.setAttribute('role', 'button');
+    // A press held on target for ms, then run(); the ring fills on el's icon. Gives cancel(hint)
+    // (hint: say to hold), null when el is disabled; ended() runs when the press is over.
+    function holdPress(el, target, ms, run, ended) {
+        if (el.classList.contains('disabled')) return null;
+        var timer, ring;
+        cancelHold();
+        activeHold = cancel;
+        ring = holdRing(el);
+        el.classList.add('holding');
+        target.classList.add('holding');
+        if (ring) {
+            ring.style.transition = 'none';
+            ring.style.strokeDashoffset = HOLD_C;
+            ring.getBoundingClientRect(); // start the transition from empty
+            ring.style.transition = 'stroke-dashoffset ' + ms + 'ms linear';
+            ring.style.strokeDashoffset = 0;
         }
-        target.title = T.hold;
-        function start() {
-            if (timer || el.classList.contains('disabled')) return false;
-            cancelHold();
-            activeHold = cancel;
-            ring = holdRing(el);
-            el.classList.add('holding');
-            target.classList.add('holding');
-            if (ring) {
-                ring.style.transition = 'none';
-                ring.style.strokeDashoffset = HOLD_C;
-                ring.getBoundingClientRect(); // start the transition from empty
-                ring.style.transition = 'stroke-dashoffset ' + ms + 'ms linear';
-                ring.style.strokeDashoffset = 0;
-            }
-            timer = setTimeout(function() {
-                timer = null;
-                var current = activeHold === cancel;
-                end();
-                if (!current || !el.isConnected || !target.isConnected) return;
-                if (navigator.vibrate) navigator.vibrate(30);
-                run();
-            }, ms);
-            return true;
-        }
+        timer = setTimeout(function() {
+            timer = null;
+            var current = activeHold === cancel;
+            end();
+            if (!current || !el.isConnected || !target.isConnected) return;
+            if (navigator.vibrate) navigator.vibrate(30);
+            run();
+        }, ms);
         function end() {
             if (activeHold === cancel) activeHold = null;
             el.classList.remove('holding');
             target.classList.remove('holding');
-            pointer = null;
             if (ring) {
                 ring.style.transition = 'stroke-dashoffset 0.2s ease-out';
                 ring.style.strokeDashoffset = HOLD_C;
             }
+            if (ended) ended();
         }
         function cancel(hint) {
             if (!timer) return;
@@ -788,12 +784,33 @@
             end();
             if (hint) holdHint(el);
         }
+        return cancel;
+    }
+
+    // run() after the press on target lasts ms (mouse, touch, or Enter/Space held); releasing
+    // early, leaving target or a scroll cancels. The ring fills on el's icon.
+    function bindHold(target, el, ms, run) {
+        var press = null, pointer = null;
+        target.classList.add('dash-hold');
+        if (target.tagName !== 'BUTTON') {
+            target.tabIndex = 0;
+            if (!target.getAttribute('role')) target.setAttribute('role', 'button');
+        }
+        target.title = T.hold;
+        function start() {
+            if (press) return false;
+            press = holdPress(el, target, ms, run, function() { press = null; pointer = null; });
+            return !!press;
+        }
+        function cancel(hint) {
+            if (press) press(hint);
+        }
         if (window.PointerEvent) {
             target.addEventListener('pointerdown', function(e) {
                 if (e.pointerType === 'mouse' && e.button !== 0) return;
                 e.stopPropagation();
                 // a second finger or the mouse during a press is ignored
-                if (timer) return;
+                if (press) return;
                 if (start()) pointer = e.pointerId;
             });
             target.addEventListener('pointerup', function(e) { if (e.pointerId === pointer) cancel(true); });
@@ -801,12 +818,12 @@
             target.addEventListener('pointerleave', function() { cancel(false); });
             // a touch stays on its element until it is lifted: leaving is checked by position
             target.addEventListener('pointermove', function(e) {
-                if (!timer || e.pointerId !== pointer) return;
+                if (!press || e.pointerId !== pointer) return;
                 var r = target.getBoundingClientRect();
                 if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) cancel(false);
             });
         } else {
-            bindHoldTouchMouse(target, start, cancel, function() { return !!timer; });
+            bindHoldTouchMouse(target, start, cancel, function() { return !!press; });
         }
         target.addEventListener('contextmenu', function(e) { e.preventDefault(); });
         target.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); });
@@ -4760,6 +4777,12 @@
         // Skip stale poll data if widget was recently acted upon
         if (!force && actionGrace[wid] && Date.now() < actionGrace[wid]) return;
 
+        // a scene's entry is its variables, the whole set; an action's reply is not one
+        if (el.dataset.type === 'scene') {
+            if (!force && el._scene) sceneValues(el._scene, data);
+            return;
+        }
+
         // Find widget definition
         var wDef = {};
         if (definition) {
@@ -4931,6 +4954,96 @@
         refreshTile(el, wDef, d);
     }
 
+
+    // ---- Scene: a drawing described by data (web/static/js/scene.js, docs/scene-contract.md) ----
+
+    var sceneTiles = []; // {el, tile, values} of the scene tiles drawn
+    var sceneWaiting = null; // callbacks until scene.js has loaded
+
+    // scene.js, loaded once, only for a dashboard with a scene; done(false) when it fails
+    function loadScene(done) {
+        if (window.VCLUScene) return done(true);
+        if (sceneWaiting) return sceneWaiting.push(done);
+        sceneWaiting = [done];
+        var s = document.createElement('script');
+        s.src = '/static/js/scene.js' + assetVersion;
+        var finish = function(ok) {
+            var w = sceneWaiting;
+            sceneWaiting = null;
+            w.forEach(function(f) { f(ok); });
+        };
+        s.onload = function() { finish(!!window.VCLUScene); };
+        s.onerror = function() { finish(false); };
+        document.head.appendChild(s);
+    }
+
+    // The scene's light or dark palette, by the brightness of the tiles
+    function sceneTheme() {
+        var c = getComputedStyle(document.documentElement).getPropertyValue('--dash-card-bg').trim();
+        var m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(c);
+        var rgb = m ? [m[1] + m[1], m[2] + m[2], m[3] + m[3]].map(function(h) { return parseInt(h, 16); }) : null;
+        if (!rgb && (m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(c))) rgb = [1, 2, 3].map(function(i) { return parseInt(m[i], 16); });
+        if (!rgb && (m = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(c))) rgb = [+m[1], +m[2], +m[3]];
+        if (!rgb) return 'dark';
+        return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 > 0.5 ? 'light' : 'dark';
+    }
+
+    // What an action of the scene asks first: {hold: ms, confirm: true or a question}
+    function sceneActionOpts(w, action) {
+        var a = w.actions && w.actions[action];
+        return a && typeof a === 'object' ? a : {};
+    }
+
+    function renderScene(el, w) {
+        el.style.cursor = 'default';
+        var host = calEl('div', 'dash-scene-host');
+        el.appendChild(host);
+        var st = { el: el, tile: null, values: null };
+        el._scene = st;
+        sceneTiles.push(st);
+        loadScene(function(ok) {
+            if (sceneTiles.indexOf(st) < 0) return; // drawn again meanwhile
+            if (!ok) {
+                host.appendChild(calEl('div', 'dash-scene-msg', T.sceneError));
+                return;
+            }
+            st.tile = new window.VCLUScene.Tile(host, {
+                id: w.id, scene: w.scene, lang: lang, theme: sceneTheme(),
+                texts: { error: T.sceneError, update: T.sceneUpdate },
+                holdFor: function(action) { return Number(sceneActionOpts(w, action).hold) || 0; },
+                holdStart: function(ms, run) { return holdPress(el, el, ms, run); },
+                holdHint: function() { holdHint(el); },
+                bindHold: function(target, ms, run) { bindHold(target, el, ms, run); },
+                act: function(region, value, held, onFail) {
+                    var ask = sceneActionOpts(w, region.action).confirm;
+                    if (ask) {
+                        if (!confirm(typeof ask === 'string' ? ask : T.sceneConfirm.replace('{label}', region.label))) {
+                            onFail();
+                            return;
+                        }
+                    }
+                    flashState(el, T.sent);
+                    executeAction(w.id, region.action, value, onFail, held, !!ask);
+                }
+            });
+            if (st.values) st.tile.setValues(st.values);
+        });
+    }
+
+    function sceneValues(st, data) {
+        st.values = data;
+        if (st.tile) st.tile.setValues(data);
+    }
+
+    // tiles drawn over stop their frames
+    function scenePrune() {
+        sceneTiles = sceneTiles.filter(function(st) {
+            if (st.el.isConnected) return true;
+            if (st.tile && st.tile.dispose) st.tile.dispose();
+            return false;
+        });
+    }
+
     // ---- Values: pushed, else polled ----
 
     // The whole state, from a poll or the socket: what it leaves out is gone
@@ -4947,11 +5060,11 @@
             if (sec) updateSectionCovers(+sec[1], data[wid]);
             else updateWidget(wid, data[wid]);
         }
-        // a chip left out of the poll is hidden
+        // a chip left out of the poll is hidden; a scene left out has no values
         for (var cid in widgetEls) {
-            if (widgetEls[cid].dataset.type === 'chip' && !data.hasOwnProperty(cid)) {
-                updateChip(widgetEls[cid], {}, null);
-            }
+            if (data.hasOwnProperty(cid)) continue;
+            if (widgetEls[cid].dataset.type === 'chip') updateChip(widgetEls[cid], {}, null);
+            if (widgetEls[cid].dataset.type === 'scene') updateWidget(cid, {});
         }
         syncHeaderBars();
     }

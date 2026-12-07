@@ -832,7 +832,10 @@
     "send": "Send",
     "addItem": "Add",
     "deleteItem": "Delete",
-    "notSent": "Not sent, try again"
+    "notSent": "Not sent, try again",
+    "sceneError": "This widget cannot be drawn",
+    "sceneUpdate": "This widget needs a newer panel: reload the page or update the app",
+    "sceneConfirm": "Are you sure? {label}"
   },
   "cloud": {
     "title": "Cloud",
