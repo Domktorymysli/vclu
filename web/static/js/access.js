@@ -68,6 +68,9 @@ AccessControl.prototype.loadObjects = function() {
 
     fetch('/api/access')
         .then(function(response) {
+            if (!response.ok) {
+                return response.json().then(function(d) { throw new Error(d.error || response.statusText); });
+            }
             return response.json();
         })
         .then(function(data) {

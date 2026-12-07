@@ -162,7 +162,8 @@ stored subscriptions are sent again (modules' `onConnect` keeps its place), `fal
 An HTTP response (`plugin:httpRequest`, API 1's `HTTP:new()`, sync and async) has `status`, `body`,
 `headers` (the first value of each) and `cookies`: every cookie it sets by name, parsed in Go, the
 last of a repeated name; a cookie that is not valid by RFC 6265 (a non-ASCII value, a name with a space) is left out. Cookies set by a redirect the client followed are not included; a login that
-needs them sets `followRedirects = false` and opens the next address itself. Cookie values are never
+needs them sets `followRedirects = false`: the redirect itself comes back without an error (`ok`
+false) and the plugin opens the next address itself. Cookie values are never
 logged. Tests: `pkg/lua/http_cookies_test.go`.
 
 ## What a module gets of a plugin (API 2)
