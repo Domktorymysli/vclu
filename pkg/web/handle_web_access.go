@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 
@@ -93,7 +94,11 @@ func (s *Server) handleAPIAccessList(c *gin.Context) {
 	var objects []accessObject
 	result, err := s.luaExecutor.Execute("ExposedObjects:accessList()")
 	if err == nil && result != "" && result != "nil" && result != "[]" {
-		json.Unmarshal([]byte(result), &objects)
+		if err := json.Unmarshal([]byte(result), &objects); err != nil {
+			log.Printf("access list: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "access list unreadable"})
+			return
+		}
 	}
 
 	// Load MCP bots for per-bot access columns

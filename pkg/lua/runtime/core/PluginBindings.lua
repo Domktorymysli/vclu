@@ -237,11 +237,14 @@ local VALUE_TYPES = { number = true, boolean = true, string = true }
 -- so a target made read-only or hidden later is skipped. Never given to the plugin.
 local function homeSide(pluginId, link, target)
     local read, write = Bind.accessors(target)
+    -- the core reads and writes the home object, also inside the plugin's report
+    local coreRead = read
+    read = function() return PluginSandbox.coreCall(coreRead) end
     local side = { _type = target._type, _registryPath = link.target }
     local function guarded(_, v)
         if link.dead or not VALUE_TYPES[type(v)] or refusedNow(pluginId, link, true) then return end
         if replaced(pluginId, link, target) or not withinRate(pluginId, link) then return end
-        write(v)
+        PluginSandbox.coreCall(write, v)
     end
     if type(target.getPosition) == "function" and type(target.setPosition) == "function" then
         side.getPosition = function() return read() end
@@ -251,7 +254,7 @@ local function homeSide(pluginId, link, target)
         if write then side.setValue = guarded end
     end
     if type(target.getBrightness) == "function" then
-        side.getBrightness = function() return target:getBrightness() end
+        side.getBrightness = function() return PluginSandbox.coreCall(target.getBrightness, target) end
     end
     side.onChange = function(_, cb)
         return target:onChange(function(v, old)
