@@ -2539,6 +2539,15 @@ function PluginSandbox:mask(pluginId, text)
     return sandbox and maskSecrets(sandbox, text) or text
 end
 
+--- fn(...) as the core: a request to a CLU under it is not the plugin's whose code is lower
+-- on the stack (a link's write during the plugin's report). Never handed to plugin code.
+local function coreCall(fn, ...)
+    local v = fn(...)
+    return v
+end
+if type(__go_core_frame) == "function" then __go_core_frame(coreCall) end
+PluginSandbox.coreCall = coreCall
+
 --- Called before a request goes to a CLU: plugin code needs clu on API 2; an API 1
 -- plugin is warned once. Module code passes.
 function PluginSandbox.checkCluRequest()

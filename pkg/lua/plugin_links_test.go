@@ -498,3 +498,21 @@ PluginSandbox:create("@other/fake", { api = 1 })`)
 		return tostring(fake.v) .. " " .. tostring(link.state ~= "on")
 	end)()`, "0 true")
 }
+
+// A link to a CLU object is written by the core: a plugin without clu drives a DOUT on a CLU
+// through its link, at start and on a report.
+func TestPluginBindWritesCLUObject(t *testing.T) {
+	engine, _ := linksEngine(t)
+	got := mustExec(t, engine, `
+CALLS = {}
+-- as CLU_REMOTE: every request checks whose it is
+local function call(s) PluginSandbox.checkCluRequest(); CALLS[#CALLS + 1] = s end
+local clu = { executeNoReply = function(_, _, s) call(s) end, execute = function(_, _, s) call(s); return 0 end }
+_registry["CLU1.DOU1"] = RemoteSwitch:new(clu, "DOU1", "Lampa salon")
+PluginBindings:refresh()
+env().report("a", 1)
+return table.concat(CALLS, ";") .. " | " .. table.concat(WARN, ";")`)
+	if !strings.Contains(got, "DOU1:set(0, 1)") || strings.Contains(got, "clu permission") {
+		t.Errorf("got %s", got)
+	}
+}
