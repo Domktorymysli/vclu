@@ -179,7 +179,8 @@ remove them, and skip or bring back a day of any event; the module's events stay
 `dom:update(id, opts)` changes a user event from code.
 
 For voice through vclu cloud add `:remote()` (with `editable()` and `roles()`, right after `new()`):
-every member of the home may ask what is in the calendar on a day, and those the roles allow may add
+every member of the home may ask what is in the calendar on a day (the roles of the dashboards
+showing it do not apply), and those the roles allow may add
 an event ("dodaj spotkanie z Kowalskim jutro o 15"), after confirming it:
 
 ```lua

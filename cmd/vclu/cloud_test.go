@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -238,11 +239,20 @@ func TestCloudAppActions(t *testing.T) {
 func TestCloudCalendarActions(t *testing.T) {
 	engine := lua.NewLuaEngine()
 	defer engine.Close()
-	if _, err := engine.Execute(`
+	// a day a month ahead, said as voice says it: "środa 10.03"
+	at := time.Now().AddDate(0, 1, 0)
+	day, next := at.Format(time.DateOnly), at.AddDate(0, 0, 1).Format(time.DateOnly)
+	weekdays := []string{"niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"}
+	said := func(t time.Time) string { return fmt.Sprintf("%s %d.%02d", weekdays[t.Weekday()], t.Day(), t.Month()) }
+	if _, err := engine.Execute(fmt.Sprintf(`
 		rodzina = Calendar.new('rodzina'):editable():roles('rodzice'):remote():name('Rodzina'):clock({ wait = false }):build()
-		Calendar.new('szkola'):remote():clock({ wait = false }):event('wf', { title = 'WF', date = '2027-03-10', time = '08:00', duration = '45m' }):build()
+		Calendar.new('szkola'):remote():clock({ wait = false })
+			:event('wf', { title = 'WF', date = '%[1]s', time = '08:00', duration = '45m' })
+			:event('nocka', { title = 'Nocka', date = '%[1]s', time = '00:00' })
+			:event('impreza', { title = 'Impreza', date = '%[1]s', time = '22:00', duration = '4h' })
+			:build()
 		Calendar.new('dom'):editable():clock({ wait = false }):build()
-	`); err != nil {
+	`, day)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := engine.Execute(`Calendar.new('Duzy'):remote()`); err == nil || !strings.Contains(err.Error(), "small letters") {
@@ -270,7 +280,7 @@ func TestCloudCalendarActions(t *testing.T) {
 	parent := proto.Actor{User: "cloud:7", Role: "member", Roles: []string{"rodzice"}}
 	child := proto.Actor{User: "cloud:8", Role: "member", Roles: []string{"dzieci"}}
 	owner := proto.Actor{User: "cloud:1", Role: "owner"}
-	meeting := map[string]any{"title": "Spotkanie z Kowalskim", "date": "2027-03-10", "time": "15:00"}
+	meeting := map[string]any{"title": "Spotkanie z Kowalskim", "date": day, "time": "15:00"}
 
 	if r := call("calendar/rodzina", "add", meeting, false, parent); r.Reason != proto.ReasonConfirm {
 		t.Errorf("add unconfirmed = %+v", r)
@@ -279,21 +289,40 @@ func TestCloudCalendarActions(t *testing.T) {
 		t.Errorf("add without the role = %+v", r)
 	}
 	r := call("calendar/rodzina", "add", meeting, true, parent)
-	if !r.OK || text(r) != "Dodane do kalendarza „Rodzina”: Spotkanie z Kowalskim, środa 10.03 o 15:00." {
+	if !r.OK || text(r) != "Dodane do kalendarza „Rodzina”: Spotkanie z Kowalskim, "+said(at)+" o 15:00." {
 		t.Fatalf("add = %+v", r)
 	}
 	if by, _ := engine.Execute(`return rodzina:_who('u1').by .. ' ' .. tostring(rodzina:_who('u1').page)`); by != "cloud:7 true" {
 		t.Errorf("added by %q", by)
 	}
-	if r := call("calendar/rodzina", "add", map[string]any{"title": "Urlop", "date": "2027-03-10"}, true, owner); !r.OK {
+	if r := call("calendar/rodzina", "add", map[string]any{"title": "Urlop", "date": day}, true, owner); !r.OK {
 		t.Errorf("an all-day one by the owner = %+v", r)
 	}
-	r = call("calendar/rodzina", "list", map[string]any{"date": "2027-03-10"}, false, child)
-	if !r.OK || text(r) != "Kalendarz „Rodzina”, środa 10.03: cały dzień: Urlop, 15:00–16:00 Spotkanie z Kowalskim." {
+	admin := proto.Actor{User: "cloud:2", Role: "admin"}
+	if r := call("calendar/rodzina", "add", map[string]any{"title": "Przegląd", "date": day, "time": "07:00", "duration": 30.0}, true, admin); !r.OK {
+		t.Errorf("an admin without the role = %+v", r)
+	}
+	r = call("calendar/rodzina", "list", map[string]any{"date": day}, false, child)
+	if !r.OK || text(r) != "Kalendarz „Rodzina”, "+said(at)+": cały dzień: Urlop, 07:00–07:30 Przegląd, 15:00–16:00 Spotkanie z Kowalskim." {
 		t.Errorf("list = %+v", r)
 	}
-	if r := call("calendar/szkola", "list", map[string]any{"date": "2027-03-11"}, false, child); text(r) != "Kalendarz „szkola”, czwartek 11.03: nic." {
-		t.Errorf("an empty day = %+v", r)
+	// at midnight, and one going on past it
+	r = call("calendar/szkola", "list", map[string]any{"date": day}, false, child)
+	if !r.OK || text(r) != "Kalendarz „szkola”, "+said(at)+": 00:00 Nocka, 08:00–08:45 WF, 22:00 Impreza." {
+		t.Errorf("a day with midnight = %+v", r)
+	}
+	if r := call("calendar/szkola", "list", map[string]any{"date": next}, false, child); text(r) != "Kalendarz „szkola”, "+said(at.AddDate(0, 0, 1))+": do 02:00 Impreza." {
+		t.Errorf("the next day = %+v", r)
+	}
+	// the change is the person's, through the cloud
+	if _, err := engine.Execute(`edits = {} rodzina:on('edit', function(x) edits[#edits + 1] = x.origin .. ' ' .. tostring(x.actor) end)`); err != nil {
+		t.Fatal(err)
+	}
+	if r := call("calendar/rodzina", "add", map[string]any{"title": "Basen", "date": next}, true, parent); !r.OK {
+		t.Errorf("add = %+v", r)
+	}
+	if got, _ := engine.Execute(`return edits[#edits] or 'none'`); got != "remote cloud:7" {
+		t.Errorf("edit by %q", got)
 	}
 	if r := call("calendar/szkola", "list", nil, false, child); !r.OK || !strings.Contains(text(r), "dziś (") {
 		t.Errorf("today = %+v", r)
@@ -314,17 +343,29 @@ func TestCloudCalendarActions(t *testing.T) {
 	}
 	for name, params := range map[string]map[string]any{
 		"no such day":    {"title": "X", "date": "2027-02-30"},
-		"no such hour":   {"title": "X", "date": "2027-03-10", "time": "25:00"},
-		"a long title":   {"title": strings.Repeat("ą", 81), "date": "2027-03-10"},
-		"an empty title": {"title": " ", "date": "2027-03-10"},
+		"in the past":    {"title": "X", "date": time.Now().AddDate(0, 0, -2).Format(time.DateOnly)},
+		"in two years":   {"title": "X", "date": time.Now().AddDate(2, 0, 0).Format(time.DateOnly)},
+		"no such hour":   {"title": "X", "date": day, "time": "25:00"},
+		"a long title":   {"title": strings.Repeat("ą", 81), "date": day},
+		"an empty title": {"title": " ", "date": day},
 		"no date":        {"title": "X"},
-		"unknown param":  {"title": "X", "date": "2027-03-10", "every": "mo"},
-		"half a minute":  {"title": "X", "date": "2027-03-10", "time": "10:00", "duration": 0.5},
-		"a number title": {"title": 5.0, "date": "2027-03-10"},
+		"unknown param":  {"title": "X", "date": day, "every": "mo"},
+		"half a minute":  {"title": "X", "date": day, "time": "10:00", "duration": 0.5},
+		"a number title": {"title": 5.0, "date": day},
 	} {
 		if r := call("calendar/rodzina", "add", params, true, owner); r.Reason != proto.ReasonInvalid {
 			t.Errorf("%s = %+v", name, r)
 		}
+	}
+	// built again without :remote(): gone from the list and from calls
+	if _, err := engine.Execute(`Calendar.new('szkola'):clock({ wait = false }):build()`); err != nil {
+		t.Fatal(err)
+	}
+	if l := cloudAppActions(engine)(); len(l) != 2 || l[0].Plugin != "calendar/rodzina" {
+		t.Errorf("after szkola lost :remote() = %+v", l)
+	}
+	if r := call("calendar/szkola", "list", nil, false, child); r.Reason != proto.ReasonForbidden {
+		t.Errorf("szkola without :remote() = %+v", r)
 	}
 	if r := run(proto.AppAction{ID: "late", Plugin: "calendar/rodzina", Name: "list", Actor: child}, time.Now().Add(-time.Second)); r.Reason != proto.ReasonExpired {
 		t.Errorf("past its deadline = %+v", r)

@@ -589,8 +589,9 @@ function Builder:roles(...)
 end
 
 --- vclu cloud may read the calendar's days for voice ("co jutro w kalendarzu?"), to every member
--- of the home, and add an event when the calendar is :editable(), for those :roles() allows. The
--- cloud sees it as two actions of "calendar/<id>": list and add. Right after Calendar.new().
+-- of the home whatever the roles of the dashboards that show it, and add an event when the
+-- calendar is :editable(), for those :roles() allows. The cloud sees it as two actions of
+-- "calendar/<id>": list and add. Right after Calendar.new().
 -- @api public
 function Builder:remote(on)
     checkCalendarLevel(self, 'remote()')
@@ -1847,14 +1848,16 @@ local function spokenDay(cal, date)
     return name
 end
 
--- One entry of the day: "9:00 Dentysta", "15:00–16:00 Spotkanie", "cały dzień: Urlop".
+-- One entry of the day: "09:00 Dentysta", "15:00–16:00 Spotkanie", "cały dzień: Urlop",
+-- "do 02:00 Impreza" (from the day before).
 local function spokenEvent(e, d)
     if e.allDay or (e.at <= d.starts and (e.ends or e.at) >= d.ends) then return 'cały dzień: ' .. e.title end
-    local from = e.at > d.starts and __go_calendar_hhmm(e.at) or nil
+    local from = e.at >= d.starts and __go_calendar_hhmm(e.at) or nil
     local to = e.ends and e.ends < d.ends and e.ends > e.at and __go_calendar_hhmm(e.ends) or nil
     if from and to then return from .. '–' .. to .. ' ' .. e.title end
     if from then return from .. ' ' .. e.title end
-    return 'do ' .. to .. ' ' .. e.title
+    if to then return 'do ' .. to .. ' ' .. e.title end
+    return e.title
 end
 
 --- The actions vclu cloud may call on calendars with :remote(), as JSON [{plugin, name,
@@ -1951,6 +1954,10 @@ function Calendar._callRemote(plugin, name, paramsJSON, confirmed, rolesJSON, ro
         return remoteAnswer('title expected, at most 80 characters', 'invalid')
     end
     if p.date == nil then return remoteAnswer('date is required', 'invalid') end
+    local today = cal:day()
+    if p.date < today.date or p.date > cal:day(today.starts + 12 * 3600 + 366 * 86400).date then
+        return remoteAnswer('date from today to a year ahead', 'invalid')
+    end
     local hh, mm = (p.time or ''):match('^(%d%d):(%d%d)$')
     if p.time ~= nil and not (hh and tonumber(hh) < 24 and tonumber(mm) < 60) then
         return remoteAnswer('time expected as HH:MM', 'invalid')
