@@ -427,7 +427,9 @@ func (s *Server) connectMQTT() {
 	clientConfig := config.GetMQTTClientConfig(s.serverDir)
 	if clientConfig != nil && clientConfig.Enabled {
 		host, port, clientID := mqttClientAddr(clientConfig)
-		s.luaEngine.Execute(mqttClientScript(clientConfig))
+		if _, err := s.luaEngine.Execute(mqttClientScript(clientConfig)); err != nil {
+			log.Printf("WARNING: MQTT client settings failed: %v", err)
+		}
 
 		mm := s.luaEngine.GetMQTTManager()
 		if err := mm.Reconnect(config.DefaultMQTTInstance, host, port, clientID, clientConfig.Username, clientConfig.Password); err != nil {
@@ -446,7 +448,9 @@ func (s *Server) connectMQTT() {
 func (s *Server) setupMQTTLua() {
 	clientConfig := config.GetMQTTClientConfig(s.serverDir)
 	if clientConfig != nil && clientConfig.Enabled {
-		s.luaEngine.Execute(mqttClientScript(clientConfig))
+		if _, err := s.luaEngine.Execute(mqttClientScript(clientConfig)); err != nil {
+			log.Printf("WARNING: MQTT client settings failed: %v", err)
+		}
 		s.setupMQTTIntegration(clientConfig)
 	} else if brokerConfig := config.GetMQTTBrokerConfig(s.serverDir); brokerConfig != nil && brokerConfig.Enabled {
 		if _, err := s.luaEngine.Execute(brokerSetupScript(brokerConfig.Port, brokerConfig.Username, brokerConfig.Password)); err != nil {
@@ -458,7 +462,9 @@ func (s *Server) setupMQTTLua() {
 // setupMQTTIntegration: the default access first, so the HA integration publishes by it.
 func (s *Server) setupMQTTIntegration(clientConfig *config.VCLUMQTTClientConfig) {
 	if clientConfig.DefaultAccess != "" && clientConfig.DefaultAccess != "full" {
-		s.luaEngine.Execute(fmt.Sprintf(`if AccessControl then AccessControl.DEFAULT_MQTT = %q end`, clientConfig.DefaultAccess))
+		if _, err := s.luaEngine.Execute(fmt.Sprintf(`if AccessControl then AccessControl.DEFAULT_MQTT = %q end`, clientConfig.DefaultAccess)); err != nil {
+			log.Printf("WARNING: MQTT default access failed: %v", err)
+		}
 	}
 	if clientConfig.HAIntegration {
 		if _, err := s.luaEngine.Execute("HAIntegration.setup(MQTT)"); err != nil {
