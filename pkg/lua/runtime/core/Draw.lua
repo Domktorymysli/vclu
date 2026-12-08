@@ -915,9 +915,7 @@ local function buildPlaced(w, entry)
     end
     -- draw's third argument: the options the user gave, also a value that reads nil before a first report
     local set = {}
-    for k, v in pairs(given) do
-        if v ~= nil then set[k] = true end
-    end
+    for k in pairs(given) do set[k] = true end
     local built = Draw._build(function(s) entry.draw(s, o, set) end, entry.line, actions, entry.strings)
     built.actions = actions
     if entry.values then

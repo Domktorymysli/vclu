@@ -1651,7 +1651,7 @@
                 if (held && ev.key === 'Escape') { ev.preventDefault(); revert(); return; }
                 if (ms && (ev.key === 'Enter' || ev.key === ' ')) {
                     if (held) clearTimeout(timer);
-                    else ev.stopImmediatePropagation(); // nothing to send: no press
+                    else { ev.preventDefault(); ev.stopImmediatePropagation(); } // nothing to send: no press
                     return;
                 }
                 var r = self.region(id, 'drag');

@@ -509,9 +509,8 @@ end
 -- checks, and strings translates the scene's Polish strings. In o a "value" option is its value of
 -- the moment (nil before a home object's first report: given.name is true for every option the user
 -- gave, so draw keeps the part it needs) and an "object" option a home object read-only: the
--- plugin changes only its own objects; an
--- action marked "user" is one the user maps in opts.actions to act on the house. Removed when the
--- plugin stops.
+-- plugin changes only its own objects; an action marked "user" is one the user maps in opts.actions
+-- to act on the house. Removed when the plugin stops.
 -- @param name string Lower-case letters, digits and _; the type is "<shortId>.<name>"
 -- @param spec table { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o, given), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
 -- @return string The type's full name, "<plugin id>.<name>"
