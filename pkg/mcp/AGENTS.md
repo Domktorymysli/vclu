@@ -28,4 +28,5 @@ too (`tool_args_test.go`).
 ## Media tools take bytes, never an address
 `vclu_media_upload` takes the picture as base64 (at most `maxMediaUpload`, 2 MB decoded) and runs
 the panel's processing (`pkg/media`); vclu never fetches a picture from a URL an agent gives. The
-media tools are gated as the draft tools (`requireDevMode`). Contract: `tool_media_test.go`.
+media tools are gated as the draft tools (`requireDevMode`); `vclu_media_update` renames without
+changing dashboards, it lists those naming the old name (`rename_in`). Contract: `tool_media_test.go`.

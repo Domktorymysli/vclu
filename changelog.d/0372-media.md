@@ -6,4 +6,4 @@
 
 ### MCP
 
-- **Agents add pictures** - `vclu_media_list`, `vclu_media_upload` (base64 up to 2 MB, the same processing as the panel) and `vclu_media_delete`, with Dev Mode. vclu never downloads a picture from an address ([#372](https://github.com/Domktorymysli/vclu/issues/372)).
+- **Agents add pictures** - `vclu_media_list`, `vclu_media_upload` (base64 up to 2 MB, the same processing as the panel), `vclu_media_update` (a new name or description; it lists the dashboards to change) and `vclu_media_delete`, with Dev Mode. vclu never downloads a picture from an address ([#372](https://github.com/Domktorymysli/vclu/issues/372)).

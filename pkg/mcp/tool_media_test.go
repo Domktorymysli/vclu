@@ -134,11 +134,62 @@ func TestMediaTools_NeedDevMode(t *testing.T) {
 	srv, _ := mediaHarness(t, `{}`)
 	noDev := botCtx() // a bot without sandbox access
 	for name, h := range map[string]func(context.Context, mcplib.CallToolRequest) (*mcplib.CallToolResult, error){
-		"list": srv.handleMediaList, "upload": srv.handleMediaUpload, "delete": srv.handleMediaDelete,
+		"list": srv.handleMediaList, "upload": srv.handleMediaUpload, "delete": srv.handleMediaDelete, "update": srv.handleMediaUpdate,
 	} {
 		res, text := mediaCall(t, noDev, h, map[string]any{"name": "x", "content": testJPEGBase64(t, 4, 4)})
 		if !res.IsError || !strings.Contains(text, "sandbox access") {
 			t.Errorf("%s without dev mode: %s", name, text)
 		}
+	}
+}
+
+func TestMediaTools_Update(t *testing.T) {
+	srv, store := mediaHarness(t, `{"salon":[{"dashboard":"pub","widget":"theme"}]}`)
+	ctx := devBotCtx(false)
+	for _, n := range []string{"salon", "kuchnia"} {
+		mustMedia(t, ctx, srv.handleMediaUpload, map[string]any{"name": n, "description": "opis", "content": testJPEGBase64(t, 8, 8)})
+	}
+	before, _ := store.Get("salon")
+
+	// a description alone: the name, and the dashboards' places, stay
+	_, text := mediaCall(t, ctx, srv.handleMediaUpdate, map[string]any{"name": "kuchnia", "description": "Kuchnia"})
+	if it, _ := store.Get("kuchnia"); it.Description != "Kuchnia" || strings.Contains(text, "rename_in") {
+		t.Fatalf("description: %s", text)
+	}
+	// "" clears it; left out keeps it
+	mustMedia(t, ctx, srv.handleMediaUpdate, map[string]any{"name": "kuchnia", "description": ""})
+	if it, _ := store.Get("kuchnia"); it.Description != "" {
+		t.Fatalf("not cleared: %q", it.Description)
+	}
+
+	// a rename of a used picture names the dashboards still naming the old one; the url stays
+	res, text := mediaCall(t, ctx, srv.handleMediaUpdate, map[string]any{"name": "salon", "new_name": "salon_2"})
+	m := parseJSON(t, res)
+	if res.IsError || m["ref"] != "media:salon_2" || m["url"] != before.URL() || m["description"] != "opis" {
+		t.Fatalf("rename: %s", text)
+	}
+	if r, _ := m["rename_in"].([]any); len(r) != 1 || r[0] != "pub/theme" {
+		t.Fatalf("rename_in: %s", text)
+	}
+	if _, ok := store.Get("salon"); ok {
+		t.Fatal("old name kept")
+	}
+
+	for what, args := range map[string]map[string]any{
+		"nothing":   {"name": "kuchnia"},
+		"missing":   {"name": "brak", "description": "x"},
+		"taken":     {"name": "kuchnia", "new_name": "salon_2"},
+		"bad name":  {"name": "kuchnia", "new_name": "Kuchnia Duża"},
+		"long desc": {"name": "kuchnia", "description": strings.Repeat("x", 501)},
+	} {
+		if res, text := mediaCall(t, ctx, srv.handleMediaUpdate, args); !res.IsError {
+			t.Errorf("%s: taken: %s", what, text)
+		}
+	}
+	if _, text := mediaCall(t, ctx, srv.handleMediaUpdate, map[string]any{"name": "kuchnia", "new_name": "salon_2"}); !strings.Contains(text, "another name") {
+		t.Errorf("taken name gives no way out: %s", text)
+	}
+	if it, _ := store.Get("kuchnia"); it.Name != "kuchnia" {
+		t.Fatal("refused update changed the picture")
 	}
 }
