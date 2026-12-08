@@ -83,9 +83,10 @@ widget in HTML and JavaScript would run a plugin's code on the viewer and only i
   missing options and mapped actions the type does not have stop the module, naming what is valid.
   A type not defined at that moment (its plugin not running) is the tile's error instead, and
   the tile is built again when the plugin defines it again, with the same checks as the tile's error.
-- **What the plugin's code gets** (`draw(s, o)`, `values(o)`, `actions[name](o, value)`): a
+- **What the plugin's code gets** (`draw(s, o, given)`, `values(o)`, `actions[name](o, value)`): a
   `value` option as its value of the moment (the core calls the user's function or `getValue` as
-  the module's code); an `object` option as the sandbox hands any home object to a plugin, the
+  the module's code); `given`, `{ name = true }` for each option the user gave, because draw runs
+  once, often before a home object's first report, when such a value is still nil; an `object` option as the sandbox hands any home object to a plugin, the
   read-only proxy (reads only, a CLU request needs `clu`), a plugin's own object as itself, another
   plugin's refused; tables as copies. `s` is a builder with no fields: the scene's state is out of
   reach, so a plugin cannot change a scene after it was checked. Its environment has `Draw.bind`
@@ -111,6 +112,11 @@ widget in HTML and JavaScript would run a plugin's code on the viewer and only i
   A poll scans at most `Draw.MAX_VARIABLES` entries of what `values()` returns (the wrapper copies
   at most twice that), and the log keeps a cap per tile, so a noisy tile leaves others their lines.
   `strings` holds at most 2000 per language.
-- **Not yet:** `s:embed` (composition across types and plugins: prefixing, routing and what a
+- **Option colours are the scene's.** A `color` option is checked by `pkg/scene`'s colour check
+  (`__go_scene_color`), so a theme token the scene would refuse fails at the user's line.
+- **Layers are not defined yet.** A tap with `layer` and no action is drawn as a plain shape: the
+  panel makes no button of it and does not press it; its label stays as plain text for screen
+  readers. The fixtures keep their layers, so clients list them as regions already.
+- **Not yet:** layers, `s:embed` (composition across types and plugins: prefixing, routing and what a
   type may hand another need their own rules), per-action `hold` and `confirm` from a type, and
   widgets on a plugin's own dashboard (it still refuses `scene` and `widget`).

@@ -183,10 +183,14 @@ Each stage is its own PR against this ticket; the ticket stays open until the la
    `s:embed`, the widget's type namespaced by its plugin (`<plugin>.<name>`) so plugins cannot take
    over core types or each other's; actions go through the usual dashboard action path (access,
    `readonly`, `confirm`, remote roles). The same API for a user's own module.
+   Partly done: everything but `s:embed` and layers, which move to stage 7. Until then a tap with
+   a layer is drawn as a plain shape, with nothing to press.
 5. **Native renderers** in the Android and iOS apps (their own tickets there), drawing the stage 1
    fixtures, with screenshot tests at a fixed time.
 6. **Proof plugins** in `vclu-plugins`: the aquarium (behaviours) and the switchboard (symbols,
    many devices, states), and a page in the plugin docs on writing a widget.
+7. **Composition and layers:** `s:embed` (prefixing, routing, what a type may hand another) and
+   a tap's `layer` of ordinary widgets: how a layer is defined and how every client opens it.
 
 ## Files
 - `pkg/lua/runtime/core/Dashboard.lua` (the `scene` widget, `d:widget`)

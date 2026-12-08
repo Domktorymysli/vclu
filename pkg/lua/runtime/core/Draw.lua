@@ -640,16 +640,6 @@ local function deepCopy(v)
     return out
 end
 
-local function isColor(v)
-    if type(v) ~= 'string' then return false end
-    if v:match('^#%x+$') then
-        local n = #v - 1
-        return n == 3 or n == 4 or n == 6 or n == 8
-    end
-    local tok, alpha = v:match('^%$(%a%w*)(.*)$')
-    return tok ~= nil and (alpha == '' or alpha:match('^/%x%x$') ~= nil)
-end
-
 local function callable(obj, name)
     local ok, f = pcall(function() return obj[name] end)
     return ok and type(f) == 'function'
@@ -673,7 +663,9 @@ local function optionProblem(spec, v)
         if type(v) ~= 'string' then return 'a text, got ' .. type(v) end
         if #v > MAX_STRING then return 'a text up to ' .. MAX_STRING .. ' bytes' end
     elseif t == 'color' then
-        if not isColor(v) then return 'a colour ("#rrggbb", "#rgb", "#rrggbbaa" or a token such as "$accent"), got ' .. tostring(v) end
+        if type(v) ~= 'string' then return 'a colour ("#rrggbb", "#rgb", "#rrggbbaa" or a token such as "$accent"), got ' .. type(v) end
+        local why = __go_scene_color(v) -- the scene's own check: a typo in a token fails here
+        if why then return why end
     elseif t == 'bool' then
         if type(v) ~= 'boolean' then return 'true or false, got ' .. type(v) end
     elseif t == 'list' then
@@ -798,12 +790,13 @@ function Draw._unregisterPlugin(pluginId)
 end
 
 --- Defines a widget type in a module, placed with section:widget("<set>.<name>", ...). The
--- spec is plugin:widget's: options checked at the user's line, draw(s, o) builds the scene once
--- per definition, values(o) gives its variables on every poll, actions = { name = function(o, value) }
--- run on its taps and drags, strings = { en = {...} } translates its Polish strings. A module's
--- type goes before a plugin's of the same name.
+-- spec is plugin:widget's: options checked at the user's line, draw(s, o, given) builds the scene
+-- once per definition (given: { name = true } for each option the user gave, also a value option
+-- that reads nil for now), values(o) gives its variables on every poll, actions = { name =
+-- function(o, value) } run on its taps and drags, strings = { en = {...} } translates its Polish
+-- strings. A module's type goes before a plugin's of the same name.
 -- @param name string "<set>.<name>", lower-case letters, digits and _
--- @param spec table { options = { size = { type = "numbers", count = 2, required = true } }, draw = function(s, o) end, values = function(o) end, actions = {}, strings = {} }
+-- @param spec table { options = { size = { type = "numbers", count = 2, required = true } }, draw = function(s, o, given) end, values = function(o) end, actions = {}, strings = {} }
 -- @usage Draw.widget("dom.kafel", { options = { kolor = { type = "color", default = "$accent" } }, draw = function(s, o) s:size(100, 40); s:rect{ w = 100, h = 40, fill = o.kolor } end })
 -- @api public
 function Draw.widget(name, spec)
@@ -920,7 +913,10 @@ local function buildPlaced(w, entry)
             actions[k] = function(value) return a(optionsFor(entry, given, logKey), value) end
         end
     end
-    local built = Draw._build(function(s) entry.draw(s, o) end, entry.line, actions, entry.strings)
+    -- draw's third argument: the options the user gave, also a value that reads nil before a first report
+    local set = {}
+    for k in pairs(given) do set[k] = true end
+    local built = Draw._build(function(s) entry.draw(s, o, set) end, entry.line, actions, entry.strings)
     built.actions = actions
     if entry.values then
         built.values = function() return entry.values(optionsFor(entry, given, logKey)) end

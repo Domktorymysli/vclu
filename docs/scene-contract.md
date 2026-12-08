@@ -258,10 +258,12 @@ nearest. Authors keep regions at least about a ninth of the scene's shorter side
 
 - **Tap:** `{"action": "toggle", "arg": ..., "label": ..., "state": ..., "area": ...}` sends the
   action with `arg` as its value; `state` (truthy, usually a binding) makes it a switch that is on
-  or off, which a screen reader says in the client's own words; `{"layer": "battery", ...}` opens
-  the widget's layer of ordinary widgets instead (how a layer is defined is settled in stage 4;
-  until then a client may do nothing). A group with
-  a tap and `press` (0.94) scales to `press` while the finger is down (a 90 ms tween).
+  or off, which a screen reader says in the client's own words; `{"layer": "battery", ...}` is
+  meant to open the widget's layer of ordinary widgets instead. Layers are not defined yet: a
+  client draws a tap with a layer as a plain shape, not touched, pressed or focused, its label at
+  most plain text for screen readers; it is still listed among the regions (section 14). A group
+  with a tap that has an action and `press` (0.94) scales to `press` while the finger is down (a
+  90 ms tween).
 - **Drag:** `{"bind": "setpoint", "action": "set_temp", "axis": "angle", "center": [0, 0], "angles":
   [-135, 135], "range": [16, 26], "step": 0.5, "label": ..., "area": ...}`, or `axis` `x` / `y` with
   `track` `[start, end]` in the region's coordinates. The point is taken into the region's
@@ -269,12 +271,15 @@ nearest. Authors keep regions at least about a ninth of the scene's shorter side
   angle beyond the ends counts as the nearest end, the value is rounded to the step, then to 4
   decimals, both half away from zero, as formats round (section 5.1), and kept in the range. While
   dragging the client shows its own value for `bind` at once; on release it sends one action with
-  the value and goes back to the polled values. `value` is how its value is said: a format such as
+  the value and goes back to the polled values. A value set from the keys (or a screen reader's increment) is sent
+  once they rest; when the action needs `hold`, it stays shown until the press is held (in the
+  panel Enter or Space for `hold` ms), and Escape, letting go early or leaving the element goes back
+  to the polled values. `value` is how its value is said: a format such as
   `"%.1f °C"`, translated like the others; without it the number has as many decimals as the step
   (`Drag.ValueText`).
 - **Labels:** every region has a `label` (a string, a binding or a parameter), translated (section
   10). A client exposes one accessible element per region in drawing order: a tap as a button (a
-  switch with its state when it has `state`), a drag as an adjustable element (slider) whose
+  switch with its state when it has `state`; a tap with a layer as plain text), a drag as an adjustable element (slider) whose
   increment and decrement move by `step`, with the label as its name and the value text as its
   value. TalkBack and VoiceOver read the scene by these; the canvas itself is hidden
   from them.

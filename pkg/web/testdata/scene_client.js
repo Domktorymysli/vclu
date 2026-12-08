@@ -263,6 +263,159 @@ for (const f of fixtures) {
     if (usual.ch !== 480 || usual.k !== 2 || usual.ox !== 0 || usual.pw !== 1600) fail('a usual scene', usual, '800 x 480, k 2');
 })();
 
+// The tile on a page that only records: elements, frames and timers run by hand
+const page = (function() {
+    let now = 0, frames = [], timers = [];
+    function elem(tag) {
+        const set = new Set(), on = {};
+        return {
+            tagName: tag.toUpperCase(), children: [], style: {}, dataset: {}, attrs: {}, textContent: '',
+            isConnected: true, clientWidth: 400,
+            classList: { add: c => set.add(c), remove: c => set.delete(c), contains: c => set.has(c),
+                toggle: (c, x) => (x ? set.add(c) : set.delete(c)) },
+            setAttribute(k, v) { this.attrs[k] = String(v); },
+            getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+            removeAttribute(k) { delete this.attrs[k]; },
+            addEventListener(t, f) { (on[t] = on[t] || []).push(f); },
+            appendChild(c) { this.removeChild(c); this.children.push(c); return c; },
+            removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); },
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+            getContext: () => context(),
+            fire(type, props) {
+                let stop = false;
+                const ev = Object.assign({ type, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() { stop = true; } }, props);
+                for (const f of (on[type] || []).slice()) { if (stop) break; f(ev); }
+            }
+        };
+    }
+    global.document = { hidden: false, createElement: elem };
+    global.requestAnimationFrame = f => { frames.push(f); return frames.length; };
+    global.cancelAnimationFrame = () => {};
+    const real = { setTimeout: global.setTimeout, clearTimeout: global.clearTimeout };
+    return {
+        elem,
+        // runs the frames asked for so far, once
+        frame() { const fs = frames; frames = []; fs.forEach(f => f(now += 16)); },
+        wait(ms) {
+            const until = now + ms;
+            for (;;) {
+                timers.sort((a, b) => a.at - b.at);
+                const t = timers[0];
+                if (!t || t.at > until) break;
+                timers.shift();
+                now = t.at;
+                t.f();
+            }
+            now = until;
+        },
+        fake() {
+            let n = 0;
+            global.setTimeout = (f, ms) => { timers.push({ id: ++n, at: now + (ms || 0), f }); return n; };
+            global.clearTimeout = id => { timers = timers.filter(t => t.id !== id); };
+        },
+        restore() { Object.assign(global, real); }
+    };
+})();
+
+// A tap with a layer (layers are not defined yet) is a plain shape: no button, no touch, its label as text
+(function() {
+    page.fake();
+    try {
+        const fx = read('fixtures/energy.json'), host = page.elem('div');
+        const tile = new S.Tile(host, { id: fx.widget, scene: fx.scene, lang: 'pl', texts: {}, holdFor: () => 0 });
+        tile.setValues(fx.values);
+        page.frame();
+        const layer = tile.r.regions.find(r => r.layer);
+        if (!layer) { failures.push('energy: no layer region'); return; }
+        const e = tile.sr.children.find(x => x.dataset.region === layer.id);
+        if (!e || e.tagName !== 'DIV' || e.tabIndex !== undefined || e.getAttribute('role') !== null || e.getAttribute('aria-label') !== null || e.textContent !== layer.label) {
+            fail('a layer region element', e && { tag: e.tagName, tabIndex: e.tabIndex, attrs: e.attrs, text: e.textContent }, { tag: 'DIV', text: layer.label });
+        }
+        if (tile.sr.children.filter(x => x.tagName === 'BUTTON').length !== tile.r.regions.filter(r => r.kind === 'tap' && r.action).length) {
+            failures.push('energy: a button per tap with an action');
+        }
+        const f = S.fit(fx.scene, 400, 1);
+        let inside = null;
+        for (let x = 0; x < fx.scene.w && !inside; x += 2) {
+            for (let y = 0; y < fx.scene.h && !inside; y += 2) if (S.hitRegion(tile.r.regions, x, y, 0) === layer) inside = [x, y];
+        }
+        const at = inside && { clientX: inside[0] * f.k + f.ox, clientY: inside[1] * f.k + f.oy, pointerType: 'mouse', button: 0, pointerId: 1 };
+        if (!inside) failures.push('energy: the layer region contains no point');
+        else if (tile.hit(at, false) === layer || tile.hit(at, true) === layer) failures.push('a layer region is hit');
+        else {
+            tile.canvas.fire('pointerdown', at);
+            if (tile.r.pressed === layer.id) failures.push('a layer region is pressed');
+        }
+    } finally {
+        page.restore();
+    }
+})();
+
+// A drag held from the keyboard: the keys' value stays shown and is sent by holding Enter
+(function() {
+    page.fake();
+    try {
+        const sc = { draw: 1, w: 100, h: 100, nodes: [{ kind: 'rect', w: 100, h: 100, fill: '#fff',
+            drag: { bind: 'v', action: 'set', axis: 'x', track: [0, 100], range: [10, 30], step: 0.5, label: 'Temp' } }] };
+        const tileWith = hold => {
+            const sent = [], hints = [], host = page.elem('div');
+            const tile = new S.Tile(host, {
+                id: 'k', scene: sc, lang: 'pl', texts: {},
+                holdFor: () => hold,
+                holdHint: () => hints.push(1),
+                act: (r, value, held) => sent.push([value, held]),
+                // as dashboard.js: Enter or Space held for ms runs; released early or blur cancels
+                bindHold: (target, ms, run) => {
+                    let t = null;
+                    const cancel = () => { if (t) { clearTimeout(t); t = null; } };
+                    target.addEventListener('keydown', e => {
+                        if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && !t) t = setTimeout(() => { t = null; run(); }, ms);
+                    });
+                    target.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') cancel(); });
+                    target.addEventListener('blur', cancel);
+                }
+            });
+            tile.setValues({ v: 20 });
+            page.frame();
+            const e = tile.sr.children[0];
+            const shown = () => { page.frame(); return e.getAttribute('aria-valuenow'); };
+            return { tile, e, sent, hints, shown };
+        };
+        const key = (e, k) => e.fire('keydown', { key: k });
+
+        let t = tileWith(800);
+        key(t.e, 'ArrowUp');
+        page.wait(600);
+        t.tile.setValues({ v: 20 });
+        if (t.sent.length || t.hints.length !== 1 || t.shown() !== '20.5') fail('keys rest on a held drag', [t.sent, t.hints.length, t.shown()], [[], 1, '20.5']);
+        key(t.e, 'Enter');
+        page.wait(300);
+        t.e.fire('keyup', { key: 'Enter' });
+        if (t.sent.length || t.shown() !== '20') fail('Enter released early', [t.sent, t.shown()], [[], '20']);
+        key(t.e, 'ArrowUp');
+        key(t.e, 'ArrowUp');
+        key(t.e, 'Enter');
+        page.wait(800);
+        t.e.fire('keyup', { key: 'Enter' });
+        if (JSON.stringify(t.sent) !== '[[21,true]]') fail('Enter held', t.sent, [[21, true]]);
+        for (const end of ['Escape', 'blur']) {
+            t = tileWith(800);
+            key(t.e, 'ArrowDown');
+            page.wait(600);
+            if (end === 'blur') t.e.fire('blur'); else key(t.e, 'Escape');
+            key(t.e, 'Enter');
+            page.wait(1000);
+            if (t.sent.length || t.shown() !== '20') fail(end + ' on a held drag', [t.sent, t.shown()], [[], '20']);
+        }
+        t = tileWith(0);
+        key(t.e, 'ArrowDown');
+        page.wait(500);
+        if (JSON.stringify(t.sent) !== '[[19.5,false]]') fail('a drag without hold from the keys', t.sent, [[19.5, false]]);
+    } finally {
+        page.restore();
+    }
+})();
+
 // invalid.json: refused with its code, or drawn
 for (const c of read('invalid.json').cases) {
     const code = c.bytes ? S.checkJSON(JSON.stringify({ draw: 1, w: 1, h: 1, nodes: [], pad: 'x'.repeat(c.bytes) })) : S.check(c.scene);

@@ -183,7 +183,10 @@ func TestPluginWidget_OptionsAtTheUsersLine(t *testing.T) {
 		{`{ size = { 1, 2, 3 } }`, `option size: 2 numbers, got 3`},
 		{`{ size = { 1, 'a' } }`, `option size: a list of numbers; item 2 is string`},
 		{`{ size = { w = 1 } }`, `option size: a list of numbers { 1, 2 }, not a table with names`},
-		{`{ size = { 1, 2 }, water = 'blue' }`, `option water: a colour`},
+		{`{ size = { 1, 2 }, water = 'blue' }`, `option water: "blue" is no colour`},
+		{`{ size = { 1, 2 }, water = 5 }`, `option water: a colour ("#rrggbb", "#rgb", "#rrggbbaa" or a token such as "$accent"), got number`},
+		{`{ size = { 1, 2 }, water = '$acccent' }`, `option water: unknown theme token "acccent" (valid: accent, bg, border,`},
+		{`{ size = { 1, 2 }, water = '$accent/5' }`, `option water: "$accent/5" is no colour`},
 		{`{ size = { 1, 2 }, on = 1 }`, `option on: true or false, got number`},
 		{`{ size = { 1, 2 }, n = 0/0 }`, `option n: a number, got number`},
 		{`{ size = { 1, 2 }, name = 5 }`, `option name: a text, got number`},
@@ -249,6 +252,7 @@ func TestPluginWidget_Names(t *testing.T) {
 		{`{ draw = print, options = { a = { type = "date" } } }`, `type is one of bool, color`},
 		{`{ draw = print, options = { a = { type = "number", default = "x" } } }`, `option a: default: a number`},
 		{`{ draw = print, options = { a = { type = "object", default = 1 } } }`, `an object option has no default`},
+		{`{ draw = print, options = { a = { type = "color", default = "$acent" } } }`, `option a: default: unknown theme token "acent"`},
 		{`{ draw = print, options = { a = { type = "string", count = 2 } } }`, `count is a whole number of a "numbers" option`},
 		{`{ draw = print, actions = { go = 1 } }`, `action go is a function(o, value), or "user"`},
 		{`{ draw = print, strings = { english = {} } }`, `a language by its two letters`},
@@ -526,6 +530,29 @@ func TestPluginWidget_Dynamic(t *testing.T) {
 	}
 	if n := mustExec(t, engine, `return Plugin._lookup("@jan/aquarium").draws`); n != "1" {
 		t.Errorf("drawn %s times, want 1", n)
+	}
+}
+
+// draw(s, o, given): a value option the user gave is in given while it reads nil (a CLU before its
+// first report); an option not given, or only defaulted, is not.
+func TestPluginWidget_DrawKnowsGivenOptions(t *testing.T) {
+	engine := widgetEngine(t)
+	if _, e := runPlugin(t, engine, "@jan/aquarium", `local p = Plugin.getPlugin("@jan/aquarium")
+		p:widget("probe", {
+			options = { temp = { type = "value" }, name = { type = "string", default = "x" }, n = { type = "number" } },
+			draw = function(s, o, given)
+				p.seen = table.concat({ tostring(given.temp), tostring(o.temp), tostring(given.name), tostring(o.name), tostring(given.n) }, ",")
+				s:size(1, 1)
+			end,
+		})`); e != "nil" {
+		t.Fatal(e)
+	}
+	mustExec(t, engine, `NOREPORT = setmetatable({}, { __index = { getValue = function() return nil end } })`)
+	if e := inModule(t, engine, "probe", `Dashboard.new('g'):section('S'):widget('aquarium.probe', 'p', 'P', { temp = NOREPORT }):build()`); e != "" {
+		t.Fatal(e)
+	}
+	if got := mustExec(t, engine, `return Plugin._lookup("@jan/aquarium").seen`); got != "true,nil,nil,x,nil" {
+		t.Errorf("given, o = %s, want true,nil,nil,x,nil", got)
 	}
 }
 

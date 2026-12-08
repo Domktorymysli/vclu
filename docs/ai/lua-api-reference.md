@@ -2168,10 +2168,10 @@ s:text{ text = Draw.bind('temp', { format = '%.1f °C' }) }
 
 ### `Draw.widget(name, spec)`
 
-Defines a widget type in a module, placed with section:widget("<set>.<name>", ...). The spec is plugin:widget's: options checked at the user's line, draw(s, o) builds the scene once per definition, values(o) gives its variables on every poll, actions = { name = function(o, value) } run on its taps and drags, strings = { en = {...} } translates its Polish strings. A module's type goes before a plugin's of the same name.
+Defines a widget type in a module, placed with section:widget("<set>.<name>", ...). The spec is plugin:widget's: options checked at the user's line, draw(s, o, given) builds the scene once per definition (given: { name = true } for each option the user gave, also a value option that reads nil for now), values(o) gives its variables on every poll, actions = { name = function(o, value) } run on its taps and drags, strings = { en = {...} } translates its Polish strings. A module's type goes before a plugin's of the same name.
 
 - `name` (string) — "<set>.<name>", lower-case letters, digits and _
-- `spec` (table) — { options = { size = { type = "numbers", count = 2, required = true } }, draw = function(s, o) end, values = function(o) end, actions = {}, strings = {} }
+- `spec` (table) — { options = { size = { type = "numbers", count = 2, required = true } }, draw = function(s, o, given) end, values = function(o) end, actions = {}, strings = {} }
 
 ```lua
 Draw.widget("dom.kafel", { options = { kolor = { type = "color", default = "$accent" } }, draw = function(s, o) s:size(100, 40); s:rect{ w = 100, h = 40, fill = o.kolor } end })
@@ -2811,10 +2811,10 @@ Plugin.getPlugin("@vclu/zakupy"):dashboard("lista"):name("Zakupy"):auth("public"
 
 ### `Plugin:widget(name, spec) → string The type's full name, "<plugin id>.<name>"`
 
-A dashboard widget the user places on a dashboard of theirs: section:widget("<shortId>.<name>", id, label, options, opts). The core checks the options at the user's line; draw(s, o) builds the scene once per definition (Draw's builder, docs/scene-contract.md), values(o) gives its variables on every poll, actions[name](o, value) runs on a tap or a drag after the dashboard's checks, and strings translates the scene's Polish strings. In o a "value" option is its value of the moment and an "object" option a home object read-only: the plugin changes only its own objects; an action marked "user" is one the user maps in opts.actions to act on the house. Removed when the plugin stops.
+A dashboard widget the user places on a dashboard of theirs: section:widget("<shortId>.<name>", id, label, options, opts). The core checks the options at the user's line; draw(s, o, given) builds the scene once per definition (Draw's builder, docs/scene-contract.md), values(o) gives its variables on every poll, actions[name](o, value) runs on a tap or a drag after the dashboard's checks, and strings translates the scene's Polish strings. In o a "value" option is its value of the moment (nil before a home object's first report: given.name is true for every option the user gave, so draw keeps the part it needs) and an "object" option a home object read-only: the plugin changes only its own objects; an action marked "user" is one the user maps in opts.actions to act on the house. Removed when the plugin stops.
 
 - `name` (string) — Lower-case letters, digits and _; the type is "<shortId>.<name>"
-- `spec` (table) — { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
+- `spec` (table) — { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o, given), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
 
 **Returns:** string The type's full name, "<plugin id>.<name>"
 

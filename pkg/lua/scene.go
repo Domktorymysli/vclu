@@ -13,8 +13,17 @@ import (
 //   - __go_scene_check(json) -> draw, problems: the vocabulary version the scene needs and its
 //     problems as {path, msg, code}; draw is nil when the JSON is too big or not an object.
 //   - __go_scene_max_nodes: scene.MaxNodes, so a runaway loop in a drawing stops early.
+//   - __go_scene_color(s) -> nil or why s is no colour (an unknown theme token included).
 func registerSceneFunctions(L *lua.LState) {
 	L.SetGlobal("__go_scene_max_nodes", lua.LNumber(scene.MaxNodes))
+	L.SetGlobal("__go_scene_color", L.NewFunction(func(L *lua.LState) int {
+		if err := scene.CheckColor(L.CheckString(1)); err != nil {
+			L.Push(lua.LString(err.Error()))
+			return 1
+		}
+		L.Push(lua.LNil)
+		return 1
+	}))
 	L.SetGlobal("__go_scene_check", L.NewFunction(func(L *lua.LState) int {
 		sc, err := scene.Parse([]byte(L.CheckString(1)))
 		problems := L.NewTable()
