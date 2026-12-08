@@ -1541,14 +1541,17 @@ The plugin's side:
 ```lua
 plugin:widget('aquarium', {
     options = {
-        temp  = { type = 'value', required = true },
+        temp  = { type = 'value' },
         light = { type = 'object' },
         water = { type = 'color', default = '#2f8f86' },
         fish  = { type = 'list' },
     },
-    draw = function(s, o)                     -- once per definition
+    draw = function(s, o, given)              -- once per definition
         s:size(400, 240)
         s:rect{ w = 400, h = 240, fill = o.water }
+        if given.temp then                    -- o.temp is nil until the CLU first reports
+            s:text{ x = 20, y = 24, align = 'left', text = Draw.bind('temp', { format = '%.1f °C' }) }
+        end
         s:group{ x = 374, y = 25, tap = { action = 'toggle_light', area = { -18, -18, 36, 36 },
                  label = Draw.bind('light', { map = { [true] = 'Światło, włączone', [false] = 'Światło, wyłączone' } }) } }
           :icon{ name = 'bulb', fill = '$text' }
@@ -1566,6 +1569,8 @@ plugin:widget('aquarium', {
 
 - Option types: `number`, `numbers` (with `count`), `string`, `color`, `bool`, `list` (plain data),
   `value` (the plugin gets its value of the moment), `object` (the plugin gets it read-only); `required`, `default`.
+- `draw(s, o, given)` runs once, often before the CLU's first report, so a `value` option may still
+  be nil in `o`; `given.name` is true for every option the user gave. Draw by `given`, read by `o`.
 - The plugin's draw, values and actions run on its own time budget; an error shows on the tile with
   the plugin's line and goes to its log once.
 

@@ -2,6 +2,7 @@ package scene
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -664,6 +665,16 @@ func (k *checker) colorString(path, s string) {
 		return
 	}
 	k.fail(path, "%q is no colour: #rrggbb, #rrggbbaa or a theme token ($accent, $text/80)", s)
+}
+
+// CheckColor checks a colour written as text as Validate does: hex or a known theme token.
+func CheckColor(s string) error {
+	k := &checker{}
+	k.colorString("", s)
+	if len(k.errs) > 0 {
+		return errors.New(k.errs[0].(Error).Msg)
+	}
+	return nil
 }
 
 func (k *checker) icon(path string, v any, inSym bool) {

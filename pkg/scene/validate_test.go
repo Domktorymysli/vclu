@@ -186,3 +186,16 @@ func TestContract_Scene_Invalid(t *testing.T) {
 		}
 	}
 }
+
+// A colour given as text (a widget's option) is checked as a scene's: known tokens only.
+func TestCheckColor(t *testing.T) {
+	for s, want := range map[string]string{
+		"#fff": "", "#11223344": "", "$accent": "", "$text/80": "",
+		"$acccent": `unknown theme token "acccent"`, "blue": `"blue" is no colour`, "#ff": `"#ff" is no colour`,
+	} {
+		err := CheckColor(s)
+		if (want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Errorf("CheckColor(%q) = %v, want %q", s, err, want)
+		}
+	}
+}

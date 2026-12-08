@@ -1476,8 +1476,11 @@
     Tile.prototype.hit = function(e, touch) {
         if (!this.r || !this.fit) return null;
         var p = this.point(e);
-        return hitRegion(this.r.regions, p[0], p[1], touch ? 44 / this.fit.k : 0);
+        return hitRegion(this.r.regions.filter(acts), p[0], p[1], touch ? 44 / this.fit.k : 0);
     };
+
+    // a region that does something: layers are not defined yet, so a tap with one is a plain shape
+    function acts(r) { return r.kind === 'drag' || !!r.action; }
 
     // the current version of a region (labels and values change between frames)
     Tile.prototype.region = function(id, kind) {
@@ -1581,7 +1584,6 @@
 
     Tile.prototype.fire = function(r, value, held) {
         var self = this;
-        if (r.kind === 'tap' && !r.action) return; // a layer: stage 4 of #228
         this.opts.act(r, value, held, function() { self.release(); });
     };
 
@@ -1607,15 +1609,18 @@
             setStyle(e, 'top', px(f.oy + b[1] * f.k));
             setStyle(e, 'width', px(b[2] * f.k));
             setStyle(e, 'height', px(b[3] * f.k));
-            setAttr(e, 'aria-label', r.label);
-            if (r.kind === 'drag') {
+            if (!acts(r)) {
+                if (e.textContent !== r.label) e.textContent = r.label;
+            } else if (r.kind === 'drag') {
+                setAttr(e, 'aria-label', r.label);
                 var rg = pair(r.spec.range, [0, 0]), lo = Math.min(rg[0], rg[1]), hi = Math.max(rg[0], rg[1]);
                 setAttr(e, 'aria-valuemin', String(lo));
                 setAttr(e, 'aria-valuemax', String(hi));
                 setAttr(e, 'aria-valuenow', isNum(r.value) ? String(r.value) : null);
                 setAttr(e, 'aria-valuetext', r.valueText);
-            } else if (r.state !== undefined) {
-                setAttr(e, 'aria-checked', String(r.state));
+            } else {
+                setAttr(e, 'aria-label', r.label);
+                if (r.state !== undefined) setAttr(e, 'aria-checked', String(r.state));
             }
         });
     };
@@ -1628,12 +1633,27 @@
 
     Tile.prototype.regionEl = function(r0) {
         var self = this, id = r0.id, kind = r0.kind, e;
-        if (kind === 'drag') {
+        if (!acts(r0)) {
+            e = el('div', 'dash-scene-region'); // its label as text, nothing to press
+        } else if (kind === 'drag') {
             e = el('div', 'dash-scene-region');
             e.setAttribute('role', 'slider');
             e.tabIndex = 0;
-            var timer = null;
+            // with hold, the keys' value stays shown (held) until Enter or Space is held for ms
+            var timer = null, ms = this.opts.holdFor(r0.action), held = false;
+            var revert = function() {
+                clearTimeout(timer);
+                held = false;
+                self.adjusting = false;
+                self.release();
+            };
             e.addEventListener('keydown', function(ev) {
+                if (held && ev.key === 'Escape') { ev.preventDefault(); revert(); return; }
+                if (ms && (ev.key === 'Enter' || ev.key === ' ')) {
+                    if (held) clearTimeout(timer);
+                    else ev.stopImmediatePropagation(); // nothing to send: no press
+                    return;
+                }
                 var r = self.region(id, 'drag');
                 if (!r) return;
                 var rg = pair(r.spec.range, [0, 0]), lo = Math.min(rg[0], rg[1]), hi = Math.max(rg[0], rg[1]);
@@ -1646,20 +1666,33 @@
                 ev.preventDefault();
                 self.r.local[r.bind] = v;
                 self.adjusting = true;
+                held = !!ms;
                 self.kick();
-                // one action once the keys rest
+                // once the keys rest: the action, or a hint to hold
                 clearTimeout(timer);
                 timer = setTimeout(function() {
+                    if (held) { self.opts.holdHint(); return; }
                     self.adjusting = false;
                     var cur = self.region(id, 'drag');
                     if (!self.r || !cur || self.r.local[cur.bind] === undefined) return;
-                    // an action held on the canvas cannot be held from the keys
-                    if (self.opts.holdFor(cur.action)) { self.release(); self.opts.holdHint(); return; }
                     self.fire(cur, self.r.local[cur.bind], false);
                 }, 500);
                 self.timers.push(timer);
                 if (self.timers.length > 20) self.timers.shift();
             });
+            if (ms) {
+                this.opts.bindHold(e, ms, function() {
+                    var cur = self.region(id, 'drag'), v = cur && self.r ? self.r.local[cur.bind] : undefined;
+                    if (!held) return;
+                    held = false;
+                    self.adjusting = false;
+                    if (v !== undefined) self.fire(cur, v, true);
+                });
+                e.addEventListener('keyup', function(ev) {
+                    if (held && (ev.key === 'Enter' || ev.key === ' ')) revert(); // released early
+                });
+                e.addEventListener('blur', function() { if (held) revert(); });
+            }
         } else {
             e = el('button', 'dash-scene-region');
             e.type = 'button';

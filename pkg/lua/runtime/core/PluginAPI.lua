@@ -503,15 +503,17 @@ function Plugin:action(name, spec, fn)
 end
 
 --- A dashboard widget the user places on a dashboard of theirs: section:widget("<shortId>.<name>",
--- id, label, options, opts). The core checks the options at the user's line; draw(s, o) builds the
--- scene once per definition (Draw's builder, docs/scene-contract.md), values(o) gives its variables
--- on every poll, actions[name](o, value) runs on a tap or a drag after the dashboard's checks, and
--- strings translates the scene's Polish strings. In o a "value" option is its value of the moment
--- and an "object" option a home object read-only: the plugin changes only its own objects; an
+-- id, label, options, opts). The core checks the options at the user's line; draw(s, o, given)
+-- builds the scene once per definition (Draw's builder, docs/scene-contract.md), values(o) gives its
+-- variables on every poll, actions[name](o, value) runs on a tap or a drag after the dashboard's
+-- checks, and strings translates the scene's Polish strings. In o a "value" option is its value of
+-- the moment (nil before a home object's first report: given.name is true for every option the user
+-- gave, so draw keeps the part it needs) and an "object" option a home object read-only: the
+-- plugin changes only its own objects; an
 -- action marked "user" is one the user maps in opts.actions to act on the house. Removed when the
 -- plugin stops.
 -- @param name string Lower-case letters, digits and _; the type is "<shortId>.<name>"
--- @param spec table { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
+-- @param spec table { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o, given), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
 -- @return string The type's full name, "<plugin id>.<name>"
 -- @usage plugin:widget("aquarium", { options = { temp = { type = "value" } }, draw = function(s, o) s:size(400, 240); s:text{ x = 200, y = 120, text = Draw.bind("temp", { format = "%.1f °C" }) } end, values = function(o) return { temp = o.temp } end })
 -- @api public
