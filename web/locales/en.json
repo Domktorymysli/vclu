@@ -1340,6 +1340,7 @@
     "drop": "Drop a photo here or click to choose (on a phone also the camera)",
     "name": "Name",
     "name_hint": "lowercase letters, digits, _ and -; in Lua: media:name",
+    "name_placeholder": "e.g. living_room",
     "description": "Description",
     "description_hint": "what the picture shows (for screen readers)",
     "upload": "Upload",

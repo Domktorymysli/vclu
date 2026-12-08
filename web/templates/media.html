@@ -52,7 +52,7 @@
                             <form id="mediaForm" class="row g-2 align-items-end" onsubmit="return false;">
                                 <div class="col-12 col-md-4">
                                     <label for="mediaName" class="form-label mb-0 small">{{index .t "media.name"}}</label>
-                                    <input type="text" class="form-control form-control-sm font-monospace" id="mediaName" maxlength="64" pattern="[a-z0-9_-]{1,64}" autocomplete="off" required>
+                                    <input type="text" class="form-control form-control-sm font-monospace" id="mediaName" maxlength="64" pattern="[a-z0-9_-]{1,64}" placeholder="{{index .t "media.name_placeholder"}}" autocomplete="off" required>
                                     <div class="form-text">{{index .t "media.name_hint"}}</div>
                                 </div>
                                 <div class="col-12 col-md-6">

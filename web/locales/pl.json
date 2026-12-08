@@ -1340,6 +1340,7 @@
     "drop": "Upuść tu zdjęcie albo kliknij, żeby wybrać (na telefonie także aparat)",
     "name": "Nazwa",
     "name_hint": "małe litery, cyfry, _ i -; w Lua: media:nazwa",
+    "name_placeholder": "np. salon",
     "description": "Opis",
     "description_hint": "co jest na obrazku (dla czytników ekranu)",
     "upload": "Wgraj",
