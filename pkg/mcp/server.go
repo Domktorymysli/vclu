@@ -33,7 +33,7 @@ Agent memory: Use vclu_context_save to persist notes between sessions. Read vclu
 
 Runtime schema: Use vclu_runtime_schema to get object types, dashboard widget API, plugin methods, and installed plugins with their sensors/controls. Call this when writing modules or dashboards. Libraries shipped with vCLU are required, never copied into modules/: require("lib/panel") draws a Grenton Smart Panel (see smartPanel in the schema and ai/examples.md).
 
-Pictures: vclu_media_list lists the media library; vclu_media_upload adds a picture you have (base64, at most 2 MB); a dashboard names it "media:<name>" in :image, :theme({wallpaper = ...}) or a player's artwork. vclu_media_delete removes one.
+Pictures: vclu_media_list lists the media library; vclu_media_upload adds a picture you have (base64, at most 2 MB); a dashboard names it "media:<name>" in :image, :theme({wallpaper = ...}) or a player's artwork. vclu_media_update renames one (then change the dashboards it lists) or sets its description; vclu_media_delete removes one.
 
 Reload: Use vclu_reload to reload the Lua runtime after manual file changes (draft_promote auto-reloads).
 

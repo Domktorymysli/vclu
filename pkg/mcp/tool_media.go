@@ -49,6 +49,23 @@ func (s *MCPServer) registerMediaTools() {
 			},
 		}, []string{"name", "content"})
 
+	s.addTool("vclu_media_update", "Rename a picture of the media library or set its description. The picture's url stays; "+
+		"dashboards that name the old \"media:<name>\" are listed in rename_in and must be changed to the new name.", s.handleMediaUpdate,
+		map[string]any{
+			"name": map[string]any{
+				"type":        "string",
+				"description": "Picture name",
+			},
+			"new_name": map[string]any{
+				"type":        "string",
+				"description": "1-64 lowercase letters, digits, _ or - (leave out to keep the name)",
+			},
+			"description": map[string]any{
+				"type":        "string",
+				"description": "What the picture shows (alt text), at most 500 characters; \"\" clears it (leave out to keep it)",
+			},
+		}, []string{"name"})
+
 	s.addTool("vclu_media_delete", "Delete a picture of the media library. One a dashboard uses is refused with the places, "+
 		"unless force is true (those tiles then stay empty).", s.handleMediaDelete,
 		map[string]any{
@@ -204,4 +221,50 @@ func (s *MCPServer) handleMediaDelete(ctx context.Context, req mcplib.CallToolRe
 	s.addAudit(ctx, "media_delete", name, nil, "runtime", true, "")
 	s.recordActivity("vclu_media_delete", name, true, start, "", ctx)
 	return toolJSON(map[string]any{"ok": true, "name": name})
+}
+
+func (s *MCPServer) handleMediaUpdate(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+	start := time.Now()
+	if err := s.requireDevMode(ctx); err != nil {
+		return err, nil
+	}
+	if s.media == nil {
+		return toolError("media library not configured"), nil
+	}
+	args := req.GetArguments()
+	name, _ := args["name"].(string)
+	var newName, desc *string
+	if v, ok := args["new_name"].(string); ok && v != "" {
+		newName = &v
+	}
+	if v, ok := args["description"].(string); ok {
+		desc = &v
+	}
+	if newName == nil && desc == nil {
+		return toolError("nothing to change: pass new_name, description or both"), nil
+	}
+	if _, ok := s.media.Get(name); !ok {
+		return toolError(fmt.Sprintf("no picture %q (vclu_media_list lists them)", name)), nil
+	}
+	var renameIn []string
+	if newName != nil && *newName != name {
+		renameIn = usedIn(s.mediaUses()[name])
+	}
+	it, err := s.media.Update(name, newName, desc)
+	if err != nil {
+		msg := err.Error()
+		if errors.Is(err, media.ErrExists) {
+			msg += ": pick another name, or delete that picture first"
+		}
+		s.recordActivity("vclu_media_update", name, false, start, msg, ctx)
+		return toolError(msg), nil
+	}
+	s.addAudit(ctx, "media_update", name, nil, "runtime", true, "")
+	s.recordActivity("vclu_media_update", name, true, start, "", ctx)
+	out := map[string]any{"ok": true, "name": it.Name, "ref": "media:" + it.Name, "url": it.URL(), "description": it.Description}
+	if len(renameIn) > 0 {
+		out["rename_in"] = renameIn
+		out["note"] = fmt.Sprintf("these dashboards still name media:%s; change them to media:%s", name, it.Name)
+	}
+	return toolJSON(out)
 }

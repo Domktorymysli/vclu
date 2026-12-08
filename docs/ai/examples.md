@@ -1209,7 +1209,8 @@ Dashboard.new('dom')
 - A name the library does not have leaves the tile empty and logs one line with the dashboard and
   widget (`no picture media:<name>`); upload it or fix the name. `vclu_media_list` shows each picture's
   `used_in`.
-- Renaming a picture keeps its address, but dashboards naming the old name must be changed.
+- Renaming a picture (panel, or `vclu_media_update`) keeps its address, but dashboards naming the old
+  name must be changed; `vclu_media_update` lists them in `rename_in`.
 - `/media/` answers the panel's session and anyone who may open a dashboard that names the picture.
 
 ### Weather forecast
