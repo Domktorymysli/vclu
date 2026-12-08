@@ -149,6 +149,16 @@ func (s *Server) Reload() error {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()
 
+	if err := s.reloadLua(); err != nil {
+		return err
+	}
+	log.Println("✅ [RELOAD] Lua reload complete")
+	return nil
+}
+
+// reloadLua builds the Lua state again as the start does, for a manual reload and for a
+// reset from Object Manager alike (#380); the caller holds reloadMu.
+func (s *Server) reloadLua() error {
 	if s.luaEngine == nil {
 		return fmt.Errorf("no Lua engine available")
 	}
@@ -190,25 +200,19 @@ func (s *Server) Reload() error {
 		log.Printf("[RELOAD] failed to load proxy files: %v", err)
 	}
 
-	// Load user modules AFTER proxy files so remote objects are available
+	// Load user modules AFTER proxy files so remote objects are available.
+	// Without this, manual expose() calls in modules/*.lua are skipped and
+	// the post-load exposeRegistry() exposes the ENTIRE registry to HA/HomeKit.
 	s.luaEngine.LoadUserModules(s.serverDir)
 
 	// Post-load hook: auto-expose registry (after plugins + user.lua)
 	s.callOnLuaReset()
 
-	// Re-apply MQTT config to Lua and HA integration (Go connection survives reload)
-	if clientConfig := config.GetMQTTClientConfig(s.serverDir); clientConfig != nil && clientConfig.Enabled {
-		s.luaEngine.Execute(fmt.Sprintf(`MQTT:setHost(%q):setPort(%d):setClientId(%q):setCredentials(%q, %q)`,
-			clientConfig.Host, clientConfig.Port, clientConfig.ClientID, clientConfig.Username, clientConfig.Password))
-		if clientConfig.HAIntegration {
-			s.luaEngine.Execute("HAIntegration.setup(MQTT)")
-		}
-	}
+	// The Go connection survives the reload: no onConnect comes to set the new state up
+	s.setupMQTTLua()
 
 	// Auto-subscribe to remote CLUs for initial state sync (non-blocking)
 	go s.triggerAutoSubscribe()
-
-	log.Println("✅ [RELOAD] Lua reload complete")
 	return nil
 }
 
@@ -422,35 +426,16 @@ func (s *Server) LoadInitialData() {
 func (s *Server) connectMQTT() {
 	clientConfig := config.GetMQTTClientConfig(s.serverDir)
 	if clientConfig != nil && clientConfig.Enabled {
-		mm := s.luaEngine.GetMQTTManager()
-		host := clientConfig.Host
-		if host == "" {
-			host = "localhost"
+		host, port, clientID := mqttClientAddr(clientConfig)
+		if _, err := s.luaEngine.Execute(mqttClientScript(clientConfig)); err != nil {
+			log.Printf("WARNING: MQTT client settings failed: %v", err)
 		}
-		port := clientConfig.Port
-		if port == 0 {
-			port = 1883
-		}
-		clientID := clientConfig.ClientID
-		if clientID == "" {
-			clientID = "vclu_internal"
-		}
-		connectScript := fmt.Sprintf(`MQTT:setHost(%q):setPort(%d):setClientId(%q):setCredentials(%q, %q)`,
-			host, port, clientID, clientConfig.Username, clientConfig.Password)
-		s.luaEngine.Execute(connectScript)
 
+		mm := s.luaEngine.GetMQTTManager()
 		if err := mm.Reconnect(config.DefaultMQTTInstance, host, port, clientID, clientConfig.Username, clientConfig.Password); err != nil {
 			log.Printf("WARNING: MQTT client initial connect failed (auto-reconnect active): %v", err)
 		}
-
-		if clientConfig.HAIntegration {
-			if _, err := s.luaEngine.Execute("HAIntegration.setup(MQTT)"); err != nil {
-				log.Printf("WARNING: HA integration setup failed: %v", err)
-			}
-		}
-		if clientConfig.DefaultAccess != "" && clientConfig.DefaultAccess != "full" {
-			s.luaEngine.Execute(fmt.Sprintf(`if AccessControl then AccessControl.DEFAULT_MQTT = %q end`, clientConfig.DefaultAccess))
-		}
+		s.setupMQTTIntegration(clientConfig)
 	} else if brokerConfig := config.GetMQTTBrokerConfig(s.serverDir); brokerConfig != nil && brokerConfig.Enabled {
 		if _, err := s.luaEngine.Execute(brokerConnectScript(brokerConfig.Port, brokerConfig.Username, brokerConfig.Password)); err != nil {
 			log.Printf("WARNING: MQTT auto-connect failed: %v", err)
@@ -458,9 +443,66 @@ func (s *Server) connectMQTT() {
 	}
 }
 
+// setupMQTTLua gives a Lua state built again the default MQTT client's settings, its default
+// access and the HA integration, as connectMQTT does, without connecting.
+func (s *Server) setupMQTTLua() {
+	clientConfig := config.GetMQTTClientConfig(s.serverDir)
+	if clientConfig != nil && clientConfig.Enabled {
+		if _, err := s.luaEngine.Execute(mqttClientScript(clientConfig)); err != nil {
+			log.Printf("WARNING: MQTT client settings failed: %v", err)
+		}
+		s.setupMQTTIntegration(clientConfig)
+	} else if brokerConfig := config.GetMQTTBrokerConfig(s.serverDir); brokerConfig != nil && brokerConfig.Enabled {
+		if _, err := s.luaEngine.Execute(brokerSetupScript(brokerConfig.Port, brokerConfig.Username, brokerConfig.Password)); err != nil {
+			log.Printf("WARNING: HA integration setup failed: %v", err)
+		}
+	}
+}
+
+// setupMQTTIntegration: the default access first, so the HA integration publishes by it.
+func (s *Server) setupMQTTIntegration(clientConfig *config.VCLUMQTTClientConfig) {
+	if clientConfig.DefaultAccess != "" && clientConfig.DefaultAccess != "full" {
+		if _, err := s.luaEngine.Execute(fmt.Sprintf(`if AccessControl then AccessControl.DEFAULT_MQTT = %q end`, clientConfig.DefaultAccess)); err != nil {
+			log.Printf("WARNING: MQTT default access failed: %v", err)
+		}
+	}
+	if clientConfig.HAIntegration {
+		if _, err := s.luaEngine.Execute("HAIntegration.setup(MQTT)"); err != nil {
+			log.Printf("WARNING: HA integration setup failed: %v", err)
+		}
+	}
+}
+
+// mqttClientAddr: the external broker's address with its defaults.
+func mqttClientAddr(c *config.VCLUMQTTClientConfig) (host string, port int, clientID string) {
+	host, port, clientID = c.Host, c.Port, c.ClientID
+	if host == "" {
+		host = "localhost"
+	}
+	if port == 0 {
+		port = 1883
+	}
+	if clientID == "" {
+		clientID = "vclu_internal"
+	}
+	return host, port, clientID
+}
+
+func mqttClientScript(c *config.VCLUMQTTClientConfig) string {
+	host, port, clientID := mqttClientAddr(c)
+	return fmt.Sprintf(`MQTT:setHost(%q):setPort(%d):setClientId(%q):setCredentials(%q, %q)`,
+		host, port, clientID, c.Username, c.Password)
+}
+
 // brokerConnectScript connects the default MQTT client to the embedded broker.
 func brokerConnectScript(port int, username, password string) string {
 	return connectBrokerLua + "\n" + fmt.Sprintf(`return connectBroker(%d, %s, %s)`,
+		port, luastr.Quote(username), luastr.Quote(password))
+}
+
+// brokerSetupScript sets the client and HA up again on a connection to the embedded broker.
+func brokerSetupScript(port int, username, password string) string {
+	return connectBrokerLua + "\n" + fmt.Sprintf(`return setupBroker(%d, %s, %s)`,
 		port, luastr.Quote(username), luastr.Quote(password))
 }
 
