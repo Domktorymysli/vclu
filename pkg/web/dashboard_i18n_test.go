@@ -22,7 +22,7 @@ import (
 // "dashboard" section of web/locales.
 
 // dashboardScripts are the scripts of the page /d/:id that draw text.
-var dashboardScripts = []string{"../../web/static/js/dashboard.js", "../../web/static/js/dashboard-live.js"}
+var dashboardScripts = []string{"../../web/static/js/dashboard.js", "../../web/static/js/dashboard-live.js", "../../web/static/js/scene.js"}
 
 func dashboardLocale(t *testing.T, lang string) map[string]interface{} {
 	t.Helper()

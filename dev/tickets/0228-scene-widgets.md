@@ -98,6 +98,8 @@ d:widget("aquarium.aquarium", "akwa", "Akwarium", {
 ```
 
 The names (`plugin:widget`, `d:widget`, `Draw`, `s:embed`) are proposals; settle them in stage 1.
+Settled in `dev/decisions/0003-scene-vocabulary.md`: `section:scene(id, label, draw, opts)` with the
+`Draw` builder; a scene that does not build is its tile's error, not the module's.
 
 ### The vocabulary (version 1, to be settled in stage 1)
 

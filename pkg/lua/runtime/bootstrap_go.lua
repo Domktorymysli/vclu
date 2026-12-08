@@ -87,7 +87,8 @@ LuaAPI = require("LuaAPI")
 PluginSandbox = require("PluginSandbox")
 Plugin = require("PluginAPI")
 
--- LAYER 7b: Dashboards
+-- LAYER 7b: Dashboards (Draw first: section:scene builds with it)
+Draw = require("Draw")
 Dashboard = require("Dashboard")
 Calendar = require("Calendar")
 

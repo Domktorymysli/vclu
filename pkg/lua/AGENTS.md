@@ -25,6 +25,25 @@ at its top level stops it compiling (`register overflow`), the bootstrap logs it
 needing `Dashboard` fails with `attempt to index a nil value`. Put new helpers in an existing
 table (`TextW`) or in the module they serve (`Camera._ofImage` in `Camera.lua`, #310).
 
+## Scenes: `Draw.lua` builds, `pkg/scene` checks (#228)
+`section:scene` lives in `runtime/core/Draw.lua` (Dashboard.lua has no locals left); Dashboard.lua
+only dispatches (`Draw._widget`, `_define`, `_values`, `_action`). The drawing is checked by
+`pkg/scene.Validate` through `__go_scene_check` on the JSON a client gets, never by a second
+checker in Lua; a problem's path (`nodes[3].children[0].fill`) is turned into the line of the node
+that has it (`lineOf`), so keep recording `st.lines[node]` for every node a method adds. A broken
+scene is the tile's `error` and one log line, not a failed module. Actions take only a value a region
+of the scene can send (`regionIndex`). The nine fixtures of `pkg/scene/testdata/fixtures` are drawn
+in Lua in `testdata/scenes/*.lua` (written by `gen.go` there) and must come out equal:
+`dashboard_scene_fixtures_test.go`. A plugin's dashboard has no `scene` or `widget`.
+JSON.lua, not Go, encodes the definition: keep a scene in the hundreds of nodes (2000 nodes cost
+~110 ms per definition).
+
+Widget types (`plugin:widget`, `Draw.widget`, placed with `section:widget`) are in Draw.lua too:
+a placed tile is a `scene` whose build is resolved lazily (`Draw._builtOf`): the type of now, built
+again when its entry changes (a plugin reloaded) or, on a dynamic dashboard, per period. Builders
+keep their state in `priv`, never in fields, and close when draw returns: a plugin's draw gets the builder, so nothing reachable
+from it may change a checked scene. Tests: `plugin_widget_test.go` (decision 0003, addendum).
+
 ## Load order in the bootstrap matters
 `runtime/bootstrap_go.lua` loads files in a fixed order; later files use globals set by earlier
 ones. A wrong place shows as `attempt to index a nil value` at startup. After adding or moving a

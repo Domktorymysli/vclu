@@ -232,6 +232,7 @@ body {
     .dash-widget-list:hover,
     .dash-widget-gauge:hover,
     .dash-widget-energy:hover,
+    .dash-widget-scene:hover,
     .dash-widget-dimmer:hover,
     .dash-widget-color:hover,
     .dash-widget-colorTemp:hover,
@@ -491,6 +492,7 @@ body {
 .dash-widget-input:active,
 .dash-widget-list:active,
 .dash-widget-energy:active,
+.dash-widget-scene:active,
 .dash-widget-dimmer:active,
 .dash-widget-color:active,
 .dash-widget-colorTemp:active {
@@ -3592,4 +3594,76 @@ body.dash-room-open {
         0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tile-c) 55%, transparent); }
         100% { box-shadow: 0 0 0 10px transparent; }
     }
+}
+
+/* Scene (web/static/js/scene.js): the canvas keeps the scene's aspect ratio; over it, one
+   transparent element per region for the keyboard and screen readers */
+.dash-widget-scene {
+    cursor: default;
+}
+
+.dash-scene-box {
+    position: relative;
+    width: 100%;
+    height: 0;
+}
+
+.dash-scene-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: 10px;
+    touch-action: pan-x pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.dash-scene-canvas.can-tap {
+    cursor: pointer;
+}
+
+.dash-scene-regions {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+}
+
+.dash-scene-region {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: transparent;
+    pointer-events: none;
+}
+
+.dash-scene-region:focus {
+    outline: none;
+}
+
+.dash-scene-region:focus-visible {
+    outline: 2px solid var(--dash-accent);
+    outline-offset: 2px;
+}
+
+.dash-scene-msg {
+    padding: 18px 8px;
+    text-align: center;
+    opacity: 0.75;
+    font-size: 0.9rem;
+}
+
+.dash-scene-msg small {
+    display: block;
+    margin-top: 4px;
+    opacity: 0.6;
+    font-family: monospace;
 }

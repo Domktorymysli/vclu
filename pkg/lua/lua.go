@@ -293,6 +293,7 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 	registerHistoryFunctions(L, le.historyStore)
 	registerCameraFunctions(L, le.cameraManager)
 	le.registerMediaFunction(L)
+	registerSceneFunctions(L)
 	// the new state registers its cameras again: one removed from Lua must not keep serving
 	// its snapshot or handing out its stream (with its credentials) until a restart
 	if le.cameraManager != nil {

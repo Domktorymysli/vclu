@@ -1244,7 +1244,7 @@ func actionValueLua(value interface{}) string {
 		}
 		return "false"
 	case float64:
-		return fmt.Sprintf("%g", v)
+		return strconv.FormatFloat(v, 'g', -1, 64) // %g kept 6 digits: 1234567 arrived as 1.23457e+06
 	case string:
 		return fmt.Sprintf(`"%s"`, luaEscape(v))
 	case map[string]interface{}:

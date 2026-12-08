@@ -1,0 +1,1887 @@
+{
+ "hash": [
+  {
+   "in": "",
+   "out": 2166136261
+  },
+  {
+   "in": "a",
+   "out": 3826002220
+  },
+  {
+   "in": "aquarium",
+   "out": 2627708074
+  },
+  {
+   "in": "aquariumn/9",
+   "out": 1951095776
+  },
+  {
+   "in": "aquariumn/9~3",
+   "out": 2530054827
+  },
+  {
+   "in": "zażółć",
+   "out": 2680542409
+  }
+ ],
+ "rand": [
+  {
+   "seed": "aquariumn/9",
+   "out": [
+    0.6371491004247218,
+    0.528643490979448,
+    0.17724855872802436,
+    0.5261040756013244,
+    0.23213147488422692,
+    0.9865062437020242
+   ]
+  },
+  {
+   "seed": "switchboardn/31",
+   "out": [
+    0.7404987465124577,
+    0.6843073391355574,
+    0.5697262778412551,
+    0.32507948600687087,
+    0.10963004548102617,
+    0.3913224928546697
+   ]
+  }
+ ],
+ "format": [
+  {
+   "format": "%.1f °C",
+   "value": 21.5,
+   "lang": "pl",
+   "out": "21,5 °C"
+  },
+  {
+   "format": "%.1f °C",
+   "value": 21.5,
+   "lang": "en",
+   "out": "21.5 °C"
+  },
+  {
+   "format": "%d%%",
+   "value": 64,
+   "lang": "pl",
+   "out": "64%"
+  },
+  {
+   "format": "%d",
+   "value": 2.5,
+   "lang": "en",
+   "out": "3"
+  },
+  {
+   "format": "%d",
+   "value": -2.5,
+   "lang": "en",
+   "out": "-3"
+  },
+  {
+   "format": "%d",
+   "value": 3.5,
+   "lang": "en",
+   "out": "4"
+  },
+  {
+   "format": "%d",
+   "value": -0.4,
+   "lang": "en",
+   "out": "0"
+  },
+  {
+   "format": "%.2f",
+   "value": 0.125,
+   "lang": "en",
+   "out": "0.13"
+  },
+  {
+   "format": "%.2f",
+   "value": 1.005,
+   "lang": "en",
+   "out": "1.00"
+  },
+  {
+   "format": "%.3f",
+   "value": 18342.6,
+   "lang": "pl",
+   "out": "18342,600"
+  },
+  {
+   "format": "%.1f kW",
+   "value": -1.8000000000000007,
+   "lang": "pl",
+   "out": "-1,8 kW"
+  },
+  {
+   "format": "%d",
+   "value": true,
+   "lang": "pl",
+   "out": "–"
+  },
+  {
+   "format": "%d",
+   "value": "21",
+   "lang": "pl",
+   "out": "–"
+  },
+  {
+   "format": "%d",
+   "value": null,
+   "lang": "pl",
+   "out": "–"
+  },
+  {
+   "format": "%s",
+   "value": "pobór",
+   "lang": "pl",
+   "out": "pobór"
+  },
+  {
+   "format": "%s",
+   "value": 5,
+   "lang": "pl",
+   "out": "–"
+  },
+  {
+   "format": "%f",
+   "value": 1,
+   "lang": "en",
+   "out": "%f"
+  },
+  {
+   "format": "Filtr %d%%",
+   "value": 19.6,
+   "lang": "pl",
+   "out": "Filtr 20%"
+  },
+  {
+   "format": "%.0f",
+   "value": 0.5,
+   "lang": "en",
+   "out": "1"
+  },
+  {
+   "format": "%.6f",
+   "value": 0.3333333333333333,
+   "lang": "en",
+   "out": "0.333333"
+  },
+  {
+   "format": "%d%%",
+   "value": 99.5,
+   "lang": "en",
+   "out": "100%"
+  }
+ ],
+ "token": [
+  {
+   "in": "$accent",
+   "theme": "dark",
+   "out": "#27C2A8"
+  },
+  {
+   "in": "$accent",
+   "theme": "light",
+   "out": "#1FA88E"
+  },
+  {
+   "in": "$accent/55",
+   "theme": "dark",
+   "out": "#27C2A855"
+  },
+  {
+   "in": "$surface/c0",
+   "theme": "light",
+   "out": "#FFFFFFc0"
+  },
+  {
+   "in": "$nope",
+   "theme": "dark",
+   "out": "$nope"
+  },
+  {
+   "in": "#123456",
+   "theme": "dark",
+   "out": "#123456"
+  }
+ ],
+ "mix": [
+  {
+   "a": "#000000",
+   "b": "#ffffff",
+   "k": 0.5,
+   "out": "#808080ff"
+  },
+  {
+   "a": "#3fa9f540",
+   "b": "#3fa9f500",
+   "k": 0.25,
+   "out": "#3fa9f530"
+  },
+  {
+   "a": "#f00",
+   "b": "#00f8",
+   "k": 1,
+   "out": "#0000ff88"
+  },
+  {
+   "a": "#27c2a8",
+   "b": "#ff7a45",
+   "k": 0,
+   "out": "#27c2a8ff"
+  }
+ ],
+ "eval": [
+  {
+   "note": "map bool",
+   "binding": {
+    "bind": "light",
+    "map": {
+     "false": 0,
+     "true": 1
+    }
+   },
+   "values": {
+    "light": true
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": 1
+  },
+  {
+   "note": "map number key",
+   "binding": {
+    "bind": "bieg",
+    "map": {
+     "2": "Bieg 2",
+     "else": "Inny"
+    }
+   },
+   "values": {
+    "bieg": 2
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "Bieg 2"
+  },
+  {
+   "note": "map fraction key",
+   "binding": {
+    "bind": "v",
+    "map": {
+     "2.5": "a"
+    }
+   },
+   "values": {
+    "v": 2.5
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "a"
+  },
+  {
+   "note": "map missing value uses else",
+   "binding": {
+    "bind": "x",
+    "map": {
+     "else": "b",
+     "true": "a"
+    }
+   },
+   "values": {},
+   "lang": "pl",
+   "theme": "dark",
+   "out": "b"
+  },
+  {
+   "note": "map without else",
+   "binding": {
+    "bind": "x",
+    "map": {
+     "true": "a"
+    }
+   },
+   "values": {
+    "x": false
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": null
+  },
+  {
+   "note": "map string",
+   "binding": {
+    "bind": "gate",
+    "map": {
+     "open": "Otwarta"
+    }
+   },
+   "values": {
+    "gate": "open"
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "Otwarta"
+  },
+  {
+   "note": "map to a token",
+   "binding": {
+    "bind": "on",
+    "map": {
+     "false": "$border",
+     "true": "$accent"
+    }
+   },
+   "values": {
+    "on": true
+   },
+   "lang": "pl",
+   "theme": "light",
+   "out": "#1FA88E"
+  },
+  {
+   "note": "range to",
+   "binding": {
+    "bind": "t",
+    "range": [
+     18,
+     30
+    ],
+    "to": [
+     0.35,
+     1.5
+    ]
+   },
+   "values": {
+    "t": 25.5
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": 1.06875
+  },
+  {
+   "note": "range clamps",
+   "binding": {
+    "bind": "t",
+    "range": [
+     0,
+     10
+    ],
+    "to": [
+     -150,
+     150
+    ]
+   },
+   "values": {
+    "t": -12
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": -150
+  },
+  {
+   "note": "range reversed",
+   "binding": {
+    "bind": "f",
+    "range": [
+     19,
+     20
+    ],
+    "to": [
+     1,
+     0
+    ]
+   },
+   "values": {
+    "f": 19.25
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": 0.75
+  },
+  {
+   "note": "range default to",
+   "binding": {
+    "bind": "x",
+    "range": [
+     0,
+     4
+    ]
+   },
+   "values": {
+    "x": 1
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": 0.25
+  },
+  {
+   "note": "range of no number",
+   "binding": {
+    "bind": "x",
+    "range": [
+     0,
+     1
+    ],
+    "to": [
+     5,
+     6
+    ]
+   },
+   "values": {
+    "x": true
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": null
+  },
+  {
+   "note": "range colours",
+   "binding": {
+    "bind": "t",
+    "colors": [
+     "#3fa9f5",
+     "#27c2a8",
+     "#f2b544",
+     "#f2545b"
+    ],
+    "range": [
+     -10,
+     30
+    ]
+   },
+   "values": {
+    "t": 4
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "#31c1a3ff"
+  },
+  {
+   "note": "range colours with tokens",
+   "binding": {
+    "bind": "s",
+    "colors": [
+     "$danger",
+     "#f2b544",
+     "$accent/80"
+    ],
+    "range": [
+     0,
+     100
+    ]
+   },
+   "values": {
+    "s": 75
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "#8dbc76c0"
+  },
+  {
+   "note": "format",
+   "binding": {
+    "bind": "t",
+    "format": "%.1f °C"
+   },
+   "values": {
+    "t": 20.75
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "20,8 °C"
+  },
+  {
+   "note": "format translated",
+   "binding": {
+    "bind": "f",
+    "format": "Filtr %d%%"
+   },
+   "values": {
+    "f": 64
+   },
+   "lang": "en",
+   "theme": "dark",
+   "i18n": {
+    "en": {
+     "Filtr %d%%": "Filter %d%%",
+     "pobór": "import"
+    }
+   },
+   "out": "Filter 64%"
+  },
+  {
+   "note": "abs",
+   "binding": {
+    "abs": true,
+    "bind": "grid",
+    "format": "%.1f kW"
+   },
+   "values": {
+    "grid": -1.84
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "1,8 kW"
+  },
+  {
+   "note": "plain value",
+   "binding": {
+    "bind": "dir"
+   },
+   "values": {
+    "dir": "pobór"
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": "pobór"
+  },
+  {
+   "note": "parameter's variable",
+   "binding": {
+    "bind": "$state",
+    "map": {
+     "false": 4,
+     "true": -9
+    }
+   },
+   "values": {
+    "mcb5": false
+   },
+   "params": {
+    "state": "mcb5"
+   },
+   "lang": "pl",
+   "theme": "dark",
+   "out": 4
+  }
+ ],
+ "tween": [
+  {
+   "from": 0,
+   "target": 1,
+   "dt": 0.016,
+   "ms": 800,
+   "out": 0.05823546641575128
+  },
+  {
+   "from": 20,
+   "target": 26,
+   "dt": 0.05,
+   "ms": 800,
+   "out": 21.0258252909176
+  },
+  {
+   "from": 255,
+   "target": 0,
+   "dt": 0.1,
+   "ms": 800,
+   "out": 175.2587660916979
+  }
+ ],
+ "drag": [
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "x": 0,
+   "y": -74,
+   "out": 21
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "x": 74,
+   "y": 0,
+   "out": 24.5
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "x": -50,
+   "y": 50,
+   "out": 16
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "x": 50,
+   "y": 50.5,
+   "out": 26
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "x": 0,
+   "y": 80,
+   "out": 26
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "x": -1,
+   "y": 80,
+   "out": 16
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     10,
+     10
+    ],
+    "angles": [
+     -90,
+     90
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     0,
+     1
+    ]
+   },
+   "x": 20,
+   "y": 10,
+   "out": 1
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "x": 0,
+   "y": -68,
+   "out": 0
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "x": 0,
+   "y": 0,
+   "out": 50
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "x": 0,
+   "y": 33.3,
+   "out": 74
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "x": 0,
+   "y": 200,
+   "out": 100
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     100
+    ],
+    "range": [
+     100,
+     0
+    ],
+    "step": 5
+   },
+   "x": 12,
+   "y": 0,
+   "out": 90
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     3
+    ],
+    "range": [
+     0,
+     1
+    ]
+   },
+   "x": 1,
+   "y": 0,
+   "out": 0.3333
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     20
+    ],
+    "range": [
+     -10,
+     10
+    ],
+    "step": 5
+   },
+   "x": 7.5,
+   "y": 0,
+   "out": -5
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     20
+    ],
+    "range": [
+     -10,
+     10
+    ],
+    "step": 1
+   },
+   "x": 7.5,
+   "y": 0,
+   "out": -3
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     20
+    ],
+    "range": [
+     -10,
+     10
+    ],
+    "step": 1
+   },
+   "x": 12.5,
+   "y": 0,
+   "out": 3
+  }
+ ],
+ "wander": [
+  {
+   "seed": "aquariumn/12",
+   "bounds": [
+    50,
+    60,
+    290,
+    100
+   ],
+   "t": 0,
+   "x": 143.24055750585813,
+   "y": 102.78868502494811,
+   "vx": -0.09208423722841498
+  },
+  {
+   "seed": "aquariumn/12",
+   "bounds": [
+    50,
+    60,
+    290,
+    100
+   ],
+   "t": 1.5,
+   "x": 123.20269258209402,
+   "y": 112.3576947908148,
+   "vx": -0.0891734136465231
+  },
+  {
+   "seed": "aquariumn/12",
+   "bounds": [
+    50,
+    60,
+    290,
+    100
+   ],
+   "t": 60,
+   "x": 251.72396186122566,
+   "y": 113.76580529175503,
+   "vx": -0.13109986764270515
+  },
+  {
+   "seed": "aquariumn/12",
+   "bounds": [
+    50,
+    60,
+    290,
+    100
+   ],
+   "t": 3600,
+   "x": 291.4452758640582,
+   "y": 115.33162373857087,
+   "vx": 0.12918887963880538
+  }
+ ],
+ "school": [
+  {
+   "seed": "aquariumn/10m",
+   "count": 4,
+   "members": [
+    {
+     "ox": 0.1817587516270578,
+     "oy": 0.2080301339738071,
+     "ph": 6.16431119390419,
+     "sz": 1.1475540480576456
+    },
+    {
+     "ox": 0.11729370290413499,
+     "oy": 0.9421441815793514,
+     "ph": 3.5456038766103233,
+     "sz": 0.826286380365491
+    },
+    {
+     "ox": -0.0023956368677318096,
+     "oy": -0.6257817931473255,
+     "ph": 2.4370979854048023,
+     "sz": 0.8308741831220687
+    },
+    {
+     "ox": 0.26147582987323403,
+     "oy": -0.7071432392112911,
+     "ph": 0.46946649642111304,
+     "sz": 0.9893044535070659
+    }
+   ],
+   "w": 2.5,
+   "spread": [
+    42,
+    20
+   ],
+   "offsets": [
+    [
+     16.52820764520121,
+     4.934486017707957
+    ],
+    [
+     0.007184951568312115,
+     14.082281729072239
+    ],
+    [
+     -10.597258846694125,
+     -6.7333536398080565
+    ],
+    [
+     15.283844310385026,
+     -19.33944551812781
+    ]
+   ]
+  }
+ ],
+ "sway": [
+  {
+   "seed": "aquariumn/2",
+   "phase": 3.116832725599408
+  },
+  {
+   "seed": "animatedn/2/4",
+   "phase": 0.6665081350362679
+  }
+ ],
+ "emit": [
+  {
+   "seed": "aquariumn/17",
+   "from": [
+    352,
+    212,
+    16
+   ],
+   "out": [
+    {
+     "x": 354.81007977575064,
+     "ph": 3.2825556156401174,
+     "sz": 0.9880153982900083
+    },
+    {
+     "x": 364.04726354405284,
+     "ph": 0.10568664263859641,
+     "sz": 0.7405412143096328
+    },
+    {
+     "x": 357.05696564912796,
+     "ph": 2.8158009699613302,
+     "sz": 0.9434002013178542
+    }
+   ]
+  }
+ ],
+ "pulse": [
+  {
+   "phase": 0,
+   "ring": false,
+   "out": 0
+  },
+  {
+   "phase": 0.25,
+   "ring": false,
+   "out": 0.49999999999999994
+  },
+  {
+   "phase": 0.5,
+   "ring": false,
+   "out": 1
+  },
+  {
+   "phase": 0.5,
+   "ring": true,
+   "out": 0.5
+  },
+  {
+   "phase": 0.9,
+   "ring": true,
+   "out": 0.9
+  }
+ ],
+ "particleAlpha": [
+  {
+   "k": 0,
+   "out": 0
+  },
+  {
+   "k": 0.05,
+   "out": 0.5
+  },
+  {
+   "k": 0.5,
+   "out": 1
+  },
+  {
+   "k": 0.85,
+   "out": 0.5000000000000001
+  },
+  {
+   "k": 1,
+   "out": 0
+  }
+ ],
+ "depth": [
+  {
+   "z": 0,
+   "scale": 1,
+   "fog": 0
+  },
+  {
+   "z": 0.1,
+   "scale": 0.955,
+   "fog": 0.07500000000000001
+  },
+  {
+   "z": 0.65,
+   "scale": 0.7075,
+   "fog": 0.48750000000000004
+  },
+  {
+   "z": 1,
+   "scale": 0.55,
+   "fog": 0.75
+  }
+ ],
+ "valueText": [
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "value": 21.5,
+   "format": "",
+   "lang": "pl",
+   "out": "21,5"
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "value": 21,
+   "format": "",
+   "lang": "en",
+   "out": "21.0"
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "value": 40,
+   "format": "",
+   "lang": "pl",
+   "out": "40"
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 0.25
+   },
+   "value": 40,
+   "format": "",
+   "lang": "en",
+   "out": "40.00"
+  },
+  {
+   "drag": {
+    "axis": "x",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     0,
+     1
+    ]
+   },
+   "value": 0.3333333333333333,
+   "format": "",
+   "lang": "pl",
+   "out": "0,33"
+  },
+  {
+   "drag": {
+    "axis": "angle",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     0,
+     0
+    ],
+    "range": [
+     16,
+     26
+    ],
+    "step": 0.5
+   },
+   "value": 21.5,
+   "format": "%.1f °C",
+   "lang": "pl",
+   "out": "21,5 °C"
+  },
+  {
+   "drag": {
+    "axis": "y",
+    "center": [
+     0,
+     0
+    ],
+    "angles": [
+     0,
+     0
+    ],
+    "track": [
+     -68,
+     68
+    ],
+    "range": [
+     0,
+     100
+    ],
+    "step": 1
+   },
+   "value": 40,
+   "format": "%d%%",
+   "lang": "en",
+   "out": "40%"
+  }
+ ],
+ "path": [
+  {
+   "note": "square",
+   "d": "M0 0 H10 V10 H0 Z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ],
+    [
+     1,
+     9
+    ]
+   ],
+   "outside": [
+    [
+     11,
+     5
+    ],
+    [
+     -1,
+     -1
+    ]
+   ]
+  },
+  {
+   "note": "relative and implicit lines after m",
+   "d": "m10 10 10 0 0 10 -10 0z",
+   "bounds": [
+    10,
+    10,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     15,
+     15
+    ]
+   ],
+   "outside": [
+    [
+     5,
+     5
+    ],
+    [
+     25,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "packed numbers",
+   "d": "M0,0L10-0 10,10-0,10z M2.5.5h1v1h-1z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     -0.5,
+     5
+    ]
+   ]
+  },
+  {
+   "note": "exponents",
+   "d": "M0 0h1e1v1E1h-10z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     10.5,
+     5
+    ]
+   ]
+  },
+  {
+   "note": "open path fills as closed",
+   "d": "M0 0 L20 0 L20 20",
+   "bounds": [
+    0,
+    0,
+    20,
+    20
+   ],
+   "inside": [
+    [
+     15,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     5,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "nonzero: a square inside a square, same direction",
+   "d": "M0 0H30V30H0Z M10 10H20V20H10Z",
+   "bounds": [
+    0,
+    0,
+    30,
+    30
+   ],
+   "inside": [
+    [
+     15,
+     15
+    ],
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     35,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "nonzero: the inner square reversed makes a hole",
+   "d": "M0 0H30V30H0Z M10 10V20H20V10Z",
+   "bounds": [
+    0,
+    0,
+    30,
+    30
+   ],
+   "inside": [
+    [
+     5,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     15,
+     15
+    ]
+   ]
+  },
+  {
+   "note": "cubic and smooth cubic",
+   "d": "M0 20 C0 0 20 0 20 20 S40 40 40 20 Z",
+   "bounds": [
+    0,
+    5,
+    40,
+    30
+   ],
+   "inside": [
+    [
+     10,
+     12
+    ],
+    [
+     30,
+     28
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     30
+    ],
+    [
+     30,
+     8
+    ]
+   ]
+  },
+  {
+   "note": "quadratic and smooth quadratic",
+   "d": "M0 20 Q10 0 20 20 T40 20 Z",
+   "bounds": [
+    0,
+    10,
+    40,
+    20
+   ],
+   "inside": [
+    [
+     10,
+     14
+    ],
+    [
+     30,
+     26
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     4
+    ],
+    [
+     30,
+     32
+    ]
+   ]
+  },
+  {
+   "note": "arc flags without spaces",
+   "d": "M0 10 a10 10 0 01 20 0 Z",
+   "bounds": [
+    0,
+    0,
+    20,
+    10
+   ],
+   "inside": [
+    [
+     10,
+     5
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     12
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "note": "large arc, sweep",
+   "d": "M10 0 A10 10 0 1 1 9.99 0 Z",
+   "bounds": [
+    -0,
+    0,
+    20,
+    20
+   ],
+   "inside": [
+    [
+     10,
+     10
+    ],
+    [
+     10,
+     18
+    ]
+   ],
+   "outside": [
+    [
+     0.5,
+     0.5
+    ],
+    [
+     21,
+     10
+    ]
+   ]
+  },
+  {
+   "note": "radii too small are scaled up",
+   "d": "M0 0 A1 1 0 0 1 20 0 Z",
+   "bounds": [
+    0,
+    -10,
+    20,
+    10
+   ],
+   "inside": [
+    [
+     10,
+     -5
+    ]
+   ],
+   "outside": [
+    [
+     10,
+     5
+    ]
+   ]
+  },
+  {
+   "note": "rotated ellipse arc",
+   "d": "M0 0 A20 10 45 0 0 20 20 Z",
+   "bounds": [
+    0,
+    0,
+    20,
+    20
+   ],
+   "inside": [
+    [
+     8,
+     12
+    ]
+   ],
+   "outside": [
+    [
+     12,
+     8
+    ],
+    [
+     3,
+     17
+    ]
+   ]
+  },
+  {
+   "note": "zero radius is a line",
+   "d": "M0 0 A0 5 0 0 1 10 10 L0 10 Z",
+   "bounds": [
+    0,
+    0,
+    10,
+    10
+   ],
+   "inside": [
+    [
+     2,
+     8
+    ]
+   ],
+   "outside": [
+    [
+     8,
+     2
+    ]
+   ]
+  },
+  {
+   "note": "refused: no M",
+   "d": "L10 10",
+   "error": true,
+   "bounds": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "inside": null,
+   "outside": null
+  },
+  {
+   "note": "refused: a missing number",
+   "d": "M0 0 L10",
+   "error": true,
+   "bounds": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "inside": null,
+   "outside": null
+  },
+  {
+   "note": "refused: an arc flag of 2",
+   "d": "M0 0 a1 1 0 2 1 5 5",
+   "error": true,
+   "bounds": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "inside": null,
+   "outside": null
+  }
+ ],
+ "hit": [
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "r": 8,
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 1,
+   "y": 1,
+   "in": false
+  },
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "r": 8,
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 4,
+   "y": 4,
+   "in": true
+  },
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "r": 30,
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 10,
+   "y": 1,
+   "in": true
+  },
+  {
+   "shape": {
+    "h": 20,
+    "kind": "rect",
+    "w": 40,
+    "x": 0,
+    "y": 0
+   },
+   "x": 39,
+   "y": 19,
+   "in": true
+  },
+  {
+   "shape": {
+    "cx": 10,
+    "cy": 10,
+    "kind": "ellipse",
+    "rx": 10,
+    "ry": 5
+   },
+   "x": 17,
+   "y": 12,
+   "in": true
+  },
+  {
+   "shape": {
+    "cx": 10,
+    "cy": 10,
+    "kind": "ellipse",
+    "rx": 10,
+    "ry": 5
+   },
+   "x": 17,
+   "y": 14,
+   "in": false
+  },
+  {
+   "shape": {
+    "kind": "ellipse",
+    "rx": 6
+   },
+   "x": 0,
+   "y": -5.5,
+   "in": true
+  },
+  {
+   "shape": {
+    "d": "M0 0 L20 0 L20 20",
+    "kind": "path"
+   },
+   "x": 15,
+   "y": 5,
+   "in": true
+  },
+  {
+   "shape": {
+    "d": "M0 0 L20 0 L20 20",
+    "kind": "path"
+   },
+   "x": 5,
+   "y": 15,
+   "in": false
+  }
+ ]
+}

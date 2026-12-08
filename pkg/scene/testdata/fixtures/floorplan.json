@@ -1,0 +1,803 @@
+{
+ "widget": "floorplan",
+ "title": "Rzut domu",
+ "scene": {
+  "draw": 1,
+  "w": 400,
+  "h": 280,
+  "nodes": [
+   {
+    "kind": "rect",
+    "x": 14,
+    "y": 14,
+    "w": 200,
+    "h": 150,
+    "fill": "$surface2"
+   },
+   {
+    "kind": "rect",
+    "x": 14,
+    "y": 14,
+    "w": 200,
+    "h": 150,
+    "fill": {
+     "bind": "t_salon",
+     "range": [
+      17,
+      25
+     ],
+     "colors": [
+      "#3fa9f540",
+      "#3fa9f500",
+      "#ff7a4500",
+      "#ff7a4540"
+     ]
+    }
+   },
+   {
+    "kind": "rect",
+    "x": 214,
+    "y": 14,
+    "w": 172,
+    "h": 110,
+    "fill": "$surface2"
+   },
+   {
+    "kind": "rect",
+    "x": 214,
+    "y": 14,
+    "w": 172,
+    "h": 110,
+    "fill": {
+     "bind": "t_kuchnia",
+     "range": [
+      17,
+      25
+     ],
+     "colors": [
+      "#3fa9f540",
+      "#3fa9f500",
+      "#ff7a4500",
+      "#ff7a4540"
+     ]
+    }
+   },
+   {
+    "kind": "rect",
+    "x": 14,
+    "y": 164,
+    "w": 200,
+    "h": 102,
+    "fill": "$surface2"
+   },
+   {
+    "kind": "rect",
+    "x": 14,
+    "y": 164,
+    "w": 200,
+    "h": 102,
+    "fill": {
+     "bind": "t_sypialnia",
+     "range": [
+      17,
+      25
+     ],
+     "colors": [
+      "#3fa9f540",
+      "#3fa9f500",
+      "#ff7a4500",
+      "#ff7a4540"
+     ]
+    }
+   },
+   {
+    "kind": "rect",
+    "x": 214,
+    "y": 124,
+    "w": 172,
+    "h": 142,
+    "fill": "$surface2"
+   },
+   {
+    "kind": "rect",
+    "x": 214,
+    "y": 124,
+    "w": 172,
+    "h": 142,
+    "fill": {
+     "bind": "t_hol",
+     "range": [
+      17,
+      25
+     ],
+     "colors": [
+      "#3fa9f540",
+      "#3fa9f500",
+      "#ff7a4500",
+      "#ff7a4540"
+     ]
+    }
+   },
+   {
+    "kind": "ellipse",
+    "cx": 114,
+    "cy": 70,
+    "rx": 70,
+    "ry": 70,
+    "fill": {
+     "radial": [
+      114,
+      70,
+      70
+     ],
+     "stops": [
+      [
+       0,
+       "#ffd36b70"
+      ],
+      [
+       1,
+       "#ffd36b00"
+      ]
+     ]
+    },
+    "opacity": {
+     "bind": "l_salon",
+     "map": {
+      "true": 1,
+      "false": 0
+     },
+     "tween": 400
+    }
+   },
+   {
+    "kind": "ellipse",
+    "cx": 300,
+    "cy": 66,
+    "rx": 52,
+    "ry": 52,
+    "fill": {
+     "radial": [
+      300,
+      66,
+      52
+     ],
+     "stops": [
+      [
+       0,
+       "#ffd36b70"
+      ],
+      [
+       1,
+       "#ffd36b00"
+      ]
+     ]
+    },
+    "opacity": {
+     "bind": "l_kuchnia",
+     "map": {
+      "true": 1,
+      "false": 0
+     },
+     "tween": 400
+    }
+   },
+   {
+    "kind": "ellipse",
+    "cx": 110,
+    "cy": 215,
+    "rx": 58,
+    "ry": 58,
+    "fill": {
+     "radial": [
+      110,
+      215,
+      58
+     ],
+     "stops": [
+      [
+       0,
+       "#ffd36b70"
+      ],
+      [
+       1,
+       "#ffd36b00"
+      ]
+     ]
+    },
+    "opacity": {
+     "bind": "l_sypialnia",
+     "map": {
+      "true": 1,
+      "false": 0
+     },
+     "tween": 400
+    }
+   },
+   {
+    "kind": "ellipse",
+    "cx": 300,
+    "cy": 192,
+    "rx": 55,
+    "ry": 55,
+    "fill": {
+     "radial": [
+      300,
+      192,
+      55
+     ],
+     "stops": [
+      [
+       0,
+       "#ffd36b70"
+      ],
+      [
+       1,
+       "#ffd36b00"
+      ]
+     ]
+    },
+    "opacity": {
+     "bind": "l_hol",
+     "map": {
+      "true": 1,
+      "false": 0
+     },
+     "tween": 400
+    }
+   },
+   {
+    "kind": "path",
+    "d": "M14 14 H386 V266 H330 M290 266 H14 V14",
+    "stroke": "$text2",
+    "sw": 6,
+    "cap": "round",
+    "opacity": 1
+   },
+   {
+    "kind": "path",
+    "d": "M214 14 V60 M214 92 V190 M214 222 V266 M14 164 H150 M186 164 H214 M214 124 H300 M340 124 H386",
+    "stroke": "$text2",
+    "sw": 4,
+    "cap": "round",
+    "opacity": 1
+   },
+   {
+    "kind": "path",
+    "d": "M40 106 h100 v30 h-100 z M40 106 v-6 h100 v6 M230 28 H372 V100 M230 46 H354 V100 M40 186 h80 v62 h-80 z M44 190 h34 v14 h-34 z M82 190 h34 v14 h-34 z M160 186 h40 v70 h-40 z M352 196 h22 v54 h-22 z M110 70 a20 11 0 1 0 -40 0 a20 11 0 1 0 40 0 M301 80 a15 15 0 1 0 -30 0 a15 15 0 1 0 30 0 M290 266 A40 40 0 0 1 330 226 M150 164 A36 36 0 0 0 186 128",
+    "stroke": "$text2",
+    "sw": 1.5,
+    "cap": "round",
+    "opacity": 0.7
+   },
+   {
+    "kind": "group",
+    "tap": {
+     "action": "toggle",
+     "arg": "l_salon",
+     "label": {
+      "bind": "l_salon",
+      "map": {
+       "true": "Salon, światło włączone",
+       "false": "Salon, światło wyłączone"
+      }
+     },
+     "state": {
+      "bind": "l_salon"
+     },
+     "area": [
+      14,
+      14,
+      200,
+      150
+     ]
+    },
+    "press": 1,
+    "children": [
+     {
+      "kind": "text",
+      "text": "Salon",
+      "x": 24,
+      "y": 28,
+      "size": 10,
+      "fill": "$text2",
+      "align": "left"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "t_salon",
+       "format": "%.1f °C"
+      },
+      "x": 24,
+      "y": 43,
+      "size": 12,
+      "weight": 700,
+      "align": "left"
+     },
+     {
+      "kind": "icon",
+      "name": "bulb",
+      "x": 114,
+      "y": 70,
+      "size": 16,
+      "fill": {
+       "bind": "l_salon",
+       "map": {
+        "true": "#f2b544",
+        "false": "$text2"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "tap": {
+     "action": "toggle",
+     "arg": "l_kuchnia",
+     "label": {
+      "bind": "l_kuchnia",
+      "map": {
+       "true": "Kuchnia, światło włączone",
+       "false": "Kuchnia, światło wyłączone"
+      }
+     },
+     "state": {
+      "bind": "l_kuchnia"
+     },
+     "area": [
+      214,
+      14,
+      172,
+      110
+     ]
+    },
+    "press": 1,
+    "children": [
+     {
+      "kind": "text",
+      "text": "Kuchnia",
+      "x": 224,
+      "y": 28,
+      "size": 10,
+      "fill": "$text2",
+      "align": "left"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "t_kuchnia",
+       "format": "%.1f °C"
+      },
+      "x": 224,
+      "y": 43,
+      "size": 12,
+      "weight": 700,
+      "align": "left"
+     },
+     {
+      "kind": "icon",
+      "name": "bulb",
+      "x": 300,
+      "y": 66,
+      "size": 16,
+      "fill": {
+       "bind": "l_kuchnia",
+       "map": {
+        "true": "#f2b544",
+        "false": "$text2"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "tap": {
+     "action": "toggle",
+     "arg": "l_sypialnia",
+     "label": {
+      "bind": "l_sypialnia",
+      "map": {
+       "true": "Sypialnia, światło włączone",
+       "false": "Sypialnia, światło wyłączone"
+      }
+     },
+     "state": {
+      "bind": "l_sypialnia"
+     },
+     "area": [
+      14,
+      164,
+      200,
+      102
+     ]
+    },
+    "press": 1,
+    "children": [
+     {
+      "kind": "text",
+      "text": "Sypialnia",
+      "x": 24,
+      "y": 178,
+      "size": 10,
+      "fill": "$text2",
+      "align": "left"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "t_sypialnia",
+       "format": "%.1f °C"
+      },
+      "x": 24,
+      "y": 193,
+      "size": 12,
+      "weight": 700,
+      "align": "left"
+     },
+     {
+      "kind": "icon",
+      "name": "bulb",
+      "x": 110,
+      "y": 215,
+      "size": 16,
+      "fill": {
+       "bind": "l_sypialnia",
+       "map": {
+        "true": "#f2b544",
+        "false": "$text2"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "tap": {
+     "action": "toggle",
+     "arg": "l_hol",
+     "label": {
+      "bind": "l_hol",
+      "map": {
+       "true": "Hol, światło włączone",
+       "false": "Hol, światło wyłączone"
+      }
+     },
+     "state": {
+      "bind": "l_hol"
+     },
+     "area": [
+      214,
+      124,
+      172,
+      142
+     ]
+    },
+    "press": 1,
+    "children": [
+     {
+      "kind": "text",
+      "text": "Hol",
+      "x": 224,
+      "y": 138,
+      "size": 10,
+      "fill": "$text2",
+      "align": "left"
+     },
+     {
+      "kind": "text",
+      "text": {
+       "bind": "t_hol",
+       "format": "%.1f °C"
+      },
+      "x": 224,
+      "y": 153,
+      "size": 12,
+      "weight": 700,
+      "align": "left"
+     },
+     {
+      "kind": "icon",
+      "name": "bulb",
+      "x": 300,
+      "y": 192,
+      "size": 16,
+      "fill": {
+       "bind": "l_hol",
+       "map": {
+        "true": "#f2b544",
+        "false": "$text2"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "behave": {
+     "type": "pulse",
+     "period": 1.2,
+     "opacity": [
+      1,
+      0.35
+     ],
+     "when": {
+      "bind": "w_salon"
+     }
+    },
+    "children": [
+     {
+      "kind": "rect",
+      "x": 60,
+      "y": 10.5,
+      "w": 80,
+      "h": 7,
+      "r": 1.5,
+      "fill": {
+       "bind": "w_salon",
+       "map": {
+        "true": "$danger",
+        "false": "$accent"
+       },
+       "tween": 300
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "behave": {
+     "type": "pulse",
+     "period": 1.2,
+     "opacity": [
+      1,
+      0.35
+     ],
+     "when": {
+      "bind": "w_kuchnia"
+     }
+    },
+    "children": [
+     {
+      "kind": "rect",
+      "x": 260,
+      "y": 10.5,
+      "w": 80,
+      "h": 7,
+      "r": 1.5,
+      "fill": {
+       "bind": "w_kuchnia",
+       "map": {
+        "true": "$danger",
+        "false": "$accent"
+       },
+       "tween": 300
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "behave": {
+     "type": "pulse",
+     "period": 1.2,
+     "opacity": [
+      1,
+      0.35
+     ],
+     "when": {
+      "bind": "w_sypialnia"
+     }
+    },
+    "children": [
+     {
+      "kind": "rect",
+      "x": 10.5,
+      "y": 190,
+      "w": 7,
+      "h": 50,
+      "r": 1.5,
+      "fill": {
+       "bind": "w_sypialnia",
+       "map": {
+        "true": "$danger",
+        "false": "$accent"
+       },
+       "tween": 300
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "behave": {
+     "type": "pulse",
+     "period": 1.2,
+     "opacity": [
+      1,
+      0.35
+     ],
+     "when": {
+      "bind": "w_salon2"
+     }
+    },
+    "children": [
+     {
+      "kind": "rect",
+      "x": 10.5,
+      "y": 60,
+      "w": 7,
+      "h": 60,
+      "r": 1.5,
+      "fill": {
+       "bind": "w_salon2",
+       "map": {
+        "true": "$danger",
+        "false": "$accent"
+       },
+       "tween": 300
+      }
+     }
+    ]
+   },
+   {
+    "kind": "group",
+    "x": 252,
+    "y": 238,
+    "children": [
+     {
+      "kind": "group",
+      "behave": {
+       "type": "pulse",
+       "mode": "ring",
+       "period": 1.6,
+       "scale": [
+        0.6,
+        1.8
+       ],
+       "opacity": [
+        0.9,
+        0
+       ],
+       "when": {
+        "bind": "motion"
+       }
+      },
+      "children": [
+       {
+        "kind": "ellipse",
+        "rx": 12,
+        "ry": 12,
+        "stroke": "$accent",
+        "sw": 2
+       }
+      ]
+     },
+     {
+      "kind": "icon",
+      "name": "walk",
+      "size": 16,
+      "fill": {
+       "bind": "motion",
+       "map": {
+        "true": "$accent",
+        "false": "$text2"
+       }
+      }
+     },
+     {
+      "kind": "text",
+      "text": "ruch",
+      "y": 18,
+      "size": 8.5,
+      "fill": "$text2"
+     }
+    ]
+   }
+  ],
+  "i18n": {
+   "en": {
+    "Salon, światło włączone": "Living room, light on",
+    "Salon, światło wyłączone": "Living room, light off",
+    "Salon": "Living room",
+    "Kuchnia, światło włączone": "Kitchen, light on",
+    "Kuchnia, światło wyłączone": "Kitchen, light off",
+    "Kuchnia": "Kitchen",
+    "Sypialnia, światło włączone": "Bedroom, light on",
+    "Sypialnia, światło wyłączone": "Bedroom, light off",
+    "Sypialnia": "Bedroom",
+    "Hol, światło włączone": "Hall, light on",
+    "Hol, światło wyłączone": "Hall, light off",
+    "Hol": "Hall",
+    "ruch": "motion"
+   }
+  }
+ },
+ "values": {
+  "l_salon": true,
+  "l_kuchnia": false,
+  "l_sypialnia": false,
+  "l_hol": true,
+  "t_salon": 21.4,
+  "t_kuchnia": 22.6,
+  "t_sypialnia": 18.4,
+  "t_hol": 20.1,
+  "w_salon": false,
+  "w_salon2": false,
+  "w_kuchnia": false,
+  "w_sypialnia": true,
+  "motion": true
+ },
+ "regions": {
+  "pl": [
+   {
+    "id": "n/15",
+    "kind": "tap",
+    "label": "Salon, światło włączone",
+    "action": "toggle",
+    "arg": "l_salon",
+    "state": true
+   },
+   {
+    "id": "n/16",
+    "kind": "tap",
+    "label": "Kuchnia, światło wyłączone",
+    "action": "toggle",
+    "arg": "l_kuchnia",
+    "state": false
+   },
+   {
+    "id": "n/17",
+    "kind": "tap",
+    "label": "Sypialnia, światło wyłączone",
+    "action": "toggle",
+    "arg": "l_sypialnia",
+    "state": false
+   },
+   {
+    "id": "n/18",
+    "kind": "tap",
+    "label": "Hol, światło włączone",
+    "action": "toggle",
+    "arg": "l_hol",
+    "state": true
+   }
+  ],
+  "en": [
+   {
+    "id": "n/15",
+    "kind": "tap",
+    "label": "Living room, light on",
+    "action": "toggle",
+    "arg": "l_salon",
+    "state": true
+   },
+   {
+    "id": "n/16",
+    "kind": "tap",
+    "label": "Kitchen, light off",
+    "action": "toggle",
+    "arg": "l_kuchnia",
+    "state": false
+   },
+   {
+    "id": "n/17",
+    "kind": "tap",
+    "label": "Bedroom, light off",
+    "action": "toggle",
+    "arg": "l_sypialnia",
+    "state": false
+   },
+   {
+    "id": "n/18",
+    "kind": "tap",
+    "label": "Hall, light on",
+    "action": "toggle",
+    "arg": "l_hol",
+    "state": true
+   }
+  ]
+ }
+}

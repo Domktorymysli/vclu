@@ -156,6 +156,7 @@ func TestPluginDashboardCallbacks(t *testing.T) {
 		"covers":        `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):covers("c", "C", {"CLU1.ROL1"})`,
 		"calendar":      `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):calendar("c", "C", "dom")`,
 		"room":          `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):room("r", "Salon")`,
+		"scene":         `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):scene("s", "S", function(s) s:size(10, 10) end)`,
 		"duplicate ids": `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):button("b", "B", "x", function() end):button("b", "B", "x", function() end):build()`,
 	} {
 		r, e := runPlugin(t, engine, "@jan/zakupy-dom", code)
