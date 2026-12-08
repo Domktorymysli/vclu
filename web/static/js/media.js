@@ -22,9 +22,14 @@
         return Math.max(1, Math.round(b / 1024)) + ' kB';
     }
 
-    // a name from the file's: lowercase, letters and digits, the rest as _
+    // what a phone or camera names a file says nothing in Lua: those are left for the user
+    var MACHINE_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,}|[\d_ -]+|(img|pxl|dsc|dscn|dcim|mvimg|photo|image|screenshot|whatsapp image|signal|zrzut ekranu)[\W_]*[\d_.\- ]*(at[\d_.\- ]*)?(\(\d+\))?(\.mp)?)$/i;
+
+    // a name from the file's: lowercase, letters and digits, the rest as _; empty for a machine's
     function nameFrom(file) {
-        var base = file.replace(/\.[^.]*$/, '').toLowerCase();
+        var base = file.replace(/\.[^.]*$/, '').trim();
+        if (MACHINE_NAME.test(base)) return '';
+        base = base.toLowerCase();
         base = base.normalize ? base.normalize('NFD').replace(/[̀-ͯ]/g, '') : base;
         return base.replace(/ł/g, 'l').replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
     }
@@ -85,6 +90,7 @@
         document.getElementById('mediaDropText').textContent = file.name + ' (' + size(file.size) + ')';
         var name = document.getElementById('mediaName');
         if (!name.value) name.value = nameFrom(file.name);
+        if (!name.value) name.focus();
         document.getElementById('mediaUploadBtn').disabled = false;
     }
 
@@ -124,7 +130,10 @@
 
     function upload(replace) {
         if (!chosen) return;
-        var name = document.getElementById('mediaName').value.trim();
+        var field = document.getElementById('mediaName');
+        field.value = field.value.trim();
+        if (!field.reportValidity()) return;
+        var name = field.value;
         if (!replace && items.some(function(it) { return it.name === name; })) {
             if (!confirm(t('replace_confirm', { name: name }))) return;
             replace = true;
