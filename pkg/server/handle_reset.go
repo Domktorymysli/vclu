@@ -3,17 +3,14 @@ package server
 import (
 	"log"
 	"net"
-	"path/filepath"
 	"strings"
 
 	"github.com/Domktorymysli/vclu/pkg/cipher"
 	"github.com/Domktorymysli/vclu/pkg/commands"
-	"github.com/Domktorymysli/vclu/pkg/config"
-	"github.com/Domktorymysli/vclu/pkg/omparser"
 )
 
-// reloadLuaEngine reinitializes the Lua engine, reloads CLU data, generates
-// local proxy for object registration, loads remote proxies, and triggers subscriptions.
+// reloadLuaEngine builds the Lua state again after a reset from Object Manager, the same way
+// as a manual reload (reloadLua).
 func (s *Server) reloadLuaEngine() {
 	if s.luaEngine == nil {
 		log.Printf("[RESET] no Lua engine to restart")
@@ -22,47 +19,10 @@ func (s *Server) reloadLuaEngine() {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()
 
-	// Pause HomeKit writes during the reload, as a manual reload does
-	s.callOnLuaPreReset()
-
-	if err := s.luaEngine.Reinitialize("VCLU"); err != nil {
-		log.Printf("[RESET] failed to reinitialize Lua engine: %v", err)
+	if err := s.reloadLua(); err != nil {
+		log.Printf("[RESET] %v", err)
 		return
 	}
-
-	// Set firmware version string for CLU:get(17)
-	s.luaEngine.SetGlobal("_FIRMWARE_VERSION", s.deviceConfig.FirmwareVersionStr)
-
-	// Pre-load hook: access sync + plugins (before user.lua so Plugin.getPlugin works)
-	s.callPreLuaLoad()
-
-	// Reload CLU data from a/ directory
-	cluDataPath := filepath.Join(s.serverDir, "a")
-	if err := s.luaEngine.LoadCLUData(cluDataPath); err != nil {
-		log.Printf("[RESET] failed to reload CLU data: %v", err)
-		return
-	}
-
-	// Generate local proxy file (registers local DIN/DOUT in _registry)
-	importsDir := config.GetOMFilesDir(s.serverDir)
-	omparser.GenerateLocalProxyFile(cluDataPath, importsDir)
-
-	// Load proxy files (remote + local)
-	if err := s.luaEngine.LoadProxyFiles(importsDir); err != nil {
-		log.Printf("[RESET] failed to load proxy files: %v", err)
-	}
-
-	// Load user modules AFTER proxy files so remote objects are available.
-	// Without this, manual expose() calls in modules/*.lua are skipped and
-	// the post-load exposeRegistry() exposes the ENTIRE registry to HA/HomeKit.
-	s.luaEngine.LoadUserModules(s.serverDir)
-
-	// Post-load hook: auto-expose registry (after plugins + user.lua)
-	s.callOnLuaReset()
-
-	// Auto-subscribe to remote CLUs for initial state sync (non-blocking)
-	go s.triggerAutoSubscribe()
-
 	log.Printf("[RESET] Lua engine reloaded")
 }
 
