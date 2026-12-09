@@ -1406,12 +1406,12 @@ Add an image widget to this section.
 
 ### `SectionHandle:frame(id, label, url, opts)`
 
-Add a framed page (a Grafana panel, a device's page) to this section. The viewer's browser loads it, not vclu: away from home it shows only where the address is reachable. Not on a plugin's dashboard.
+Add a framed page (a Grafana panel, a device's page) to this section. The viewer's browser loads it, not vclu. Never sent through vclu cloud: remote viewers do not see it. Not on a plugin's dashboard.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `url` (string) — An http:// or https:// address, at most 2048 characters
-- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n, remote=false (not shown, nor its address sent, through vclu cloud)}
+- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
 
 ### `SectionHandle:group(label, icon, opts)`
 
@@ -1859,12 +1859,12 @@ Add an image widget to the current section.
 
 ### `DashboardBuilder:frame(id, label, url, opts)`
 
-Add a framed page (a Grafana panel, a device's page) to the current section. The viewer's browser loads it, not vclu: away from home it shows only where the address is reachable. Not on a plugin's dashboard.
+Add a framed page (a Grafana panel, a device's page) to the current section. The viewer's browser loads it, not vclu. Never sent through vclu cloud: remote viewers do not see it. Not on a plugin's dashboard.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `url` (string) — An http:// or https:// address, at most 2048 characters
-- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n, remote=false (not shown, nor its address sent, through vclu cloud)}
+- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
 
 ### `DashboardBuilder:group(label, icon, opts)`
 

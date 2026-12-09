@@ -59,6 +59,7 @@ func TestDashboardFrame(t *testing.T) {
 		{frame(`'f', 'F', 'https://a.lan', { fullscreen = 1 }`), "opts.fullscreen"},
 		{frame(`'f', 'F', 'https://a.lan', { span = 7 }`), "opts.span"},
 		{frame(`'f', 'F', 'https://a.lan', { visible = true }`), "opts.visible"},
+		{frame(`'f', 'F', 'https://a.lan', { remote = 'readonly' }`), `unknown option "remote"`},
 		{frame(`'f', 'F', 'https://a.lan', 5`), "opts must be a table"},
 		{frame(`'', 'F', 'https://a.lan'`), "id must be"},
 		{frame(`'f', nil, 'https://a.lan'`), "label must be"},
@@ -86,21 +87,21 @@ func TestDashboardFrame(t *testing.T) {
 	}
 }
 
-// remote = false keeps the frame, and its address, out of what vclu cloud sends
-func TestDashboardFrameRemoteFalse(t *testing.T) {
+// A frame never goes through vclu cloud: remote viewers get neither the tile nor its address
+func TestDashboardFrameNotRemote(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
 	if _, err := engine.Execute(`
 		_dashboards = {}
 		Dashboard.new('r'):remote():section('S', 'grid')
-			:frame('lan', 'LAN', 'http://192.168.0.20:3000/d-solo/x?auth=1', { remote = false })
-			:frame('pub', 'Public', 'https://example.com/')
+			:frame('lan', 'LAN', 'http://192.168.0.20:3000/d-solo/x?auth=1')
+			:status('s', 'S', 'info-circle', function() return 1 end)
 			:build()
 	`); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	out, _ := engine.Execute(`Dashboard.API.getDefinition('r', 'member')`)
-	if strings.Contains(out, "192.168.0.20") || !strings.Contains(out, "example.com") {
+	if strings.Contains(out, "192.168.0.20") || strings.Contains(out, `"frame"`) || !strings.Contains(out, `"s"`) {
 		t.Errorf("remote definition: %s", out)
 	}
 	if out, _ := engine.Execute(`Dashboard.API.getDefinition('r')`); !strings.Contains(out, "192.168.0.20") {

@@ -1607,14 +1607,12 @@ Displays an image from a URL. Optional auto-refresh (e.g. an IP camera).
 ### Framed page (a Grafana panel)
 
 Shows another page in a tile: a Grafana panel, a device's own page. The viewer's browser
-loads it from the address, vclu does not: away from home it shows only where the address is
-reachable, and the apps draw the tile as its label and an "Open in browser" button. The page
+loads it from the address, vclu does not. It stays at home: vclu cloud never carries the tile
+or its address, so remote viewers and the apps do not see it. The page
 runs in a sandbox (scripts and forms, no navigation of the dashboard). A page that refuses to
 be framed, or an `http://` page in a panel served over https, leaves the label and an "Open"
 link. A page of vclu itself (another dashboard on the same address) runs without its
 rights and does not load: give it a `:link` instead. A plugin's dashboard cannot have one.
-On a `:remote()` dashboard the address goes to the remote viewer through vclu cloud; an
-address with a token in it gets `remote = false`, which keeps the tile at home.
 
 ```lua
 :frame('grafana', 'Zużycie prądu',
