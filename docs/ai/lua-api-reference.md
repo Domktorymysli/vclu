@@ -1411,7 +1411,7 @@ Add a framed page (a Grafana panel, a device's page) to this section. The viewer
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `url` (string) — An http:// or https:// address, at most 2048 characters
-- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
+- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n, remote=false (not shown, nor its address sent, through vclu cloud)}
 
 ### `SectionHandle:group(label, icon, opts)`
 
@@ -1864,7 +1864,7 @@ Add a framed page (a Grafana panel, a device's page) to the current section. The
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `url` (string) — An http:// or https:// address, at most 2048 characters
-- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
+- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n, remote=false (not shown, nor its address sent, through vclu cloud)}
 
 ### `DashboardBuilder:group(label, icon, opts)`
 

@@ -1613,6 +1613,8 @@ runs in a sandbox (scripts and forms, no navigation of the dashboard). A page th
 be framed, or an `http://` page in a panel served over https, leaves the label and an "Open"
 link. A page of vclu itself (another dashboard on the same address) runs without its
 rights and does not load: give it a `:link` instead. A plugin's dashboard cannot have one.
+On a `:remote()` dashboard the address goes to the remote viewer through vclu cloud; an
+address with a token in it gets `remote = false`, which keeps the tile at home.
 
 ```lua
 :frame('grafana', 'Zużycie prądu',

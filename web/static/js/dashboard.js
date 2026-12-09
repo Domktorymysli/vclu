@@ -1095,14 +1095,16 @@
             full.addEventListener('click', function() { setFull(!el.classList.contains('dash-frame-full')); });
             actions.appendChild(full);
         }
-        var open = document.createElement('a');
-        open.className = 'dash-frame-open';
-        open.href = w.url;
-        open.target = '_blank';
-        open.rel = 'noopener noreferrer';
-        open.innerHTML = '<i class="bi bi-box-arrow-up-right"></i> ';
-        open.appendChild(document.createTextNode(T.frameOpen || ''));
-        actions.appendChild(open);
+        if (url) {
+            var open = document.createElement('a');
+            open.className = 'dash-frame-open';
+            open.href = url.href;
+            open.target = '_blank';
+            open.rel = 'noopener noreferrer';
+            open.innerHTML = '<i class="bi bi-box-arrow-up-right"></i> ';
+            open.appendChild(document.createTextNode(T.frameOpen || ''));
+            actions.appendChild(open);
+        }
         head.appendChild(actions);
         el.appendChild(head);
         setState(el, 'unknown', ' ');

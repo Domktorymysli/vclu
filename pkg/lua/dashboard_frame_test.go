@@ -86,6 +86,28 @@ func TestDashboardFrame(t *testing.T) {
 	}
 }
 
+// remote = false keeps the frame, and its address, out of what vclu cloud sends
+func TestDashboardFrameRemoteFalse(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(`
+		_dashboards = {}
+		Dashboard.new('r'):remote():section('S', 'grid')
+			:frame('lan', 'LAN', 'http://192.168.0.20:3000/d-solo/x?auth=1', { remote = false })
+			:frame('pub', 'Public', 'https://example.com/')
+			:build()
+	`); err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	out, _ := engine.Execute(`Dashboard.API.getDefinition('r', 'member')`)
+	if strings.Contains(out, "192.168.0.20") || !strings.Contains(out, "example.com") {
+		t.Errorf("remote definition: %s", out)
+	}
+	if out, _ := engine.Execute(`Dashboard.API.getDefinition('r')`); !strings.Contains(out, "192.168.0.20") {
+		t.Errorf("local definition: %s", out)
+	}
+}
+
 // A plugin's dashboard cannot frame a page: it is for the house's own dashboards.
 func TestDashboardFramePluginRefused(t *testing.T) {
 	engine := sandboxEngine(t, "@jan/a", `{dashboards = {lista = {name = "Lista"}}}`)

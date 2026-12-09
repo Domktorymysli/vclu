@@ -99,7 +99,7 @@ local function gateWidget(id, label, opts)
 end
 
 -- A page framed in the panel (#374): an http(s) address from the house's own code, loaded by the viewer's browser
-local FRAME_KEYS = { height = true, aspect = true, fullscreen = true, visible = true, span = true }
+local FRAME_KEYS = { height = true, aspect = true, fullscreen = true, visible = true, span = true, remote = true }
 local function frameWidget(id, label, url, opts, plugin)
     local where = 'section:frame("' .. tostring(id) .. '")'
     if plugin then error(where .. ": a plugin's dashboard cannot frame a page", 3) end
@@ -2122,7 +2122,7 @@ end
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param url string An http:// or https:// address, at most 2048 characters
--- @param opts table Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
+-- @param opts table Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n, remote=false (not shown, nor its address sent, through vclu cloud)}
 -- @api public
 function SectionHandle:frame(id, label, url, opts)
     self._builder:_addWidget(self._sectionIndex, frameWidget(id, label, url, opts, self._builder._plugin))
@@ -3111,7 +3111,7 @@ end
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param url string An http:// or https:// address, at most 2048 characters
--- @param opts table Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
+-- @param opts table Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n, remote=false (not shown, nor its address sent, through vclu cloud)}
 -- @api public
 function DashboardBuilder:frame(id, label, url, opts)
     if not self._currentSection then
