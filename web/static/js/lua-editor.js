@@ -1107,7 +1107,7 @@ LuaEditor.prototype.createFile = function(filename) {
     if (basePath === 'automations') {
         defaultContent = '-- ' + name + ': what it does\n' +
             '-- Devices: paths from the Access page, open in its Automations column.\n' +
-            'local light = device("CLU1->DOU0001")\n\n' +
+            'local light = device("CLU212345678.DOU0001")\n\n' +
             'on(light, function(value, old)\n' +
             '    -- set(light, 0), execute(light, "switchOff"), after(60, function() restore(light) end)\n' +
             '    notify("light: " .. tostring(value))\n' +

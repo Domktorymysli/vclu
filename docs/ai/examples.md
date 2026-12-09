@@ -1445,8 +1445,8 @@ per period); `values()` is read on every poll and only its variables travel; `ac
 tap or a drag asks for.
 
 ```lua
-local th   = _:get('CLU1->THE0001')
-local lamp = _:get('CLU1->DOU0012')
+local th   = _:get('CLU212345678.THE0001')
+local lamp = _:get('CLU212345678.DOU0012')
 
 :section('Salon', 'house')
   :scene('salon', 'Salon', function(s)
@@ -1510,11 +1510,11 @@ with `:widget("<plugin>.<name>", id, label, options, opts)`. The widget checks `
 (an unknown, missing or wrong one stops the module with the line and the valid names).
 
 ```lua
-local lamp = _:get('CLU1->DOU_LAMPA')
+local lamp = _:get('CLU212345678.DOU0012')
 
 Dashboard.new('dom'):section('Salon', 'house')
   :widget('aquarium.aquarium', 'akwa', 'Akwarium', {
-      temp  = _:get('CLU1->T_AKWA'),          -- a "value" option: a function, an object with getValue, or a constant
+      temp  = _:get('CLU212345678.ONE0001'),  -- a "value" option: a function, an object with getValue, or a constant
       light = lamp,                           -- an "object" option: the plugin reads it, never writes it
       fish  = { { color = '#3fa9f5', count = 8 } },
   }, {

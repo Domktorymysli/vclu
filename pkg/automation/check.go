@@ -320,12 +320,12 @@ func (r *rewriter) tableKey(n ast.PositionHolder, k ast.Expr) {
 
 func (r *rewriter) device(e *ast.FuncCallExpr) {
 	if len(e.Args) != 1 {
-		r.fail(e, `device() takes one path in quotes: device("CLU1->DOU0001")`)
+		r.fail(e, `device() takes one path in quotes: device("CLU212345678.DOU0001")`)
 		return
 	}
 	p, ok := e.Args[0].(*ast.StringExpr)
 	if !ok || p.Value == "" || len(p.Value) > 200 {
-		r.fail(e, `device() takes one path in quotes: device("CLU1->DOU0001")`)
+		r.fail(e, `device() takes one path in quotes: device("CLU212345678.DOU0001")`)
 		return
 	}
 	if !r.seen[p.Value] {

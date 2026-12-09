@@ -91,8 +91,8 @@ plugin:widget("aquarium", {
 ```lua
 d:widget("aquarium.aquarium", "akwa", "Akwarium", {
     size  = { 100, 50, 40 },
-    temp  = _:get("CLU1->T_AKWA"),
-    light = _:get("CLU1->DOU_LAMPA"),
+    temp  = _:get("CLU212345678.ONE0001"),
+    light = _:get("CLU212345678.DOU0012"),
     fish  = { { color = "#3fa9f5", count = 8 } },
 })
 ```

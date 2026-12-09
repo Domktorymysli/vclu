@@ -192,7 +192,7 @@ func TestPluginWidget_OptionsAtTheUsersLine(t *testing.T) {
 		{`{ size = { 1, 2 }, name = 5 }`, `option name: a text, got number`},
 		{`{ size = { 1, 2 }, fish = { { color = print } } }`, `option fish: a list of plain data`},
 		{`{ size = { 1, 2 }, temp = {} }`, `option temp: a function returning the value, an object with getValue, or a constant`},
-		{`{ size = { 1, 2 }, light = { v = 1 } }`, `option light: a home object, as _:get("CLU1->DOU1") gives it`},
+		{`{ size = { 1, 2 }, light = { v = 1 } }`, `option light: a home object, as _:get("CLU212345678.DOU0001") gives it`},
 	} {
 		e := inModule(t, engine, "akwa", "local d = Dashboard.new('o'):section('S')\nd:widget('aquarium.tank', 'a', 'A', "+c.code+", { actions = { lamp = print } })")
 		if !strings.HasPrefix(e, "modules/akwa.lua:2: ") || !strings.Contains(e, `widget "a": `) || !strings.Contains(e, c.want) {

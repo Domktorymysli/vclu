@@ -678,7 +678,7 @@ local function optionProblem(spec, v)
         return 'a function returning the value, an object with getValue, or a constant; got ' .. type(v)
     elseif t == 'object' then
         if type(v) ~= 'table' or getmetatable(v) == nil then
-            return 'a home object, as _:get("CLU1->DOU1") gives it; got ' .. type(v)
+            return 'a home object, as _:get("CLU212345678.DOU0001") gives it; got ' .. type(v)
         end
     end
     return nil
