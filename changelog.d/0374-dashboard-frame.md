@@ -1,0 +1,3 @@
+### Dashboards
+
+- **Another page in a tile (`section:frame`)** - a Grafana panel, a router's or a device's own page shown on your dashboard. The address is `http://` or `https://`; `opts.height` or `opts.aspect = "16:9"` sizes it, `opts.fullscreen = true` adds a button that opens it over the whole dashboard. Your browser loads the page, not vclu, so away from home it shows only where its address is reachable; the apps draw the tile as its name and an "Open in browser" button. A page that refuses to be framed keeps the tile's name and an "Open" link. A plugin's dashboard cannot have one ([#374](https://github.com/Domktorymysli/vclu/issues/374)).

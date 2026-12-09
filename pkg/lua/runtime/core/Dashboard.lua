@@ -98,6 +98,44 @@ local function gateWidget(id, label, opts)
         hold = holdMs(where, opts, true, 4), opts = opts }
 end
 
+-- A page framed in the panel (#374): an http(s) address from the house's own code, loaded by the viewer's browser
+local FRAME_KEYS = { height = true, aspect = true, fullscreen = true, visible = true, span = true }
+local function frameWidget(id, label, url, opts, plugin)
+    local where = 'section:frame("' .. tostring(id) .. '")'
+    if plugin then error(where .. ": a plugin's dashboard cannot frame a page", 3) end
+    if type(id) ~= 'string' or id == '' then error('section:frame: id must be a non-empty string', 3) end
+    if type(label) ~= 'string' then error(where .. ': label must be a string', 3) end
+    if type(url) ~= 'string' or not (url:match('^https?://[^/%s]') and not url:find('[%s%c]')) then
+        error(where .. ': url must be an http:// or https:// address', 3)
+    end
+    if #url > 2048 then error(where .. ': url is longer than 2048 characters', 3) end
+    opts = opts or {}
+    if type(opts) ~= 'table' then error(where .. ': opts must be a table', 3) end
+    for k in pairs(opts) do
+        if not FRAME_KEYS[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (' .. quoted(FRAME_KEYS) .. ')', 3) end
+    end
+    local h = opts.height
+    if h ~= nil and (type(h) ~= 'number' or h % 1 ~= 0 or h < 50 or h > 2000) then
+        error(where .. ': opts.height is a whole number of pixels, 50-2000', 3)
+    end
+    local a = opts.aspect
+    if a ~= nil then
+        local w, hh
+        if type(a) == 'string' then w, hh = a:match('^(%d%d?):(%d%d?)$') end
+        if not w or tonumber(w) == 0 or tonumber(hh) == 0 then
+            error(where .. ': opts.aspect is "width:height", such as "16:9"', 3)
+        end
+        if h ~= nil then error(where .. ': opts.height and opts.aspect cannot both be set', 3) end
+    end
+    if opts.fullscreen ~= nil and type(opts.fullscreen) ~= 'boolean' then
+        error(where .. ': opts.fullscreen must be true or false', 3)
+    end
+    if opts.span ~= nil and (type(opts.span) ~= 'number' or opts.span % 1 ~= 0 or opts.span < 1 or opts.span > 6) then
+        error(where .. ': opts.span must be a whole number 1-6', 3)
+    end
+    return { id = id, type = 'frame', label = label, url = url, opts = opts }
+end
+
 -- What the tile shows: {state} (none while state gives nil or is not given), or {error}
 local function gateState(w)
     if not w.opts.state then return {} end
@@ -2079,6 +2117,18 @@ function SectionHandle:image(id, label, url, opts)
     return self
 end
 
+--- Add a framed page (a Grafana panel, a device's page) to this section. The viewer's browser loads it,
+-- not vclu: away from home it shows only where the address is reachable. Not on a plugin's dashboard.
+-- @param id string Unique widget identifier
+-- @param label string Display label
+-- @param url string An http:// or https:// address, at most 2048 characters
+-- @param opts table Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
+-- @api public
+function SectionHandle:frame(id, label, url, opts)
+    self._builder:_addWidget(self._sectionIndex, frameWidget(id, label, url, opts, self._builder._plugin))
+    return self
+end
+
 --- Add a group label widget to this section.
 -- @param label string Group heading text
 -- @param icon string Bootstrap icon name (optional)
@@ -3053,6 +3103,21 @@ function DashboardBuilder:image(id, label, url, opts)
         id = id, type = 'image', label = label,
         url = url, opts = opts or {}
     })
+    return self
+end
+
+--- Add a framed page (a Grafana panel, a device's page) to the current section. The viewer's browser loads it,
+-- not vclu: away from home it shows only where the address is reachable. Not on a plugin's dashboard.
+-- @param id string Unique widget identifier
+-- @param label string Display label
+-- @param url string An http:// or https:// address, at most 2048 characters
+-- @param opts table Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
+-- @api public
+function DashboardBuilder:frame(id, label, url, opts)
+    if not self._currentSection then
+        error('Call :section() before adding widgets (dash:floor() ends the current section)', 2)
+    end
+    self:_addWidget(self._currentSection, frameWidget(id, label, url, opts, self._plugin))
     return self
 end
 
@@ -4597,6 +4662,14 @@ function DashboardAPI.getDefinition(id, role)
                 end
             end
 
+            -- Framed page: the address and how tall it is; the browser loads it
+            if w.type == 'frame' then
+                widget.url = w.url
+                widget.height = w.opts.height
+                widget.aspect = w.opts.aspect
+                widget.fullscreen = w.opts.fullscreen == true or nil
+            end
+
             -- Group label: spans full width, no interaction
             if w.type == 'group' then
                 -- label and icon already set above
@@ -5215,6 +5288,9 @@ function DashboardAPI.executeAction(id, widgetId, action, value, ctx)
 
     elseif widget.type == 'image' then
         return JSON.encode({ error = 'Image widget has no server action' })
+
+    elseif widget.type == 'frame' then
+        return JSON.encode({ error = 'Frame widget has no server action' })
 
     elseif widget.type == 'group' then
         return JSON.encode({ error = 'Group label has no server action' })

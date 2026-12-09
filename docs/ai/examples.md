@@ -1604,6 +1604,26 @@ Displays an image from a URL. Optional auto-refresh (e.g. an IP camera).
 :image('weather', 'Mapa pogody', function() return getWeatherMapUrl() end)
 ```
 
+### Framed page (a Grafana panel)
+
+Shows another page in a tile: a Grafana panel, a device's own page. The viewer's browser
+loads it from the address, vclu does not: away from home it shows only where the address is
+reachable, and the apps draw the tile as its label and an "Open in browser" button. The page
+runs in a sandbox (scripts and forms, no navigation of the dashboard). A page that refuses to
+be framed, or an `http://` page in a panel served over https, leaves the label and an "Open"
+link. A page of vclu itself (another dashboard on the same address) runs without its
+rights and does not load: give it a `:link` instead. A plugin's dashboard cannot have one.
+
+```lua
+:frame('grafana', 'Zużycie prądu',
+    'http://192.168.0.20:3000/d-solo/energy?orgId=1&panelId=2&theme=dark',
+    {aspect = '16:9', fullscreen = true, span = 2})
+:frame('router', 'Router', 'https://router.lan/', {height = 400})
+```
+
+Grafana frames a panel only with `allow_embedding = true` in `grafana.ini` (and anonymous
+access or a session in the same browser); the "Share → Embed" link of a panel is the address.
+
 ### Camera: snapshot, quick view and streams
 
 `Camera.register` keeps a camera's credentials in vCLU: dashboards get its snapshot through
