@@ -43,7 +43,7 @@
         chart: 'graph-up', select: 'list-ul', image: 'image', cover: 'arrows-expand', covers: 'window', dimmer: 'lightbulb',
         color: 'palette', calendar: 'calendar3', schedule: 'calendar-week', player: 'music-note-beamed', forecast: 'cloud-sun',
         room: 'door-open', thermostat: 'thermometer-half', table: 'table', gauge: 'speedometer2', gate: 'door-closed', bars: 'bar-chart', colorTemp: 'lightbulb', energy: 'lightning-charge',
-        latency: 'speedometer2', input: 'input-cursor-text', list: 'list-check', scene: 'easel'
+        latency: 'speedometer2', input: 'input-cursor-text', list: 'list-check', scene: 'easel', frame: 'window'
     };
 
     // 23.9 -> "23,9" in Polish; with decimals rounded to them (21 -> "21,0"); text as it is
@@ -296,7 +296,7 @@
         var d = el._data || (el._data = {});
         for (var k in data) if (data.hasOwnProperty(k)) d[k] = data[k];
         var type = el.dataset.type;
-        if (type === 'chart' || type === 'bars' || type === 'image' || type === 'calendar' || type === 'scene') return;
+        if (type === 'chart' || type === 'bars' || type === 'image' || type === 'frame' || type === 'calendar' || type === 'scene') return;
         var st = tileState(type, w, d);
         setState(el, st[0], st[1]);
         if (type === 'player') updatePlayer(el, d);
@@ -628,7 +628,7 @@
 
         // Icon, name and state; an image has its caption under the picture, a player its own layout
         var head = tileHead(w);
-        if (w.type !== 'image' && w.type !== 'player') el.appendChild(head);
+        if (w.type !== 'image' && w.type !== 'frame' && w.type !== 'player') el.appendChild(head);
 
         // Error indicator: a badge on the icon
         if (w.error) {
@@ -669,6 +669,8 @@
             renderColorTemp(el, w);
         } else if (w.type === 'image') {
             renderImage(el, w, head);
+        } else if (w.type === 'frame') {
+            renderFrame(el, w, head);
         } else if (w.type === 'calendar') {
             renderCalendar(el, w, head);
         } else if (w.type === 'schedule') {
@@ -1045,6 +1047,67 @@
         });
         wrap.appendChild(sel);
         el.appendChild(wrap);
+    }
+
+    // A framed page (#374): loaded by the viewer's browser, sandboxed; a page from vclu's own origin
+    // runs without allow-same-origin, so it never gets the panel's rights. The label and "Open" stay
+    // under it, so a page that refuses to be framed still has its link.
+    function renderFrame(el, w, head) {
+        el.classList.add('dash-widget-frame');
+        el.style.cursor = 'default';
+        var url = null;
+        try { url = new URL(w.url); } catch (e) { /* no frame */ }
+        if (url && url.protocol !== 'http:' && url.protocol !== 'https:') url = null;
+        // an http:// page in a panel served over https is blocked by the browser: only the link
+        var framed = url && !(location.protocol === 'https:' && url.protocol === 'http:');
+        if (framed) {
+            var box = calEl('div', 'dash-frame-box');
+            if (w.aspect) box.style.aspectRatio = w.aspect.replace(':', ' / ');
+            else box.style.height = (w.height || 300) + 'px';
+            var f = document.createElement('iframe');
+            f.className = 'dash-frame';
+            f.setAttribute('sandbox', 'allow-scripts allow-forms' + (url.origin !== location.origin ? ' allow-same-origin' : ''));
+            f.setAttribute('referrerpolicy', 'no-referrer');
+            f.setAttribute('loading', 'lazy');
+            f.title = w.label || '';
+            f.src = url.href;
+            box.appendChild(f);
+            el.appendChild(box);
+        }
+
+        head.classList.add('dash-image-label');
+        var actions = calEl('div', 'dash-frame-actions');
+        if (framed && w.fullscreen) {
+            var full = calEl('button', 'dash-frame-btn');
+            full.type = 'button';
+            full.title = T.frameFull;
+            full.setAttribute('aria-label', full.title);
+            full.innerHTML = '<i class="bi bi-arrows-fullscreen"></i>';
+            var onKey = function(e) { if (e.key === 'Escape') setFull(false); };
+            var setFull = function(on) {
+                el.classList.toggle('dash-frame-full', on);
+                full.innerHTML = '<i class="bi bi-' + (on ? 'fullscreen-exit' : 'arrows-fullscreen') + '"></i>';
+                full.title = on ? T.camClose : T.frameFull;
+                full.setAttribute('aria-label', full.title);
+                if (on) document.addEventListener('keydown', onKey);
+                else document.removeEventListener('keydown', onKey);
+            };
+            full.addEventListener('click', function() { setFull(!el.classList.contains('dash-frame-full')); });
+            actions.appendChild(full);
+        }
+        if (url) {
+            var open = document.createElement('a');
+            open.className = 'dash-frame-open';
+            open.href = url.href;
+            open.target = '_blank';
+            open.rel = 'noopener noreferrer';
+            open.innerHTML = '<i class="bi bi-box-arrow-up-right"></i> ';
+            open.appendChild(document.createTextNode(T.frameOpen || ''));
+            actions.appendChild(open);
+        }
+        head.appendChild(actions);
+        el.appendChild(head);
+        setState(el, 'unknown', ' ');
     }
 
     function renderImage(el, w, head) {

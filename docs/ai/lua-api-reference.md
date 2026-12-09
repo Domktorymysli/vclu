@@ -20,7 +20,7 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
-- [Dashboard](#dashboard) (93 functions)
+- [Dashboard](#dashboard) (95 functions)
 - [core.Draw](#coredraw) (15 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
@@ -1404,6 +1404,15 @@ Add an image widget to this section.
 - `url` (string) — |function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 - `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
 
+### `SectionHandle:frame(id, label, url, opts)`
+
+Add a framed page (a Grafana panel, a device's page) to this section. The viewer's browser loads it, not vclu. Never sent through vclu cloud: remote viewers do not see it. Not on a plugin's dashboard.
+
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label
+- `url` (string) — An http:// or https:// address, at most 2048 characters
+- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
+
 ### `SectionHandle:group(label, icon, opts)`
 
 Add a group label widget to this section.
@@ -1847,6 +1856,15 @@ Add an image widget to the current section.
 - `label` (string) — Display label
 - `url` (string) — |function Image URL, "media:<name>" (a picture of Media in the panel), or function() -> either
 - `opts` (table) — Optional: {refresh=seconds (reloads the image), height=px, align="center"|"right" (the label), camera=id (the Camera.register camera it shows when url is not Camera.snapshotUrl(id); false: not a camera), visible=function()->bool}
+
+### `DashboardBuilder:frame(id, label, url, opts)`
+
+Add a framed page (a Grafana panel, a device's page) to the current section. The viewer's browser loads it, not vclu. Never sent through vclu cloud: remote viewers do not see it. Not on a plugin's dashboard.
+
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label
+- `url` (string) — An http:// or https:// address, at most 2048 characters
+- `opts` (table) — Optional: {height=px (50-2000, default 300), aspect="16:9" (instead of height), fullscreen=true (a button opening the page over the whole dashboard), visible=function()->bool, span=n}
 
 ### `DashboardBuilder:group(label, icon, opts)`
 

@@ -222,6 +222,7 @@ body {
     .dash-widget-chart-container:hover,
     .dash-widget-bars:hover,
     .dash-widget-image:hover,
+    .dash-widget-frame:hover,
     .dash-widget-cover:hover,
     .dash-widget-covers:hover,
     .dash-widget-gate:hover,
@@ -484,6 +485,7 @@ body {
 .dash-widget-chart-container:active,
 .dash-widget-bars:active,
 .dash-widget-image:active,
+.dash-widget-frame:active,
 .dash-widget-cover:active,
 .dash-widget-covers:active,
 .dash-widget-player:active,
@@ -804,6 +806,62 @@ body {
 .dash-image-label.align-center { justify-content: center; }
 .dash-image-label.align-right { flex-direction: row-reverse; text-align: right; }
 .dash-image-label.align-center .dash-tile-text { flex: 0 1 auto; }
+
+/* ---- Framed page (#374) ---- */
+.dash-widget-frame {
+    cursor: default;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+}
+
+.dash-frame-box {
+    width: 100%;
+    background: rgba(0,0,0,0.2);
+}
+
+.dash-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+.dash-frame-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dash-frame-open,
+.dash-frame-btn {
+    color: inherit;
+    opacity: 0.6;
+    font-size: 0.85rem;
+    text-decoration: none;
+    background: none;
+    border: 0;
+    padding: 4px;
+    cursor: pointer;
+}
+
+.dash-frame-open:hover,
+.dash-frame-btn:hover { opacity: 1; }
+
+.dash-widget-frame.dash-frame-full {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    border-radius: 0;
+    transform: none;
+}
+
+.dash-frame-full .dash-frame-box {
+    flex: 1;
+    height: auto !important;
+    aspect-ratio: auto !important;
+}
 
 /* ---- Camera quick view ---- */
 .dash-cam-view {

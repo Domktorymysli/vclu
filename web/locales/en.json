@@ -747,6 +747,8 @@
     "updated": "updated",
     "camOpen": "Double-click: full screen",
     "camClose": "Close",
+    "frameOpen": "Open",
+    "frameFull": "Full screen",
     "camPaused": "Preview paused",
     "camResume": "Resume",
     "nothingToday": "nothing more today",
