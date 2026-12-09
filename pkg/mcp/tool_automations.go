@@ -18,7 +18,7 @@ func (s *MCPServer) SetAutomations(e *automation.Engine) {
 }
 
 const automationAPI = "Code is Lua 5.1 in a sandbox: no os/io/require/pcall, no while/repeat/goto. " +
-	`Declare devices at the top: local lamp = device("CLU1->DOU0001") (a path in quotes, from vclu_devices). ` +
+	`Declare devices at the top: local lamp = device("CLU212345678.DOU0001") (a path in quotes, as vclu_devices gives it). ` +
 	"Triggers, only at the top level: on(dev, function(value, old) end), " +
 	`at("22:00" | "sunset+30m", fn), every(seconds >= 5, fn). In callbacks: get(dev), set(dev, value), ` +
 	"execute(dev, method, ...), restore(dev) (back to the value before this automation changed it, unless someone " +

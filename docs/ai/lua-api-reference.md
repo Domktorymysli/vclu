@@ -1565,7 +1565,7 @@ Add a widget a plugin (plugin:widget) or a module (Draw.widget) defines: a scene
 - `opts` (table) — |nil {actions={name=function(value)->nil|string} (yours, in place of the plugin's), icon, visible, span, size, remote=false|"readonly"|{confirm=true}}
 
 ```lua
-section:widget('aquarium.aquarium', 'akwa', 'Akwarium', { size = { 400, 240 }, temp = _:get('CLU1->T_AKWA'), light = _:get('CLU1->DOU_LAMPA') }, { actions = { toggle_light = function() _:get('CLU1->DOU_LAMPA'):switch() end } })
+section:widget('aquarium.aquarium', 'akwa', 'Akwarium', { size = { 400, 240 }, temp = _:get('CLU212345678.ONE0001'), light = _:get('CLU212345678.DOU0012') }, { actions = { toggle_light = function() _:get('CLU212345678.DOU0012'):switch() end } })
 ```
 
 ### `SectionHandle:chip(id, icon, fn, opts)`

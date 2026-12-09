@@ -2368,7 +2368,7 @@ end
 -- @param label string Display label (a client that cannot draw scenes shows it on a plain tile)
 -- @param options table|nil The widget's options, as its type declares them
 -- @param opts table|nil {actions={name=function(value)->nil|string} (yours, in place of the plugin's), icon, visible, span, size, remote=false|"readonly"|{confirm=true}}
--- @usage section:widget('aquarium.aquarium', 'akwa', 'Akwarium', { size = { 400, 240 }, temp = _:get('CLU1->T_AKWA'), light = _:get('CLU1->DOU_LAMPA') }, { actions = { toggle_light = function() _:get('CLU1->DOU_LAMPA'):switch() end } })
+-- @usage section:widget('aquarium.aquarium', 'akwa', 'Akwarium', { size = { 400, 240 }, temp = _:get('CLU212345678.ONE0001'), light = _:get('CLU212345678.DOU0012') }, { actions = { toggle_light = function() _:get('CLU212345678.DOU0012'):switch() end } })
 -- @api public
 function SectionHandle:widget(wtype, id, label, options, opts)
     if self._builder._sections[self._sectionIndex]._isHeader then
