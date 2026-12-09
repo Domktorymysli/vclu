@@ -767,6 +767,8 @@ Use it when:
 - the action is a raw feature or method number (`Wire.set(path, 0, Wire.INPUT)`,
   `Wire.execute(path, 1)`) or a CLU script (`Wire.script("CLU221000002", "evening", 2)`): the way
   for what a proxy has no named method for, and it still goes through the proxy's guards.
+- the action sets a CLU user feature (`Wire.setVariable("CLU221000002", "setpoint", Wire.INPUT)`):
+  sent without waiting, and the widget shows the new value until the CLU is asked again.
 - a level of 0-1 shown in % (a dimmer, an LED's brightness): `Wire.percent(read)` and
   `Wire.fromPercent(Wire.set(path, 0, Wire.INPUT))` on a 0-100 slider.
 

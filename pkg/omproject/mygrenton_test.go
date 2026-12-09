@@ -243,3 +243,73 @@ func TestReadInterfaceAlarmObjectOnlyOnGateAlarm(t *testing.T) {
 		}
 	}
 }
+
+// User features of a CLU: read, and set to a value or to what the user enters; a feature
+// the project does not define on that CLU, or one of another object, is left out.
+func TestReadInterfaceUserFeatures(t *testing.T) {
+	features := `<definedFeaturesList id="90">
+        <DefinedFeature id="91"><name>away</name><type id="92"><paramType>NUMBER</paramType></type><defaultValue>0</defaultValue></DefinedFeature>
+        <DefinedFeature id="93"><name>setpoint</name><type reference="92"/><defaultValue>21</defaultValue></DefinedFeature>
+        <DefinedFeature id="94"><name>night</name><type id="95"><paramType>BOOLEAN</paramType></type><defaultValue>false</defaultValue></DefinedFeature>
+        <DefinedFeature id="96"><name>mode</name><type id="97"><paramType>STRING</paramType></type><defaultValue>a</defaultValue></DefinedFeature>
+      </definedFeaturesList>
+      <eventsList id="21">`
+	sys := strings.Replace(twoCLUs, `<eventsList id="21">`, features, 1)
+	v := func(name, value string) string {
+		return `{"callType":"VARIABLE","cluId":"CLU221000002","objectName":"CLU221000002","index":"` + name + `","value":"` + value + `"}`
+	}
+	page := `{"id":"if-1","label":"Home","pages":[{"id":1,"label":"Home","widgets":[
+		{"id":1,"type":"ON_OFF","buttonBistable":{"label":"Away","state":` + v("away", "") + `,"actionOn":` + v("away", "1") + `,"actionOff":` + v("away", "0") + `}},
+		{"id":2,"type":"VALUE","label":"Setpoint","value":{"min":5,"max":30,"unit":"DEGREE","state":` + v("setpoint", "") + `,"actionClick":` + v("setpoint", "$value$") + `}},
+		{"id":3,"type":"SCENE","buttonMonostable":{"label":"Evening","actionClick":` + v("eco", "2") + `}},
+		{"id":4,"type":"SCENE","buttonMonostable":{"label":"Other","actionClick":{"callType":"VARIABLE","cluId":"CLU221000002","objectName":"DOU0001","index":"away","value":"1"}}},
+		{"id":5,"type":"SCENE","buttonMonostable":{"label":"Code","actionClick":` + v("x;os.exit(1)", "1") + `}},
+		{"id":6,"type":"SCENE","buttonMonostable":{"label":"Gate","actionClick":{"callType":"VARIABLE","cluId":"CLU511000001","objectName":"CLU511000001","index":"away","value":"1"}}},
+		{"id":7,"type":"ON_OFF","buttonBistable":{"label":"Night","state":` + v("night", "") + `,"actionOn":` + v("night", "1") + `,"actionOff":` + v("night", "false") + `}},
+		{"id":8,"type":"SCENE","buttonMonostable":{"label":"Mode","actionClick":` + v("mode", "2") + `}},
+		{"id":9,"type":"VALUE","label":"Night level","value":{"min":0,"max":1,"state":` + v("night", "") + `,"actionClick":` + v("night", "$value$") + `}},
+		{"id":10,"type":"SCENE","buttonMonostable":{"label":"Text","actionClick":` + v("away", "abc") + `}}]}]}`
+	p, err := Read(projectZip(t, map[string]string{"system.xml": sys, "properties.xml": properties, "nodes/1/data.json": page}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg := p.Interfaces[0].Pages[0]
+	w := byID(pg.Widgets)
+	if a := w["w1"]; a.Kind != dashspec.Toggle || a.Read.Variable != "away" ||
+		a.On.Op != dashspec.SetVar || a.On.Variable != "away" || a.On.Value != 1.0 || a.Off.Value != 0.0 {
+		t.Errorf("toggle %+v %+v %+v", a, a.On, a.Off)
+	}
+	if s := w["w2"]; s.Kind != dashspec.Slider || s.Set.Op != dashspec.SetVar || !s.Set.Input || s.Set.Variable != "setpoint" || *s.Max != 30 {
+		t.Errorf("slider %+v %+v", s, s.Set)
+	}
+	// as the feature's type: 0 and "false" are true in the CLU's Lua
+	if n := w["w7"]; n.On == nil || n.On.Value != true || n.Off.Value != false {
+		t.Errorf("boolean %+v", n)
+	}
+	if m := w["w8"]; m.Do == nil || m.Do.Value != "2" {
+		t.Errorf("string %+v", m)
+	}
+	for _, id := range []string{"w3", "w4", "w5", "w6", "w10"} {
+		if x, ok := w[id]; ok && x.Do != nil {
+			t.Errorf("%s kept: %+v", id, x.Do)
+		}
+	}
+	left := strings.Join(pg.LeftOut, "\n")
+	for _, want := range []string{
+		`user feature eco is not on CLU221000002`,
+		`user feature night: a boolean takes no entered value`,
+		`user feature away: "abc" is no number`,
+		`user feature of "DOU0001", not of its CLU`,
+		`user feature x;os.exit(1) is not on CLU221000002`,
+		`user feature away is not on CLU511000001`,
+	} {
+		if !strings.Contains(left, want) {
+			t.Errorf("left out has no %q:\n%s", want, left)
+		}
+	}
+	for _, x := range pg.Widgets {
+		if err := x.Check(); err != nil {
+			t.Errorf("%s: %v", x.ID, err)
+		}
+	}
+}

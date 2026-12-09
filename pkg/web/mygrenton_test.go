@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -315,6 +316,42 @@ func TestDashboardsCreated(t *testing.T) {
 		}
 		if got := sent.take(); !strings.Contains(got, tc.want) {
 			t.Errorf("%s sent %q, want %q", tc.action, got, tc.want)
+		}
+	}
+}
+
+// A page whose widgets set a user feature of the CLU: imported, generated and sent as setVar.
+func TestDashboardsSetUserFeature(t *testing.T) {
+	files, clu, _ := mgProject(t)
+	sys := string(files["system.xml"])
+	at := strings.Index(sys, "<nameOnCLU>"+clu+"</nameOnCLU>")
+	list := regexp.MustCompile(`<definedFeaturesList[^>]*/>`).FindStringIndex(sys[at:])
+	if at < 0 || list == nil {
+		t.Fatalf("no feature list on %s", clu)
+	}
+	feature := `<definedFeaturesList id="9001"><DefinedFeature id="9002"><name>away</name>` +
+		`<type id="9003"><paramType>NUMBER</paramType></type><defaultValue>0</defaultValue></DefinedFeature></definedFeaturesList>`
+	files["system.xml"] = []byte(sys[:at+list[0]] + feature + sys[at+list[1]:])
+	v := func(value string) string {
+		return fmt.Sprintf(`{"callType":"VARIABLE","cluId":%q,"objectName":%q,"index":"away","value":%q}`, clu, clu, value)
+	}
+	files["nodes/173/data.json"] = []byte(`{"id":"if-1","label":"Home","pages":[{"id":1700000000001,"label":"Hall","widgets":[
+	    {"id":2,"type":"ON_OFF","buttonBistable":{"label":"Away","state":` + v("") + `,"actionOn":` + v("1") + `,"actionOff":` + v("0") + `}}]}]}`)
+	s, _, sent := mgServer(t)
+	if code, body := uploadFile(t, s, "house.omp", zipBytes(t, files)); code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	code, ans := dashCall(t, s, http.MethodPost, `{"interface":"if-1","pages":["1700000000001"],"addRequire":true}`)
+	if code != http.StatusOK || ans["reloaded"] != true || ans["moduleErrors"] != nil || ans["pageErrors"] != nil {
+		t.Fatalf("%d %v", code, ans)
+	}
+	for _, tc := range []struct{ on, want string }{{"true", `setVar("away", 1)`}, {"false", `setVar("away", 0)`}} {
+		res, err := s.luaExecutor.Execute(`return Dashboard.API.executeAction("imported_1700000000001", "w2", "toggle", ` + tc.on + `)`)
+		if err != nil || !strings.Contains(res, `"success":true`) {
+			t.Fatalf("%v %s", err, res)
+		}
+		if got := sent.take(); got != tc.want {
+			t.Errorf("sent %q, want %q", got, tc.want)
 		}
 	}
 }

@@ -119,6 +119,8 @@ func valueLua(v any) string {
 		return num(v)
 	case string:
 		return luastr.Quote(v)
+	case bool:
+		return strconv.FormatBool(v)
 	}
 	return "nil"
 }
@@ -136,6 +138,8 @@ func actionLua(a *Action) string {
 			return fmt.Sprintf("Wire.execute(%s, %d)", path(a.CLU, a.Object), a.Index)
 		}
 		return fmt.Sprintf("Wire.execute(%s, %d, %s)", path(a.CLU, a.Object), a.Index, value)
+	case SetVar:
+		return fmt.Sprintf("Wire.setVariable(%s, %s, %s)", luastr.Quote(a.CLU), luastr.Quote(a.Variable), value)
 	case Script:
 		args := []string{luastr.Quote(a.CLU), luastr.Quote(a.Script)}
 		for _, x := range a.Args {
@@ -203,6 +207,8 @@ func Describe(w Widget) (reads, does []string) {
 			does = append(does, a.CLU+":"+a.Script+"()")
 		case SetFeature:
 			does = append(does, fmt.Sprintf("%s.%s:set(%d, %s)", a.CLU, a.Object, a.Index, describeValue(a)))
+		case SetVar:
+			does = append(does, fmt.Sprintf("%s:%s = %s", a.CLU, a.Variable, describeValue(a)))
 		case Execute:
 			if a.Value == nil && !a.Input {
 				does = append(does, fmt.Sprintf("%s.%s:execute(%d)", a.CLU, a.Object, a.Index))
