@@ -1355,7 +1355,7 @@
     // host: the element the scene fills. opts: id, scene, lang, theme, texts {error, update},
     // act(region, value, held, onFail): sends an action; holdFor(action): ms to hold, 0 for none;
     // holdStart(ms, run): starts a press held on the canvas, gives cancel(hint);
-    // bindHold(target, ms, run): the press held on a button
+    // bindHold(target, ms, run): the press held on a button, gives cancel(hint)
     function Tile(host, opts) {
         this.host = host;
         this.opts = opts;
@@ -1640,8 +1640,11 @@
             e.setAttribute('role', 'slider');
             e.tabIndex = 0;
             // with hold, the keys' value stays shown (held) until Enter or Space is held for ms
-            var timer = null, ms = this.opts.holdFor(r0.action), held = false;
+            var timer = null, ms = this.opts.holdFor(r0.action), held = false, press = null;
+            // a press under way ends with the value it started on: Escape and a new value cancel it
+            var unpress = function() { if (press) press(false); };
             var revert = function() {
+                unpress();
                 clearTimeout(timer);
                 held = false;
                 self.adjusting = false;
@@ -1664,6 +1667,7 @@
                 else if (own(ends, ev.key)) v = ends[ev.key];
                 else return;
                 ev.preventDefault();
+                unpress();
                 self.r.local[r.bind] = v;
                 self.adjusting = true;
                 held = !!ms;
@@ -1681,7 +1685,7 @@
                 if (self.timers.length > 20) self.timers.shift();
             });
             if (ms) {
-                this.opts.bindHold(e, ms, function() {
+                press = this.opts.bindHold(e, ms, function() {
                     var cur = self.region(id, 'drag'), v = cur && self.r ? self.r.local[cur.bind] : undefined;
                     if (!held) return;
                     held = false;

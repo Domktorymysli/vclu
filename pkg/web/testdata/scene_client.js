@@ -373,6 +373,7 @@ const page = (function() {
                     });
                     target.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') cancel(); });
                     target.addEventListener('blur', cancel);
+                    return cancel;
                 }
             });
             tile.setValues({ v: 20 });
@@ -406,6 +407,19 @@ const page = (function() {
             key(t.e, 'Enter');
             page.wait(1000);
             if (t.sent.length || t.shown() !== '20') fail(end + ' on a held drag', [t.sent, t.shown()], [[], '20']);
+        }
+        // Escape or a new value while Enter is held: the press ends, nothing is sent
+        for (const between of ['Escape', 'ArrowDown']) {
+            t = tileWith(800);
+            key(t.e, 'ArrowUp');
+            key(t.e, 'Enter');
+            page.wait(700);
+            key(t.e, between);
+            if (between === 'Escape') key(t.e, 'ArrowDown');
+            page.wait(150);
+            t.e.fire('keyup', { key: 'Enter' });
+            page.wait(1000);
+            if (t.sent.length) fail(between + ' while Enter is held', t.sent, []);
         }
         t = tileWith(0);
         key(t.e, 'ArrowDown');
