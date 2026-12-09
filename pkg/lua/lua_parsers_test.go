@@ -1357,20 +1357,53 @@ func TestCLUTimeFeaturesUseDatetimeZone(t *testing.T) {
 				t.Errorf("feature %d = %s, want %s (all: %s)", i, parts[i], w, got)
 			}
 		}
-		if !strings.HasPrefix(parts[6], fmt.Sprintf("%d:%d:", n.Hour(), n.Minute())) {
-			t.Errorf("FEATURE_TIME = %s, want %d:%d:ss", parts[6], n.Hour(), n.Minute())
+		if !strings.HasPrefix(parts[6], n.Format("15:04:")) {
+			t.Errorf("FEATURE_TIME = %s, want %s", parts[6], n.Format("15:04:05"))
 		}
-		if parts[7] != fmt.Sprintf("%d-%d-%d", n.Day(), int(n.Month()), n.Year()) {
-			t.Errorf("FEATURE_DATE = %s", parts[7])
+		if parts[7] != n.Format("2006-01-02") {
+			t.Errorf("FEATURE_DATE = %s, want %s", parts[7], n.Format("2006-01-02"))
 		}
 		var unix int64
 		fmt.Sscan(parts[8], &unix)
-		if d := unix - time.Now().Unix(); d < -2 || d > 2 {
-			t.Errorf("FEATURE_UNIX_TIME = %d, off by %d s", unix, d)
+		if d := unix - (time.Now().Unix() + 9*3600); d < -2 || d > 2 {
+			t.Errorf("FEATURE_UNIX_TIME = %d, off from Tokyo local time by %d s", unix, d)
 		}
 		return
 	}
 	t.Skip("crossed a minute boundary twice")
+}
+
+// Like a hardware CLU, feature 13 is the local wall-clock time written as epoch
+// (UTC + the zone's offset at that moment), and date/time have leading zeros (#381).
+func TestCLULocalTimeFeatures(t *testing.T) {
+	cases := []struct {
+		name      string
+		at        time.Time
+		offset    int64
+		date, clk string
+	}{
+		{"winter CET", time.Date(2026, 12, 8, 10, 28, 51, 0, time.UTC), 3600, "2026-12-08", "11:28:51"},
+		{"summer CEST", time.Date(2026, 7, 4, 7, 5, 3, 0, time.UTC), 7200, "2026-07-04", "09:05:03"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			engine := NewLuaEngine()
+			defer engine.Close()
+			SetClock(engine.state, fixedClock{c.at})
+			got, err := engine.Execute(`
+				datetime.setTimezone("Europe/Warsaw")
+				local clu = CLU:new(1, 0, EventBus:getShared())
+				return string.format("%d|%s|%s", clu:get(CLU.FEATURE_UNIX_TIME),
+					clu:get(CLU.FEATURE_DATE), clu:get(CLU.FEATURE_TIME))`)
+			if err != nil {
+				t.Fatalf("Lua error: %v", err)
+			}
+			want := fmt.Sprintf("%d|%s|%s", c.at.Unix()+c.offset, c.date, c.clk)
+			if got != want {
+				t.Errorf("got %s, want %s", got, want)
+			}
+		})
+	}
 }
 
 // Grenton numbers weekdays 0 = Sunday; datetime uses ISO 1 = Monday .. 7 = Sunday.

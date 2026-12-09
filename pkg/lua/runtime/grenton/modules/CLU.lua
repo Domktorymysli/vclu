@@ -11,15 +11,15 @@ CLU.FEATURE_UPTIME = 0 -- Czas pracy urzadzenia od ostatniego resetu (w sekundac
 CLU.FEATURE_CLIENT_REPORT_INTERVAL = 1 -- Okres raportowania o zmianach cech (ms), set = true, default = 1000
 CLU.FEATURE_PRIMARY_DNS = 2 -- Preferowany serwer DNS, set = true
 CLU.FEATURE_SECONDARY_DNS = 3 -- Alternatywny serwer DNS, set = true
-CLU.FEATURE_DATE = 5 -- Zwraca aktualna date, set = false
-CLU.FEATURE_TIME = 6 -- Zwraca aktualny czas (hh:mm:dd), set = false
+CLU.FEATURE_DATE = 5 -- Zwraca aktualna date (rrrr-mm-dd), set = false
+CLU.FEATURE_TIME = 6 -- Zwraca aktualny czas (hh:mm:ss), set = false
 CLU.FEATURE_DAY = 7 -- Zwraca numer biezacego dnia miesiaca, set = false
 CLU.FEATURE_MONTH = 8 -- Zwraca numer biezacego miesiaca, set = false
 CLU.FEATURE_YEAR = 9 -- Zwraca numer biezacego roku, set = false
 CLU.FEATURE_DAY_OF_WEEK = 10 -- Zwraca numer biezacego dnia tygodnia (0=niedziela), set = false
 CLU.FEATURE_HOUR = 11 -- Zwraca aktualna godzine (bez minut i sekund), set = false
 CLU.FEATURE_MINUTE = 12 -- Zwraca aktualna liczbe minut od ostatniej pelnej godziny, set = false
-CLU.FEATURE_UNIX_TIME = 13 -- Zwraca aktualny uniksowy znacznik czasu, set = false
+CLU.FEATURE_UNIX_TIME = 13 -- Zwraca czas lokalny jako znacznik uniksowy, set = false
 CLU.FEATURE_FIRMWARE_VERSION = 17 -- Wersja oprogramowania CLU, set = false
 
 CLU.STATE_SYSTEM_STARTING = 0
@@ -138,14 +138,15 @@ end
 -- (modules/init.lua); os.date is server time, usually UTC.
 local function localNow()
     if dt then return dt.now() end
-    local t = os.date('*t')
+    local t, now = os.date('*t'), os.time()
     return { year = t.year, month = t.month, day = t.day, hour = t.hour, minute = t.min,
-             second = t.sec, weekday = t.wday == 1 and 7 or t.wday - 1 }
+             second = t.sec, weekday = t.wday == 1 and 7 or t.wday - 1,
+             timestamp = now, tzOffset = now - os.time(os.date('!*t')) }
 end
 
 function CLU:get(key)
     local nowTable
-    if type(key) == "number" and key >= CLU.FEATURE_DATE and key <= CLU.FEATURE_MINUTE then
+    if type(key) == "number" and key >= CLU.FEATURE_DATE and key <= CLU.FEATURE_UNIX_TIME then
         nowTable = localNow()
     end
 
@@ -172,12 +173,12 @@ function CLU:get(key)
 
     if (CLU.FEATURE_DATE == key) then
         -- Zwraca aktualna date
-        return nowTable.day .. "-" .. nowTable.month .. '-' .. nowTable.year
+        return string.format("%04d-%02d-%02d", nowTable.year, nowTable.month, nowTable.day)
     end
 
     if (CLU.FEATURE_TIME == key) then
-        -- Zwraca aktualny czas (hh:mm:dd)
-        return nowTable.hour .. ":" .. nowTable.minute .. ':' .. nowTable.second
+        -- Zwraca aktualny czas (hh:mm:ss)
+        return string.format("%02d:%02d:%02d", nowTable.hour, nowTable.minute, nowTable.second)
     end
 
     if (CLU.FEATURE_DAY == key) then
@@ -211,8 +212,8 @@ function CLU:get(key)
     end
 
     if (CLU.FEATURE_UNIX_TIME == key) then
-        -- Zwraca aktualny uniksowy znacznik czasu (niezalezny od strefy)
-        return os.time()
+        -- Czas lokalny zapisany jak epoch (UTC + przesuniecie strefy), jak w sprzetowym CLU
+        return nowTable.timestamp + nowTable.tzOffset
     end
 
     if (CLU.FEATURE_FIRMWARE_VERSION == key) then
