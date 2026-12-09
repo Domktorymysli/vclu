@@ -790,7 +790,7 @@
     }
 
     // run() after the press on target lasts ms (mouse, touch, or Enter/Space held); releasing
-    // early, leaving target or a scroll cancels. The ring fills on el's icon.
+    // early, leaving target or a scroll cancels. The ring fills on el's icon. Gives cancel(hint).
     function bindHold(target, el, ms, run) {
         var press = null, pointer = null;
         target.classList.add('dash-hold');
@@ -839,6 +839,7 @@
             if (e.key === 'Enter' || e.key === ' ') cancel(true);
         });
         target.addEventListener('blur', function() { cancel(false); });
+        return cancel;
     }
 
     // Without Pointer Events (iOS 12, old WebViews): touch and mouse; the mouse events a browser
@@ -5076,7 +5077,7 @@
                 holdFor: function(action) { return Number(sceneActionOpts(w, action).hold) || 0; },
                 holdStart: function(ms, run) { return holdPress(el, el, ms, run); },
                 holdHint: function() { holdHint(el); },
-                bindHold: function(target, ms, run) { bindHold(target, el, ms, run); },
+                bindHold: function(target, ms, run) { return bindHold(target, el, ms, run); },
                 act: function(region, value, held, onFail) {
                     var ask = sceneActionOpts(w, region.action).confirm;
                     if (ask) {
