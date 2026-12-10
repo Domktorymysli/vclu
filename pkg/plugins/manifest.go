@@ -603,6 +603,7 @@ type ManifestActions []ManifestAction
 const (
 	maxManifestActions = 32
 	maxActionParams    = 32
+	maxActionAsks      = 3 // voice asks for all of them in one question
 	maxActionText      = 500
 )
 
@@ -646,6 +647,7 @@ func (a *ManifestActions) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("%s.params: at most %d", where, maxActionParams)
 		}
 		act := ManifestAction{Name: m.Name, Description: *m.Description, Confirm: m.Confirm, Params: map[string]ActionParam{}}
+		asks := 0
 		for pname, praw := range m.Params {
 			pw := where + ".params." + pname
 			if !actionParamName.MatchString(pname) {
@@ -655,6 +657,7 @@ func (a *ManifestActions) UnmarshalJSON(data []byte) error {
 				Type        string     `json:"type"`
 				Description *LocalText `json:"description"`
 				Required    bool       `json:"required"`
+				Ask         bool       `json:"ask"`
 			}
 			if err := decodeStrict(pw, praw, &pv); err != nil {
 				return err
@@ -664,7 +667,15 @@ func (a *ManifestActions) UnmarshalJSON(data []byte) error {
 			default:
 				return fmt.Errorf("%s.type: \"string\", \"number\" or \"boolean\"", pw)
 			}
-			ap := ActionParam{Type: pv.Type, Required: pv.Required}
+			if pv.Ask && pv.Required {
+				return fmt.Errorf("%s.ask: only for a param that is not required", pw)
+			}
+			if pv.Ask {
+				if asks++; asks > maxActionAsks {
+					return fmt.Errorf("%s.ask: at most %d params of an action", pw, maxActionAsks)
+				}
+			}
+			ap := ActionParam{Type: pv.Type, Required: pv.Required, Ask: pv.Ask}
 			if pv.Description != nil {
 				if err := checkText(pw+".description", *pv.Description, maxActionText); err != nil {
 					return err

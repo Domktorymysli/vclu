@@ -96,6 +96,14 @@ func TestPluginActionRemoteGrants(t *testing.T) {
 	if got := grantedActions(t, engine); got != "add:domownicy,clear_all:admin+rodzice,none:domownicy" {
 		t.Errorf("names: %s", got)
 	}
+	// a param plugin.json marks ask is listed with it, the others without
+	params := luaOut(t, engine, `(function()
+		local p = JSON:decode(PluginSandbox:remoteActions())[1].params
+		return tostring(p.qty.ask) .. "," .. tostring(p.item.ask) .. "," .. tostring(p.urgent.ask)
+	end)()`)
+	if params != "true,nil,nil" {
+		t.Errorf("ask: %s", params)
+	}
 	// :remote(false) drops the roles it had
 	if e := module(t, engine, g+`z:action("add"):remote(false)`); e != "" {
 		t.Fatal(e)

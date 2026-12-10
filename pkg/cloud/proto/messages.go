@@ -378,11 +378,15 @@ type AppActionInfo struct {
 
 // AppActionParam is one parameter: Type "string", "number", "boolean", "date" or "time". A date
 // ("2026-12-09") and a time ("15:00", 24 h) go as text, in the home's time (Polish for the
-// cloud's homes); calendars use them, plugins do not yet.
+// cloud's homes); calendars use them, plugins do not yet. Description says what it is, and after
+// a comma what happens without it ("godzina początku, bez niej cały dzień"): voice asks with the
+// part before the comma. Ask: an optional one worth asking for when the command did not say it
+// (a calendar's time); voice asks once, in the conversation's first question.
 type AppActionParam struct {
 	Type        string `json:"type"`
 	Description any    `json:"description,omitempty"`
 	Required    bool   `json:"required,omitempty"`
+	Ask         bool   `json:"ask,omitempty"`
 }
 
 // CalendarActions prefixes the Plugin of a calendar's actions ("calendar/rodzina"): a calendar

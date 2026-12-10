@@ -31,7 +31,7 @@ return plugin
 // the actions plugin.json declares, as the loader passes them (allowed: in the user's grant)
 const appsActions = `actions = {
 	add = {allowed = true, description = {pl = "Dodaj", en = "Add"}, params = {
-		item = {type = "string", description = "What", required = true}, qty = {type = "number"}, urgent = {type = "boolean"}}},
+		item = {type = "string", description = "What", required = true}, qty = {type = "number", ask = true}, urgent = {type = "boolean"}}},
 	leak = {allowed = true, description = "x"}, echo = {allowed = true, description = "x"}, none = {allowed = true, description = "x"},
 	clear_all = {allowed = true, confirm = true, description = "Clear"}, later = {allowed = false, description = "Waits"},
 }`
@@ -237,6 +237,10 @@ func TestPluginActionCall(t *testing.T) {
 		if !strings.Contains(list, want) {
 			t.Errorf("list %s: no %s", list, want)
 		}
+	}
+	// agents see ask as voice does
+	if got := luaOut(t, engine, `(function() local p = JSON:decode(PluginSandbox:listActions())[1].params return tostring(p.qty.ask) .. "," .. tostring(p.item.ask) end)()`); got != "true,nil" {
+		t.Errorf("list ask: %s", got)
 	}
 	if got := luaOut(t, engine, `PluginSandbox:listActions("@jan/other")`); got != "[]" {
 		t.Errorf("filter: %s", got)

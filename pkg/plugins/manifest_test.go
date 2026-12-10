@@ -204,12 +204,13 @@ func TestManifestRequiresVclu(t *testing.T) {
 // Actions are declared: name, description, typed params, confirm.
 func TestManifestActions(t *testing.T) {
 	m, err := readManifest(t, `{"id": "x", "api": 2, "permissions": {}, "actions": [
-		{"name": "add", "description": {"pl": "Dodaj", "en": "Add"}, "params": {"item": {"type": "string", "required": true}}},
+		{"name": "add", "description": {"pl": "Dodaj", "en": "Add"}, "params": {"item": {"type": "string", "required": true}, "qty": {"type": "number", "ask": true}}},
 		{"name": "clear_all", "description": "Clear the list", "confirm": true}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(m.Actions.Names(), ","); got != "add,clear_all" || !m.Actions[1].Confirm || !m.Actions[0].Params["item"].Required {
+	if got := strings.Join(m.Actions.Names(), ","); got != "add,clear_all" || !m.Actions[1].Confirm || !m.Actions[0].Params["item"].Required ||
+		m.Actions[0].Params["item"].Ask || !m.Actions[0].Params["qty"].Ask {
 		t.Errorf("actions %+v", m.Actions)
 	}
 	if got := requestedPermissions(m).Actions; !reflect.DeepEqual(got, []string{"add", "clear_all"}) {
@@ -222,6 +223,8 @@ func TestManifestActions(t *testing.T) {
 		{`[{"name": "add", "description": "x", "params": {"n": {"type": "int"}}}]`, `"string", "number" or "boolean"`},
 		{`[{"name": "add", "description": "x", "params": {"n": {"type": "number", "min": 1}}}]`, "needs a newer vclu"},
 		{`[{"name": "add", "description": "x", "undo": true}]`, "needs a newer vclu"},
+		{`[{"name": "add", "description": "x", "params": {"n": {"type": "number", "required": true, "ask": true}}}]`, "only for a param that is not required"},
+		{`[{"name": "add", "description": "x", "params": {"a": {"type": "number", "ask": true}, "b": {"type": "number", "ask": true}, "c": {"type": "number", "ask": true}, "d": {"type": "number", "ask": true}}}]`, "at most 3"},
 	} {
 		_, err := readManifest(t, `{"id": "x", "api": 2, "permissions": {}, "actions": `+c.actions+`}`)
 		if err == nil || !strings.Contains(err.Error(), c.refusal) {
