@@ -112,7 +112,7 @@ masked in both. Go reaches them through `actions.go` (`GET /api/plugins/actions`
 `POST /api/plugins/:id/actions/:name`, MCP `vclu_app_actions`/`vclu_app_action`, gated by the
 bot's profiles on the plugin id). Cleanup removes the plugin's dashboards and actions.
 
-On API 2 a param in plugin.json's `actions` may also say `"ask": true` (only one not required): it
+On API 2 a param in plugin.json's `actions` may also say `"ask": true` (only on a param that is not required, at most 3 per action; vclu 1.15 or newer): it
 goes to the cloud's list as `AppActionParam.ask`, and voice asks for it once when a command did not
 say it. Voice asks with its description up to the first comma, so the part after the comma says
 what happens without it (`"godzina początku, bez niej cały dzień"`).

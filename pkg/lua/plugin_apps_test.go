@@ -238,6 +238,10 @@ func TestPluginActionCall(t *testing.T) {
 			t.Errorf("list %s: no %s", list, want)
 		}
 	}
+	// agents see ask as voice does
+	if got := luaOut(t, engine, `(function() local p = JSON:decode(PluginSandbox:listActions())[1].params return tostring(p.qty.ask) .. "," .. tostring(p.item.ask) end)()`); got != "true,nil" {
+		t.Errorf("list ask: %s", got)
+	}
 	if got := luaOut(t, engine, `PluginSandbox:listActions("@jan/other")`); got != "[]" {
 		t.Errorf("filter: %s", got)
 	}

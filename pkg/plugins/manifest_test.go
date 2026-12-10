@@ -224,6 +224,7 @@ func TestManifestActions(t *testing.T) {
 		{`[{"name": "add", "description": "x", "params": {"n": {"type": "number", "min": 1}}}]`, "needs a newer vclu"},
 		{`[{"name": "add", "description": "x", "undo": true}]`, "needs a newer vclu"},
 		{`[{"name": "add", "description": "x", "params": {"n": {"type": "number", "required": true, "ask": true}}}]`, "only for a param that is not required"},
+		{`[{"name": "add", "description": "x", "params": {"a": {"type": "number", "ask": true}, "b": {"type": "number", "ask": true}, "c": {"type": "number", "ask": true}, "d": {"type": "number", "ask": true}}}]`, "at most 3"},
 	} {
 		_, err := readManifest(t, `{"id": "x", "api": 2, "permissions": {}, "actions": `+c.actions+`}`)
 		if err == nil || !strings.Contains(err.Error(), c.refusal) {

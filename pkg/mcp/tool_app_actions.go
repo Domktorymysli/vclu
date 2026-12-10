@@ -17,7 +17,7 @@ const appActionTimeout = 10 * time.Second
 func (s *MCPServer) registerAppActionTools() {
 	s.addTool("vclu_app_actions", "List the actions of the user's installed apps (vclu plugins: a shopping list, "+
 		"a to-do list, a media player...). Each has plugin, name, description (text or {pl, en}) and params "+
-		"({name: {type, description, required}}); confirm: true means ask the user before running it. When the user asks for something an app does "+
+		"({name: {type, description, required, ask}}; ask: true marks an optional one worth asking the user for when they did not say it); confirm: true means ask the user before running it. When the user asks for something an app does "+
 		"(\"add milk to the shopping list\"), find its action here and call it with vclu_app_action.", s.handleAppActions,
 		map[string]any{
 			"plugin": map[string]any{"type": "string", "description": "Only this app's actions: the plugin id, e.g. @vclu/zakupy (optional)"},
