@@ -81,6 +81,7 @@ const (
 	SetFeature = "set"     // Object:set(Feature, Value)
 	Execute    = "execute" // Object:execute(Method, Value)
 	Script     = "script"  // Script(Args...) on the CLU
+	SetVar     = "setvar"  // the CLU's user feature Variable set to Value
 )
 
 // Action is a command to a CLU.
@@ -89,12 +90,14 @@ type Action struct {
 	CLU    string `json:"clu"`
 	Object string `json:"object,omitempty"`
 	Index  int    `json:"index,omitempty"` // feature for set, method for execute
-	// Value is a number or a string; nil sends none (execute only).
+	// Value is a number or a string (setvar: also a boolean); nil sends none (execute only).
 	Value any `json:"value,omitempty"`
 	// Input takes the value the user enters (slider, thermostat) instead of Value.
 	Input  bool   `json:"input,omitempty"`
 	Script string `json:"script,omitempty"`
 	Args   []any  `json:"args,omitempty"` // numbers and strings
+	// Variable is the user feature setvar writes.
+	Variable string `json:"variable,omitempty"`
 }
 
 var (
@@ -163,7 +166,7 @@ func (a *Action) Check() error {
 	}
 	switch a.Op {
 	case SetFeature, Execute:
-		// commands go to objects, through their proxies; the CLU itself is only read
+		// commands go to objects, through their proxies
 		if !IsObject(a.Object) || IsCLU(a.Object) {
 			return fmt.Errorf("object %q is no object ID", a.Object)
 		}
@@ -172,6 +175,17 @@ func (a *Action) Check() error {
 		}
 		if a.Op == SetFeature && a.Value == nil && !a.Input {
 			return fmt.Errorf("set without a value")
+		}
+		return value(a.Value)
+	case SetVar:
+		if !IsName(a.Variable) {
+			return fmt.Errorf("user feature %q is no Lua name", a.Variable)
+		}
+		if a.Value == nil && !a.Input {
+			return fmt.Errorf("set without a value")
+		}
+		if _, ok := a.Value.(bool); ok { // a boolean feature's
+			return nil
 		}
 		return value(a.Value)
 	case Script:

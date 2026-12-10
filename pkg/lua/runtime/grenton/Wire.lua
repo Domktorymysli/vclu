@@ -9,6 +9,8 @@
 --   s:slider("w9", "Dimmer", 0, 100, Wire.percent(Wire.value("CLU221000002.DIM0001")),
 --       Wire.fromPercent(Wire.set("CLU221000002.DIM0001", 0, Wire.INPUT)))
 --   s:button("w7", "Evening", nil, Wire.script("CLU221000002", "setup", "evening", 2))
+--   s:toggle("w8", "Away", nil, Wire.isOn(Wire.variable("CLU221000002", "away")),
+--       Wire.onOff(Wire.setVariable("CLU221000002", "away", 1), Wire.setVariable("CLU221000002", "away", 0)))
 --
 -- A path is "<CLU>.<object>" as the registry has it, or "<CLU>" for the CLU's own features; an
 -- object the registry does not have is neither read nor commanded.
@@ -439,6 +441,40 @@ function Wire.script(clu, name, ...)
             error(clu .. " is not imported", 0)
         end
         c:executeNoReply(0, script)
+    end
+end
+
+--- Sets a user feature of the CLU (a variable defined in Object Manager), without waiting
+-- for the answer; the widget shows the new value until the CLU is asked again.
+-- @api public
+-- @param clu string "CLU221000002"
+-- @param name string The user feature, e.g. "setpoint"
+-- @param value any A number, a string, a boolean, or Wire.INPUT for what the user enters
+-- @return function An action for a widget
+function Wire.setVariable(clu, name, value)
+    check(type(clu) == "string" and clu:match("^CLU%d+$"), "setVariable", "clu must be like \"CLU221000002\"")
+    check(isName(name), "setVariable", "user feature " .. tostring(name) .. " is no Lua name")
+    check(value ~= nil and (isValue(value) or type(value) == "boolean"), "setVariable",
+        "value must be a number, a string, a boolean or Wire.INPUT")
+    local key = clu .. ":" .. name
+    return function(input)
+        local v = value
+        if v == Wire.INPUT then
+            if type(input) ~= "number" and type(input) ~= "string" then error("no value entered", 0) end
+            v = input
+        end
+        local c = cluOf(clu)
+        if not c then
+            gone(clu, "is not imported")
+            error(clu .. " is not imported", 0)
+        end
+        c:executeNoReply(0, CLU_REMOTE._setScript(name, v))
+        -- shown at once and asked again; an answer already on its way is the old value
+        local e = cache[key]
+        if e then
+            e.value, e.at, e.sentAt, e.seq = typed(v), nil, nil, nil
+            if inflight[clu] then inflight[clu][key] = nil end
+        end
     end
 end
 

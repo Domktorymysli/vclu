@@ -521,7 +521,7 @@ func (t *translation) read(raw json.RawMessage, key string) *dashspec.Read {
 	return r
 }
 
-// action translates a PSEUDO_METHOD, METHOD or SCRIPT call.
+// action translates a PSEUDO_METHOD, METHOD, VARIABLE or SCRIPT call.
 func (t *translation) action(raw json.RawMessage, key string) *dashspec.Action {
 	c := t.call(raw, key)
 	if c == nil {
@@ -543,17 +543,26 @@ func (t *translation) action(raw json.RawMessage, key string) *dashspec.Action {
 			return nil
 		}
 		a.Index, _ = strconv.Atoi(c.Index)
-		switch v := c.Value; v {
-		case "$value$":
-			a.Input = true
-		case "":
-		default:
-			if f, err := strconv.ParseFloat(v, 64); err == nil && !strings.ContainsAny(v, "xXnN") {
-				a.Value = f
-			} else {
-				a.Value = text(v)
-			}
+		a.Value, a.Input = callValue(c.Value)
+	case "VARIABLE":
+		if c.ObjectName != c.CluID {
+			t.leave(fmt.Sprintf("%s: user feature of %q, not of its CLU", key, text(c.ObjectName)))
+			return nil
 		}
+		a.Op, a.Variable = dashspec.SetVar, c.Index
+		a.Value, a.Input = callValue(c.Value)
+		// a write goes only to a feature the project defines on that CLU, as its type
+		typ, ok := t.p.featureType(c.CluID, c.Index)
+		if !ok {
+			t.leave(fmt.Sprintf("%s: user feature %s is not on %s", key, text(c.Index), c.CluID))
+			return nil
+		}
+		v, err := asFeature(a.Value, a.Input, typ)
+		if err != nil {
+			t.leave(fmt.Sprintf("%s: user feature %s: %v", key, c.Index, err))
+			return nil
+		}
+		a.Value = v
 	case "SCRIPT":
 		a.Op, a.Script = dashspec.Script, c.ObjectName
 		args, err := scriptArgs(c.Value)
@@ -575,6 +584,20 @@ func (t *translation) action(raw json.RawMessage, key string) *dashspec.Action {
 		return nil
 	}
 	return a
+}
+
+// callValue is a call's value: a number, a string, or what the user enters ("$value$").
+func callValue(v string) (any, bool) {
+	switch v {
+	case "$value$":
+		return nil, true
+	case "":
+		return nil, false
+	}
+	if f, err := strconv.ParseFloat(v, 64); err == nil && !strings.ContainsAny(v, "xXnN") {
+		return f, false
+	}
+	return text(v), false
 }
 
 // scriptArgs reads a script's arguments, which OM keeps as Lua source: `1,-1`,
@@ -614,6 +637,48 @@ func text(s string) string {
 		s = string([]rune(s)[:maxText])
 	}
 	return s
+}
+
+// featureType is the type of the user feature name the project defines on the CLU.
+func (p *Project) featureType(clu, name string) (string, bool) {
+	for _, c := range p.CLUs {
+		if c.ID != clu {
+			continue
+		}
+		for _, f := range c.Features {
+			if f.Name == name {
+				return f.Type, true
+			}
+		}
+	}
+	return "", false
+}
+
+// asFeature is a value to write as the feature's type: on a boolean 1/0 and "true"/"false"
+// are true and false (0 and "false" are true in Lua), on a string a number is text.
+func asFeature(v any, input bool, typ string) (any, error) {
+	switch typ {
+	case "boolean":
+		if input {
+			return nil, fmt.Errorf("a boolean takes no entered value")
+		}
+		switch v {
+		case 1.0, "true":
+			return true, nil
+		case 0.0, "false":
+			return false, nil
+		}
+		return nil, fmt.Errorf("%v is no boolean", v)
+	case "string":
+		if f, ok := v.(float64); ok {
+			return strconv.FormatFloat(f, 'f', -1, 64), nil
+		}
+	case "number":
+		if _, ok := v.(string); ok {
+			return nil, fmt.Errorf("%q is no number", v)
+		}
+	}
+	return v, nil
 }
 
 // inProject says whether what a call names is in the project, as the proxies

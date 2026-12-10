@@ -21,6 +21,10 @@ func setA(o string, i int, v any) *dashspec.Action {
 	return &dashspec.Action{Op: dashspec.SetFeature, CLU: "CLU221000002", Object: o, Index: i, Value: v}
 }
 
+func setV(name string, v any) *dashspec.Action {
+	return &dashspec.Action{Op: dashspec.SetVar, CLU: "CLU221000002", Variable: name, Value: v}
+}
+
 const codeLabel = "\"); os.exit(1) --]] \\ \x01"
 
 var mgInterface = dashspec.Interface{ID: "if-1", Label: "Home", Source: "myGrenton", Pages: []dashspec.Page{
@@ -49,6 +53,13 @@ var mgInterface = dashspec.Interface{ID: "if-1", Label: "Home", Source: "myGrent
 			Set: &dashspec.Action{Op: dashspec.SetFeature, CLU: "CLU221000002", Object: "DOU0001", Input: true}},
 		// another feature of an object the registry does not have: not asked past the registry
 		{Kind: dashspec.Status, ID: "w14", Label: "Secret", Read: feat("SAT0001", 4)},
+		// user features of the CLU, read and set
+		{Kind: dashspec.Toggle, ID: "w15", Label: "Away", Read: &dashspec.Read{CLU: "CLU221000002", Variable: "away"},
+			On: setV("away", 1.0), Off: setV("away", 0.0)},
+		{Kind: dashspec.Slider, ID: "w16", Label: "Setpoint", Read: &dashspec.Read{CLU: "CLU221000002", Variable: "setpoint"},
+			Min: fp(5), Max: fp(30), Set: &dashspec.Action{Op: dashspec.SetVar, CLU: "CLU221000002", Variable: "setpoint", Input: true}},
+		{Kind: dashspec.Toggle, ID: "w17", Label: "Night", Read: &dashspec.Read{CLU: "CLU221000002", Variable: "night"},
+			On: setV("night", true), Off: setV("night", false)},
 	}},
 	{ID: "2", Label: "Climate", Widgets: []dashspec.Widget{
 		{Kind: dashspec.Thermostat, ID: "w20", Label: "Heating", Current: feat("THE0001", 14), Target: feat("THE0001", 12),
@@ -60,6 +71,8 @@ var mgInterface = dashspec.Interface{ID: "if-1", Label: "Home", Source: "myGrent
 // The CLU's side: its objects answer get, the user feature is set.
 const myGrentonCLU = `
 setpoint = 21.5
+away = 0
+night = true
 CLU221000002 = { get = function(self, i) return 1234 end }
 DIN0001 = { get = function(self, i) if i == 3 then return "ready" end return 1 end }
 DOU0001 = { get = function(self, i) return 0.75 end }
@@ -116,7 +129,7 @@ func TestWireWidgets(t *testing.T) {
 	for id, kind := range map[string]string{
 		"w2": "toggle", "w3": "status", "w4": "status", "w5": "status", "w6": "status",
 		"w6_click": "button", "w7": "button", "w8": "button", "w9": "slider", "w10": "status", "w11": "status",
-		"w13": "slider", "w14": "status",
+		"w13": "slider", "w14": "status", "w15": "toggle", "w16": "slider", "w17": "toggle",
 	} {
 		if w := def.widget(id); w == nil || w["type"] != kind {
 			t.Errorf("%s is %v, want %s", id, w, kind)
@@ -209,6 +222,10 @@ func TestWireActions(t *testing.T) {
 		{"1", `"w7", "tap"`, `setup("evening", 2)`},
 		{"1", `"w8", "tap"`, `setup()`},
 		{"2", `"w20", "set", 23.5`, `THE0001:set(3, 23.5)`},
+		{"1", `"w15", "toggle", true`, `setVar("away", 1)`},
+		{"1", `"w15", "toggle", false`, `setVar("away", 0)`},
+		{"1", `"w16", "set", 22.5`, `setVar("setpoint", 22.5)`},
+		{"1", `"w17", "toggle", false`, `setVar("night", false)`},
 	} {
 		var resp map[string]any
 		dashJSON(t, engine, `Dashboard.API.executeAction("imported_`+tc.page+`", `+tc.action+`)`, &resp)
@@ -232,6 +249,10 @@ func TestWireChecksAndLoad(t *testing.T) {
 		`Wire.set("CLU221000002.DOU0001", 0, {})`,
 		`Wire.variable("CLU221000002", "x;os.exit(1)")`,
 		`Wire.variable("CLU221000002", "end")`,
+		`Wire.setVariable("CLU221000002", "x;os.exit(1)", 1)`,
+		`Wire.setVariable("CLU221000002.DOU0001", "away", 1)`,
+		`Wire.setVariable("CLU221000002", "away")`,
+		`Wire.setVariable("CLU221000002", "away", {})`,
 		`Wire.script("CLU221000002", "setup()os.exit", 1)`,
 		`Wire.script("CLU221000002", "setup", {})`,
 		`Wire.feature("CLU221000002.DIN0001", -1)`,
@@ -261,6 +282,36 @@ func TestWireChecksAndLoad(t *testing.T) {
 	}
 	if e := mustExec(t, engine, `return Wire.errors[1].error`); !strings.Contains(e, "Duplicate widget ID") {
 		t.Errorf("error %s", e)
+	}
+}
+
+// A user feature set from the page shows its new value at once, and an answer to a read
+// sent before the write does not bring the old one back.
+func TestWireSetVariableShown(t *testing.T) {
+	engine, _, _ := myGrentonEngine(t)
+	vals := myGrentonValues(t, engine, "imported_1", func(v map[string]map[string]any) bool {
+		return v["w16"]["value"] != nil
+	})
+	if vals["w16"]["value"] != 21.5 {
+		t.Fatalf("before %v", vals["w16"])
+	}
+	// a read on its way, answered with the old value after the write
+	mustExec(t, engine, `LATE = nil
+		__go_send_command_async = function(ip, cmd, id) if cmd:find("setpoint") then LATE = id end end
+		Wire.refresh, Wire.perCLU, Wire.lost = 0, 100, -1 -- asked now, also if a read is still out
+		Dashboard.API.getValues("imported_1")
+		Wire.lost = 60`)
+	var resp map[string]any
+	dashJSON(t, engine, `Dashboard.API.executeAction("imported_1", "w16", "set", 23)`, &resp)
+	if resp["success"] != true {
+		t.Fatalf("set %v", resp)
+	}
+	mustExec(t, engine, `Wire.refresh = 60
+		assert(LATE, "no read on its way")
+		__vclu_command_reply(LATE, "number:21.5")`)
+	dashJSON(t, engine, `Dashboard.API.getValues("imported_1")`, &vals)
+	if vals["w16"]["value"] != 23.0 {
+		t.Errorf("after the write %v", vals["w16"])
 	}
 }
 

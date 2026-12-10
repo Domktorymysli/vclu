@@ -29,6 +29,9 @@ func TestCheck(t *testing.T) {
 		"button input":       {Kind: Button, ID: "a", Do: &Action{Op: SetFeature, CLU: "CLU1", Object: "DOU1", Input: true}},
 		"toggle input":       {Kind: Toggle, ID: "a", Read: read, On: &Action{Op: SetFeature, CLU: "CLU1", Object: "DOU1", Input: true}},
 		"unknown kind":       {Kind: "gauge", ID: "a", Read: read},
+		"setvar is code":     {Kind: Button, ID: "a", Do: &Action{Op: SetVar, CLU: "CLU1", Variable: "x=1 os.exit", Value: 1.0}},
+		"setvar keyword":     {Kind: Button, ID: "a", Do: &Action{Op: SetVar, CLU: "CLU1", Variable: "end", Value: 1.0}},
+		"setvar no value":    {Kind: Button, ID: "a", Do: &Action{Op: SetVar, CLU: "CLU1", Variable: "away"}},
 	} {
 		if err := w.Check(); err == nil {
 			t.Errorf("%s: taken", name)
@@ -93,6 +96,10 @@ func TestPageLuaKinds(t *testing.T) {
 		{Kind: Slider, ID: "s", Label: "S", Read: &Read{CLU: "CLU1", Object: "DOU1", Feature: ip(2)}, Min: &min, Max: &max,
 			Set: &Action{Op: SetFeature, CLU: "CLU1", Object: "DOU1", Index: 2, Input: true}, Unit: "%"},
 		{Kind: Button, ID: "b", Label: "B", Do: &Action{Op: Script, CLU: "CLU1", Script: "setup", Args: []any{`a"b`, -1.5}}},
+		{Kind: Button, ID: "m", Label: "M", Do: &Action{Op: SetVar, CLU: "CLU1", Variable: "mode", Value: `a"b`}},
+		{Kind: Button, ID: "n", Label: "N", Do: &Action{Op: SetVar, CLU: "CLU1", Variable: "night", Value: true}},
+		{Kind: Slider, ID: "u", Label: "U", Read: &Read{CLU: "CLU1", Variable: "setpoint"}, Min: &min, Max: &max,
+			Set: &Action{Op: SetVar, CLU: "CLU1", Variable: "setpoint", Input: true}},
 		{Kind: Thermostat, ID: "h", Label: "H", Current: read, Target: &Read{CLU: "CLU1", Object: "THE1", Feature: ip(3)},
 			Set: &Action{Op: Execute, CLU: "CLU1", Object: "THE1", Index: 4, Input: true}, State: read, Min: &min, Max: &max},
 	}}
@@ -106,6 +113,7 @@ func TestPageLuaKinds(t *testing.T) {
 		`Wire.text(Wire.variable("CLU1", "setpoint"), "On", "Off")`,
 		`s:slider("s", "S", 5, 30,`, `Wire.feature("CLU1.DOU1", 2)`, `Wire.set("CLU1.DOU1", 2, Wire.INPUT), { unit = "%" })`,
 		`Wire.script("CLU1", "setup", "a\"b", -1.5)`,
+		`Wire.setVariable("CLU1", "mode", "a\"b")`, `Wire.setVariable("CLU1", "setpoint", Wire.INPUT)`, `Wire.setVariable("CLU1", "night", true)`,
 		`setTarget = Wire.execute("CLU1.THE1", 4, Wire.INPUT)`, `getState = Wire.isOn(Wire.value("CLU1.DOU1"))`, `{ min = 5, max = 30 })`,
 	} {
 		if !strings.Contains(code, want) {
@@ -121,6 +129,11 @@ func TestDescribe(t *testing.T) {
 		Off: &Action{Op: Execute, CLU: "CLU1", Object: "DOU1", Index: 1, Value: "x"}}
 	reads, does := Describe(w)
 	if strings.Join(reads, ",") != "CLU1.DOU1[0]" || strings.Join(does, ",") != `CLU1.DOU1:set(0, 1),CLU1.DOU1:execute(1, "x")` {
+		t.Errorf("%v %v", reads, does)
+	}
+	v := Widget{Kind: Slider, ID: "u", Read: &Read{CLU: "CLU1", Variable: "setpoint"},
+		Set: &Action{Op: SetVar, CLU: "CLU1", Variable: "setpoint", Input: true}}
+	if reads, does := Describe(v); strings.Join(reads, ",") != "CLU1:setpoint" || strings.Join(does, ",") != "CLU1:setpoint = …" {
 		t.Errorf("%v %v", reads, does)
 	}
 }

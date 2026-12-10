@@ -29,7 +29,7 @@ Only public API is listed — internal/private functions are omitted.
 - [GPIO_DIN](#gpio_din) (1 functions)
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
 - [PluginAPI](#pluginapi) (2 functions)
-- [Wire](#wire) (12 functions)
+- [Wire](#wire) (13 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
 - [core.Notifications](#corenotifications) (1 functions)
@@ -2930,6 +2930,16 @@ Runs a script of the CLU with the given arguments.
 
 - `clu` (string) — "CLU221000002"
 - `name` (string) — The script
+
+**Returns:** function An action for a widget
+
+### `Wire.setVariable(clu, name, value) → function An action for a widget`
+
+Sets a user feature of the CLU (a variable defined in Object Manager), without waiting for the answer; the widget shows the new value until the CLU is asked again.
+
+- `clu` (string) — "CLU221000002"
+- `name` (string) — The user feature, e.g. "setpoint"
+- `value` (any) — A number, a string, a boolean, or Wire.INPUT for what the user enters
 
 **Returns:** function An action for a widget
 
