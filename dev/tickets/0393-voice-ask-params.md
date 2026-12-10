@@ -40,15 +40,15 @@ for the model, not the question. The calendar's descriptions already follow this
 - `docs/` where plugin action params are described
 
 ## Acceptance criteria
-- [ ] `AppActionParam` has `Ask bool \`json:"ask,omitempty"\``, the same as the cloud's
+- [x] `AppActionParam` has `Ask bool \`json:"ask,omitempty"\``, the same as the cloud's
       `proto/app_actions.go`, with its comment.
-- [ ] A remote calendar's `add` lists `time` with `ask = true`; `duration` and `list`'s `date`
+- [x] A remote calendar's `add` lists `time` with `ask = true`; `duration` and `list`'s `date`
       do not have it. A test reads the list and checks it.
-- [ ] A plugin action param with `"ask": true` in `plugin.json` is listed with it; without it
+- [x] A plugin action param with `"ask": true` in `plugin.json` is listed with it; without it
       the field is left out. A test checks both.
-- [ ] Plugin docs say what `ask` is for and how a description is read (up to the first comma).
-- [ ] `go test ./...` and `go test -race ./...` pass.
-- [ ] A changelog entry in `changelog.d/<ticket>-voice-ask-params.md`: voice in the app asks for
+- [x] Plugin docs say what `ask` is for and how a description is read (up to the first comma).
+- [x] `go test ./...` and `go test -race ./...` pass.
+- [x] A changelog entry in `changelog.d/<ticket>-voice-ask-params.md`: voice in the app asks for
       the time when a calendar entry is added without one.
 
 ## Contract impact

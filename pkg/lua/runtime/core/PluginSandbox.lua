@@ -2181,7 +2181,7 @@ function PluginSandbox:buildAPI(sandbox)
             -- checked by the loader when it read plugin.json
             a = { description = d.description, params = {}, confirm = d.confirm == true, allowed = d.allowed == true }
             for pname, p in pairs(type(d.params) == "table" and d.params or {}) do
-                a.params[pname] = { type = p.type, required = p.required == true, description = p.description }
+                a.params[pname] = { type = p.type, required = p.required == true, ask = p.ask == true or nil, description = p.description }
             end
         else
             a = actionSpec(name, spec)

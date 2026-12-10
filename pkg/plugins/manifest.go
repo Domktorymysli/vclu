@@ -655,6 +655,7 @@ func (a *ManifestActions) UnmarshalJSON(data []byte) error {
 				Type        string     `json:"type"`
 				Description *LocalText `json:"description"`
 				Required    bool       `json:"required"`
+				Ask         bool       `json:"ask"`
 			}
 			if err := decodeStrict(pw, praw, &pv); err != nil {
 				return err
@@ -664,7 +665,10 @@ func (a *ManifestActions) UnmarshalJSON(data []byte) error {
 			default:
 				return fmt.Errorf("%s.type: \"string\", \"number\" or \"boolean\"", pw)
 			}
-			ap := ActionParam{Type: pv.Type, Required: pv.Required}
+			if pv.Ask && pv.Required {
+				return fmt.Errorf("%s.ask: only for a param that is not required", pw)
+			}
+			ap := ActionParam{Type: pv.Type, Required: pv.Required, Ask: pv.Ask}
 			if pv.Description != nil {
 				if err := checkText(pw+".description", *pv.Description, maxActionText); err != nil {
 					return err

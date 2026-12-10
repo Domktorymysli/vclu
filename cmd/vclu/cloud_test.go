@@ -265,6 +265,10 @@ func TestCloudCalendarActions(t *testing.T) {
 		l[2].Plugin != "calendar/szkola" || l[2].Name != "list" {
 		t.Fatalf("list = %+v", l)
 	}
+	// voice asks for the time of an event, nothing else
+	if !l[1].Params["time"].Ask || l[1].Params["duration"].Ask || l[1].Params["title"].Ask || l[0].Params["date"].Ask {
+		t.Errorf("ask = %+v, %+v", l[0].Params, l[1].Params)
+	}
 
 	run := cloudAppAction(engine, nil)
 	call := func(plugin, name string, params map[string]any, confirmed bool, actor proto.Actor) proto.AppActionResult {

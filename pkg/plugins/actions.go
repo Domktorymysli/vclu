@@ -17,6 +17,7 @@ type ActionParam struct {
 	Type        string `json:"type"`
 	Description any    `json:"description,omitempty"` // a text or {"pl": ..., "en": ...}
 	Required    bool   `json:"required"`
+	Ask         bool   `json:"ask,omitempty"` // optional, but voice asks for it when a command did not say it
 }
 
 // Action is a plugin's named action.

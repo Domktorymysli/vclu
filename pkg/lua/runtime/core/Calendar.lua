@@ -1877,7 +1877,7 @@ function Calendar._remoteActions()
                     params = {
                         title = { type = 'string', required = true, description = { pl = 'co to za wydarzenie (tytuł)', en = 'what the event is (its title)' } },
                         date = { type = 'date', required = true, description = { pl = 'dzień', en = 'the day' } },
-                        time = { type = 'time', description = { pl = 'godzina początku, bez niej cały dzień', en = 'when it starts, all day without it' } },
+                        time = { type = 'time', ask = true, description = { pl = 'godzina początku, bez niej cały dzień', en = 'when it starts, all day without it' } },
                         duration = { type = 'number', description = { pl = 'ile minut trwa, bez tego 60', en = 'how many minutes it lasts, 60 without it' } },
                     } }
             end

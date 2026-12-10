@@ -31,7 +31,7 @@ return plugin
 // the actions plugin.json declares, as the loader passes them (allowed: in the user's grant)
 const appsActions = `actions = {
 	add = {allowed = true, description = {pl = "Dodaj", en = "Add"}, params = {
-		item = {type = "string", description = "What", required = true}, qty = {type = "number"}, urgent = {type = "boolean"}}},
+		item = {type = "string", description = "What", required = true}, qty = {type = "number", ask = true}, urgent = {type = "boolean"}}},
 	leak = {allowed = true, description = "x"}, echo = {allowed = true, description = "x"}, none = {allowed = true, description = "x"},
 	clear_all = {allowed = true, confirm = true, description = "Clear"}, later = {allowed = false, description = "Waits"},
 }`
