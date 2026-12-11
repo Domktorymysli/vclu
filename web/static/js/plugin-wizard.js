@@ -334,7 +334,8 @@
                 var m = /^device (\d+): (.+)$/.exec(k);
                 if (m && Number(m[1]) === i + 1) invert[m[2]] = true;
             });
-            return { values: v, include: true, saved: true, invert: invert };
+            // a copy: edits must not change data.devices, the saved state saveStep compares with
+            return { values: Object.assign({}, v), include: true, saved: true, invert: invert };
         });
     }
 
