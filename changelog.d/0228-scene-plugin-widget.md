@@ -1,3 +1,0 @@
-### Dashboards
-
-- **Widgets from plugins (`plugin:widget`, `section:widget`)** - a plugin can now bring its own drawn widget, an aquarium or a switchboard, and you put it on your dashboard with `:widget("aquarium.aquarium", id, label, options)`. Wrong or missing options stop the module at your line with the valid names. The plugin only reads your house objects: anything that switches them is an action you map yourself in `opts.actions`. A plugin that is off or removed leaves a tile with an error, the rest of the dashboard works. A module can define a widget the same way with `Draw.widget` ([#228](https://github.com/Domktorymysli/vclu/issues/228)).

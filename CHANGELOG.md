@@ -1,5 +1,65 @@
 # Changelog
 
+## v1.15.0 (2026-12-11)
+
+### English
+
+**Highlights:** drawn widgets of your own and from plugins (an aquarium to start), a picture library for dashboards, and Object Manager stops asking to set vclu's clock.
+
+**Before you update**
+- Scripts reading the CLU date get `2026-12-08` (year first) and time `09:05:03` with leading zeros ([#381](https://github.com/Domktorymysli/vclu/issues/381)).
+- A dashboard wallpaper must be a library picture, a `/path` or an `https://` address; `http://` is dropped ([#372](https://github.com/Domktorymysli/vclu/issues/372)).
+- Your own scripts uploading files to the panel send the `X-CSRF-Token` header ([#372](https://github.com/Domktorymysli/vclu/issues/372)).
+
+**New**
+- Drawn widgets: draw your own tile in Lua (`section:scene`), or add one a plugin brings with `section:widget`; the aquarium is in the store ([#228](https://github.com/Domktorymysli/vclu/issues/228)).
+- Picture library: upload a room photo or floor plan once, use it on any dashboard by name; agents can add pictures too ([#372](https://github.com/Domktorymysli/vclu/issues/372)).
+- Another page in a tile (`section:frame`), such as a Grafana panel; it stays on the home network ([#374](https://github.com/Domktorymysli/vclu/issues/374)).
+- Plugin devices linked to home objects in the plugin's wizard, no module needed ([#362](https://github.com/Domktorymysli/vclu/issues/362)).
+- Plugin store: categories and search; you see before installing when a plugin writes a module ([#366](https://github.com/Domktorymysli/vclu/issues/366)).
+- Calendar by voice through vclu cloud: ask what is on, add an event ([#376](https://github.com/Domktorymysli/vclu/pull/376)).
+- Dashboards from myGrenton bring the widgets that set a CLU user feature: switch, slider and button ([#390](https://github.com/Domktorymysli/vclu/issues/390)).
+- Plugin actions can have optional parameters the voice assistant asks for (`"ask": true`) ([#393](https://github.com/Domktorymysli/vclu/issues/393)).
+
+**Fixes**
+- Object Manager no longer asks to set the time on the vclu CLU ([#381](https://github.com/Domktorymysli/vclu/issues/381)).
+- Home Assistant keeps working after a project is sent from Object Manager, without restarting vclu ([#380](https://github.com/Domktorymysli/vclu/issues/380)).
+- Plugin objects (boneIO) show their name and type in the access lists ([#368](https://github.com/Domktorymysli/vclu/pull/368)).
+- The plugin wizard saves edits of devices already on its list ([#399](https://github.com/Domktorymysli/vclu/issues/399)).
+- Built with Go 1.26.12, which brings December's fixes to the HTTP server and file uploads ([#397](https://github.com/Domktorymysli/vclu/issues/397)).
+- Smaller fixes: `bind` can put a value back when a device did not switch; Object Manager paths (`CLU212345678->DOU0001`) work in `_:get`; plugins get the home's networks and every cookie of a response; the update script finds the latest version when GitHub's API limit is hit.
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.14.1...v1.15.0
+
+### Po polsku
+
+**Najważniejsze:** własne rysowane widgety i widgety z pluginów (na start akwarium), biblioteka obrazków do dashboardów, a Object Manager przestaje prosić o ustawienie zegara vclu.
+
+**Przed aktualizacją**
+- Skrypty czytające datę CLU dostają `2026-12-08` (najpierw rok), a godzinę `09:05:03` z zerami ([#381](https://github.com/Domktorymysli/vclu/issues/381)).
+- Tapeta dashboardu musi być obrazkiem z biblioteki, ścieżką `/…` albo adresem `https://`; `http://` jest pomijany ([#372](https://github.com/Domktorymysli/vclu/issues/372)).
+- Własne skrypty wysyłające pliki do panelu muszą dodać nagłówek `X-CSRF-Token` ([#372](https://github.com/Domktorymysli/vclu/issues/372)).
+
+**Nowe**
+- Rysowane widgety: własny kafel narysowany w Lua (`section:scene`) albo widget z pluginu przez `section:widget`; akwarium jest w sklepie ([#228](https://github.com/Domktorymysli/vclu/issues/228)).
+- Biblioteka obrazków: zdjęcie pokoju czy rzut piętra wgrywasz raz i używasz po nazwie na każdym dashboardzie; agent też może je dodać ([#372](https://github.com/Domktorymysli/vclu/issues/372)).
+- Inna strona w kaflu (`section:frame`), np. panel Grafany; działa tylko w sieci domowej ([#374](https://github.com/Domktorymysli/vclu/issues/374)).
+- Urządzenia z pluginów łączysz z obiektami domu w kreatorze pluginu, bez pisania modułu ([#362](https://github.com/Domktorymysli/vclu/issues/362)).
+- Sklep z pluginami: kategorie i wyszukiwarka; przed instalacją widać, że plugin zapisuje moduł ([#366](https://github.com/Domktorymysli/vclu/issues/366)).
+- Kalendarz głosem przez chmurę vclu: zapytaj, co jest w planie, albo dodaj wydarzenie ([#376](https://github.com/Domktorymysli/vclu/pull/376)).
+- Dashboardy z myGrenton przenoszą widgety zapisujące cechę użytkownika CLU: przełącznik, suwak i przycisk ([#390](https://github.com/Domktorymysli/vclu/issues/390)).
+- Akcje pluginów mogą mieć opcjonalne parametry, o które asystent głosowy dopyta (`"ask": true`) ([#393](https://github.com/Domktorymysli/vclu/issues/393)).
+
+**Poprawki**
+- Object Manager nie prosi już o ustawienie czasu na CLU vclu ([#381](https://github.com/Domktorymysli/vclu/issues/381)).
+- Home Assistant działa dalej po wysłaniu projektu z Object Managera, bez restartu vclu ([#380](https://github.com/Domktorymysli/vclu/issues/380)).
+- Obiekty z pluginów (boneIO) mają na listach dostępu swoją nazwę i typ ([#368](https://github.com/Domktorymysli/vclu/pull/368)).
+- Kreator pluginu zapisuje zmiany urządzeń, które już są na jego liście ([#399](https://github.com/Domktorymysli/vclu/issues/399)).
+- Zbudowane na Go 1.26.12 z grudniowymi poprawkami serwera HTTP i wysyłania plików ([#397](https://github.com/Domktorymysli/vclu/issues/397)).
+- Drobne poprawki: `bind` cofa wartość, gdy urządzenie się nie przełączyło; ścieżki z Object Managera (`CLU212345678->DOU0001`) działają w `_:get`; pluginy dostają sieci domu i wszystkie ciasteczka odpowiedzi; skrypt aktualizacji znajduje najnowszą wersję mimo limitu API GitHuba.
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.14.1...v1.15.0
+
 ## v1.14.1 (2026-12-05)
 
 ### English
