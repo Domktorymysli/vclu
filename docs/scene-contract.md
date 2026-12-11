@@ -187,14 +187,18 @@ A token names a role, not a colour. A client maps each role to its own palette, 
 viewer chose included; the values below are the defaults (the panel's), `scene.Themes` in
 `pkg/scene/color.go`, and screenshots of fixtures are compared with them.
 
+vclu sends tokens as they are, never as colours. The client resolves a token when it draws, a
+binding's result included, and again when its look changes (light or dark, higher contrast), so a
+role may follow the system's own colours.
+
 | Token | Role | Dark | Light |
 |---|---|---|---|
 | `bg` | the app's background | `#141A21` | `#F2F5F8` |
 | `surface` | a tile's surface | `#1B2430` | `#FFFFFF` |
 | `surface2` | a surface on a surface | `#1E2833` | `#EEF2F5` |
 | `raised` | a raised element (an off button) | `#26313D` | `#E4E9EE` |
-| `border` | outlines and dividers | `#2A3441` | `#D4DAE0` |
-| `dim` | something off or unused | `#2A3441` | `#C9D0D6` |
+| `border` | outlines and dividers (a line) | `#2A3441` | `#D4DAE0` |
+| `dim` | the fill of something off or unused (an unlit lamp, the low end of a scale); may differ from `border` | `#2A3441` | `#C9D0D6` |
 | `text` | text and icons | `#E6EDF3` | `#141A21` |
 | `text2` | secondary text | `#9DA7B3` | `#6B7785` |
 | `accent` | on, active, the app's accent | `#27C2A8` | `#1FA88E` |
