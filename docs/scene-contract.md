@@ -198,7 +198,7 @@ role may follow the system's own colours.
 | `surface2` | a surface on a surface | `#1E2833` | `#EEF2F5` |
 | `raised` | a raised element (an off button) | `#26313D` | `#E4E9EE` |
 | `border` | outlines and dividers (a line) | `#2A3441` | `#D4DAE0` |
-| `dim` | the fill of something off or unused (a slider's track, an unlit lamp); may differ from `border` | `#2A3441` | `#C9D0D6` |
+| `dim` | the fill of something off or unused (an unlit lamp, the low end of a scale); may differ from `border` | `#2A3441` | `#C9D0D6` |
 | `text` | text and icons | `#E6EDF3` | `#141A21` |
 | `text2` | secondary text | `#9DA7B3` | `#6B7785` |
 | `accent` | on, active, the app's accent | `#27C2A8` | `#1FA88E` |
