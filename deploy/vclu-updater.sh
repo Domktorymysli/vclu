@@ -1,6 +1,6 @@
 #!/bin/bash
 # vclu updater: run as root by vclu-update.service when the panel writes
-# <data dir>/update/request. The request holds only a version ({"version":"vX.Y.Z"}, optionally
+# <data dir>/update/request (on Termux by the vclu-update service, as the Termux user). The request holds only a version ({"version":"vX.Y.Z"}, optionally
 # "downgrade":true); where to download it from and how to check it is known only here: the
 # GitHub release of that version, verified against its checksums.txt.
 #   install.sh setup: the installed update.sh --version (backup, download, checksum, install)
@@ -23,6 +23,13 @@ POLL="${VCLU_POLL:-2}"
 SERVICE_FILE="$ROOT/etc/systemd/system/vclu.service"
 DPKG_LIST="$ROOT/var/lib/dpkg/info/vclu.list"
 DEB_DIR="$ROOT/opt/vclu"
+SVC_TOOL=systemctl
+# Termux on Android (#414): termux-services (runit) instead of systemd
+if [ -n "${TERMUX_VERSION:-}" ]; then
+  SERVICE_FILE="$PREFIX/var/service/vclu/run"
+  DPKG_LIST="$ROOT/nonexistent"
+  SVC_TOOL=sv
+fi
 
 DATA_DIR="${1:-}"
 UPDATE_DIR="$DATA_DIR/update"
@@ -94,10 +101,38 @@ verify() {
 }
 
 journal_tail() {
-  journalctl -u vclu --since "@$1" -n 200 --no-pager 2>&1 | clean
+  if [ "$SVC_TOOL" = sv ]; then
+    tail -n 200 "$PREFIX/var/log/sv/vclu/current" 2>&1 | clean
+  else
+    journalctl -u vclu --since "@$1" -n 200 --no-pager 2>&1 | clean
+  fi
 }
 
-nrestarts() { systemctl show -p NRestarts --value vclu 2>/dev/null; }
+svc() {
+  if [ "$SVC_TOOL" = sv ]; then
+    case $1 in
+      stop) sv -w 60 down "$(dirname "$SERVICE_FILE")" ;;
+      start) sv up "$(dirname "$SERVICE_FILE")" ;;
+      active) sv status "$(dirname "$SERVICE_FILE")" 2>/dev/null | grep -q '^run:' ;;
+      reload) : ;;
+    esac
+  else
+    case $1 in
+      stop|start) systemctl "$1" vclu ;;
+      active) systemctl is-active --quiet vclu ;;
+      reload) systemctl daemon-reload ;;
+    esac
+  fi
+}
+
+# Changes when vclu restarts: systemd counts restarts, runit gives the process a new pid
+nrestarts() {
+  if [ "$SVC_TOOL" = sv ]; then
+    sv status "$(dirname "$SERVICE_FILE")" 2>/dev/null | sed -n 's/^run: [^(]*(pid \([0-9]*\)).*/\1/p'
+  else
+    systemctl show -p NRestarts --value vclu 2>/dev/null
+  fi
+}
 
 # The version written to update/started by a vclu that loaded its modules and answers on the
 # web. Past START_TIMEOUT only a vclu that runs and has not restarted gets more time: a slow
@@ -113,7 +148,7 @@ wait_started() {
     elapsed=$((SECONDS - start))
     [ "$elapsed" -lt "$START_MAX" ] || return 1
     if [ "$elapsed" -ge "$START_TIMEOUT" ]; then
-      systemctl is-active --quiet vclu || return 1
+      svc active || return 1
       [ "$(nrestarts)" = "$restarts" ] || return 1
     fi
     sleep "$POLL"
@@ -223,19 +258,19 @@ rollback_installsh() {
     tar -tzf "$BACKUP" | grep -q "^$d/" && items+=("$d")
   done
   archive_safe "$BACKUP" "${items[@]}" "$(basename "$SERVICE_FILE")" || return 1
-  systemctl stop vclu
+  svc stop
   for d in "${items[@]:1}"; do
     rm -rf "${INSTALL_DIR:?}/$d"
   done
   "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$INSTALL_DIR" "${items[@]}" || return 1
   "${TAR_X[@]}" "$BACKUP" "${TAR_SAFE[@]}" -C "$(dirname "$SERVICE_FILE")" "$(basename "$SERVICE_FILE")" || return 1
-  systemctl daemon-reload
+  svc reload
   restore_data || RESTORE_FAILED=1
 }
 
 rollback_deb() {
   apt-get install -y --allow-downgrades "vclu=$CURRENT" || return 1
-  systemctl stop vclu
+  svc stop
   restore_data || RESTORE_FAILED=1
 }
 
@@ -249,7 +284,7 @@ roll_back() {
     LOG=$failed_log
     finish failed "$TO did not start and $FROM could not be restored; the backup is $BACKUP"
   fi
-  systemctl start vclu
+  svc start
   LOG=$failed_log
   if ! wait_started "$FROM"; then
     finish failed "$TO did not start and $FROM did not start again; the backup is $BACKUP"
@@ -341,7 +376,11 @@ main() {
     KIND=deb INSTALL_DIR=$DEB_DIR BINARY="$DEB_DIR/vclu"
   elif [ -f "$SERVICE_FILE" ]; then
     KIND=installsh
-    BINARY=$(grep -m1 '^ExecStart=' "$SERVICE_FILE" | cut -d= -f2- | awk '{print $1}')
+    if [ "$SVC_TOOL" = sv ]; then
+      BINARY=$(grep -m1 '^exec .*/vclu ' "$SERVICE_FILE" | awk '{print $2}')
+    else
+      BINARY=$(grep -m1 '^ExecStart=' "$SERVICE_FILE" | cut -d= -f2- | awk '{print $1}')
+    fi
     INSTALL_DIR=$(dirname "$BINARY")
   else
     finish failed "no install.sh or .deb install found"

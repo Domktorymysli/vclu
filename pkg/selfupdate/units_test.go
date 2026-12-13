@@ -54,7 +54,7 @@ func TestUnitsShipped(t *testing.T) {
 	gr := read("../.goreleaser.yml")
 	for _, s := range []string{"src: deploy/update.sh", "src: deploy/vclu-updater.sh", "src: deploy/vclu-update.path",
 		"src: deploy/vclu-update.service", "dst: /usr/lib/systemd/system/vclu-update.path",
-		"dst: /usr/lib/systemd/system/vclu-update.service", "dst: /opt/vclu/vclu-updater.sh"} {
+		"dst: /usr/lib/systemd/system/vclu-update.service", "dst: /opt/vclu/vclu-updater.sh", "src: deploy/termux/*"} {
 		if !strings.Contains(gr, s) {
 			t.Errorf(".goreleaser.yml lacks %q", s)
 		}

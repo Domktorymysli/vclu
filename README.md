@@ -116,6 +116,19 @@ curl -sSL https://raw.githubusercontent.com/Domktorymysli/vclu/main/deploy/updat
 
 Albo z panelu: w oknie nowej wersji administrator klika „Aktualizuj do X.Y.Z”. vclu tylko zapisuje żądanie z numerem wersji; usługa `vclu-update` (instalowana przez `install.sh` i pakiet .deb) pobiera wydanie z GitHuba, sprawdza je z `checksums.txt`, robi kopię i restartuje vclu. Jeśli nowa wersja nie wystartuje w ciągu 2 minut (do 5, gdy działa i się nie restartuje), wraca poprzednia, zmiany z czasu aktualizacji są odrzucane (katalog danych z nieudanego startu zostaje obok do następnej udanej aktualizacji), a panel pokazuje log nieudanego startu. `checksums.txt` chroni przed uszkodzonym pobraniem, nie jest podpisem. W Dockerze panel podaje polecenie `docker compose pull && docker compose up -d`.
 
+### Telefon z Androidem (Termux)
+
+Archiwum `vclu-linux-arm64` działa też na 64-bitowym telefonie z Androidem, bez roota. Zainstaluj [Termux](https://termux.dev) i Termux:Boot z jednego źródła (F-Droid albo GitHub, nie Sklep Play), otwórz raz Termux:Boot, a w Termuxie:
+
+```bash
+pkg install curl termux-services
+# zamknij i otwórz Termux, żeby wystartowały usługi
+mkdir vclu && tar -xzf vclu-linux-arm64.tar.gz -C vclu
+cd vclu && ./install.sh
+```
+
+vclu działa jako usługa `termux-services` (`sv status vclu`, log w `$PREFIX/var/log/sv/vclu/current`), startuje z telefonem przez Termux:Boot i trzyma blokadę uśpienia. Aktualizacja z panelu działa jak na Linuksie. W ustawieniach baterii pozwól Termuxowi działać bez ograniczeń. Ograniczenia: bez roota nie wystartuje TFTP na porcie 69, więc Object Manager nie wyśle projektu do vclu na telefonie.
+
 ### Docker
 
 ```bash

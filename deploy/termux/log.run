@@ -1,0 +1,3 @@
+#!@PREFIX@/bin/sh
+mkdir -p @PREFIX@/var/log/sv/vclu
+exec svlogd -tt @PREFIX@/var/log/sv/vclu

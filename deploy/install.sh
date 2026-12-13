@@ -7,9 +7,18 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-INSTALL_DIR="${1:-/opt/vclu}"
-DATA_DIR="${2:-/opt/vclu/data}"
+# Termux on Android (#414): termux-services (runit) instead of systemd, no root, under $PREFIX
+TERMUX=0
+[ -n "${TERMUX_VERSION:-}" ] && TERMUX=1
+if [ "$TERMUX" = 1 ]; then
+  INSTALL_DIR="${1:-$PREFIX/opt/vclu}"
+  DATA_DIR="${2:-$PREFIX/opt/vclu/data}"
+else
+  INSTALL_DIR="${1:-/opt/vclu}"
+  DATA_DIR="${2:-/opt/vclu/data}"
+fi
 WEB_PORT="${3:-8080}"
+SV="${PREFIX:-}/var/service"
 
 echo "Installing Virtual CLU"
 echo "======================"
@@ -20,7 +29,12 @@ echo "Web port:          $WEB_PORT"
 echo ""
 
 # Stop existing service if running
-if systemctl is-active --quiet vclu 2>/dev/null; then
+if [ "$TERMUX" = 1 ]; then
+  if [ -d "$SV/vclu" ] && command -v sv >/dev/null 2>&1; then
+    echo "Stopping existing vclu service..."
+    sv -w 60 down "$SV/vclu" || true
+  fi
+elif systemctl is-active --quiet vclu 2>/dev/null; then
   echo "Stopping existing vclu service..."
   systemctl stop vclu
 fi
@@ -63,6 +77,45 @@ if [ -d "$SCRIPT_DIR/docs/ai" ]; then
   echo "Installing AI documentation..."
   mkdir -p "$DATA_DIR/clu/docs/ai"
   cp "$SCRIPT_DIR/docs/ai/"*.md "$DATA_DIR/clu/docs/ai/"
+fi
+
+if [ "$TERMUX" = 1 ]; then
+  echo "Installing termux-services services..."
+  render() {
+    sed "s|@PREFIX@|$PREFIX|g; s|@INSTALL_DIR@|$INSTALL_DIR|g; s|@DATA_DIR@|$DATA_DIR|g; s|@WEB_PORT@|$WEB_PORT|g" \
+      "$SCRIPT_DIR/termux/$1" > "$2"
+    chmod 755 "$2"
+  }
+  mkdir -p "$SV/vclu/log" "$SV/vclu-update" "$HOME/.termux/boot"
+  render vclu.run "$SV/vclu/run"
+  render log.run "$SV/vclu/log/run"
+  render vclu-update.run "$SV/vclu-update/run"
+  render boot.sh "$HOME/.termux/boot/vclu"
+  rm -f "$SV/vclu/down" "$SV/vclu-update/down"
+  if [ -x "$INSTALL_DIR/vclu-updater.sh" ] && [ ! -L "$DATA_DIR/update" ]; then
+    mkdir -p "$DATA_DIR/update" && chmod 700 "$DATA_DIR/update"
+    tmp=$(mktemp "$DATA_DIR/update/.available.XXXXXX") && echo install.sh > "$tmp" && mv -f "$tmp" "$DATA_DIR/update/available"
+  fi
+  echo ""
+  if ! command -v sv >/dev/null 2>&1 || ! sv up "$SV/vclu" "$SV/vclu-update" 2>/dev/null; then
+    echo "Virtual CLU installed. Start the services: pkg install termux-services, then close and"
+    echo "open Termux (or run: . $PREFIX/etc/profile.d/start-services.sh)."
+    exit 0
+  fi
+  sleep 2
+  LOCAL_IP=$(ip -4 route get 1 2>/dev/null | awk '{print $7; exit}')
+  echo "Virtual CLU installed and running!"
+  echo ""
+  echo "  Web UI:   http://${LOCAL_IP:-<phone address>}:${WEB_PORT}"
+  echo ""
+  echo "  Status:   sv status vclu"
+  echo "  Logs:     tail -f $PREFIX/var/log/sv/vclu/current"
+  echo "  Restart:  sv restart vclu"
+  echo "  Stop:     sv down vclu"
+  echo ""
+  echo "  It starts with the phone through Termux:Boot (open the app once). In the battery"
+  echo "  settings let Termux run without restrictions."
+  exit 0
 fi
 
 # Without systemd (container, WSL): installed, start by hand

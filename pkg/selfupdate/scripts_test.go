@@ -167,12 +167,13 @@ func (f *fakeSystem) release(version string, bad bool) {
 			"vclu-linux-amd64/install.sh": `#!/bin/bash
 d=$(cd "$(dirname "$0")" && pwd)
 echo "Installing Virtual CLU"
-systemctl stop vclu
+svc() { if [ -n "${TERMUX_VERSION:-}" ]; then sv "$2" "$PREFIX/var/service/vclu"; else systemctl "$1" vclu; fi; }
+svc stop down
 cp "$d/vclu" "$1/vclu" && chmod 755 "$1/vclu"
 echo "new web" >"$1/web/index.html"
 echo "new config" >"$2/clu/config.json"
 if [ -n "${FAKE_LINK_CLU:-}" ]; then mv "$2/clu" "$2/clu.real"; ln -s "$FAKE_OUTSIDE" "$2/clu"; fi
-systemctl start vclu
+svc start up
 `,
 		})
 		write(t, filepath.Join(f.releases, version, asset), string(content), 0o644)
@@ -548,5 +549,129 @@ func TestUpdaterRemovesTheRequestOnAnEarlyExit(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(f.outside, "request")); string(b) != "keep" {
 		t.Fatal("a file outside update/ was removed")
+	}
+}
+
+// newFakeTermux is vclu 1.12.0 installed by install.sh in Termux (#414): $PREFIX is the fake root,
+// termux-services runs it from $PREFIX/var/service/vclu/run, sv replaces systemctl.
+func newFakeTermux(t *testing.T) *fakeSystem {
+	t.Helper()
+	f := newFakeSystem(t, false)
+	if err := os.Remove(filepath.Join(f.root, "etc/systemd/system/vclu.service")); err != nil {
+		t.Fatal(err)
+	}
+	tmpl, err := os.ReadFile(filepath.Join(deployDir(t), "termux/vclu.run"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := strings.NewReplacer("@PREFIX@", f.root, "@INSTALL_DIR@", f.inst, "@DATA_DIR@", f.data, "@WEB_PORT@", "8080")
+	write(t, filepath.Join(f.root, "var/service/vclu/run"), r.Replace(string(tmpl)), 0o755)
+	write(t, filepath.Join(f.root, "var/log/sv/vclu/current"), "panic: \"test build\" exits\tat start \\ here\n", 0o644)
+	write(t, filepath.Join(f.bin, "sv"), `#!/bin/bash
+echo "sv $*" >>"$FAKE_CALLS"
+[ "$1" = -w ] && shift 2
+cmd=$1; shift
+case $cmd in
+  up)
+    [ "$(basename "$1")" = vclu ] || exit 0
+    v=$("$FAKE_BINARY" -version | sed -n 's/.*version \([^ ]*\).*/\1/p')
+    [ -e "$FAKE_BROKEN/$v" ] && exit 0
+    touch "$FAKE_STATE/active"
+    [ -d "$FAKE_DATA/update" ] && echo "$v" >"$FAKE_DATA/update/started" ;;
+  down) rm -f "$FAKE_STATE/active" ;;
+  status) if [ -e "$FAKE_STATE/active" ]; then echo "run: $1: (pid 42) 5s"; else echo "down: $1: 1s"; fi ;;
+esac
+exit 0
+`, 0o755)
+	f.env = append(f.env, "TERMUX_VERSION=0.118.3", "PREFIX="+f.root, "HOME="+filepath.Join(f.root, "home"))
+	return f
+}
+
+func TestUpdaterUpdatesOnTermux(t *testing.T) {
+	f := newFakeTermux(t)
+	f.release("v1.13.0", false)
+	st := f.update(`{"version":"v1.13.0"}`)
+	if st.State != StateDone || st.From != "v1.12.0" || st.To != "v1.13.0" {
+		t.Fatalf("status = %+v", st)
+	}
+	if f.file("vclu") != fakeBinary("1.13.0") {
+		t.Fatalf("binary = %q", f.file("vclu"))
+	}
+	calls := f.callLog()
+	if strings.Contains(calls, "systemctl") || !strings.Contains(calls, "sv -w 60 down "+f.root+"/var/service/vclu") {
+		t.Fatalf("calls:\n%s", calls)
+	}
+}
+
+func TestUpdaterRollsBackOnTermux(t *testing.T) {
+	f := newFakeTermux(t)
+	f.release("v1.13.0", false)
+	write(t, filepath.Join(f.broken, "1.13.0"), "", 0o644)
+	st := f.update(`{"version":"v1.13.0"}`)
+	if st.State != StateRolledBack {
+		t.Fatalf("status = %+v", st)
+	}
+	if !strings.Contains(st.Log, `panic: "test build" exits`) {
+		t.Fatalf("log = %q", st.Log)
+	}
+	if f.file("vclu") != fakeBinary("1.12.0") || f.file("data/clu/config.json") != "old config" {
+		t.Fatalf("binary %q, config %q", f.file("vclu"), f.file("data/clu/config.json"))
+	}
+	run, _ := os.ReadFile(filepath.Join(f.root, "var/service/vclu/run"))
+	if !strings.Contains(string(run), "exec "+f.inst+"/vclu --auto") {
+		t.Fatalf("run script after the roll back:\n%s", run)
+	}
+}
+
+// install.sh in Termux writes the services, the boot script and update/available, and starts vclu.
+func TestInstallShOnTermux(t *testing.T) {
+	f := newFakeTermux(t)
+	pkg := filepath.Join(t.TempDir(), "vclu-linux-arm64")
+	write(t, filepath.Join(pkg, "vclu"), fakeBinary("1.13.0"), 0o755)
+	for _, name := range []string{"install.sh", "vclu-updater.sh", "update.sh", "termux/vclu.run", "termux/log.run", "termux/vclu-update.run", "termux/boot.sh"} {
+		b, err := os.ReadFile(filepath.Join(deployDir(t), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(pkg, name), string(b), 0o755)
+	}
+	inst := filepath.Join(f.root, "opt/vclu")
+	data := filepath.Join(inst, "data")
+	if err := os.Remove(filepath.Join(data, "update/available")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.run(filepath.Join(pkg, "install.sh"))
+	if err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	read := func(rel string) string {
+		b, err := os.ReadFile(filepath.Join(f.root, rel))
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", rel, err, out)
+		}
+		if strings.Contains(string(b), "@") {
+			t.Errorf("%s keeps a placeholder:\n%s", rel, b)
+		}
+		return string(b)
+	}
+	run := read("var/service/vclu/run")
+	for _, line := range []string{"#!" + f.root + "/bin/sh\n", "\ncd " + data + " || exit 1\n", "\nexec " + inst + "/vclu --auto --data-dir . --web-port 8080\n"} {
+		if !strings.Contains(run, line) {
+			t.Errorf("run lacks %q:\n%s", line, run)
+		}
+	}
+	read("var/service/vclu/log/run")
+	if u := read("var/service/vclu-update/run"); !strings.Contains(u, inst+"/vclu-updater.sh "+data) {
+		t.Errorf("vclu-update/run:\n%s", u)
+	}
+	if b := read("home/.termux/boot/vclu"); !strings.Contains(b, "termux-wake-lock") {
+		t.Errorf("boot script:\n%s", b)
+	}
+	read("opt/vclu/data/update/available")
+	if c := f.callLog(); !strings.Contains(c, "sv up "+f.root+"/var/service/vclu "+f.root+"/var/service/vclu-update") || strings.Contains(c, "systemctl") {
+		t.Errorf("calls:\n%s", c)
+	}
+	if f.file("vclu") != fakeBinary("1.13.0") {
+		t.Errorf("binary = %q", f.file("vclu"))
 	}
 }

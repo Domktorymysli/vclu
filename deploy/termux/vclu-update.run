@@ -1,0 +1,10 @@
+#!@PREFIX@/bin/sh
+# The panel writes only a version to update/request; Termux has no path units, so this looks
+# for it every 5 s and runs the updater, as vclu-update.path does under systemd.
+exec 2>&1
+while :; do
+  if [ -e @DATA_DIR@/update/request ] || [ -L @DATA_DIR@/update/request ]; then
+    @PREFIX@/bin/bash @INSTALL_DIR@/vclu-updater.sh @DATA_DIR@
+  fi
+  sleep 5
+done
