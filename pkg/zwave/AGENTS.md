@@ -32,3 +32,9 @@ The Serial API guide is public; the Z-Wave Alliance specs were not reachable whi
 constants were checked against Z-Wave JS (MIT) and noted where used. Never read GPL/AGPL Z-Wave code;
 Silicon Labs' MSLA repos are not open source either. Unverified on hardware: Long Range node list
 request format, RemoveNode status layout with 16-bit ids, the Done status after stopping inclusion.
+
+## Plugins (`zwave` permission)
+The sandbox facade (`zwaveFacade` in `PluginSandbox.lua`) hands out only known nodes and read-only
+objects. Known limits: a stopped plugin's commands already queued for a sleeping node still go out
+at its wake-up; the grant's network list does not hide other networks' objects from `getObject`,
+which every plugin reads under decision 0004.

@@ -105,6 +105,9 @@ func TestZWaveOpensAfterChain(t *testing.T) {
 	if _, err := engine.Execute(`ZWave.new("dom"):region("mars")`); err == nil {
 		t.Fatal("unknown region accepted")
 	}
+	if _, err := engine.Execute(`ZWave.new("dom"):tcp("192.168.0.70")`); err == nil {
+		t.Fatal("tcp without a port accepted")
+	}
 }
 
 // Contract: an object declared in code exists before the device reports, is in the registry,
@@ -153,6 +156,13 @@ func TestZWaveInterviewAndExclusion(t *testing.T) {
 	fz.push(`{"net":"dom","type":"excluded","node":7}`)
 	runLua(t, engine, `ZWave.pollEvents()`)
 	expectLua(t, engine, `return tostring(_registry["zwave.dom.n7.switch"] == nil and _registry["zwave.dom.n7.e2.switch"] == nil and excluded == 7)`, "true")
+	expectLua(t, engine, `return tostring(#zw:nodes())`, "0")
+
+	// included again under the same id: the module's objects are back in the registry
+	runLua(t, engine, `sw7 = zw:node(7):switch()`)
+	fz.push(`{"net":"dom","type":"value","node":7,"ep":0,"fn":"switch","value":1}`)
+	runLua(t, engine, `ZWave.pollEvents()`)
+	expectLua(t, engine, `return tostring(_registry["zwave.dom.n7.switch"] == sw7 and sw7:getValue() == 1 and #zw:nodes() == 1)`, "true")
 }
 
 // Contract: inclusion modes, the S2 PIN answer and callbacks of queued calls.

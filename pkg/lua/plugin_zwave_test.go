@@ -79,6 +79,11 @@ func TestPluginZWaveSubset(t *testing.T) {
 // Contract: send, include, parameters and the S2 PIN go through; bad bytes are refused in Lua.
 func TestPluginZWaveCommands(t *testing.T) {
 	engine, fz := zwavePluginEngine(t, "@t/zw", `{api = 2, zwave = true}`)
+	runLua(t, engine, `zw:node(5)`) // the module knows the node
+	if r, _ := runPlugin(t, engine, "@t/zw", `return tostring(ZWave.get("dom"):node(77))`); r != "nil" {
+		t.Fatalf("plugin made node 77: %s", r)
+	}
+	mustLua(t, engine, `tostring(zw._nodes[77])`, "nil")
 	if r, e := runPlugin(t, engine, "@t/zw", `
 		local p = Plugin:new("zw")
 		local net = ZWave.get("dom")
@@ -176,6 +181,7 @@ func TestPluginZWaveStoppedPlugin(t *testing.T) {
 func TestPluginZWaveHandlerOnBudget(t *testing.T) {
 	engine, fz := zwavePluginEngine(t, "@t/zw", `{api = 2, zwave = true}`)
 	engine.SetPluginTimeBudget(300*time.Millisecond, time.Second)
+	runLua(t, engine, `zw:node(9)`)
 	if _, e := runPlugin(t, engine, "@t/zw", `ZWave.get("dom"):node(9):onFrame(function() while true do end end)`); e != "nil" {
 		t.Fatal(e)
 	}

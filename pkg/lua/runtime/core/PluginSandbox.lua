@@ -2444,7 +2444,12 @@ local function zwaveFacade(sandbox)
         local held = nets[net.name]
         if held and held.raw == net then return held.facade end
         local f = facade("Z-Wave network", {
-            node = function(_, id) return nodeFacade(net:node(id)) end,
+            -- only nodes the network knows: a plugin does not add entries to the module's list
+            node = function(_, id)
+                local n = net._nodes[tonumber(id)]
+                if not n or n._excluded then return nil end
+                return nodeFacade(n)
+            end,
             nodes = function()
                 local out = {}
                 for i, node in originalIpairs(net:nodes()) do out[i] = nodeFacade(node) end

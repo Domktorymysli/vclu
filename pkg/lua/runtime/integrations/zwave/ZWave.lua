@@ -30,10 +30,11 @@ Inclusion.__index = Inclusion
 local DskRequest = {}
 DskRequest.__index = DskRequest
 
-local seq = { n = 0 }
+-- the prefix differs per Lua state: Go keeps results across reloads, a new state must not take them
+local seq = { n = 0, prefix = string.format("zw%x%04x-", os.time(), math.random(0, 65535)) }
 local function nextId()
     seq.n = seq.n + 1
-    return "zw" .. seq.n
+    return seq.prefix .. seq.n
 end
 
 local function decode(s)
@@ -289,7 +290,7 @@ function ZWave.new(name)
     return net
 end
 
---- An open network, or nil.
+--- A network declared with ZWave.new, or nil.
 function ZWave.get(name) return ZWave._nets[name] end
 
 local function scheduleOpen(net)
@@ -312,6 +313,7 @@ end
 
 --- Controller over TCP (HA Connect ZWA-2 in Wi-Fi/PoE mode).
 function Net:tcp(host, port)
+    if type(host) ~= "string" or tonumber(port) == nil then error("zwave: tcp(host, port)", 2) end
     self._kind, self._addr = "tcp", tostring(host) .. ":" .. tostring(port)
     scheduleOpen(self)
     return self
@@ -331,7 +333,9 @@ function Net:isConnected() return self._connected end
 --- Handles of all known nodes.
 function Net:nodes()
     local out = {}
-    for i, node in pairs(self._nodes) do table.insert(out, node) end
+    for i, node in pairs(self._nodes) do
+        if not node._excluded then table.insert(out, node) end
+    end
     table.sort(out, function(a, b) return a.id < b.id end)
     return out
 end
@@ -420,10 +424,21 @@ local function apply(obj, method, ...)
     StateChange.applyFrom(obj, SOURCE, method, obj, ...)
 end
 
+-- A node included again after an exclusion: the module's objects come back to the registry.
+local function revive(node)
+    if node._excluded then
+        node._excluded = nil
+        for key, obj in pairs(node._objects) do
+            if registerObject then registerObject(obj._zw.path, obj) end
+        end
+    end
+    return node
+end
+
 local CLICKS = { pressed = "single", double = "double", held = "long" }
 
 local function onValue(net, ev)
-    local node = net:node(ev.node)
+    local node = revive(net:node(ev.node))
     local obj = object(node, ev.ep or 0, ev.fn)
     if ev.unit then obj._unit = ev.unit end
     if getmetatable(obj) == VirtualClick then
@@ -439,7 +454,7 @@ end
 
 local function onNode(net, ev)
     local info = ev.node or {}
-    local node = net:node(info.id)
+    local node = revive(net:node(info.id))
     node._info = info
     for i, f in ipairs(info.functions or {}) do object(node, f.ep or 0, f.fn) end
 end
@@ -477,8 +492,10 @@ function ZWave._dispatch(ev)
     elseif t == "excluded" then
         local node = net._nodes[ev.node]
         if node then
+            -- the handle and objects stay with the module; they leave the registry until a new inclusion
             if removeByPrefix then removeByPrefix("zwave." .. net.name .. ".n" .. ev.node .. ".") end
-            net._nodes[ev.node] = nil
+            node._excluded = true
+            node._info = nil
         end
         net:_emit("excluded", ev.node)
     elseif t == "connected" then
