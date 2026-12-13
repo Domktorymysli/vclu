@@ -364,3 +364,12 @@ func TestTasmotaNestedSameValue(t *testing.T) {
 		eq("command after", sent(), "cmnd/t1/POWER=OFF")
 	`)
 }
+
+// A state the broker kept (retained) is a state like any other: only commands drop it.
+func TestTasmotaRetainedStateApplies(t *testing.T) {
+	runStateChange(t, tasmotaHarness+`
+		local sw = tasmota.switch("tasmota_75088A")
+		MQTT:_handleMessage("stat/tasmota_75088A/POWER", "ON", 0, true)
+		eq("retained POWER", sw:getValue(), 1)
+	`)
+}

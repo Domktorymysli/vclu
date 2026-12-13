@@ -19,12 +19,12 @@ const mqttBroker = `
 	}
 	HAStatePublisher.setup(_broker)
 	HACommands.setup(_broker)
-	function deliver(topic, payload)
+	function deliver(topic, payload, qos, retain)
 		local n = 0
 		for _, s in ipairs(_subs) do
 			if s.cb and MQTT._topicMatches(nil, topic, s.pattern) then
 				n = n + 1
-				s.cb(topic, payload)
+				s.cb(topic, payload, qos, retain)
 			end
 		end
 		return n

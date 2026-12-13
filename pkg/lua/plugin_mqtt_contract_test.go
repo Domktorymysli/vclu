@@ -273,3 +273,26 @@ func TestContract_PluginMqttTopicOfAnotherPlugin(t *testing.T) {
 		t.Errorf("another plugin's topic: %s", e)
 	}
 }
+
+// A subscription callback gets the message's qos and retain flag, so a plugin that takes
+// commands can leave a retained one alone.
+func TestContract_PluginMqttSubscribeRetainFlag(t *testing.T) {
+	engine := sandboxEngine(t, "@t/a", `{api = 2, mqtt = true}`)
+	countMqttCalls(t, engine)
+	if _, e := runPlugin(t, engine, "@t/a", `
+		p = Plugin:new("a", {})
+		got = {}
+		p:mqttSubscribe("t/r", function(topic, payload, qos, retain)
+			table.insert(got, payload .. ":" .. tostring(qos) .. ":" .. tostring(retain))
+		end)
+	`); e != "nil" {
+		t.Fatal(e)
+	}
+	if _, err := engine.Execute(`
+		MQTT:_dispatchMessage("t/r", "kept", 1, true)
+		MQTT:_dispatchMessage("t/r", "live", 0, false)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `table.concat(PluginSandbox.sandboxes["@t/a"].environment.got, ",")`, "kept:1:true,live:0:false")
+}
