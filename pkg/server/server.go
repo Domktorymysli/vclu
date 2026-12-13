@@ -23,6 +23,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/omparser"
 	"github.com/Domktorymysli/vclu/pkg/stats"
 	"github.com/Domktorymysli/vclu/pkg/tftp"
+	"github.com/Domktorymysli/vclu/pkg/zwave"
 )
 
 const (
@@ -300,6 +301,9 @@ func NewServer(serverDir string, localIP net.IP, macAddr net.HardwareAddr) (*Ser
 
 	// Satel Integra alarm integration (optional, off by default)
 	setupSatel(serverDir, luaEngine)
+
+	// Z-Wave networks opened from Lua (ZWave.new); idle until a module opens one
+	luaEngine.SetZWave(zwave.NewManager(filepath.Join(serverDir, "zwave"), zwave.Options{}))
 
 	// Whether a GATE Alarm's zones may be disarmed (grenton.gateAlarm.allowDisarm)
 	luaEngine.SetGateAlarmAllowDisarm(masterConfig.GateAlarmAllowDisarm())

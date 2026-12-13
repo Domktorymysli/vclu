@@ -19,23 +19,40 @@ type NetworkState struct {
 
 // NodeState is one node's interview result.
 type NodeState struct {
-	ID            uint16            `json:"id"`
-	LongRange     bool              `json:"lr,omitempty"`
-	Listening     bool              `json:"listening"`
-	FLiRS         bool              `json:"flirs,omitempty"`
-	Basic         byte              `json:"basic,omitempty"`
-	Generic       byte              `json:"generic,omitempty"`
-	Specific      byte              `json:"specific,omitempty"`
-	Manufacturer  uint16            `json:"manufacturerId,omitempty"`
-	ProductType   uint16            `json:"productType,omitempty"`
-	ProductID     uint16            `json:"productId,omitempty"`
-	Classes       map[byte]byte     `json:"classes,omitempty"` // CC -> version (0 = not asked yet)
-	Endpoints     map[byte][]byte   `json:"endpoints,omitempty"`
-	Security      string            `json:"security,omitempty"` // "", "s2_unauthenticated", "s2_authenticated", "s2_access"
-	ParamSizes    map[uint16]byte   `json:"paramSizes,omitempty"`
-	WakeUpSeconds uint32            `json:"wakeUpSeconds,omitempty"`
-	Interviewed   bool              `json:"interviewed"`
-	Extra         map[string]string `json:"extra,omitempty"`
+	ID            uint16          `json:"id"`
+	LongRange     bool            `json:"lr,omitempty"`
+	Listening     bool            `json:"listening"`
+	FLiRS         bool            `json:"flirs,omitempty"`
+	Basic         byte            `json:"basic,omitempty"`
+	Generic       byte            `json:"generic,omitempty"`
+	Specific      byte            `json:"specific,omitempty"`
+	Manufacturer  uint16          `json:"manufacturerId,omitempty"`
+	ProductType   uint16          `json:"productType,omitempty"`
+	ProductID     uint16          `json:"productId,omitempty"`
+	Classes       map[byte]byte   `json:"classes,omitempty"` // CC -> version (0 = not asked yet)
+	Endpoints     map[byte][]byte `json:"endpoints,omitempty"`
+	Security      string          `json:"security,omitempty"` // "", "s2_unauthenticated", "s2_authenticated", "s2_access"
+	ParamSizes    map[uint16]byte `json:"paramSizes,omitempty"`
+	WakeUpSeconds uint32          `json:"wakeUpSeconds,omitempty"`
+	Interviewed   bool            `json:"interviewed"`
+	Functions     []Function      `json:"functions,omitempty"`
+}
+
+// Function is one object a node gives Lua: "switch", "dimmer", "sensor.temperature", ...
+type Function struct {
+	EP byte   `json:"ep"`
+	Fn string `json:"fn"`
+}
+
+// addFunction records fn once; it reports whether it was new.
+func (n *NodeState) addFunction(ep byte, fn string) bool {
+	for _, f := range n.Functions {
+		if f.EP == ep && f.Fn == fn {
+			return false
+		}
+	}
+	n.Functions = append(n.Functions, Function{EP: ep, Fn: fn})
+	return true
 }
 
 // Keys are the S2 network keys of one network: data/zwave/<homeId>.keys, mode 0600.
