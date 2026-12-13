@@ -16,9 +16,22 @@ func prefix() string {
 	return termuxPrefix
 }
 
+// onAndroid: Android sets ANDROID_ROOT for every process, adb shell and Termux included.
+func onAndroid() bool {
+	if os.Getenv("ANDROID_ROOT") != "" {
+		return true
+	}
+	_, err := os.Stat("/system/build.prop")
+	return err == nil
+}
+
 // Install fixes what is missing, before the first lookup or TLS connection, and returns one log
-// line per change; on a regular Linux it changes nothing.
+// line per change. Only on Android: on a Linux whose resolv.conf is not there yet at start
+// (a resolver still starting) Go's own retry is the right answer, not public servers for good.
 func Install() []string {
+	if !onAndroid() {
+		return nil
+	}
 	var notes []string
 	if servers, source := installDNS(); len(servers) > 0 {
 		notes = append(notes, "No /etc/resolv.conf: names are resolved by "+strings.Join(servers, ", ")+" ("+source+")")

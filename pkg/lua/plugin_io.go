@@ -299,7 +299,7 @@ func handleAllowed(p *PluginIO, g pluginIOGrant, h *ioHandle) bool {
 	case "tftp":
 		return g.tftp
 	case "phone":
-		return (h.perm == "phone" && g.phone) || (h.perm == "sms" && g.sms)
+		return h.perm == "" || (h.perm == "phone" && g.phone) || (h.perm == "sms" && g.sms)
 	case "serial":
 		return g.serial && (h.path == "" || slices.ContainsFunc(g.serialPorts, func(a string) bool { return realPath(a) == h.path }))
 	}

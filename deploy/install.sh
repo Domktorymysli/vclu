@@ -32,7 +32,7 @@ echo ""
 if [ "$TERMUX" = 1 ]; then
   if [ -d "$SV/vclu" ] && command -v sv >/dev/null 2>&1; then
     echo "Stopping existing vclu service..."
-    sv -w 60 down "$SV/vclu" || true
+    sv -w 60 force-stop "$SV/vclu" || true
   fi
 elif systemctl is-active --quiet vclu 2>/dev/null; then
   echo "Stopping existing vclu service..."

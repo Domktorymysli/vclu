@@ -111,7 +111,7 @@ journal_tail() {
 svc() {
   if [ "$SVC_TOOL" = sv ]; then
     case $1 in
-      stop) sv -w 60 down "$(dirname "$SERVICE_FILE")" ;;
+      stop) sv -w 60 force-stop "$(dirname "$SERVICE_FILE")" ;;
       start) sv up "$(dirname "$SERVICE_FILE")" ;;
       active) sv status "$(dirname "$SERVICE_FILE")" 2>/dev/null | grep -q '^run:' ;;
       reload) : ;;

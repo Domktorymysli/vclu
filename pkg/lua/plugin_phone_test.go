@@ -176,3 +176,30 @@ func TestRunTermux(t *testing.T) {
 		t.Errorf("argv: %q %v", out, err)
 	}
 }
+
+// The grant changing while a call starts is no data race (go test -race).
+func TestPluginPhoneGrantChangeDuringCall(t *testing.T) {
+	io := NewPluginIO()
+	io.runPhone = (&fakeTermux{}).run
+	io.deliver = func(string, func(*lua.LState) (string, error)) (string, error) { return "", nil }
+	io.SetGrant("@t/p", pluginIOGrant{phone: true})
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				io.SetGrant("@t/p", pluginIOGrant{phone: true})
+			}
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		io.Phone("@t/p", "battery", nil)
+	}
+	close(stop)
+	wg.Wait()
+}

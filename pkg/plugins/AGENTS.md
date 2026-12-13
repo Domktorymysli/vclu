@@ -292,7 +292,7 @@ the plugin opened; a reload closes all of it.
 only the user allows them (`{"phone": {}, "sms": {}}`). `PluginIO.Phone` (`pkg/lua/plugin_phone.go`)
 takes an operation name, not a command: `battery` and `speak` under `phone`, `sms` under `sms`;
 Go picks the command and passes text after `--` as argv, so nothing from Lua reaches a shell.
-SMS: one number, at most 480 characters, 10 an hour per plugin (fixed, not in plugin.json).
+SMS: one number, at most 160 characters, 10 an hour per plugin (fixed, not in plugin.json).
 Outside Termux (`TERMUX_VERSION` unset) every call answers "not available" at once; the
 `termux-api` helper waits forever without the app, so each call has a 15 s timeout.
 

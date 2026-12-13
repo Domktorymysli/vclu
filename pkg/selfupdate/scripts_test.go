@@ -578,7 +578,7 @@ case $cmd in
     [ -e "$FAKE_BROKEN/$v" ] && exit 0
     touch "$FAKE_STATE/active"
     [ -d "$FAKE_DATA/update" ] && echo "$v" >"$FAKE_DATA/update/started" ;;
-  down) rm -f "$FAKE_STATE/active" ;;
+  down|force-stop) rm -f "$FAKE_STATE/active" ;;
   status) if [ -e "$FAKE_STATE/active" ]; then echo "run: $1: (pid 42) 5s"; else echo "down: $1: 1s"; fi ;;
 esac
 exit 0
@@ -598,7 +598,7 @@ func TestUpdaterUpdatesOnTermux(t *testing.T) {
 		t.Fatalf("binary = %q", f.file("vclu"))
 	}
 	calls := f.callLog()
-	if strings.Contains(calls, "systemctl") || !strings.Contains(calls, "sv -w 60 down "+f.root+"/var/service/vclu") {
+	if strings.Contains(calls, "systemctl") || !strings.Contains(calls, "sv -w 60 force-stop "+f.root+"/var/service/vclu") {
 		t.Fatalf("calls:\n%s", calls)
 	}
 }

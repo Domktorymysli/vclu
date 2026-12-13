@@ -18,7 +18,7 @@ const (
 	phoneTimeout      = 15 * time.Second
 	phoneMaxOutput    = 64 << 10
 	phoneMaxInFlight  = 2   // calls of one plugin at a time
-	phoneMaxText      = 480 // characters of an SMS or of speech
+	phoneMaxText      = 160 // characters of an SMS (at most 3 billed parts with Polish letters) or of speech
 	phoneSMSPerHour   = 10  // SMS of one plugin in any hour
 	phoneSMSWindow    = time.Hour
 	phoneNotAvailable = "not available: vclu does not run in Termux"
@@ -82,6 +82,7 @@ func runTermux(ctx context.Context, name string, args []string) ([]byte, error) 
 		return nil, fmt.Errorf("%s not found: pkg install termux-api, and the Termux:API app", name)
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
+	killGroup(cmd)
 	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &limitWriter{w: &out, n: phoneMaxOutput}
@@ -163,7 +164,9 @@ func (p *PluginIO) Phone(plugin, op string, args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	p.mu.Lock() // SetGrant reads it
 	h.perm = o.perm
+	p.mu.Unlock()
 	run := p.runPhone
 	if run == nil {
 		run = runTermux
