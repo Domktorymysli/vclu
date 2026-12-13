@@ -21,8 +21,10 @@
   and after every Lua reload (`DashboardsChanged`). Tests: `pkg/web/tunnel_test.go`.
 - Actions from phones on a weak signal: `actionId` in the action body makes a repeat return the
   first answer instead of running again, and `check` asks how it went without running anything
-  (`pkg/web/action_replay.go`, keyed by `limitKey`, so per person through the cloud). Tests:
-  `pkg/web/action_replay_test.go`.
+  (`pkg/web/action_replay.go`, keyed by `limitKey`, so per person through the cloud). The memory
+  dies with the process: `issuedAt` (cap `issued_at`) refuses an action older than 60 s or from
+  before the start, also on `/api/v1/cmd` and plugin actions. Tests:
+  `pkg/web/action_replay_test.go`, `pkg/web/action_issued_test.go`.
 - The app on the LAN: `pkg/web/local.go`. The cloud asks for a token on `proto.PathLocalToken`
   through the tunnel (only `TunnelHandler` serves it); `LocalHandler` serves the remote routes on
   `cloud.localPort` (9443) over TLS with a self-signed certificate (`cloud-local.crt`/`.key` in

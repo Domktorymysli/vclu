@@ -240,6 +240,8 @@ type ClientCmd struct {
 	Value     *float64 `json:"value,omitempty" example:"50"`
 	Confirmed bool     `json:"confirmed,omitempty"` // for a device whose access is confirm
 	Pin       string   `json:"pin,omitempty"`       // for a device whose access is pin
+	// unix ms when sent; older than 60 s or from before vclu started: 409 expired
+	IssuedAt int64 `json:"issuedAt,omitempty" example:"1765620000000"`
 }
 
 // ClientAPIError is the device API's error: a code (unauthorized, invalid, rate_limited, ...) and
@@ -353,7 +355,7 @@ var cmdStatus = map[string]int{
 //	@Success		200		{object}	proto.CmdResult
 //	@Failure		403		{object}	proto.CmdResult	"forbidden"
 //	@Failure		404		{object}	proto.CmdResult	"not_found"
-//	@Failure		409		{object}	proto.CmdResult	"confirm, pin_required or pin_wrong"
+//	@Failure		409		{object}	proto.CmdResult	"confirm, pin_required, pin_wrong or expired (issuedAt)"
 //	@Failure		422		{object}	proto.CmdResult	"invalid"
 //	@Failure		429		{object}	proto.CmdResult	"rate_limited"
 //	@Failure		401		{object}	web.ClientAPIError
@@ -379,6 +381,10 @@ func (s *Server) handleClientCmd(c *gin.Context) {
 	}
 	if s.luaExecutor == nil {
 		clientError(c, http.StatusServiceUnavailable, "unavailable", "Lua engine not ready")
+		return
+	}
+	if req.IssuedAt != 0 && actionIssued.expired(req.IssuedAt) {
+		c.JSON(http.StatusConflict, proto.CmdResult{Reason: proto.ReasonExpired, Message: "Polecenie przyszło za późno."})
 		return
 	}
 	if !actionLimiter.allow(limitKey(c)) {

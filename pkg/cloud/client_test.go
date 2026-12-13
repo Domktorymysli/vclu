@@ -613,7 +613,7 @@ func TestTunnelAndDashboards(t *testing.T) {
 	}
 	f.decide("approve")
 	conn := f.nextConn(t)
-	for _, cp := range []string{proto.CapHTTP, proto.CapDashboards, proto.CapLocal} {
+	for _, cp := range []string{proto.CapHTTP, proto.CapDashboards, proto.CapLocal, proto.CapIssuedAt} {
 		if !slices.Contains(conn.hello.Caps, cp) {
 			t.Errorf("hello caps %v, want %s", conn.hello.Caps, cp)
 		}

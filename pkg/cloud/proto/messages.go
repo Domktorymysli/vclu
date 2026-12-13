@@ -56,6 +56,7 @@ const (
 	CapStates     = "states"
 	CapMetrics    = "metrics" // enabled only for homes whose flag allows it; Welcome.Metrics has the limits
 	CapAppActions = "app_actions"
+	CapIssuedAt   = "issued_at" // HTTP actions take issuedAt (unix ms); too old or from before the start: 409 expired
 )
 
 // HealthIntervalSeconds is how often vCLU sends Health.

@@ -338,8 +338,20 @@
         if (!/^HTTP \d+$/.test(e && e.message)) console.error(e);
     }
 
+    // vclu's clock minus this device's, from a response's Date, so issuedAt is in vclu's time
+    var clockSkew = null;
+    function learnClock(r) {
+        var d = Date.parse(r.headers.get('Date') || '');
+        if (!isNaN(d)) clockSkew = d - Date.now();
+        return r;
+    }
+    // when an action is sent (action_replay.go); none before vclu's clock is known
+    function issuedAt() {
+        return clockSkew === null ? undefined : Date.now() + clockSkew;
+    }
+
     function fetchJSON(url, opts) {
-        return fetch(url, opts).then(function(r) {
+        return fetch(url, opts).then(learnClock).then(function(r) {
             if (r.status === 404) return { _notFound: true };
             if (!r.ok) throw new Error('HTTP ' + r.status);
             return r.json();
@@ -1692,8 +1704,8 @@
             fetch('/api/dashboard/' + dashId + '/action', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId() })
-            }).then(function(resp) {
+                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId(), issuedAt: issuedAt() })
+            }).then(learnClock).then(function(resp) {
                 return resp.json().catch(function() { return {}; }).then(function(data) { return { status: resp.status, data: data }; });
             }).then(function(r) {
                 st.busy = false;
@@ -2171,8 +2183,8 @@
             fetch('/api/dashboard/' + dashId + '/action', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId() })
-            }).then(function(resp) {
+                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId(), issuedAt: issuedAt() })
+            }).then(learnClock).then(function(resp) {
                 return resp.json().catch(function() { return {}; }).then(function(data) { return { ok: resp.ok, data: data, status: resp.status }; });
             }).then(function(r) {
                 if (r.ok && r.data.success) {
@@ -5171,7 +5183,7 @@
     // onAnswer(answer, stale): every action's answer, {error} when it did not reach the server; stale
     // when a later action on the widget was sent meanwhile (its answer decides what is shown)
     function executeAction(widgetId, action, value, onFail, held, confirmed, onAnswer) {
-        var body = { widgetId: widgetId, action: action };
+        var body = { widgetId: widgetId, action: action, issuedAt: issuedAt() };
         if (value !== undefined) body.value = value;
         if (held) body.held = true;
         if (confirmed) body.confirmed = true;

@@ -3644,7 +3644,7 @@
                         }
                     },
                     "409": {
-                        "description": "confirm, pin_required or pin_wrong",
+                        "description": "confirm, pin_required, pin_wrong or expired (issuedAt)",
                         "schema": {
                             "$ref": "#/definitions/proto.CmdResult"
                         }
@@ -5006,6 +5006,11 @@
                 "confirmed": {
                     "description": "for a device whose access is confirm",
                     "type": "boolean"
+                },
+                "issuedAt": {
+                    "description": "unix ms when sent; older than 60 s or from before vclu started: 409 expired",
+                    "type": "integer",
+                    "example": 1765620000000
                 },
                 "path": {
                     "type": "string",

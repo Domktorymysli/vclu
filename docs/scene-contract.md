@@ -33,8 +33,8 @@ Vocabulary version 1. The JSON below is what `pkg/scene` validates.
   bindings have no result and properties fall back to their defaults. Values are numbers,
   booleans or strings: at most 500 of them, a text at most 1000 bytes.
 - **Actions** (`POST /api/dashboard/:id/action`): `{"widgetId": "akwa", "action": "<the region's
-  action>", "value": <the tap's arg, or the dragged number>}`, with `actionId`, `confirmed` and
-  `held` as for every widget. Access, `readonly`, `confirm`, PIN and remote roles answer as they do
+  action>", "value": <the tap's arg, or the dragged number>}`, with `actionId`, `issuedAt`,
+  `confirmed` and `held` as for every widget. Access, `readonly`, `confirm`, PIN and remote roles answer as they do
   for other widgets. vclu runs an action only with a value a region with that action can send: a
   drag's number within its `range`, a tap's `arg` (none for a tap without one); others are refused.
   A tap whose `arg` is a binding takes any number, true/false or text up to 1000 characters.
