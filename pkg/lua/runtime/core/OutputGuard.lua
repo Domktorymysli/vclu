@@ -7,7 +7,8 @@
 -- module code, an OM script and a wall button all count (a CLU's own change only when the
 -- object is subscribed: maxOn subscribes it, with Sync on). The start of each ON is kept in
 -- persist("outputguard")[path] (wall-clock ms): a repeated ON keeps it, a restart continues it
--- (an expired one is switched off once the first value comes), an OFF clears it.
+-- (an expired one is switched off once the first value comes), an OFF clears it; a start of a
+-- path no module guards any more is dropped after the modules load (prune).
 -- A Lua reload switches nothing off, unlike VirtualThermostat's release: a running pump would
 -- stop on every promote. The new state reads the start and goes on.
 -- An off not confirmed (a Grenton output is read back) is retried with backoff, logged at
@@ -172,6 +173,16 @@ function OutputGuard.unwatch(h, forget)
     guards[h] = nil
     if g.unsubscribe then pcall(g.unsubscribe) end
     if forget then clear(g) end
+end
+
+--- Drops kept starts of paths nothing guards (a maxOn line taken out of a module), so adding it
+-- back later starts a new window. Go calls it once the modules have loaded without an error.
+function OutputGuard.prune()
+    local live = {}
+    for _, g in pairs(guards) do live[g.path] = true end
+    for path in pairs(store():toTable()) do
+        if not live[path] then store():set(path, nil) end
+    end
 end
 
 return OutputGuard

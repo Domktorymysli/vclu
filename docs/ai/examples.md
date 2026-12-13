@@ -323,7 +323,9 @@ What happens when:
 | The off does not happen (CLU offline) | A Grenton output is read back after the off. If it is still on or does not answer: an error in the log, a notification (vclu cloud), and again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off. |
 | vCLU is down at the deadline | Nothing switches it off until vCLU is back; then it goes off at once. The CLU itself does not end it. |
 
-`:maxOn(false)` takes it off; `unexpose()` too.
+`:maxOn(false)` takes it off; `unexpose()` too. A start kept for an output no module guards any
+more is dropped once the modules load (not after a load with a failed module), so a `:maxOn`
+added back later starts a new window.
 
 ## Meter readings: power, energy, voltage, current
 

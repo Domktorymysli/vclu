@@ -1,6 +1,8 @@
 package lua
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -286,6 +288,64 @@ func TestExposeMaxOn_ReloadKeepsTheWindow(t *testing.T) {
 	me.advance(t, time.Second)
 	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
 		t.Errorf("at the deadline: %q, want the off", got)
+	}
+}
+
+// A start kept for a path no module guards any more is dropped once the modules have loaded
+// (not when one failed): guarded again later while on, the output gets a new window.
+func TestExposeMaxOn_StaleStartIsPruned(t *testing.T) {
+	me := newMaxOn(t)
+	dir := t.TempDir()
+	mods := filepath.Join(dir, "modules")
+	if err := os.MkdirAll(mods, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	module := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(mods, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func() {
+		t.Helper()
+		me.reload(t)
+		me.LoadUserModules(dir)
+	}
+	module("pompa.lua", `PUMP:expose():maxOn(600)`)
+	me.LoadUserModules(dir)
+	me.exec(t, `report(0); press()`)
+	me.advance(t, 100*time.Second)
+
+	// a module failing to load leaves the starts alone
+	module("zepsuty.lua", `error("broken")`)
+	module("pompa.lua", `-- maxOn taken out`)
+	load()
+	if got := me.exec(t, `return entry()`); got != "grenton@0" {
+		t.Fatalf("after a failed load: %s, want grenton@0 kept", got)
+	}
+	if err := os.Remove(filepath.Join(mods, "zepsuty.lua")); err != nil {
+		t.Fatal(err)
+	}
+	load()
+	if got := me.exec(t, `return entry()`); got != "none" {
+		t.Fatalf("guard removed: %s, want none", got)
+	}
+
+	// past the old deadline, the guard comes back while the pump runs
+	me.advance(t, 1000*time.Second)
+	module("pompa.lua", `PUMP:expose():maxOn(600)`)
+	load()
+	me.exec(t, `CLU.relay = 1; report(1); tick()`)
+	if got := me.exec(t, `return entry()`); got != "grenton@1100" {
+		t.Fatalf("guard back: %s, want a new window grenton@1100", got)
+	}
+	me.advance(t, 599*time.Second)
+	if got := me.commands(); got != "" {
+		t.Fatalf("switched off before the new window ended: %q", got)
+	}
+	me.advance(t, time.Second)
+	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
+		t.Errorf("new window: %q, want the off", got)
 	}
 }
 

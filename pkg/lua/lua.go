@@ -647,6 +647,20 @@ func (le *LuaEngine) SetModuleLoadHandler(fn func([]ModuleLoadResult)) {
 // Returns one result per attempted file. The result is also retained and readable
 // via LastModuleLoad() so a reload can report failures to its caller.
 func (le *LuaEngine) LoadUserModules(serverDir string) []ModuleLoadResult {
+	results := le.loadUserModules(serverDir)
+	for _, r := range results {
+		if !r.OK {
+			return results // a failed module's maxOn guards are missing, not removed
+		}
+	}
+	// the maxOn starts of paths no module guards any more (#417)
+	if _, err := le.Execute("OutputGuard.prune()"); err != nil {
+		log.Printf("[LUA] OutputGuard.prune: %v", err)
+	}
+	return results
+}
+
+func (le *LuaEngine) loadUserModules(serverDir string) []ModuleLoadResult {
 	modulesDir := filepath.Join(serverDir, "modules")
 
 	// Check if modules directory exists
