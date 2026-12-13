@@ -209,6 +209,7 @@ func (n *network) forget(id uint16) {
 		n.s2.Forget(id)
 	}
 	delete(n.s2rs, id)
+	delete(n.supervision, id)
 	n.mu.Unlock()
 	n.save()
 	n.emit("excluded", map[string]any{"node": id})

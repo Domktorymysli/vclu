@@ -2,6 +2,7 @@ package zwave
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -71,6 +72,24 @@ func (n *network) doInterview(ctx context.Context, id uint16) error {
 		}
 		n.mu.Unlock()
 	}
+	// a node that stops acknowledging (asleep, away) ends the interview, which then runs
+	// again; a question it acks but never answers leaves the interview partial
+	var lost error
+	missing := 0
+	answered := func(err error) bool {
+		var te txError
+		switch {
+		case err == nil:
+			return true
+		case errors.As(err, &te):
+			if lost == nil {
+				lost = err
+			}
+		default:
+			missing++
+		}
+		return false
+	}
 	has := func(c byte) bool {
 		n.mu.Lock()
 		defer n.mu.Unlock()
@@ -86,46 +105,63 @@ func (n *network) doInterview(ctx context.Context, id uint16) error {
 		return 1
 	}
 
+	known := func(c byte) bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return node.Classes[c] > 0
+	}
 	if has(cc.Version) {
 		for _, c := range versioned {
-			if !has(c) {
+			if !has(c) || known(c) {
 				continue
 			}
 			r, err := n.ask(ctx, id, 0, cc.VersionCommandClassGet(c), func(r cc.Report) bool {
 				v, ok := r.(cc.VersionCommandClassReport)
 				return ok && v.Class == c
 			})
-			if err == nil {
+			if answered(err) {
 				n.mu.Lock()
 				node.Classes[c] = r.(cc.VersionCommandClassReport).Version
 				n.mu.Unlock()
 			}
+			if lost != nil {
+				return lost
+			}
 		}
 	}
-	if has(cc.ManufacturerSpecific) {
+	n.mu.Lock()
+	needMfr := node.Manufacturer == 0 && node.ProductType == 0 && node.ProductID == 0
+	n.mu.Unlock()
+	if has(cc.ManufacturerSpecific) && needMfr {
 		r, err := n.ask(ctx, id, 0, cc.ManufacturerSpecificGet(), isType[cc.ManufacturerSpecificReport])
-		if err == nil {
+		if answered(err) {
 			m := r.(cc.ManufacturerSpecificReport)
 			n.mu.Lock()
 			node.Manufacturer, node.ProductType, node.ProductID = m.Manufacturer, m.ProductType, m.ProductID
 			n.mu.Unlock()
+		}
+		if lost != nil {
+			return lost
 		}
 	}
 
 	eps := map[byte][]byte{0: n.classList(node)}
 	if has(cc.MultiChannel) && version(cc.MultiChannel) >= 3 {
 		r, err := n.ask(ctx, id, 0, cc.MultiChannelEndPointGet(), isType[cc.MultiChannelEndPointReport])
-		if err == nil {
+		if answered(err) {
 			count := r.(cc.MultiChannelEndPointReport).Individual
-			for ep := byte(1); ep <= count && ep <= 127; ep++ {
+			for ep := byte(1); ep <= count && ep <= 127 && lost == nil; ep++ {
 				r, err := n.ask(ctx, id, 0, cc.MultiChannelCapabilityGet(ep), func(r cc.Report) bool {
 					c, ok := r.(cc.MultiChannelCapabilityReport)
 					return ok && c.EndPoint == ep
 				})
-				if err == nil {
+				if answered(err) {
 					eps[ep] = r.(cc.MultiChannelCapabilityReport).Supported
 				}
 			}
+		}
+		if lost != nil {
+			return lost
 		}
 	}
 	n.mu.Lock()
@@ -133,22 +169,29 @@ func (n *network) doInterview(ctx context.Context, id uint16) error {
 	n.mu.Unlock()
 	// lifeline: reports go to the controller
 	if has(cc.Association) && own <= 232 {
-		if err := n.sendData(ctx, id, 0, cc.AssociationSet(1, byte(own))); err != nil {
+		if err := n.sendData(ctx, id, 0, cc.AssociationSet(1, byte(own))); !answered(err) {
 			n.logf("node %d lifeline: %v", id, err)
 		}
 	}
 	if has(cc.WakeUp) && own <= 232 {
-		if err := n.sendData(ctx, id, 0, cc.WakeUpIntervalSet(3600, byte(own))); err != nil {
+		if err := n.sendData(ctx, id, 0, cc.WakeUpIntervalSet(3600, byte(own))); !answered(err) {
 			n.logf("node %d wake-up interval: %v", id, err)
+		} else {
+			n.mu.Lock()
+			node.WakeUpSeconds = 3600
+			n.mu.Unlock()
 		}
-		n.mu.Lock()
-		node.WakeUpSeconds = 3600
-		n.mu.Unlock()
+	}
+	if lost != nil {
+		return lost
 	}
 
 	var fns []Function
 	for ep, classes := range eps {
-		fns = append(fns, n.functionsOf(ctx, id, ep, classes)...)
+		fns = append(fns, n.functionsOf(ctx, id, ep, classes, answered)...)
+	}
+	if lost != nil {
+		return lost
 	}
 	n.mu.Lock()
 	if len(eps) > 1 {
@@ -163,6 +206,13 @@ func (n *network) doInterview(ctx context.Context, id uint16) error {
 		node.addFunction(f.EP, f.Fn)
 	}
 	node.Interviewed = true
+	// usable now; what went unanswered is asked again at the next start or wake-up
+	node.Partial = missing > 0
+	if node.Partial {
+		node.PartialTries++
+	} else {
+		node.PartialTries = 0
+	}
 	copied := *node
 	n.mu.Unlock()
 	n.save()
@@ -189,8 +239,8 @@ func (n *network) classList(node *NodeState) []byte {
 	return out
 }
 
-// functionsOf names the objects an endpoint's classes give.
-func (n *network) functionsOf(ctx context.Context, id uint16, ep byte, classes []byte) []Function {
+// functionsOf names the objects an endpoint's classes give; answered takes each question's outcome.
+func (n *network) functionsOf(ctx context.Context, id uint16, ep byte, classes []byte, answered func(error) bool) []Function {
 	has := map[byte]bool{}
 	for _, c := range classes {
 		has[c] = true
@@ -207,7 +257,7 @@ func (n *network) functionsOf(ctx context.Context, id uint16, ep byte, classes [
 	}
 	if has[cc.CentralScene] {
 		r, err := n.ask(ctx, id, ep, cc.CentralSceneSupportedGet(), isType[cc.CentralSceneSupportedReport])
-		if err == nil {
+		if answered(err) {
 			for s := 1; s <= int(r.(cc.CentralSceneSupportedReport).Scenes); s++ {
 				out = append(out, Function{EP: ep, Fn: fmt.Sprintf("scene.%d", s)})
 			}

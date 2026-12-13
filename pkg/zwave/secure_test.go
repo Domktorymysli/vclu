@@ -189,8 +189,8 @@ func TestS2PINTimeout(t *testing.T) {
 }
 
 // secureHarness has an S2 Unauthenticated switch included and switched on.
-func secureHarness(t *testing.T) (*harness, *sim.SecureNode, float64) {
-	h := newHarness(t, t.TempDir(), nil)
+func secureHarness(t *testing.T, tune ...func(*Options)) (*harness, *sim.SecureNode, float64) {
+	h := newHarness(t, t.TempDir(), nil, tune...)
 	h.m.Open("dom", "serial", "/dev/sim", "eu")
 	h.waitEvent("connected", typ("connected"))
 	sn := sim.NewSecureSwitch()

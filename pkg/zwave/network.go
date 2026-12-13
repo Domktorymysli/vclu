@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,8 +36,10 @@ type network struct {
 	asleep           map[uint16][]func(context.Context)
 	learn            *learning
 	lastScene        map[uint16]byte
+	supervision      map[uint16]supSession // n.mu
 	interviewing     map[uint16]bool
 	nifWaiters       map[uint16]chan sa.NodeInfo
+	maxPayload       [2]int     // n.mu; longest command the stick sends (mesh, Long Range), 0: unknown
 	s2               *s2.Engine // n.mu; replaced at every connection
 	s2mu             sync.Mutex // one S2 frame (and its delivery check) at a time
 	s2watch          map[uint16]chan s2signal
@@ -50,7 +53,7 @@ func newNetwork(m *Manager, name, kind, addr, region string) *network {
 	return &network{m: m, name: name, kind: kind, addr: addr, region: region, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), work: make(chan func(context.Context), 256), workerDone: make(chan struct{}),
 		waiters: map[*waiter]struct{}{}, awake: map[uint16]bool{}, asleep: map[uint16][]func(context.Context){},
-		lastScene: map[uint16]byte{}, interviewing: map[uint16]bool{}, nifWaiters: map[uint16]chan sa.NodeInfo{},
+		lastScene: map[uint16]byte{}, supervision: map[uint16]supSession{}, interviewing: map[uint16]bool{}, nifWaiters: map[uint16]chan sa.NodeInfo{},
 		s2watch: map[uint16]chan s2signal{}, s2rs: map[uint16]*s2resync{}, boots: map[uint16]*boot{},
 		async: make(chan struct{}, maxAsync)}
 }
@@ -170,7 +173,7 @@ func (n *network) session() error {
 	n.emit("connected", map[string]any{"homeId": fmt.Sprintf("%08x", n.st.HomeID), "region": n.region})
 	for _, node := range nodes {
 		n.emitNode(node)
-		if !node.Interviewed {
+		if node.needsInterview() {
 			id := node.ID
 			n.enqueue(func(ctx context.Context) { n.interview(ctx, id) })
 		}
@@ -212,14 +215,11 @@ func (n *network) startController(conn *sa.Conn) error {
 	}
 	lr := want == sa.RegionEULR || want == sa.RegionUSLR
 	if lr {
-		res, err := conn.Request(ctx, sa.FuncSerialAPISetup, sa.EncodeSetupSetNodeIDType(sa.NodeID16))
-		if err != nil {
-			return fmt.Errorf("zwave: 16-bit node ids: %w", err)
-		}
-		if ok, err := sa.DecodeSetupSet(res.Payload, sa.SetupSetNodeIDType); err == nil && ok {
-			conn.SetNodeIDType(sa.NodeID16)
+		if err := useNodeID16(ctx, conn); err != nil {
+			return err
 		}
 	}
+	maxPayload := readMaxPayload(ctx, conn)
 	res, err = conn.Request(ctx, sa.FuncMemoryGetID, nil)
 	if err != nil {
 		return fmt.Errorf("zwave: read home id: %w", err)
@@ -284,8 +284,99 @@ func (n *network) startController(conn *sa.Conn) error {
 	n.mu.Lock()
 	n.st = st
 	n.s2 = eng
+	n.maxPayload = maxPayload
 	n.mu.Unlock()
 	return n.save()
+}
+
+// readMaxPayload asks the stick for the longest command it sends, mesh and Long Range;
+// 0 where it cannot tell (the stick then rejects what is too long).
+func readMaxPayload(ctx context.Context, conn *sa.Conn) [2]int {
+	var out [2]int
+	res, err := conn.Request(ctx, sa.FuncGetCapabilities, nil)
+	if err != nil {
+		return out
+	}
+	caps, err := sa.DecodeCapabilities(res.Payload)
+	if err != nil || !caps.Supports(sa.FuncSerialAPISetup) {
+		return out
+	}
+	pre7191 := true
+	if caps.Supports(sa.FuncGetProtocolVersion) {
+		if res, err := conn.Request(ctx, sa.FuncGetProtocolVersion, nil); err == nil {
+			if v, err := sa.DecodeProtocolVersion(res.Payload); err == nil {
+				pre7191 = v.Pre7191()
+			}
+		}
+	}
+	res, err = conn.Request(ctx, sa.FuncSerialAPISetup, sa.EncodeSetupGetSupported())
+	if err != nil {
+		return out
+	}
+	subs, err := sa.DecodeSetupSupported(res.Payload, pre7191)
+	if err != nil {
+		return out
+	}
+	for i, lr := range []bool{false, true} {
+		if !slices.Contains(subs, sa.EncodeSetupGetMaxPayload(lr)[0]) {
+			continue
+		}
+		if res, err := conn.Request(ctx, sa.FuncSerialAPISetup, sa.EncodeSetupGetMaxPayload(lr)); err == nil {
+			out[i], _ = sa.DecodeSetupMaxPayload(res.Payload, lr)
+		}
+	}
+	return out
+}
+
+// tooLong refuses a frame for node id longer than the stick sends.
+func (n *network) tooLong(id uint16, frame []byte) error {
+	n.mu.Lock()
+	max := n.maxPayload[0]
+	if id > 255 {
+		max = n.maxPayload[1]
+	}
+	n.mu.Unlock()
+	if max > 0 && len(frame) > max {
+		return fmt.Errorf("zwave: node %d: command too long: %d bytes encapsulated, the controller sends at most %d", id, len(frame), max)
+	}
+	return nil
+}
+
+// useNodeID16 switches the stick to 16-bit node ids, needed for Long Range.
+func useNodeID16(ctx context.Context, conn *sa.Conn) error {
+	res, err := conn.Request(ctx, sa.FuncSerialAPISetup, sa.EncodeSetupSetNodeIDType(sa.NodeID16))
+	if err != nil {
+		return fmt.Errorf("zwave: 16-bit node ids: %w", err)
+	}
+	if ok, err := sa.DecodeSetupSet(res.Payload, sa.SetupSetNodeIDType); err == nil && ok {
+		conn.SetNodeIDType(sa.NodeID16)
+	}
+	return nil
+}
+
+// restarted handles a stick that restarted on its own; runs on the reader. Its call in
+// progress already failed (serialapi). What it kept (region, home id, nodes) stays; what it
+// lost is undone here: the inclusion mode, and 16-bit node ids are set again on the worker.
+func (n *network) restarted() {
+	n.mu.Lock()
+	l := n.learn
+	n.learn = nil
+	n.mu.Unlock()
+	if l != nil {
+		if l.timer != nil {
+			l.timer.Stop()
+		}
+		n.emit("inclusion", map[string]any{"state": "stopped"})
+	}
+	if want := regions[n.region]; want == sa.RegionEULR || want == sa.RegionUSLR {
+		n.enqueue(func(ctx context.Context) {
+			if conn := n.currentConn(); conn != nil {
+				if err := useNodeID16(ctx, conn); err != nil {
+					n.logf("after the restart: %v", err)
+				}
+			}
+		})
+	}
 }
 
 func waitStarted(ctx context.Context, conn *sa.Conn) error {
@@ -427,6 +518,9 @@ func (n *network) transmit(ctx context.Context, id uint16, cmd []byte) error {
 	if conn == nil {
 		return errNotConnected
 	}
+	if err := n.tooLong(id, cmd); err != nil {
+		return err
+	}
 	cid := conn.NextCallbackID()
 	payload, err := sa.EncodeSendData(id, conn.NodeIDType(), cmd, sa.TxDefault, cid)
 	if err != nil {
@@ -442,9 +536,19 @@ func (n *network) transmit(ctx context.Context, id uint16, cmd []byte) error {
 		return err
 	}
 	if tx.Status != sa.TxStatusOK {
-		return fmt.Errorf("zwave: node %d did not answer (tx status %d)", id, tx.Status)
+		return txError{node: id, status: tx.Status}
 	}
 	return nil
+}
+
+// txError is a frame the node did not acknowledge: asleep, away or dead.
+type txError struct {
+	node   uint16
+	status byte
+}
+
+func (e txError) Error() string {
+	return fmt.Sprintf("zwave: node %d did not answer (tx status %d)", e.node, e.status)
 }
 
 // waiter takes the first report from a node that match accepts.

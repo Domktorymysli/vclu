@@ -222,6 +222,29 @@ func EncodeSetupSetNodeIDType(t NodeIDType) []byte {
 }
 func EncodeSetupGetSupported() []byte { return []byte{SetupGetSupported} }
 
+// EncodeSetupGetMaxPayload asks for the longest SendData command, of Long Range with lr.
+func EncodeSetupGetMaxPayload(lr bool) []byte {
+	if lr {
+		return []byte{SetupGetLRMaxPayloadSize}
+	}
+	return []byte{SetupGetMaxPayloadSize}
+}
+
+func DecodeSetupMaxPayload(p []byte, lr bool) (int, error) {
+	sub := byte(SetupGetMaxPayloadSize)
+	if lr {
+		sub = SetupGetLRMaxPayloadSize
+	}
+	rest, err := DecodeSetup(p, sub)
+	if err != nil {
+		return 0, err
+	}
+	if len(rest) < 1 {
+		return 0, ErrShort
+	}
+	return int(rest[0]), nil
+}
+
 func DecodeSetupGetRegion(p []byte) (byte, error) {
 	rest, err := DecodeSetup(p, SetupGetRFRegion)
 	if err != nil {

@@ -1,6 +1,7 @@
 package zwave
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -27,11 +28,12 @@ func (n *network) handleFrame(f sa.Frame) {
 			n.logf("command frame: %v", err)
 			return
 		}
+		multicast := a.RxStatus&(sa.RxBroadcast|sa.RxMulticast) != 0
 		if len(a.Command) > 0 && a.Command[0] == s2.CC {
-			n.handleS2(a.Source, a.Command, a.RxStatus&(sa.RxBroadcast|sa.RxMulticast) != 0)
+			n.handleS2(a.Source, a.Command, multicast)
 			return
 		}
-		n.handleCommand(a.Source, 0, a.Command, 0)
+		n.handleCommand(a.Source, 0, a.Command, 0, multicast)
 	case sa.FuncApplicationUpdate:
 		u, err := sa.DecodeAppUpdate(f.Payload, conn.NodeIDType())
 		if err != nil {
@@ -51,12 +53,13 @@ func (n *network) handleFrame(f sa.Frame) {
 		n.handleLearn(f)
 	case sa.FuncSerialAPIStarted:
 		n.logf("controller restarted")
+		n.restarted()
 	}
 }
 
 // handleCommand unwraps encapsulation and turns a node's command into events. sec is the
-// S2 class that authenticated it, 0 for a plain frame.
-func (n *network) handleCommand(src uint16, ep byte, cmd []byte, sec s2.Class) {
+// S2 class that authenticated it, 0 for a plain frame; multicast: received by broadcast or multicast.
+func (n *network) handleCommand(src uint16, ep byte, cmd []byte, sec s2.Class, multicast bool) {
 	if len(cmd) == 0 || cmd[0] == s2.CC {
 		return // Security 2 inside other encapsulation is never valid
 	}
@@ -70,12 +73,18 @@ func (n *network) handleCommand(src uint16, ep byte, cmd []byte, sec s2.Class) {
 	}
 	switch v := r.(type) {
 	case cc.MultiChannelEncapsulation:
-		n.handleCommand(src, v.Source, v.Command, sec)
+		n.handleCommand(src, v.Source, v.Command, sec, multicast)
 		return
 	case cc.SupervisionGetCommand:
-		reply := cc.SupervisionReply(v.SessionID, false, cc.SupervisionSuccess, cc.Duration{})
-		n.enqueue(func(ctx context.Context) { n.sendData(ctx, src, ep, reply) })
-		n.handleCommand(src, ep, v.Command, sec)
+		// a multicast Get is never answered; a repeated session (our report was lost) is answered again
+		if !multicast {
+			reply := cc.SupervisionReply(v.SessionID, false, cc.SupervisionSuccess, cc.Duration{})
+			n.enqueue(func(ctx context.Context) { n.sendData(ctx, src, ep, reply) })
+		}
+		if !n.newSupervision(src, ep, v) {
+			return
+		}
+		n.handleCommand(src, ep, v.Command, sec, multicast)
 		return
 	}
 	if len(cmd) >= 2 {
@@ -121,6 +130,24 @@ func (n *network) handleCommand(src uint16, ep byte, cmd []byte, sec s2.Class) {
 		ev["unit"] = unit
 	}
 	n.emit("value", ev)
+}
+
+// supSession is the last Supervision Get taken from a node.
+type supSession struct {
+	ep, id byte
+	cmd    []byte
+}
+
+// newSupervision records a node's Supervision Get; false when it repeats the last one.
+func (n *network) newSupervision(src uint16, ep byte, g cc.SupervisionGetCommand) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	last, seen := n.supervision[src]
+	if seen && last.ep == ep && last.id == g.SessionID && bytes.Equal(last.cmd, g.Command) {
+		return false
+	}
+	n.supervision[src] = supSession{ep: ep, id: g.SessionID, cmd: g.Command}
+	return true
 }
 
 // deliver hands a report to the first waiter that wants it.
@@ -227,9 +254,9 @@ func (n *network) wokeUp(ctx context.Context, id uint16) {
 	node := n.st.Nodes[id]
 	pending := n.asleep[id]
 	delete(n.asleep, id)
-	interviewed := node != nil && node.Interviewed
+	again := node == nil || node.needsInterview()
 	n.mu.Unlock()
-	if !interviewed {
+	if again {
 		n.interview(ctx, id)
 	}
 	for _, f := range pending {

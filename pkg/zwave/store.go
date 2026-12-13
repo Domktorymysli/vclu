@@ -40,7 +40,18 @@ type NodeState struct {
 	ParamSizes      map[uint16]byte `json:"paramSizes,omitempty"`
 	WakeUpSeconds   uint32          `json:"wakeUpSeconds,omitempty"`
 	Interviewed     bool            `json:"interviewed"`
-	Functions       []Function      `json:"functions,omitempty"`
+	// Partial: questions of the interview went unanswered; asked again up to maxInterviewTries times.
+	Partial      bool       `json:"partial,omitempty"`
+	PartialTries int        `json:"partialTries,omitempty"`
+	Functions    []Function `json:"functions,omitempty"`
+}
+
+// maxInterviewTries bounds the interviews of a node that never answers some questions.
+const maxInterviewTries = 5
+
+// needsInterview reports whether the node is to be interviewed (again).
+func (n *NodeState) needsInterview() bool {
+	return !n.Interviewed || n.Partial && n.PartialTries < maxInterviewTries
 }
 
 // Function is one object a node gives Lua: "switch", "dimmer", "sensor.temperature", ...

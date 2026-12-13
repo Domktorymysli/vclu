@@ -36,11 +36,30 @@ cannot be decrypted and is dropped silently; once the temporary key is set the c
 for it again with a Nonce Report SOS, and two failures under that key mean a wrong PIN.
 Recovering from a panic does not release `n.mu`: guards (`ready`) are the fix, `recover` only a
 backstop.
+A peer's sequence number is shared by Nonce Get, Nonce Report and Message Encapsulation:
+`AnswerNonceGet` and `HandleNonceReport` drop a repeat, or a retransmitted Nonce Get replaces
+the entropy input the node already sealed with (`TestS2DuplicateNonceGetAnsweredOnce`).
+A singlecast follow-up (MGRP) advances the MPAN only when its multicast was missed
+(`TestS2UnknownMulticastGroupResyncs`). Key exchange frames are never resent after a Nonce
+Report SOS (the worker waits in `bootstrap`): a node that sends one twice as new frames can
+end in a step timeout (`TestS2KEXCommandSentTwice`).
+To test the controller's S2 without mirroring `s2.Engine`, script the node by hand
+(`handnode_test.go`: frames from the security primitives) or with `sim.SecureNode.ScriptKEX`.
+
+## Stick restart, payload size
+A `SerialAPIStarted` mid-session fails the call in progress (`serialapi.ErrRestarted`) and resets
+the id width to 8-bit in `Conn`; `restarted` clears inclusion and sets 16-bit ids again on the
+same connection. No reconnect: the stick kept region, home id and nodes, and sticks that announce
+a start on every port open would loop. The max payload is read at start (`readMaxPayload`);
+`transmit` and `s2SendTry` refuse longer frames, `s2SendTry` resets the SPAN it just used.
 
 ## Sleeping nodes
 `sleeps` is true once the stick gave the node's protocol info (`Generic != 0`) and the node is
 neither listening nor FLiRS; `whenAwake` queues work until its Wake Up Notification. Before the
 first interview finished, a battery node is still treated as sleeping (`TestSleepingNodeInterviewedAtWakeUp`).
+A node that stops acknowledging (`txError`) ends the interview unfinished; a question acked but
+not answered marks the node `Partial`, usable and interviewed again at start or wake-up, at most
+`maxInterviewTries` times. Sim nodes answer Version and Manufacturer Specific; `Sim.Mute` silences a class.
 
 ## State and keys
 `data/zwave/<homeId>.json` is the node table, `<homeId>.keys` the S2 keys (0600). MCP cannot read
@@ -68,6 +87,7 @@ The Serial API guide is public; the Z-Wave Alliance specs were not reachable whi
 constants were checked against Z-Wave JS (MIT) and noted where used. Never read GPL/AGPL Z-Wave code;
 Silicon Labs' MSLA repos are not open source either. Unverified on hardware: Long Range node list
 request format, RemoveNode status layout with 16-bit ids, the Done status after stopping inclusion,
+the one-byte max payload answers, KEX Fail Cancel as the answer to a CSA request,
 everything S2 (the simulator shares `s2.Engine`, so a symmetric mistake passes the tests): the
 auth data layout and message length, Long Range keys and 16-bit ids in the auth data, the
 `S2Verify` window, nodes accepting S2 for classes they list only in the NIF.

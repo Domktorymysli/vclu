@@ -41,6 +41,7 @@ const (
 type mpan struct {
 	state [16]byte
 	ok    bool // false: out of sync
+	got   bool // the group's last multicast arrived; its singlecast follow-up must not advance state
 }
 
 type peer struct {
@@ -50,7 +51,7 @@ type peer struct {
 	spanClass Class
 	spanTemp  bool
 	seq       byte
-	lastSeq   int // -1: nothing received yet
+	lastSeq   int // of the peer's last frame taken (Nonce Get, Nonce Report, Message); -1: none
 	// sentNonce is the nonce of our last frame, until a frame from the peer decrypts: when
 	// both sides sent at once they used the same one (accepted once, as Z-Wave JS does).
 	sentNonce *[security.NonceSize]byte
@@ -201,7 +202,7 @@ func (e *Engine) NonceGet(id uint16) []byte {
 }
 
 // NonceReport builds a Nonce Report SOS with a fresh receiver entropy input, answering a
-// Nonce Get or a frame that failed; it also flags multicast groups that are out of sync.
+// frame that failed; it also flags multicast groups that are out of sync.
 func (e *Engine) NonceReport(id uint16) ([]byte, error) {
 	ei, err := security.GenerateEntropyInput()
 	if err != nil {
@@ -209,7 +210,29 @@ func (e *Engine) NonceReport(id uint16) ([]byte, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.nonceReport(e.peer(id), ei), nil
+}
+
+// AnswerNonceGet answers the peer's Nonce Get like NonceReport; a repeated one (same
+// sequence number) gets ErrDuplicate: a second answer would replace the entropy input
+// the peer already used.
+func (e *Engine) AnswerNonceGet(id uint16, g NonceGet) ([]byte, error) {
+	ei, err := security.GenerateEntropyInput()
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	p := e.peer(id)
+	if int(g.Seq) == p.lastSeq {
+		return nil, ErrDuplicate
+	}
+	p.lastSeq = int(g.Seq)
+	return e.nonceReport(p, ei), nil
+}
+
+// nonceReport builds a Nonce Report SOS on ei; e.mu held.
+func (e *Engine) nonceReport(p *peer, ei [security.EntropyInputSize]byte) []byte {
 	p.seq++
 	p.state, p.span, p.ei, p.sentNonce = spanLocalEI, nil, ei, nil
 	r := NonceReport{Seq: p.seq, SOS: true, REI: ei}
@@ -219,7 +242,7 @@ func (e *Engine) NonceReport(id uint16) ([]byte, error) {
 			delete(p.mpans, g)
 		}
 	}
-	return r.Encode(), nil
+	return r.Encode()
 }
 
 // MOSReport builds a Nonce Report asking only for a new MPAN.
@@ -237,14 +260,20 @@ func (e *Engine) MOSReport(id uint16) []byte {
 }
 
 // HandleNonceReport takes the peer's Nonce Report: with SOS, the next frame to it
-// establishes a new SPAN from its entropy input.
-func (e *Engine) HandleNonceReport(id uint16, r NonceReport) {
+// establishes a new SPAN from its entropy input. A repeated one (same sequence number)
+// is ErrDuplicate and changes nothing.
+func (e *Engine) HandleNonceReport(id uint16, r NonceReport) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := e.peer(id)
+	if int(r.Seq) == p.lastSeq {
+		return ErrDuplicate
+	}
+	p.lastSeq = int(r.Seq)
 	if r.SOS {
 		p.state, p.span, p.ei, p.sentNonce = spanRemoteEI, nil, r.REI, nil
 	}
+	return nil
 }
 
 // Encapsulate encrypts cmd for peer id with the temporary key while bootstrapping, else
@@ -430,8 +459,12 @@ func (e *Engine) Decapsulate(id uint16, frame []byte, multicast bool) (Message, 
 		}
 	}
 	if group != nil {
+		// a follow-up advances the MPAN only for a multicast we missed
 		if m := p.mpans[*group]; m != nil && m.ok {
-			incr(&m.state)
+			if !m.got {
+				incr(&m.state)
+			}
+			m.got = false
 		} else {
 			msg.MOS = true
 		}
@@ -466,6 +499,7 @@ func (e *Engine) openMulticast(id uint16, p *peer, group byte, frame []byte, off
 		incr(&m.state)
 		if plain, _ := security.NewCCM(dk.CCM).Open(nil, block[:security.NonceSize], frame[off:], aad); plain != nil {
 			clear(block[:])
+			m.got = true
 			return Message{Command: plain, Class: class}, nil
 		}
 	}

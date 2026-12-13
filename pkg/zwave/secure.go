@@ -150,6 +150,10 @@ func (n *network) s2SendTry(ctx context.Context, id uint16, cmd []byte, resends 
 	if err != nil {
 		return fmt.Errorf("zwave: node %d: %w", id, err)
 	}
+	if err := n.tooLong(id, frame); err != nil {
+		eng.Reset(id) // the node never sees this nonce; start afresh
+		return err
+	}
 	if cmd[0] == s2.CC {
 		return n.transmit(ctx, id, frame) // key exchange is never kept: it may carry a key
 	}
@@ -342,9 +346,16 @@ func (n *network) handleS2(src uint16, cmd []byte, multicast bool) {
 			n.logf("node %d: application frame under the bootstrapping key dropped", src)
 			return
 		}
-		n.handleCommand(src, 0, inner, msg.Class)
+		n.handleCommand(src, 0, inner, msg.Class, multicast)
 	case s2.CmdNonceGet:
-		rep, err := eng.NonceReport(src)
+		c, err := s2.Decode(cmd)
+		if err != nil {
+			return
+		}
+		rep, err := eng.AnswerNonceGet(src, c.(s2.NonceGet))
+		if errors.Is(err, s2.ErrDuplicate) {
+			return
+		}
 		if err != nil {
 			n.logf("node %d: S2 nonce: %v", src, err)
 			return
@@ -357,7 +368,9 @@ func (n *network) handleS2(src uint16, cmd []byte, multicast bool) {
 			return
 		}
 		if r := c.(s2.NonceReport); r.SOS {
-			eng.HandleNonceReport(src, r)
+			if eng.HandleNonceReport(src, r) != nil {
+				return // a repeated report: its failure was counted once
+			}
 			if !n.signalS2(src, s2signal{sos: true}) {
 				n.failedS2(src) // not the answer to our Nonce Get: a frame failed
 			}
@@ -624,9 +637,9 @@ func (n *network) bootstrap(ctx context.Context, id uint16, lr bool) (s2.Class, 
 		return fail(0, err.Error())
 	}
 	if authenticated {
-		pin, err := n.askPIN(ctx, b, id, nodePub, grant)
+		pin, ft, err := n.askPIN(ctx, b, id, nodePub, grant)
 		if err != nil {
-			return fail(s2.FailCancel, err.Error())
+			return fail(ft, err.Error())
 		}
 		if err := useTemp(nodePub.WithPIN(pin)); err != nil {
 			return fail(s2.FailCancel, err.Error())
@@ -738,8 +751,9 @@ func (n *network) bootWait(ctx context.Context, b *boot, d time.Duration, what s
 	}
 }
 
-// askPIN emits the DSK request and waits for answerDSK.
-func (n *network) askPIN(ctx context.Context, b *boot, id uint16, pub security.PublicKey, grant s2.Class) (uint16, error) {
+// askPIN emits the DSK request and waits for answerDSK; like bootWait it returns the KEX
+// Fail type to send when it gives up.
+func (n *network) askPIN(ctx context.Context, b *boot, id uint16, pub security.PublicKey, grant s2.Class) (uint16, byte, error) {
 	ch := make(chan dskAnswer, 1)
 	req := fmt.Sprintf("dsk%d", dskSeq.Add(1))
 	n.mu.Lock()
@@ -759,17 +773,17 @@ func (n *network) askPIN(ctx context.Context, b *boot, id uint16, pub security.P
 		select {
 		case a := <-ch:
 			if a.reject {
-				return 0, errors.New("the PIN request was rejected")
+				return 0, s2.FailCancel, errors.New("the PIN request was rejected")
 			}
-			return a.pin, nil
+			return a.pin, 0, nil
 		case in := <-b.in:
 			if f, ok := in.cmd.(s2.KEXFail); ok {
-				return 0, fmt.Errorf("the node cancelled (KEX Fail 0x%02x)", f.Type)
+				return 0, 0, fmt.Errorf("the node cancelled (KEX Fail 0x%02x)", f.Type)
 			}
 		case <-t.C:
-			return 0, fmt.Errorf("no PIN within %s", n.m.opts.DSKTimeout)
+			return 0, s2.FailCancel, fmt.Errorf("no PIN within %s", n.m.opts.DSKTimeout)
 		case <-ctx.Done():
-			return 0, ctx.Err()
+			return 0, 0, ctx.Err()
 		}
 	}
 }

@@ -5,6 +5,7 @@ package sim
 import (
 	"io"
 	"log"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -14,6 +15,12 @@ import (
 
 // ControllerID is the node id of the simulated controller.
 const ControllerID = 1
+
+// Payload limits the simulator reports and enforces when Config leaves them zero.
+const (
+	DefaultMaxPayload   = 46
+	DefaultMaxLRPayload = 150
+)
 
 // NodeInfo is what a node announces in its node information frame.
 type NodeInfo struct {
@@ -46,7 +53,9 @@ type Config struct {
 	ManufacturerID uint16
 	ProductType    uint16
 	ProductID      uint16
-	Logf           func(format string, args ...any)
+	// MaxPayload and MaxLRPayload bound a SendData command (Serial API Setup reports them).
+	MaxPayload, MaxLRPayload int
+	Logf                     func(format string, args ...any)
 }
 
 // Sim is the fake controller. Create it with New over one end of a net.Pipe.
@@ -62,6 +71,8 @@ type Sim struct {
 	nakNext  int
 	dropNext int
 	canNext  int
+	holdCb   bool
+	muted    map[uint16][]byte
 	received []sa.Frame
 
 	adding     bool
@@ -85,6 +96,12 @@ type Sim struct {
 func New(rw io.ReadWriteCloser, cfg Config) *Sim {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
+	}
+	if cfg.MaxPayload == 0 {
+		cfg.MaxPayload = DefaultMaxPayload
+	}
+	if cfg.MaxLRPayload == 0 {
+		cfg.MaxLRPayload = DefaultMaxLRPayload
 	}
 	s := &Sim{
 		rw:     rw,
@@ -175,6 +192,20 @@ func (s *Sim) CANNext(n int) { s.mu.Lock(); s.canNext += n; s.mu.Unlock() }
 // DropNext ignores the next n host data frames (no ACK, as if lost).
 func (s *Sim) DropNext(n int) { s.mu.Lock(); s.dropNext += n; s.mu.Unlock() }
 
+// Mute makes plain node id take commands of class cc without ever answering them.
+func (s *Sim) Mute(id uint16, cc byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.muted == nil {
+		s.muted = map[uint16][]byte{}
+	}
+	s.muted[id] = append(s.muted[id], cc)
+}
+
+// HoldCallbacks makes SendData answer its response but never its callback, as a stick
+// busy with a slow transmission; the held frames are not delivered.
+func (s *Sim) HoldCallbacks(on bool) { s.mu.Lock(); s.holdCb = on; s.mu.Unlock() }
+
 // InjectGarbage writes raw bytes to the host.
 func (s *Sim) InjectGarbage(b []byte) { s.send(append([]byte(nil), b...)) }
 
@@ -193,6 +224,14 @@ func (s *Sim) InjectRaw(id uint16, frame []byte) {
 	s.deliver(id, frame)
 }
 
+// InjectRx sends a plain frame from node id with the receive status rx (broadcast, multicast).
+func (s *Sim) InjectRx(id uint16, rx byte, frame []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.req(sa.FuncApplicationCommandHandler, sa.EncodeAppCommand(sa.AppCommand{RxStatus: rx,
+		Source: id, Command: frame, RSSI: -60, HasRSSI: true}, s.idType))
+}
+
 // WakeUp wakes a battery node; its Wake Up Notification goes to the host.
 func (s *Sim) WakeUp(id uint16) bool {
 	s.mu.Lock()
@@ -205,7 +244,7 @@ func (s *Sim) WakeUp(id uint16) bool {
 	return true
 }
 
-// Restart emits SerialAPIStarted, as after power-up or soft reset.
+// Restart emits SerialAPIStarted, as after power-up or soft reset; node ids are 8-bit again.
 func (s *Sim) Restart() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -330,6 +369,7 @@ var supportedFuncs = []byte{
 
 var supportedSetup = []byte{
 	sa.SetupGetSupported, sa.SetupGetRFRegion, sa.SetupSetRFRegion, sa.SetupSetNodeIDType,
+	sa.SetupGetMaxPayloadSize, sa.SetupGetLRMaxPayloadSize,
 }
 
 // handle answers one host request; s.mu is held.
@@ -452,6 +492,10 @@ func (s *Sim) setup(p []byte) {
 		s.res(sa.FuncSerialAPISetup, sa.EncodeSetupSupported(supportedSetup)...)
 	case sa.SetupGetRFRegion:
 		s.res(sa.FuncSerialAPISetup, sa.SetupGetRFRegion, s.region)
+	case sa.SetupGetMaxPayloadSize:
+		s.res(sa.FuncSerialAPISetup, sa.SetupGetMaxPayloadSize, byte(s.cfg.MaxPayload))
+	case sa.SetupGetLRMaxPayloadSize:
+		s.res(sa.FuncSerialAPISetup, sa.SetupGetLRMaxPayloadSize, byte(s.cfg.MaxLRPayload))
 	case sa.SetupSetRFRegion:
 		ok := byte(0)
 		if len(p) > 1 && validRegion(p[1]) {
@@ -496,11 +540,18 @@ func (s *Sim) reachable(id uint16) bool {
 
 func (s *Sim) sendData(p []byte) {
 	r, err := sa.DecodeSendData(p, s.idType)
-	if err != nil {
+	max := s.cfg.MaxPayload
+	if r.Node > 255 {
+		max = s.cfg.MaxLRPayload
+	}
+	if err != nil || len(r.Command) > max {
 		s.res(sa.FuncSendData, 0)
 		return
 	}
 	s.res(sa.FuncSendData, 1)
+	if s.holdCb {
+		return
+	}
 	status, replies := byte(sa.TxStatusNoAck), [][]byte(nil)
 	if s.reachable(r.Node) {
 		status, replies = sa.TxStatusOK, s.toNode(r.Node, r.Command)
@@ -518,6 +569,9 @@ func (s *Sim) sendData(p []byte) {
 func (s *Sim) toNode(id uint16, cmd []byte) [][]byte {
 	if sn, ok := s.nodes[id].(*SecureNode); ok {
 		return sn.fromHost(s.cfg.HomeID, id, cmd)
+	}
+	if len(cmd) > 0 && slices.Contains(s.muted[id], cmd[0]) {
+		return nil
 	}
 	return s.nodes[id].Handle(cmd)
 }
@@ -540,6 +594,7 @@ func (s *Sim) deliver(id uint16, cmd []byte) {
 }
 
 func (s *Sim) started() {
+	s.idType = sa.NodeID8
 	var lr bool
 	if s.region == sa.RegionEULR || s.region == sa.RegionUSLR {
 		lr = true

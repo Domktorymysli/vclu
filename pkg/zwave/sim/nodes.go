@@ -26,6 +26,24 @@ const (
 	cmdReport = 0x03
 )
 
+// identify answers Version Command Class Get (version 2 for the node's classes) and
+// Manufacturer Specific Get; ok is false for any other command.
+func identify(classes []byte, cmd []byte) (replies [][]byte, ok bool) {
+	switch {
+	case cmd[0] == CCVersion && cmd[1] == 0x13 && len(cmd) > 2:
+		var v byte
+		for _, c := range classes {
+			if c == cmd[2] {
+				v = 2
+			}
+		}
+		return [][]byte{{CCVersion, 0x14, cmd[2], v}}, true
+	case cmd[0] == CCManufacturerSp && cmd[1] == 0x04:
+		return [][]byte{{CCManufacturerSp, 0x05, 0x00, 0x86, 0x00, 0x03, 0x00, 0x01}}, true
+	}
+	return nil, false
+}
+
 func onOff(on bool) byte {
 	if on {
 		return 0xFF
@@ -81,6 +99,9 @@ func (s *Switch) Handle(cmd []byte) [][]byte {
 	if len(cmd) < 2 {
 		return nil
 	}
+	if r, ok := identify(s.NIF().CommandClasses, cmd); ok {
+		return r
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch cc, c := cmd[0], cmd[1]; {
@@ -126,6 +147,9 @@ func (d *Dimmer) Handle(cmd []byte) [][]byte {
 	if len(cmd) < 2 {
 		return nil
 	}
+	if r, ok := identify(d.NIF().CommandClasses, cmd); ok {
+		return r
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch cc, c := cmd[0], cmd[1]; {
@@ -152,13 +176,21 @@ func (d *Dimmer) Handle(cmd []byte) [][]byte {
 type DoorSensor struct {
 	mu      sync.Mutex
 	awake   bool
+	left    int // commands it takes before falling asleep; <0: no limit
 	open    bool
 	battery byte
 	handled [][]byte
 }
 
 // NewDoorSensor returns a sleeping sensor with a full battery.
-func NewDoorSensor() *DoorSensor { return &DoorSensor{battery: 100} }
+func NewDoorSensor() *DoorSensor { return &DoorSensor{battery: 100, left: -1} }
+
+// SleepAfter makes the sensor fall asleep after taking n more commands; -1 never.
+func (d *DoorSensor) SleepAfter(n int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.left = n
+}
 
 func (d *DoorSensor) NIF() NodeInfo {
 	return NodeInfo{Basic: 0x04, Generic: 0x07, Specific: 0x01,
@@ -216,6 +248,14 @@ func (d *DoorSensor) Handle(cmd []byte) [][]byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.handled = append(d.handled, append([]byte(nil), cmd...))
+	if d.left > 0 {
+		if d.left--; d.left == 0 {
+			d.awake, d.left = false, -1
+		}
+	}
+	if r, ok := identify(d.NIF().CommandClasses, cmd); ok {
+		return r
+	}
 	switch cc, c := cmd[0], cmd[1]; {
 	case cc == CCWakeUp && c == 0x08: // No More Information
 		d.awake = false

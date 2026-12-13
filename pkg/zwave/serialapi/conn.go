@@ -17,6 +17,7 @@ var (
 	ErrResponseTimeout = errors.New("serialapi: response timeout")
 	ErrCallbackTimeout = errors.New("serialapi: callback timeout")
 	ErrRejected        = errors.New("serialapi: request rejected by controller")
+	ErrRestarted       = errors.New("serialapi: controller restarted during the call")
 )
 
 // Config holds the frame layer timings. DefaultConfig follows the spec.
@@ -68,6 +69,7 @@ type pending struct {
 	gotCb  bool
 	res    chan Frame
 	cb     chan Frame
+	abort  chan error
 }
 
 // Conn is a Serial API host connection with one serialised transaction queue.
@@ -220,7 +222,7 @@ func (c *Conn) Do(ctx context.Context, call Call) (res, cb Frame, err error) {
 	}
 	defer func() { <-c.sem }()
 
-	p := &pending{call: &call, res: make(chan Frame, 1), cb: make(chan Frame, 1)}
+	p := &pending{call: &call, res: make(chan Frame, 1), cb: make(chan Frame, 1), abort: make(chan error, 1)}
 	c.mu.Lock()
 	c.cur = p
 	c.mu.Unlock()
@@ -234,7 +236,7 @@ func (c *Conn) Do(ctx context.Context, call Call) (res, cb Frame, err error) {
 		return res, cb, err
 	}
 	if call.WantResponse {
-		res, err = c.wait(ctx, p.res, c.cfg.ResponseTimeout, ErrResponseTimeout)
+		res, err = c.wait(ctx, p, p.res, c.cfg.ResponseTimeout, ErrResponseTimeout)
 		if errors.Is(err, ErrResponseTimeout) {
 			// its answer may still come: never hand it to the next call of this function
 			c.mu.Lock()
@@ -253,17 +255,19 @@ func (c *Conn) Do(ctx context.Context, call Call) (res, cb Frame, err error) {
 		if timeout <= 0 {
 			timeout = c.cfg.CallbackTimeout
 		}
-		cb, err = c.wait(ctx, p.cb, timeout, ErrCallbackTimeout)
+		cb, err = c.wait(ctx, p, p.cb, timeout, ErrCallbackTimeout)
 	}
 	return res, cb, err
 }
 
-func (c *Conn) wait(ctx context.Context, ch chan Frame, d time.Duration, timeoutErr error) (Frame, error) {
+func (c *Conn) wait(ctx context.Context, p *pending, ch chan Frame, d time.Duration, timeoutErr error) (Frame, error) {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case f := <-ch:
 		return f, nil
+	case err := <-p.abort:
+		return Frame{}, err
 	case <-t.C:
 		return Frame{}, timeoutErr
 	case <-ctx.Done():
@@ -384,6 +388,16 @@ func (c *Conn) handle(ev Event) {
 
 func (c *Conn) dispatch(f Frame) {
 	c.mu.Lock()
+	if f.Type == TypeRequest && f.Func == FuncSerialAPIStarted {
+		// the stick restarted: what it was doing is lost and node ids are 8-bit again
+		c.nodeIDType.Store(uint32(NodeID8))
+		if p := c.cur; p != nil {
+			select {
+			case p.abort <- ErrRestarted:
+			default:
+			}
+		}
+	}
 	if until, ok := c.stale[f.Func]; ok && f.Type == TypeResponse {
 		delete(c.stale, f.Func)
 		if time.Now().Before(until) {

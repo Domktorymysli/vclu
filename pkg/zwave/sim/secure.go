@@ -31,6 +31,9 @@ type SecureNode struct {
 	tamper    bool
 	lastFrame []byte
 	noCSR     bool
+	script    func(s2.Command) []s2.Command
+	tempVerif bool
+	keysGot   s2.Class // every key a Network Key Report brought, kept across aborts
 }
 
 type outgoing struct {
@@ -103,6 +106,33 @@ func (sn *SecureNode) IgnoreCommandsSupportedGet() {
 	sn.noCSR = true
 }
 
+// ScriptKEX passes every key exchange command the node sends through f, which returns what
+// goes out instead: nil drops it, a KEX Fail (sent plain) cancels; a command repeated right
+// after itself goes out again as the same frame (a retransmission), wrapped in Fresh it is
+// sealed again as a new frame.
+func (sn *SecureNode) ScriptKEX(f func(s2.Command) []s2.Command) {
+	sn.mu.Lock()
+	defer sn.mu.Unlock()
+	sn.script = f
+}
+
+// Fresh in ScriptKEX's result sends its command as a new frame even right after itself.
+type Fresh struct{ s2.Command }
+
+// VerifyUnderTempKey makes the node send Network Key Verify under the temporary key.
+func (sn *SecureNode) VerifyUnderTempKey() {
+	sn.mu.Lock()
+	defer sn.mu.Unlock()
+	sn.tempVerif = true
+}
+
+// KeysReceived returns the classes of every network key the controller sent it.
+func (sn *SecureNode) KeysReceived() s2.Class {
+	sn.mu.Lock()
+	defer sn.mu.Unlock()
+	return sn.keysGot
+}
+
 // LastFrame returns the last encrypted frame it sent, for replay tests.
 func (sn *SecureNode) LastFrame() []byte {
 	sn.mu.Lock()
@@ -165,16 +195,15 @@ func (sn *SecureNode) fromHost(homeID uint32, id uint16, cmd []byte) [][]byte {
 	}
 	switch v := c.(type) {
 	case s2.NonceGet:
-		rep, err := sn.eng.NonceReport(ControllerID)
+		rep, err := sn.eng.AnswerNonceGet(ControllerID, v)
 		if err != nil {
 			return nil
 		}
 		return [][]byte{rep}
 	case s2.NonceReport:
-		if !v.SOS {
+		if !v.SOS || sn.eng.HandleNonceReport(ControllerID, v) != nil {
 			return nil
 		}
-		sn.eng.HandleNonceReport(ControllerID, v)
 		if len(sn.pending) > 0 {
 			return sn.flush()
 		}
@@ -183,7 +212,7 @@ func (sn *SecureNode) fromHost(homeID uint32, id uint16, cmd []byte) [][]byte {
 			return sn.seal(sn.last, nil)
 		}
 	case s2.KEXGet:
-		return [][]byte{s2.KEXReport{Schemes: s2.KEXScheme1, Curves: s2.Curve25519, Keys: sn.requested}.Encode()}
+		return sn.kex(s2.KEXReport{Schemes: s2.KEXScheme1, Curves: s2.Curve25519, Keys: sn.requested}, true, nil)
 	case s2.KEXSet:
 		if v.Echo || v.Keys&^sn.requested != 0 {
 			return sn.fail(s2.FailKEXKey)
@@ -193,7 +222,7 @@ func (sn *SecureNode) fromHost(homeID uint32, id uint16, cmd []byte) [][]byte {
 		if v.Keys&(s2.Authenticated|s2.AccessControl) != 0 {
 			pub[0], pub[1] = 0, 0 // the user types these as the PIN
 		}
-		return [][]byte{s2.PublicKeyReport{Key: pub}.Encode()}
+		return sn.kex(s2.PublicKeyReport{Key: pub}, true, nil)
 	case s2.PublicKeyReport:
 		if !v.Including || sn.set.Keys == 0 {
 			return nil
@@ -206,7 +235,7 @@ func (sn *SecureNode) fromHost(homeID uint32, id uint16, cmd []byte) [][]byte {
 		sn.eng.SetTempKey(ControllerID, sn.prk)
 		echo := sn.set
 		echo.Echo = true
-		return sn.send(echo.Encode(), nil)
+		return sn.kex(echo, false, nil)
 	case s2.KEXFail:
 		sn.kexFail = v.Type
 		sn.abort()
@@ -246,10 +275,14 @@ func (sn *SecureNode) decrypted(msg s2.Message) [][]byte {
 		}
 		sn.eng.SetNetworkKey(v.Class, sn.id > 255, v.Key)
 		sn.got |= v.Class
+		sn.keysGot |= v.Class
+		if sn.tempVerif {
+			return sn.kex(s2.NetworkKeyVerify{}, false, nil)
+		}
 		// verify under the new key, then back to the temporary one
 		sn.eng.ClearTempKey(ControllerID)
 		sn.eng.SetGranted(ControllerID, v.Class)
-		return sn.send(s2.NetworkKeyVerify{}.Encode(), func() {
+		return sn.kex(s2.NetworkKeyVerify{}, false, func() {
 			sn.eng.SetGranted(ControllerID, 0)
 			sn.eng.SetTempKey(ControllerID, sn.prk)
 		})
@@ -278,9 +311,9 @@ func (sn *SecureNode) decrypted(msg s2.Message) [][]byte {
 // nextKey asks for the next granted key, or ends the key exchange.
 func (sn *SecureNode) nextKey() [][]byte {
 	if next := (sn.set.Keys &^ sn.got).Highest(); next != 0 {
-		return sn.send(s2.NetworkKeyGet{Class: next}.Encode(), nil)
+		return sn.kex(s2.NetworkKeyGet{Class: next}, false, nil)
 	}
-	return sn.send(s2.TransferEnd{KeyRequestComplete: true}.Encode(), func() {
+	return sn.kex(s2.TransferEnd{KeyRequestComplete: true}, false, func() {
 		sn.eng.ClearTempKey(ControllerID)
 		sn.eng.SetGranted(ControllerID, sn.set.Keys)
 		sn.eng.Reset(ControllerID)
@@ -297,6 +330,53 @@ func (sn *SecureNode) abort() {
 	sn.eng.ClearTempKey(ControllerID)
 	sn.eng.SetGranted(ControllerID, 0)
 	sn.set, sn.got, sn.secure, sn.pending, sn.last = s2.KEXSet{}, 0, 0, nil, nil
+}
+
+// kex sends a key exchange command through the script, plain or encrypted; after runs
+// once the last of what goes out is sealed.
+func (sn *SecureNode) kex(c s2.Command, plain bool, after func()) [][]byte {
+	cmds := []s2.Command{c}
+	if sn.script != nil {
+		cmds = sn.script(c)
+	}
+	again := func(i int) bool {
+		_, fresh := cmds[i].(Fresh)
+		return i > 0 && !fresh && slices.Equal(cmds[i].Encode(), cmds[i-1].Encode())
+	}
+	last := len(cmds) - 1
+	for last > 0 && again(last) {
+		last--
+	}
+	var out [][]byte
+	for i, x := range cmds {
+		if again(i) {
+			if len(out) > 0 {
+				out = append(out, out[len(out)-1])
+			}
+			continue
+		}
+		if f, ok := x.(Fresh); ok {
+			x = f.Command
+		}
+		if f, ok := x.(s2.KEXFail); ok {
+			sn.abort()
+			out = append(out, f.Encode())
+			continue
+		}
+		var a func()
+		if i == last {
+			a = after
+		}
+		if !plain {
+			out = append(out, sn.send(x.Encode(), a)...)
+			continue
+		}
+		out = append(out, x.Encode())
+		if a != nil {
+			a()
+		}
+	}
+	return out
 }
 
 // send encapsulates cmd, or queues it and asks the controller for a nonce.
