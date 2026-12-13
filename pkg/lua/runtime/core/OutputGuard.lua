@@ -15,6 +15,8 @@
 -- The off is checked CONFIRM_MS later (a Grenton output is read back). Not off: tried again with
 -- backoff; from the second failure on, logged at error level and sent as a notification
 -- (Cloud.notify). Starts of paths no guard watches are dropped PRUNE_DELAY_MS after a load.
+-- A CLU drops a burst of packets: the guard's offs and reads go out one CLU at a time, spaced by
+-- RemoteSubscription's batchDelay (30-100 ms), without blocking; other objects at once.
 -- @module core.OutputGuard
 
 OutputGuard = { TICK_MS = 1000, CONFIRM_MS = 5000, RETRY_MS = 10000, RETRY_MAX_MS = 300000,
@@ -27,6 +29,7 @@ local CTX = { origin = "system", actor = "system:maxOn" }
 local guards = {}   -- handle -> { h, obj, path, ms, ... }
 local byPath = {}   -- path -> guard
 local st = { ticking = false, hooked = false }
+local queues = setmetatable({}, { __mode = "k" }) -- CLU -> { items, busy, lastAt }
 
 local function log() return Logger:getShared() end
 local function mono() return __go_mono_ms() end
@@ -38,7 +41,45 @@ local function isOn(v)
 end
 
 local function pending(g)
-    return g.confirmAt or g.retryAt or g.asking
+    return g.confirmAt or g.retryAt or g.asking or g.queued
+end
+
+-- The spacing RemoteSubscription uses between packets to one CLU
+local function spacing()
+    local d = tonumber(RemoteSubscription and RemoteSubscription.config.batchDelay) or 50
+    return math.max(30, math.min(100, d))
+end
+
+-- Sends the next item of a CLU's queue, then the one after it spacing() later
+local function run(q)
+    local item = table.remove(q.items, 1)
+    if not item then
+        q.busy = false
+        return
+    end
+    q.busy, q.lastAt = true, mono()
+    local ok, err = pcall(item)
+    if not ok then log():error("[OutputGuard] send: %s", tostring(err)) end
+    local id = TIMERS:setTimeout(spacing(), function() run(q) end, "OutputGuard.queue")
+    if not id or id < 0 then q.busy = false end -- the tick takes the rest up
+end
+
+-- fn sends to the object's CLU: queued per CLU; an object on no CLU runs it at once
+local function send(g, fn)
+    local clu = g.obj._clu
+    if not clu then return fn() end
+    local q = queues[clu]
+    if not q then
+        q = { items = {} }
+        queues[clu] = q
+    end
+    q.items[#q.items + 1] = fn
+    if q.busy then return end
+    local wait = q.lastAt and q.lastAt + spacing() - mono() or 0
+    if wait <= 0 then return run(q) end
+    q.busy = true
+    local id = TIMERS:setTimeout(wait, function() run(q) end, "OutputGuard.queue")
+    if not id or id < 0 then q.busy = false end
 end
 
 local function start(g, origin, actor, fresh)
@@ -111,14 +152,20 @@ end
 local function ask(g, done)
     local clu = g.obj._clu
     g.asking = true
-    local ok, err = pcall(clu.executeAsync, clu, g.obj._objId .. ":get(0)", function(result, e)
-        g.asking = false
-        if guards[g.h] == g then done(result, e) end
+    send(g, function()
+        if guards[g.h] ~= g then
+            g.asking = false
+            return
+        end
+        local ok, err = pcall(clu.executeAsync, clu, g.obj._objId .. ":get(0)", function(result, e)
+            g.asking = false
+            if guards[g.h] == g then done(result, e) end
+        end)
+        if not ok then
+            g.asking = false
+            done(nil, err)
+        end
     end)
-    if not ok then
-        g.asking = false
-        done(nil, err)
-    end
 end
 
 local function confirm(g)
@@ -140,11 +187,16 @@ local function switchOff(g)
             math.floor((mono() - since(g, e)) / 1000), tostring(e.origin), tostring(e.actor))
     end
     g.retryAt = nil
-    g.switching = true
-    local ok, err = pcall(StateContext.with, CTX, g.obj.switchOff, g.obj)
-    g.switching = false
-    if not ok then return failed(g, err) end
-    g.confirmAt = mono() + OutputGuard.CONFIRM_MS -- a ramp or a slow gateway reports later
+    g.queued = true
+    send(g, function()
+        g.queued = nil
+        if guards[g.h] ~= g then return end
+        g.switching = true
+        local ok, err = pcall(StateContext.with, CTX, g.obj.switchOff, g.obj)
+        g.switching = false
+        if not ok then return failed(g, err) end
+        g.confirmAt = mono() + OutputGuard.CONFIRM_MS -- from the send: a ramp or a slow gateway reports later
+    end)
 end
 
 -- A Grenton output with no value (no report yet, Sync off before this run): read it once;
@@ -178,7 +230,7 @@ local function onChange(g, v)
         local ctx = StateChange.contextOf(g.obj)
         if pending(g) then
             -- the CLU reporting it still on keeps the off going; anyone else's ON is a new one
-            if ctx.origin == "grenton" or g.asking then return end
+            if ctx.origin == "grenton" or g.asking or g.queued then return end
             settle(g)
             return start(g, ctx.origin, ctx.actor, true)
         end
@@ -191,7 +243,7 @@ end
 -- Also what comes without onChange: a first value after a start, an ON from before
 local function check(g)
     local t = mono()
-    if g.asking then return end
+    if g.asking or g.queued then return end
     if g.confirmAt then
         if t >= g.confirmAt then
             g.confirmAt = nil
@@ -220,6 +272,10 @@ local function check(g)
 end
 
 local function tick()
+    -- a queue whose timer was refused goes on here
+    for _, q in pairs(queues) do
+        if not q.busy and q.items[1] then run(q) end
+    end
     for _, g in pairs(guards) do
         local ok, err = pcall(check, g)
         if not ok then log():error("[OutputGuard] %s: %s", g.path, tostring(err)) end

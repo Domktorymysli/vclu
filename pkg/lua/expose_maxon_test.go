@@ -31,11 +31,6 @@ const maxOnHarness = `
 	TOUT = { list = {} }
 	__go_setTimeout = function(fn, ms) table.insert(TOUT.list, { fn = fn, due = MONO.ms + ms }); return #TOUT.list end
 	__go_clearTimer = function(id) if TOUT.list[id] then TOUT.list[id].fn = nil end end
-	function fire()
-		for i, tm in ipairs(TOUT.list) do
-			if tm.fn and tm.due <= MONO.ms then local fn = tm.fn; tm.fn = nil; fn() end
-		end
-	end
 	LOGS = {}
 	for i, lvl in ipairs({ "info", "warn", "error" }) do
 		Logger[lvl] = function(self, fmt, ...) LOGS[#LOGS + 1] = lvl .. " " .. Logger:format(fmt, ...) end
@@ -49,26 +44,48 @@ const maxOnHarness = `
 		NOTES = {}
 		return table.concat(out, ";")
 	end
-	-- the CLU: commands go to Go (recorded across reloads), the relay follows them unless offline
-	CLU = { id = "CLU212345678", address = "192.168.0.5", relay = 0, offline = false }
-	function CLU:executeNoReply(m, script)
+	-- a CLU: commands go to Go (recorded across reloads) and to SENDS with their time, the relay
+	-- follows them unless offline
+	SENDS = {}
+	FakeCLU = {}
+	FakeCLU.__index = FakeCLU
+	function FakeCLU.new(id, address) return setmetatable({ id = id, address = address, relay = 0, offline = false }, FakeCLU) end
+	CLU = FakeCLU.new("CLU212345678", "192.168.0.5")
+	function FakeCLU:executeNoReply(m, script)
 		__go_send_command_noreply(self.address, script)
+		table.insert(SENDS, self.id .. " " .. script .. "@" .. MONO.ms)
 		if self.offline then return end
 		if script:find(":execute%(1") then self.relay = 1
 		elseif script:find(":execute%(2") then
 			if self.lagMs then self.offAt = MONO.ms + self.lagMs else self.relay = 0 end
 		end
 	end
-	function CLU:executeAsync(script, done)
+	function FakeCLU:executeAsync(script, done)
 		if self.throwAsk then error("no socket") end
 		__go_send_command_noreply(self.address, "ask " .. script)
+		table.insert(SENDS, self.id .. " ask " .. script .. "@" .. MONO.ms)
 		if self.offline then return done(nil, "timeout") end
 		done(tostring(self.relay), nil)
 	end
+	function cluOff() if CLU.offAt and MONO.ms >= CLU.offAt then CLU.relay, CLU.offAt = 0, nil end end
+	-- timers fire at their own time within the step, in order; the guard's tick at its end
 	function step(ms)
-		MONO.ms = MONO.ms + ms
-		if CLU.offAt and MONO.ms >= CLU.offAt then CLU.relay, CLU.offAt = 0, nil end
-		fire(); tick()
+		local target = MONO.ms + ms
+		while true do
+			local best
+			for i, tm in ipairs(TOUT.list) do
+				if tm.fn and tm.due <= target and (not best or tm.due < best.due) then best = tm end
+			end
+			if not best then break end
+			if best.due > MONO.ms then MONO.ms = best.due end
+			cluOff()
+			local fn = best.fn
+			best.fn = nil
+			fn()
+		end
+		MONO.ms = target
+		cluOff()
+		tick()
 	end
 	PUMP = RemoteSwitch:new(CLU, "DOU0001", "pompa")
 	registerObject("CLU212345678.DOU0001", PUMP)
@@ -488,6 +505,61 @@ func TestExposeMaxOn_Origins(t *testing.T) {
 	me.advance(t, time.Second)
 	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
 		t.Errorf("new window: %q, want the off", got)
+	}
+}
+
+// A CLU drops a burst: six outputs on one CLU reaching their limit in the same tick are switched
+// off, and read back, one by one at least batchDelay apart; all still go off, and an output on
+// another CLU is not held up by that queue.
+func TestExposeMaxOn_SendsAreSpacedPerCLU(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `
+		OUTS = {}
+		for i = 1, 6 do
+			local o = RemoteSwitch:new(CLU, string.format("DOU%04d", 10 + i), "o" .. i)
+			registerObject("CLU212345678." .. o._objId, o)
+			o:expose():maxOn(60)
+			o:updateState(0)
+			OUTS[i] = o
+		end
+		CLU2 = FakeCLU.new("CLU212345679", "192.168.0.6")
+		OTHER = RemoteSwitch:new(CLU2, "DOU0001", "inny")
+		registerObject("CLU212345679.DOU0001", OTHER)
+		OTHER:expose():maxOn(60)
+		OTHER:updateState(0)
+		for i, o in ipairs(OUTS) do o:switchOn() end
+		OTHER:switchOn()
+		SENDS = {}`)
+	me.advance(t, 70*time.Second)
+	sends := strings.Split(me.exec(t, `return table.concat(SENDS, ";")`), ";")
+	last := map[string]int64{}
+	count := map[string]int{}
+	for _, s := range sends {
+		what, at, _ := strings.Cut(s, "@")
+		ms, err := strconv.ParseInt(at, 10, 64)
+		if err != nil {
+			t.Fatalf("send %q", s)
+		}
+		clu, cmd, _ := strings.Cut(what, " ")
+		if prev, ok := last[clu]; ok && ms-prev < 50 {
+			t.Errorf("%s: %q %d ms after the previous send, want >= 50", clu, cmd, ms-prev)
+		}
+		last[clu] = ms
+		count[clu]++
+		if clu == "CLU212345679" && cmd == "DOU0001:execute(2, 0)" && ms != 60000 {
+			t.Errorf("the other CLU's off at %d ms, want 60000 (not behind the first CLU's queue)", ms)
+		}
+	}
+	if count["CLU212345678"] != 12 || count["CLU212345679"] != 2 {
+		t.Errorf("sends %v, want 6 offs and 6 reads, 1 and 1 (%v)", count, sends)
+	}
+	got := me.exec(t, `(function()
+		local out = {}
+		for i, o in ipairs(OUTS) do out[i] = o:getValue() .. entry("CLU212345678." .. o._objId) end
+		return table.concat(out, ",") .. "|" .. OTHER:getValue() .. entry("CLU212345679.DOU0001") .. "|" .. logs()
+	end)()`)
+	if !strings.HasPrefix(got, "0none,0none,0none,0none,0none,0none|0none|") || strings.Contains(got, "not switched off") {
+		t.Errorf("after the limit: %q, want every output off, no entries, no failure", got)
 	}
 }
 
