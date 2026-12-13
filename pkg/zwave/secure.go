@@ -293,9 +293,19 @@ func (n *network) waitSOS(ctx context.Context, ch chan s2signal, d time.Duration
 	}
 }
 
-// transmitAsync sends a frame without blocking the reader.
+// maxAsync bounds the frames transmitAsync has in flight; forged Nonce Gets cannot pile up.
+const maxAsync = 8
+
+// transmitAsync sends a frame without blocking the reader; dropped when maxAsync are pending.
 func (n *network) transmitAsync(id uint16, cmd []byte) {
+	select {
+	case n.async <- struct{}{}:
+	default:
+		n.logf("node %d: S2 nonce dropped, too many pending", id)
+		return
+	}
 	go func() {
+		defer func() { <-n.async }()
 		if err := n.transmit(n.ctx, id, cmd); err != nil {
 			n.logf("node %d: S2 nonce: %v", id, err)
 		}
@@ -695,11 +705,8 @@ func (n *network) bootstrap(ctx context.Context, id uint16, lr bool) (s2.Class, 
 	n.mu.Lock()
 	node := n.node(id)
 	node.Security, node.Granted = grant.Highest().Name(), grant.Names()
-	node.InsecureClasses = nil
-	for c := range node.Classes {
-		node.InsecureClasses = append(node.InsecureClasses, c)
-	}
-	slices.Sort(node.InsecureClasses)
+	// no plain class until the secure list is known (secureClasses): fail closed
+	node.InsecureClasses, node.SecureClasses = nil, nil
 	n.mu.Unlock()
 	n.save()
 	n.secureClasses(ctx, b, id)
@@ -785,6 +792,11 @@ func (n *network) secureClasses(ctx context.Context, b *boot, id uint16) {
 	classes := in.cmd.(s2.CommandsSupportedReport).Classes
 	n.mu.Lock()
 	node := n.node(id)
+	node.InsecureClasses = nil
+	for c := range node.Classes {
+		node.InsecureClasses = append(node.InsecureClasses, c)
+	}
+	slices.Sort(node.InsecureClasses)
 	node.SecureClasses = append([]byte(nil), classes...)
 	if node.Classes == nil {
 		node.Classes = map[byte]byte{}

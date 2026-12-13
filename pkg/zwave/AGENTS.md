@@ -53,6 +53,16 @@ and our replies encrypt to the sniffed bytes: the 8-bit auth data layout, messag
 mixing agree with another implementation. Long Range auth data is not covered (its upstream
 vector does not authenticate). Vectors only, never code; sources in THIRD-PARTY-NOTICES.
 
+## S2 traps from the review
+- A frame from a secure node is tried only with its highest granted key: trying every granted
+  class let anyone with the shared Unauthenticated key forge an Authenticated node's reports
+  (`TestReviewS2UnauthenticatedKeyCannotSpoofAuthenticatedNode`).
+- Without the node's secure class list, every plain frame from it is dropped (fail closed).
+- A late Serial API response after a timeout is dropped for one response timeout, so it never
+  answers the next call of the same function (`TestReviewStaleResponseNotTakenByNextCall`).
+- Seen once with the old blocking S2 send: the reader's Nonce Report and a resync crossing for the
+  same node never settled. Not reproduced since sends stopped waiting; watch for it on hardware.
+
 ## Spec sources
 The Serial API guide is public; the Z-Wave Alliance specs were not reachable while writing this, so
 constants were checked against Z-Wave JS (MIT) and noted where used. Never read GPL/AGPL Z-Wave code;

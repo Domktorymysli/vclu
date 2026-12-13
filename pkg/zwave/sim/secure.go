@@ -30,6 +30,7 @@ type SecureNode struct {
 	kexFail   byte
 	tamper    bool
 	lastFrame []byte
+	noCSR     bool
 }
 
 type outgoing struct {
@@ -93,6 +94,13 @@ func (sn *SecureNode) TamperNext() {
 	sn.mu.Lock()
 	defer sn.mu.Unlock()
 	sn.tamper = true
+}
+
+// IgnoreCommandsSupportedGet makes the node never answer S2 Commands Supported Get.
+func (sn *SecureNode) IgnoreCommandsSupportedGet() {
+	sn.mu.Lock()
+	defer sn.mu.Unlock()
+	sn.noCSR = true
 }
 
 // LastFrame returns the last encrypted frame it sent, for replay tests.
@@ -250,7 +258,7 @@ func (sn *SecureNode) decrypted(msg s2.Message) [][]byte {
 			return sn.nextKey()
 		}
 	case s2.CommandsSupportedGet:
-		if msg.Temp {
+		if msg.Temp || sn.noCSR {
 			return nil
 		}
 		var secure []byte

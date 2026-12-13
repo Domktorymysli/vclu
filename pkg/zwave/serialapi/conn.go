@@ -78,8 +78,9 @@ type Conn struct {
 	sem chan struct{} // one transaction at a time
 	wmu sync.Mutex    // frame and ACK writes
 
-	mu  sync.Mutex
-	cur *pending
+	mu    sync.Mutex
+	cur   *pending
+	stale map[byte]time.Time // function -> until when a late RES of a timed-out call is dropped
 
 	acks        chan EventKind
 	unsolicited chan Frame
@@ -129,6 +130,7 @@ func NewConn(rw io.ReadWriteCloser, cfg Config) *Conn {
 		rw:          rw,
 		cfg:         cfg,
 		sem:         make(chan struct{}, 1),
+		stale:       map[byte]time.Time{},
 		acks:        make(chan EventKind, 4),
 		unsolicited: make(chan Frame, cfg.Unsolicited),
 		done:        make(chan struct{}),
@@ -233,6 +235,12 @@ func (c *Conn) Do(ctx context.Context, call Call) (res, cb Frame, err error) {
 	}
 	if call.WantResponse {
 		res, err = c.wait(ctx, p.res, c.cfg.ResponseTimeout, ErrResponseTimeout)
+		if errors.Is(err, ErrResponseTimeout) {
+			// its answer may still come: never hand it to the next call of this function
+			c.mu.Lock()
+			c.stale[call.Func] = time.Now().Add(c.cfg.ResponseTimeout)
+			c.mu.Unlock()
+		}
 		if err != nil {
 			return res, cb, err
 		}
@@ -376,6 +384,14 @@ func (c *Conn) handle(ev Event) {
 
 func (c *Conn) dispatch(f Frame) {
 	c.mu.Lock()
+	if until, ok := c.stale[f.Func]; ok && f.Type == TypeResponse {
+		delete(c.stale, f.Func)
+		if time.Now().Before(until) {
+			c.mu.Unlock()
+			c.cfg.Logf("[ZWAVE] late response dropped: %s", f)
+			return
+		}
+	}
 	if p := c.cur; p != nil {
 		switch {
 		case f.Type == TypeResponse && p.call.WantResponse && !p.gotRes && f.Func == p.call.Func:

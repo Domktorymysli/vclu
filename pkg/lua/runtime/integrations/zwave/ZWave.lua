@@ -390,7 +390,8 @@ function Net:onDisconnected(fn) return self:_on("disconnected", fn) end
 function DskRequest:pin(pin)
     if self._answered then return end
     self._answered = true
-    call(self.net, "dsk", { req = self.id, pin = tostring(pin) })
+    -- a PIN Go refused at once (mistyped) can be given again
+    if not call(self.net, "dsk", { req = self.id, pin = tostring(pin) }) then self._answered = false end
 end
 --- Refuses the device.
 function DskRequest:reject()

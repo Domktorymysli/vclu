@@ -184,6 +184,15 @@ func TestSleepingNodeInterviewedAtWakeUp(t *testing.T) {
 
 	// nothing reaches a sleeping node until it wakes up
 	h.call("getParam", `{"node":3,"param":1}`, "p1")
+	// queued before the wake-up; otherwise it runs at once and its result precedes the interview
+	waitFor(t, "getParam queued", func() bool {
+		h.m.mu.Lock()
+		n := h.m.nets["dom"]
+		h.m.mu.Unlock()
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return len(n.asleep[3]) == 1
+	})
 	h.sim.WakeUp(3)
 	nodeEv := h.waitEvent("interviewed sensor", func(ev event) bool {
 		n, _ := ev["node"].(map[string]any)

@@ -354,7 +354,9 @@ func (e *Engine) Decapsulate(id uint16, frame []byte, multicast bool) (Message, 
 		}
 		return e.openMulticast(id, p, *group, frame, off)
 	}
-	if int(seq) == p.lastSeq {
+	// a frame opening a SPAN on our fresh entropy input cannot be a replay; its sequence
+	// number may repeat the last one after the peer lost its state
+	if int(seq) == p.lastSeq && !(p.state == spanLocalEI && find(exts, ExtSPAN) != nil) {
 		return Message{}, ErrDuplicate
 	}
 	aad := e.aad(id, e.own, len(frame), frame[2:off])
@@ -380,7 +382,8 @@ func (e *Engine) Decapsulate(id uint16, frame []byte, multicast bool) (Message, 
 		if p.temp != nil {
 			cands = append(cands, cand{0, true})
 		}
-		for _, c := range p.granted.List() {
+		// only the highest class: a lower key is shared with weaker nodes and must not speak for this one
+		if c := p.granted.Highest(); c != 0 {
 			cands = append(cands, cand{c, false})
 		}
 		for _, c := range cands {
