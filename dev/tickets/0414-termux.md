@@ -24,7 +24,7 @@ notifications, speech, camera, torch, IR blaster.
   `android/arm` (32-bit phones) needs cgo and the NDK; try `linux/armv7` there instead.
 - **DNS.** Android has no `/etc/resolv.conf`. Go's pure resolver then falls back to
   `127.0.0.1:53` and every name lookup fails: plugin store, cloud, Telegram, HTTP to any name.
-  Termux keeps its own at `$PREFIX/etc/resolv.conf`. Verify on a phone before fixing.
+  Termux keeps its own at `$PREFIX/etc/resolv.conf`. Confirmed on a phone, see below.
 - **No systemd.** `deploy/install.sh`, `update.sh` and `vclu-updater.sh` call `systemctl` (stop,
   start, `NRestarts` to tell a crashed start from a good one). Termux has `termux-services`
   (runit: `sv up/down`, `$PREFIX/var/service/<name>`) and Termux:Boot (`~/.termux/boot/`).
@@ -48,6 +48,13 @@ notifications, speech, camera, torch, IR blaster.
   `termux-sensor`, `termux-infrared-transmit`, `termux-wifi-connectioninfo`. They are external
   processes, so a module may only call them through `shell()` from #190, never `os.execute` on
   the run loop (a camera photo takes seconds).
+
+## Checked on a phone (2026-12-13)
+Android 13, arm64, the v1.15.0 `vclu-linux-arm64` archive started from `adb shell` (not Termux yet):
+- The binary runs, the panel answers from another machine on the LAN (`:8080`), the runtime loads.
+- DNS fails as expected, in a `linux/arm64` and an `android/arm64` build alike:
+  `lookup github.com on [::1]:53: ... connection refused`. So the android target does not help;
+  the release archive stays `linux/arm64` and the fix is the resolver fallback.
 
 ## Proposal
 **Part 1: it runs.**
