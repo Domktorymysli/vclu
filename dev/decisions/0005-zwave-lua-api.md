@@ -46,6 +46,7 @@ zw:removeFailed(5)
 zw:onDsk(function(req) req:pin("12345") end)   -- or req:reject(); S2 needs it within 240 s
 zw:onIncluded(function(node) end)
 zw:onExcluded(function(nodeId) end)
+zw:onInclusion(function(state, info) end)       -- including, excluding, stopped, s2_failed
 zw:onConnected(fn) / zw:onDisconnected(fn)
 zw:nodes()                   -- handles of all nodes
 node:info()                  -- manufacturer, product, classes, security, listening, LR, interview state

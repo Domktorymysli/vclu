@@ -378,6 +378,9 @@ function Net:onDsk(fn) return self:_on("dsk", fn) end
 function Net:onIncluded(fn) return self:_on("included", fn) end
 --- A device left: fn(nodeId).
 function Net:onExcluded(fn) return self:_on("excluded", fn) end
+--- Inclusion progress: fn(state, info); state "including", "excluding", "stopped" or
+--- "s2_failed" (info.node, info.reason: the device joined without security).
+function Net:onInclusion(fn) return self:_on("inclusion", fn) end
 --- The controller connected.
 function Net:onConnected(fn) return self:_on("connected", fn) end
 --- The controller disconnected.
@@ -498,6 +501,11 @@ function ZWave._dispatch(ev)
             node._info = nil
         end
         net:_emit("excluded", ev.node)
+    elseif t == "inclusion" then
+        if ev.state == "s2_failed" then
+            Logger:warn("[zwave] %s: node %s joined without security: %s", net.name, tostring(ev.node), tostring(ev.reason))
+        end
+        net:_emit("inclusion", ev.state, { node = ev.node, reason = ev.reason })
     elseif t == "connected" then
         net._connected = true
         net.homeId = ev.homeId

@@ -185,6 +185,11 @@ func TestZWaveInclusionDskAndResults(t *testing.T) {
 		t.Fatalf("dsk answer = %v %v", fz.calls, fz.args)
 	}
 	expectLua(t, engine, `return tostring(got) .. tostring(gotErr) .. seen:sub(1, 5)`, "10nil?????")
+
+	runLua(t, engine, `zw:onInclusion(function(state, info) inc = state .. " " .. tostring(info.node) .. " " .. tostring(info.reason) end)`)
+	fz.push(`{"net":"dom","type":"inclusion","state":"s2_failed","node":6,"reason":"wrong PIN"}`)
+	runLua(t, engine, `ZWave.pollEvents()`)
+	expectLua(t, engine, `return inc`, "s2_failed 6 wrong PIN")
 }
 
 // Contract: a raw frame from a node reaches onFrame, also for a class vclu does not know.

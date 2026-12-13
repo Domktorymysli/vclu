@@ -2472,6 +2472,10 @@ local function zwaveFacade(sandbox)
             onDsk = function(self, fn) net:onDsk(handler("onDsk", fn, dskArgs)); return self end,
             onIncluded = function(self, fn) net:onIncluded(handler("onIncluded", fn, nodeArgs)); return self end,
             onExcluded = function(self, fn) net:onExcluded(handler("onExcluded", fn, idArgs)); return self end,
+            onInclusion = function(self, fn)
+                net:onInclusion(handler("onInclusion", fn, function(state, info) return state, zwaveData(info) end))
+                return self
+            end,
             onConnected = function(self, fn) net:onConnected(handler("onConnected", fn, noArgs)); return self end,
             onDisconnected = function(self, fn) net:onDisconnected(handler("onDisconnected", fn, noArgs)); return self end,
         }, { name = net.name })
