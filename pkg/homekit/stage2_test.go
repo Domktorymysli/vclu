@@ -2,6 +2,7 @@ package homekit
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/brutella/hap"
 	"github.com/brutella/hap/characteristic"
 )
 
@@ -305,5 +307,66 @@ func TestNameChangeRebuildsBridge(t *testing.T) {
 	lua.out = `[]` // a read mid-reload keeps the built set
 	if s.exposedChanged() {
 		t.Fatal("an empty read triggered a rebuild")
+	}
+}
+
+// On the real runtime: a CLU that stops answering makes its accessories "not responding"
+// (the hook sends nil, read as NaN), and its next answer shows the value again; nil from
+// __go_homekit_notify is never 0.
+func TestCluOfflineNotResponding(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	var mu sync.Mutex
+	got := map[string]float64{}
+	engine.SetHomeKitStateHandler(func(path string, v float64, _ string) {
+		mu.Lock()
+		got[path] = v
+		mu.Unlock()
+	})
+	if _, err := engine.Execute(`
+		CLU221000999 = CLU_REMOTE:new(221000999, "192.168.0.7", EventBus:getShared())
+		SW = RemoteSwitch:new(CLU221000999, "DOU0001", "sw")
+		expose(SW, "switch", { path = "hk:sw" })
+		SW:updateState(1)`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{luaExecutor: engine}
+	w := s.createExposedAccessory(ExposedObject{Path: "hk:sw", Type: "switch", Name: "S", Value: float64(1)}, false)
+	s.accessories = map[string]*AccessoryWrapper{"hk:sw": w}
+	on := findChar(w.Accessory, characteristic.TypeOn)
+	req := homeAppRequest()
+
+	last := func() float64 {
+		mu.Lock()
+		defer mu.Unlock()
+		return got["hk:sw"]
+	}
+	if _, err := engine.Execute(`CLU221000999:_unreachable()`); err != nil {
+		t.Fatal(err)
+	}
+	if v := last(); !math.IsNaN(v) {
+		t.Errorf("CLU down notified %v, want NaN", v)
+	}
+	s.deliver("hk:sw", last())
+	if _, code := on.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+		t.Errorf("CLU down: On answers %d", code)
+	}
+	if _, st := s.readState("hk:sw"); st != stateUnknown {
+		t.Errorf("CLU down: read %d, want unknown", st)
+	}
+	s.refreshAllStates(nil)
+	if _, code := on.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+		t.Errorf("CLU down after a refresh: On answers %d", code)
+	}
+
+	if _, err := engine.Execute(`CLU221000999:_answered()`); err != nil {
+		t.Fatal(err)
+	}
+	if v := last(); v != 1 {
+		t.Errorf("CLU back notified %v, want 1", v)
+	}
+	s.deliver("hk:sw", last())
+	if v, code := on.ValueRequest(req); code != 0 || v != true {
+		t.Errorf("CLU back: %v, code %d", v, code)
 	}
 }

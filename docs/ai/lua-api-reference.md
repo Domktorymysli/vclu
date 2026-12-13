@@ -16,7 +16,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
 - [objects.VirtualClick](#objectsvirtualclick) (3 functions)
-- [ExposedObjects](#exposedobjects) (27 functions)
+- [ExposedObjects](#exposedobjects) (28 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
@@ -927,6 +927,12 @@ Execute scene with debounce protection Prevents double-execution from HomeKit ec
 Get last changed timestamp (epoch seconds)
 
 **Returns:** number|nil Epoch seconds when state last changed, or nil if never
+
+### `ExposedHandle:isAvailable() → boolean`
+
+Whether vCLU hears from the object's CLU: false once the CLU stops answering (a renewal, a poll or a firmware check), true again on its next answer; true for an object on no CLU. StateBus "availability_changed" {clu, available} tells when it changes.
+
+**Returns:** boolean
 
 ### `ExposedHandle:getValue() → any Current value, or nil if handle is inactive`
 

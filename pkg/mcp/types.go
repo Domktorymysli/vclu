@@ -64,6 +64,8 @@ type Device struct {
 	Readonly    bool     `json:"readonly"`
 	Methods     []string `json:"methods"`
 	LastChanged *int64   `json:"lastChanged,omitempty"`
+	Available   bool     `json:"available"`           // false while its CLU does not answer
+	LastSeen    *int64   `json:"last_seen,omitempty"` // its CLU's last report of it (epoch s)
 	Area        string   `json:"area,omitempty"`
 	Group       string   `json:"group,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
@@ -90,6 +92,8 @@ type DeviceDetail struct {
 	Events      []string       `json:"events"`
 	Caps        map[string]any `json:"caps"`
 	LastChanged *int64         `json:"lastChanged,omitempty"`
+	Available   bool           `json:"available"`           // false while its CLU does not answer
+	LastSeen    *int64         `json:"last_seen,omitempty"` // its CLU's last report of it (epoch s)
 	Area        string         `json:"area,omitempty"`
 	Group       string         `json:"group,omitempty"`
 	Tags        []string       `json:"tags,omitempty"`

@@ -374,6 +374,24 @@ function ExposedHandle:getLastChanged()
     return self._lastChanged
 end
 
+-- The CLU_REMOTE the object is on, or nil
+function ExposedHandle:_clu()
+    local o = self.object
+    local clu = type(o) == "table" and rawget(o, "_clu")
+    if type(clu) == "table" and clu._serial then return clu end
+    return nil
+end
+
+--- Whether vCLU hears from the object's CLU: false once the CLU stops answering (a renewal,
+-- a poll or a firmware check), true again on its next answer; true for an object on no CLU.
+-- StateBus "availability_changed" {clu, available} tells when it changes.
+-- @api public
+-- @return boolean
+function ExposedHandle:isAvailable()
+    local clu = self:_clu()
+    return not (clu and clu._available == false)
+end
+
 --- Get current value from object
 -- @api public
 -- @return any Current value, or nil if handle is inactive
@@ -1358,8 +1376,9 @@ function ExposedObjects.climateMode(obj)
 end
 
 -- A thermostat for HomeKit (JSON): the target's range and step, the mode, the current
--- temperature and the target, null while unknown. In set point mode (getMode() 0) the target
--- is the set point, known right after a write; in holiday or auto mode it is getTarget().
+-- temperature and the target, null while unknown (the temperature also while its CLU does not
+-- answer). In set point mode (getMode() 0) the target is the set point, known right after a
+-- write; in holiday or auto mode it is getTarget().
 function ExposedObjects._climateJSON(handle)
     local o = handle.object
     local min, max = climateRange(handle)
@@ -1370,7 +1389,8 @@ function ExposedObjects._climateJSON(handle)
     end
     return string.format('{"min":%s,"max":%s,"step":%s,"active":"%s","mode":%s,"current":%s,"target":%s}',
         JSON.encode(min), JSON.encode(max), JSON.encode(tonumber(handle.options.step) or 0.5), active,
-        JSON.encode(mode), JSON.encode(tonumber(handle:getValue())), JSON.encode(tonumber(target)))
+        JSON.encode(mode), JSON.encode(handle:isAvailable() and tonumber(handle:getValue()) or nil),
+        JSON.encode(tonumber(target)))
 end
 
 --- Capabilities of one exposed object (the type's, with brightness from the object)
@@ -1427,6 +1447,10 @@ function ExposedObjects:toJSON(filter)
                 '"readonly":' .. (handle.options.readonly and "true" or "false"),
                 '"caps":{' .. table.concat(capsList, ",") .. '}',
             }
+            if not handle:isAvailable() then
+                -- HomeKit: its CLU does not answer, the value is not known now
+                table.insert(fields, '"available":false')
+            end
             if handle.object and handle.object._satel then
                 table.insert(fields, '"satel":true')
             end

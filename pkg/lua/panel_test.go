@@ -828,3 +828,21 @@ func TestPanelLangCornersFloors(t *testing.T) {
 	end)()`)
 	mustContain(t, "intercom by panel = true", hall, `"Wiatrolap"`, `"Domofon"`)
 }
+
+// A value never reported, or one whose CLU does not answer, shows "--", never OFF.
+func TestPanelUnknownNotOff(t *testing.T) {
+	engine := newPanelEngine(t, `
+		SW = RemoteSwitch:new(CLU, "DOU1")
+		DIM = RemoteLight:new(CLU, "DIM1")
+		PANEL = Panel.new(P):home(Panel.menu("Dom"):toggle("Lampa", SW):dimmer("Kinkiet", DIM))`)
+	got := mustExec(t, engine, `(function() T.advance(1000); return sent() end)()`)
+	mustContain(t, "unknown", got, `"Lampa"`, `"Kinkiet"`, `"--"`)
+	mustNotContain(t, "unknown", got, `"OFF"`)
+
+	got = mustExec(t, engine, `(function() SW:updateState(0); DIM:updateState(0.5); PANEL:redraw(); T.advance(1000); return sent() end)()`)
+	mustContain(t, "reported", got, `"OFF"`, `"50%"`)
+
+	got = mustExec(t, engine, `(function() CLU._available = false; PANEL:redraw(); T.advance(1000); return sent() end)()`)
+	mustContain(t, "CLU down", got, `"--"`)
+	mustNotContain(t, "CLU down", got, `"OFF"`, `"50%"`)
+}

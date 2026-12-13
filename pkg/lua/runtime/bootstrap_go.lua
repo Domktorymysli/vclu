@@ -156,18 +156,30 @@ end
 -- ============================================
 -- HomeKit Integration Hook
 -- ============================================
+-- A value as HomeKit takes it: a number, true/false as 1/0, nil when unknown (never 0)
+local function homekitValue(value)
+    if type(value) == "boolean" then return value and 1 or 0 end
+    return tonumber(value)
+end
+
 -- Listen for state changes and notify Go HomeKit server
 StateBus:getShared():on("state_changed", function(data)
     -- Only call if Go handler is registered; the value of a click's source is no click
     if __go_homekit_notify and data.type ~= "click" then
-        local value = data.value
-        -- Convert to number if possible
-        if type(value) == "boolean" then
-            value = value and 1 or 0
-        elseif type(value) ~= "number" then
-            value = tonumber(value) or 0
+        __go_homekit_notify(data.path, homekitValue(data.value), data.type or "")
+    end
+end)
+
+-- A CLU that stops answering makes its objects unknown to HomeKit; back, they show their value
+StateBus:getShared():on("availability_changed", function(data)
+    if not __go_homekit_notify then return end
+    for path, h in pairs(ExposedObjects:list()) do
+        local clu = h:_clu()
+        if clu and clu:_serial() == data.clu and h.type ~= "click" and h.options.homekit ~= false then
+            local value
+            if data.available then value = homekitValue(h:getValue()) end
+            __go_homekit_notify(path, value, h.type)
         end
-        __go_homekit_notify(data.path, value, data.type or "")
     end
 end)
 
@@ -190,7 +202,7 @@ StateBus:getShared():on("object_exposed", function(data)
         local path = StateChange.pathOf(o)
         local cur = path and ExposedObjects:get(path)
         if __go_homekit_notify and cur and cur.options.homekit ~= false then
-            __go_homekit_notify(path, tonumber(cur:getValue()) or 0, cur.type)
+            __go_homekit_notify(path, homekitValue(cur:getValue()), cur.type)
         end
     end)
 end)
@@ -208,7 +220,7 @@ StateBus:getShared():on("object_exposed", function(data)
             local path = StateChange.pathOf(o)
             local cur = path and ExposedObjects:get(path)
             if __go_homekit_notify and cur and cur.type == "climate" and cur.options.homekit ~= false then
-                __go_homekit_notify(path, tonumber(cur:getValue()) or 0, cur.type)
+                __go_homekit_notify(path, homekitValue(cur:getValue()), cur.type)
             end
         end)
     end
