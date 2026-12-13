@@ -1,0 +1,3 @@
+### Z-Wave
+
+- **Z-Wave without Home Assistant or Z-Wave JS** - vclu drives a Z-Wave network itself through an 800-series USB stick (tested target: Home Assistant Connect ZWA-2), over USB or TCP. A module opens it with `ZWave.new("dom"):serial("/dev/ttyACM0"):region("eu_lr")`; `include()`, `exclude()`, `removeFailed()`, `setParam()`/`getParam()` are Lua calls, and a device's switch, dimmer, sensors, meters, battery and scene buttons are ordinary vclu objects (`zw:node(5):dimmer()`), so `expose`, HomeKit, Home Assistant and history work with them. A device vclu does not know is driven with raw frames: `node:send(cc, cmd, payload)` and `node:onFrame(fn)` ([#411](https://github.com/Domktorymysli/vclu/issues/411)).
