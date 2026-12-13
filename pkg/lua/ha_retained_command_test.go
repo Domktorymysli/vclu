@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 )
 
 // retainedSetup: a switch, a dimmer, a blind with tilt and a VirtualThermostat, all exposed.
@@ -69,8 +68,20 @@ func TestContract_HA_RetainedCommandIgnoredOnResubscribe(t *testing.T) {
 	if err := b.Publish(topic, []byte("ON"), true); err != nil {
 		t.Fatal(err)
 	}
+	// Count the warnings, so the test knows the retained message did arrive.
+	mustExec(t, engine, `(function()
+		_ignored = 0
+		local log = Logger:getShared()
+		local warn = log.warn
+		log.warn = function(self, fmt, ...)
+			if tostring(fmt):find("Retained command ignored", 1, true) then _ignored = _ignored + 1 end
+			return warn(self, fmt, ...)
+		end
+		return ""
+	end)()`)
 	calls := func() string { got, _ := engine.Execute(`return tostring(#_calls)`); return got }
-	connect := func(id string) {
+	ignored := func() string { got, _ := engine.Execute(`return tostring(_ignored)`); return got }
+	connect := func(id, wantIgnored string) {
 		t.Helper()
 		if _, err := engine.Execute(fmt.Sprintf(`
 			_calls = {}
@@ -85,13 +96,10 @@ func TestContract_HA_RetainedCommandIgnoredOnResubscribe(t *testing.T) {
 			return slices.Contains(brokerSubs(b, "vclu_"+id), "vclu/exposed/+/+/+/set")
 		})
 		// The broker sends the retained message right after the subscription.
-		for i := 0; i < 10; i++ {
-			_, _ = engine.Execute(`MQTT.pollEvents(); MQTT.pollMessages()`)
-			time.Sleep(20 * time.Millisecond)
-		}
+		waitMQTT(t, engine, "retained message", func() bool { return ignored() == wantIgnored })
 	}
 
-	connect("retained_a")
+	connect("retained_a", "1")
 	if got := calls(); got != "0" {
 		t.Fatalf("retained ON on subscribe: %s CLU calls, want 0", got)
 	}
@@ -101,7 +109,7 @@ func TestContract_HA_RetainedCommandIgnoredOnResubscribe(t *testing.T) {
 	waitMQTT(t, engine, "live ON", func() bool { return calls() == "1" })
 
 	mustExec(t, engine, `cli:destroy()`)
-	connect("retained_b")
+	connect("retained_b", "2")
 	if got := calls(); got != "0" {
 		t.Errorf("retained ON on a second subscribe: %s CLU calls, want 0", got)
 	}
