@@ -30,6 +30,7 @@ Only public API is listed — internal/private functions are omitted.
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
 - [PluginAPI](#pluginapi) (2 functions)
 - [Wire](#wire) (13 functions)
+- [ZWave](#zwave) (34 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
 - [core.Notifications](#corenotifications) (1 functions)
@@ -2959,6 +2960,146 @@ Loads a dashboard page on its own: one that fails is logged and listed in Wire.e
 - `module` (string) — The page's module, e.g. "dashboards/imported/page_1700000000001"
 
 **Returns:** boolean Whether it loaded
+
+---
+
+## ZWave
+
+### `ZWaveSensor:getValue()`
+
+Current value (nil until the first report).
+
+### `ZWaveSensor:getUnit()`
+
+Unit from the last report ("°C", "W", "kWh", "%"...).
+
+### `Net:node(id)`
+
+Returns the node handle (created on first use; the device may not be included yet). Its objects: node:switch(), node:dimmer(), node:sensor("temperature"), node:meter("power"), node:notification("access_control"), node:scene(1), node:battery(); registry path zwave.<network>.n<id>[.e<ep>].<function>, e.g. zwave.dom.n5.dimmer.
+
+### `Node:name(name)`
+
+Names the node's objects (display name).
+
+### `Node:endpoint(ep)`
+
+A Multi Channel endpoint.
+
+### `Node:battery()`
+
+Battery level object (0-100 %).
+
+### `Node:info()`
+
+What the interview found: manufacturer, product, classes, security, listening, lr, state.
+
+### `Node:setParam(param, value, size, cb)`
+
+Sets a configuration parameter; size (1, 2, 4) defaults to the one the interview found.
+
+### `Node:getParam(param, cb)`
+
+Reads a configuration parameter: cb(value, err).
+
+### `Node:send(cc, cmd, payload, cb)`
+
+Sends a raw command (class, command, payload bytes); S2 is applied by Go when the node has it.
+
+### `Node:onFrame(fn)`
+
+Every frame from the node, known class or not: fn(cc, cmd, payload, ep).
+
+### `Node:refresh()`
+
+Interviews the node again.
+
+### `Endpoint:send(cc, cmd, payload, cb)`
+
+Sends a raw command to this endpoint (Multi Channel encapsulated).
+
+### `ZWave.new(name)`
+
+Returns the network named `name`, creating it on first use (same name = same network).
+
+### `ZWave.get(name)`
+
+A network declared with ZWave.new, or nil.
+
+### `Net:serial(path)`
+
+Controller on a serial port (USB stick).
+
+### `Net:tcp(host, port)`
+
+Controller over TCP (HA Connect ZWA-2 in Wi-Fi/PoE mode).
+
+### `Net:region(r)`
+
+RF region: eu (default), eu_lr, us, us_lr, anz, ...
+
+### `Net:isConnected()`
+
+Whether the controller is connected.
+
+### `Net:nodes()`
+
+Handles of all known nodes.
+
+### `Net:include()`
+
+Starts inclusion on the next tick; :insecure() or :longRange() change how.
+
+### `Inclusion:insecure()`
+
+Never grant security keys to the included device.
+
+### `Inclusion:longRange()`
+
+Include as a Long Range node (S2 only).
+
+### `Net:exclude()`
+
+Starts exclusion.
+
+### `Net:stop()`
+
+Stops inclusion or exclusion.
+
+### `Net:removeFailed(id, cb)`
+
+Removes a node that no longer answers.
+
+### `Net:onDsk(fn)`
+
+S2 inclusion asks for the device's PIN: fn(req), answer req:pin("12345") or req:reject().
+
+### `Net:onIncluded(fn)`
+
+A device joined: fn(node).
+
+### `Net:onExcluded(fn)`
+
+A device left: fn(nodeId).
+
+### `Net:onInclusion(fn)`
+
+Inclusion progress: fn(state, info); state "including", "excluding", "stopped" or "s2_failed" (info.node, info.reason: the device joined without security).
+
+### `Net:onConnected(fn)`
+
+The controller connected.
+
+### `Net:onDisconnected(fn)`
+
+The controller disconnected.
+
+### `DskRequest:pin(pin)`
+
+Answers the S2 PIN request with the first 5 digits of the device's DSK.
+
+### `DskRequest:reject()`
+
+Refuses the device.
 
 ---
 

@@ -29,11 +29,12 @@ stick: HA Connect ZWA-2. Notes for it:
 - the stick's own firmware is updated with Nabu Casa's tools, not by vclu.
 Do not target 700-series sticks; they may work but are not tested.
 
-**Specs (public).** Silicon Labs INS12350 *Serial API Host Application Programming Guide* and the
-Z-Wave Alliance specifications (Command Class definitions, S2 in *Z-Wave Transport-Encapsulation
-Command Class Specification*, Long Range). Write from the specs. Reading Z-Wave JS (MIT) to
-understand device quirks is fine; copied code or data goes into `THIRD-PARTY-NOTICES`.
-Never read or copy GPL/AGPL Z-Wave code.
+**Sources.** Public: Silicon Labs INS12350 *Serial API Host Application Programming Guide*.
+The current Z-Wave Alliance specifications (S2, Long Range) and the Compliance Test Tool are for
+members only. Z-Wave JS (MIT) confirms layouts and constants; Z-Wave-Alliance/z-wave-tools-core
+(BSD-3) gives real S2 frames as test vectors. Test vectors taken go into `THIRD-PARTY-NOTICES`;
+no code is copied. Never read GPL/AGPL Z-Wave code; Silicon Labs' MSLA repositories may be read
+for test ideas only, nothing is copied from them.
 
 **Configuration lives in code.** No config forms, no settings page and no state the user edits in
 the panel. A module declares the controller and names the nodes; inclusion, exclusion and parameters
@@ -111,8 +112,8 @@ config DB licence first).
 ## Acceptance criteria
 - [ ] `go test ./pkg/zwave/...`: frame layer (checksum, NAK/CAN retry, timeouts), start-up sequence and region set against the simulator.
 - [ ] Inclusion, interview, restart with persisted interview, exclusion: tests against the simulator.
-- [ ] Each MVP command class: encode/decode tests from the spec examples; node objects reach the registry and change on reports.
-- [ ] S2: crypto against the test vectors in the specs (CCM, CMAC, CTR_DRBG, KEX), full bootstrapping with the simulated S2 node, wrong PIN fails cleanly; network keys absent from logs, Lua and MCP (test).
+- [ ] Each MVP command class: encode/decode tests, including Z-Wave JS's byte examples; node objects reach the registry and change on reports.
+- [ ] S2: crypto against published vectors (RFC 4493, RFC 3610, NIST CAVP, RFC 7748) and real S2 frames from z-wave-tools-core; full bootstrapping with the simulated S2 node, wrong PIN fails cleanly; network keys absent from logs, Lua and MCP (test).
 - [ ] Raw access: a Lua module drives a simulated node with a class outside the MVP through `send` and `onFrame`, plain and under S2.
 - [ ] Lua: a module with `ZWave.new(...)` loads in the sandbox without hardware (`vclu_draft_test`), a node can be `expose`d to HA and HomeKit.
 - [ ] Plugin without the `zwave` permission gets no Z-Wave API (test).

@@ -80,12 +80,15 @@ ZWaveSwitch.__index = ZWaveSwitch
 
 --- Switches on: the command goes to the device, the state follows optimistically.
 function ZWaveSwitch:switchOn() command(self, 1); self:updateState(1) end
+
 --- Switches off.
 function ZWaveSwitch:switchOff() command(self, 0); self:updateState(0) end
+
 --- Sets 0/1.
 function ZWaveSwitch:setValue(v)
     if v == 1 or v == true then self:switchOn() else self:switchOff() end
 end
+
 --- Toggles.
 function ZWaveSwitch:toggle()
     if self._state == 1 then self:switchOff() else self:switchOn() end
@@ -102,12 +105,16 @@ function ZWaveDimmer:setValue(v)
     command(self, v)
     self:updateState(v)
 end
+
 --- Sets the brightness in percent.
 function ZWaveDimmer:setBrightness(percent) self:setValue((tonumber(percent) or 0) / 100) end
+
 --- Restores the last brightness.
 function ZWaveDimmer:switchOn() self:setValue(self._lastBrightness or 1.0) end
+
 --- Switches off, remembering the brightness.
 function ZWaveDimmer:switchOff() self:setValue(0) end
+
 --- Toggles.
 function ZWaveDimmer:toggle()
     if (self._state or 0) > 0 then self:switchOff() else self:switchOn() end
@@ -126,10 +133,15 @@ function ZWaveSensor:new(name, kind)
     obj._allowedMethods = {"getValue", "getUnit"}
     return obj
 end
+
 --- Current value (nil until the first report).
+-- @api public
 function ZWaveSensor:getValue() return self._state end
+
 --- Unit from the last report ("°C", "W", "kWh", "%"...).
+-- @api public
 function ZWaveSensor:getUnit() return self._unit end
+
 --- Exposed read-only, whatever the options.
 function ZWaveSensor:expose(options)
     local opts = {}
@@ -184,6 +196,9 @@ local function object(node, ep, fn)
     return obj
 end
 
+-- Object accessors of a node or endpoint (created on first use, the same object after):
+--   node:switch(), node:dimmer(), node:sensor("temperature"), node:meter("power"),
+--   node:notification("access_control"), node:scene(1), node:battery() (node only)
 local function endpointApi(owner, node, ep)
     function owner:switch() return object(node, ep, "switch") end
     function owner:dimmer() return object(node, ep, "dimmer") end
@@ -194,6 +209,10 @@ local function endpointApi(owner, node, ep)
 end
 
 --- Returns the node handle (created on first use; the device may not be included yet).
+-- Its objects: node:switch(), node:dimmer(), node:sensor("temperature"), node:meter("power"),
+-- node:notification("access_control"), node:scene(1), node:battery(); registry path
+-- zwave.<network>.n<id>[.e<ep>].<function>, e.g. zwave.dom.n5.dimmer.
+-- @api public
 function Net:node(id)
     id = tonumber(id)
     if not id or id < 1 or id > 4000 or id % 1 ~= 0 then error("zwave: node id must be 1-4000", 2) end
@@ -207,6 +226,7 @@ function Net:node(id)
 end
 
 --- Names the node's objects (display name).
+-- @api public
 function Node:name(name)
     self._name = name
     for key, obj in pairs(self._objects) do
@@ -218,6 +238,7 @@ function Node:name(name)
 end
 
 --- A Multi Channel endpoint.
+-- @api public
 function Node:endpoint(ep)
     ep = tonumber(ep)
     if not ep or ep < 1 or ep > 127 then error("zwave: endpoint must be 1-127", 2) end
@@ -231,12 +252,15 @@ function Node:endpoint(ep)
 end
 
 --- Battery level object (0-100 %).
+-- @api public
 function Node:battery() return object(self, 0, "battery") end
 
 --- What the interview found: manufacturer, product, classes, security, listening, lr, state.
+-- @api public
 function Node:info() return self._info end
 
 --- Sets a configuration parameter; size (1, 2, 4) defaults to the one the interview found.
+-- @api public
 function Node:setParam(param, value, size, cb)
     if type(size) == "function" then cb, size = size, nil end
     call(self.net, "setParam", { node = self.id, param = param, value = value, size = size }, cb)
@@ -244,30 +268,35 @@ function Node:setParam(param, value, size, cb)
 end
 
 --- Reads a configuration parameter: cb(value, err).
+-- @api public
 function Node:getParam(param, cb)
     call(self.net, "getParam", { node = self.id, param = param }, cb)
     return self
 end
 
 --- Sends a raw command (class, command, payload bytes); S2 is applied by Go when the node has it.
+-- @api public
 function Node:send(cc, cmd, payload, cb)
     call(self.net, "send", { node = self.id, ep = 0, cc = cc, cmd = cmd, payload = payload or {} }, cb)
     return self
 end
 
 --- Every frame from the node, known class or not: fn(cc, cmd, payload, ep).
+-- @api public
 function Node:onFrame(fn)
     table.insert(self._frame, fn)
     return self
 end
 
 --- Interviews the node again.
+-- @api public
 function Node:refresh()
     call(self.net, "refresh", { node = self.id })
     return self
 end
 
 --- Sends a raw command to this endpoint (Multi Channel encapsulated).
+-- @api public
 function Endpoint:send(cc, cmd, payload, cb)
     call(self.node.net, "send", { node = self.node.id, ep = self.ep, cc = cc, cmd = cmd, payload = payload or {} }, cb)
     return self
@@ -278,6 +307,7 @@ end
 -- ==========================================================================
 
 --- Returns the network named `name`, creating it on first use (same name = same network).
+-- @api public
 function ZWave.new(name)
     if type(name) ~= "string" or not name:match("^[%w_]+$") then
         error("ZWave.new(name): name must be letters, digits or _", 2)
@@ -291,6 +321,7 @@ function ZWave.new(name)
 end
 
 --- A network declared with ZWave.new, or nil.
+-- @api public
 function ZWave.get(name) return ZWave._nets[name] end
 
 local function scheduleOpen(net)
@@ -305,6 +336,7 @@ local function scheduleOpen(net)
 end
 
 --- Controller on a serial port (USB stick).
+-- @api public
 function Net:serial(path)
     self._kind, self._addr = "serial", path
     scheduleOpen(self)
@@ -312,6 +344,7 @@ function Net:serial(path)
 end
 
 --- Controller over TCP (HA Connect ZWA-2 in Wi-Fi/PoE mode).
+-- @api public
 function Net:tcp(host, port)
     if type(host) ~= "string" or tonumber(port) == nil then error("zwave: tcp(host, port)", 2) end
     self._kind, self._addr = "tcp", tostring(host) .. ":" .. tostring(port)
@@ -320,6 +353,7 @@ function Net:tcp(host, port)
 end
 
 --- RF region: eu (default), eu_lr, us, us_lr, anz, ...
+-- @api public
 function Net:region(r)
     if not REGIONS[r] then error("zwave: unknown region " .. tostring(r), 2) end
     self._region = r
@@ -328,9 +362,11 @@ function Net:region(r)
 end
 
 --- Whether the controller is connected.
+-- @api public
 function Net:isConnected() return self._connected end
 
 --- Handles of all known nodes.
+-- @api public
 function Net:nodes()
     local out = {}
     for i, node in pairs(self._nodes) do
@@ -341,6 +377,7 @@ function Net:nodes()
 end
 
 --- Starts inclusion on the next tick; :insecure() or :longRange() change how.
+-- @api public
 function Net:include()
     local inc = setmetatable({ net = self, mode = "default" }, Inclusion)
     defer(function() call(self, "include", { mode = inc.mode }) end)
@@ -348,15 +385,23 @@ function Net:include()
 end
 
 --- Never grant security keys to the included device.
+-- @api public
 function Inclusion:insecure() self.mode = "insecure"; return self end
+
 --- Include as a Long Range node (S2 only).
+-- @api public
 function Inclusion:longRange() self.mode = "lr"; return self end
 
 --- Starts exclusion.
+-- @api public
 function Net:exclude() call(self, "exclude", {}); return self end
+
 --- Stops inclusion or exclusion.
+-- @api public
 function Net:stop() call(self, "stop", {}); return self end
+
 --- Removes a node that no longer answers.
+-- @api public
 function Net:removeFailed(id, cb) call(self, "removeFailed", { node = id }, cb); return self end
 
 function Net:_on(event, fn)
@@ -373,27 +418,41 @@ function Net:_emit(event, ...)
 end
 
 --- S2 inclusion asks for the device's PIN: fn(req), answer req:pin("12345") or req:reject().
+-- @api public
 function Net:onDsk(fn) return self:_on("dsk", fn) end
+
 --- A device joined: fn(node).
+-- @api public
 function Net:onIncluded(fn) return self:_on("included", fn) end
+
 --- A device left: fn(nodeId).
+-- @api public
 function Net:onExcluded(fn) return self:_on("excluded", fn) end
+
 --- Inclusion progress: fn(state, info); state "including", "excluding", "stopped" or
 --- "s2_failed" (info.node, info.reason: the device joined without security).
+-- @api public
 function Net:onInclusion(fn) return self:_on("inclusion", fn) end
+
 --- The controller connected.
+-- @api public
 function Net:onConnected(fn) return self:_on("connected", fn) end
+
 --- The controller disconnected.
+-- @api public
 function Net:onDisconnected(fn) return self:_on("disconnected", fn) end
 
 --- Answers the S2 PIN request with the first 5 digits of the device's DSK.
+-- @api public
 function DskRequest:pin(pin)
     if self._answered then return end
     self._answered = true
     -- a PIN Go refused at once (mistyped) can be given again
     if not call(self.net, "dsk", { req = self.id, pin = tostring(pin) }) then self._answered = false end
 end
+
 --- Refuses the device.
+-- @api public
 function DskRequest:reject()
     if self._answered then return end
     self._answered = true
