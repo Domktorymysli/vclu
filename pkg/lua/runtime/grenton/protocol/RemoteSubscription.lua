@@ -78,6 +78,25 @@ RemoteSubscription.RENEW_WAIT_SECONDS = 20
 --- Delay (ms) of the first poll after autoSubscribe, past its clientDestroy series
 RemoteSubscription.POLL_FIRST_DELAY_MS = 1000
 
+--- Paths subscribed whatever the Sync list says (an output under expose():maxOn), path -> true
+RemoteSubscription.followed = {}
+
+--- Subscribes path next to the Sync list (with Sync on); after the CLUs were subscribed, again
+-- a second after the last one added, so a series of them costs one autoSubscribe.
+-- @param path string Registry path, e.g. "CLU212345678.DOU0001"
+function RemoteSubscription.follow(path)
+    if RemoteSubscription.followed[path] then return end
+    RemoteSubscription.followed[path] = true
+    local cfg = RemoteSubscription.config
+    if not RemoteSubscription._lastSync or not cfg.enabled or (cfg.whitelist or {})[path] then return end
+    local bus = EventBus:getShared()
+    if RemoteSubscription._followTimer then bus:clearInterval(RemoteSubscription._followTimer) end
+    RemoteSubscription._followTimer = bus:setTimeout(function()
+        RemoteSubscription._followTimer = nil
+        RemoteSubscription.autoSubscribe()
+    end, 1000)
+end
+
 --- A poll or renew postponed until the other chain ends (the two never interleave)
 RemoteSubscription._pollAfterRenew = false
 RemoteSubscription._renewAfterPoll = false
@@ -619,10 +638,11 @@ autoSubscribe = function()
         return
     end
 
-    -- the Sync list and the user features picked on the Grenton page
+    -- the Sync list, the user features picked on the Grenton page and outputs under maxOn
     local wl = {}
     for path in pairs(RemoteSubscription.config.whitelist or {}) do wl[path] = true end
     for path in pairs(RemoteFeatures and RemoteFeatures.objects or {}) do wl[path] = true end
+    for path in pairs(RemoteSubscription.followed) do wl[path] = true end
     if not next(wl) then
         Logger:getShared():info("[RemoteSub] No objects in whitelist, skipping")
         return
@@ -1124,7 +1144,7 @@ end
 function RemoteSubscription.syncPolled()
     local wl = RemoteSubscription.config.whitelist or {}
     for path in pairs(RemoteSubscription.polled) do
-        if not RemoteSubscription.config.enabled or not wl[path] then
+        if not RemoteSubscription.config.enabled or not (wl[path] or RemoteSubscription.followed[path]) then
             RemoteSubscription.polled[path] = nil
         end
     end

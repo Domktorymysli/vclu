@@ -301,6 +301,30 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
 
+## Output switched off after a set time: maxOn
+
+A pump, valve, heater or contactor that must not run for long: `:maxOn(seconds)` on its expose
+handle, instead of an auto-off written in a module. It counts every way the output goes on: a
+dashboard, Home Assistant, HomeKit, MCP, module code, an OM script, a wall button.
+
+```lua
+CLU212345678.DOU0001:expose({ name = "Pompa cyrkulacyjna" }):maxOn(1800)  -- off 30 min after it went on
+expose(heater, "switch", { id = "grzalka" }):maxOn(3600)
+```
+
+What happens when:
+
+| Event | What maxOn does |
+|---|---|
+| The output goes on again while on | Nothing: the deadline stays where the first ON put it. |
+| It is switched on with a button on the CLU | Seen only when the object is subscribed; `:maxOn` subscribes it, but only with Sync on (Grenton page). With Sync off it warns at load and sees only ONs made through vCLU. |
+| vCLU restarts | The start is kept (wall clock). Once the CLU sends the first value: still on and within the limit, it goes on to the old deadline; past it, off at once; on with no start kept, a new window. |
+| vCLU reloads (promote, edit) | Nothing is switched off, unlike `VirtualThermostat`: a running pump would stop on every promote. The new state goes on with the kept start. |
+| The off does not happen (CLU offline) | A Grenton output is read back after the off. If it is still on or does not answer: an error in the log, a notification (vclu cloud), and again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off. |
+| vCLU is down at the deadline | Nothing switches it off until vCLU is back; then it goes off at once. The CLU itself does not end it. |
+
+`:maxOn(false)` takes it off; `unexpose()` too.
+
 ## Meter readings: power, energy, voltage, current
 
 A meter (Modbus, Tasmota, an inverter) exposed as `power`, `energy`, `voltage` or `current` is a

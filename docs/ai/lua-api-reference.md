@@ -16,7 +16,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
 - [objects.VirtualClick](#objectsvirtualclick) (3 functions)
-- [ExposedObjects](#exposedobjects) (27 functions)
+- [ExposedObjects](#exposedobjects) (28 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
@@ -881,6 +881,14 @@ The PIN each command needs, from the cloud's app, by voice or from an API client
 Each command needs a confirmation, from the cloud's app, by voice or from an API client (confirmed: true): the person or the program says yes first. :confirm(false) takes it back; :remote({confirm = true}) says the same for the cloud's way in.
 
 - `on` (boolean) — Optional: false takes it back
+
+**Returns:** ExposedHandle self for chaining
+
+### `ExposedHandle:maxOn(s) → ExposedHandle self for chaining`
+
+Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (a CLU's own change is seen with Sync on: maxOn subscribes the object). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is not guarded.
+
+- `s` (number) — Seconds > 0, or false
 
 **Returns:** ExposedHandle self for chaining
 
