@@ -915,7 +915,7 @@ function RemoteSubscription.refreshAll()
             else
                 failed = failed + 1
                 local clu = cluOf(entry.sub)
-                if clu then clu:_unreachable() end
+                if clu then clu:_unreachable(true) end -- not sent at all
                 Logger:getShared():warn("[RemoteSub] Refresh failed for %s: %s — destroying to avoid an orphan", entry.key, tostring(ok and err or result))
                 -- Freed on the CLU in finish(), spaced; dropped silently it would linger until TTL
                 RemoteSubscription.activeSubscriptions[entry.key] = nil

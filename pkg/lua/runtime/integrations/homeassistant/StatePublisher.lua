@@ -515,6 +515,20 @@ local function publishCluAvailability(serial, available)
         available and "online" or "offline", 0, true)
 end
 
+-- Every CLU's availability again: a broker restarted without its retained messages, or one
+-- holding an old offline, would leave all of the CLU's entities unavailable
+function HAStatePublisher.republishCluAvailability()
+    if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance or not ExposedObjects then return end
+    local seen = {}
+    for _, h in pairs(ExposedObjects:list()) do
+        local clu = h:_clu()
+        if clu and not seen[clu] and h.options.mqtt ~= false then
+            seen[clu] = true
+            publishCluAvailability(clu:_serial(), h:isAvailable())
+        end
+    end
+end
+
 local function onAvailabilityChanged(data)
     if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance or type(data.clu) ~= "string" then
         return
@@ -1075,6 +1089,11 @@ function HAStatePublisher.setup(mqttInstance, options)
 
         HAStatePublisher.enabled = true
         HAStatePublisher._cluAnnounced = {}
+        -- after a reconnect (the broker may have lost or kept stale retained messages)
+        if type(mqttInstance.onConnect) == "function" and HAStatePublisher._connectHooked ~= mqttInstance then
+            HAStatePublisher._connectHooked = mqttInstance
+            mqttInstance:onConnect(function() HAStatePublisher.republishCluAvailability() end)
+        end
 
         if Logger then
             Logger:getShared():info("[HA Publisher] State publisher enabled, listening to StateBus (with ExposedObjects support)")

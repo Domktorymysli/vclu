@@ -382,14 +382,23 @@ function ExposedHandle:_clu()
     return nil
 end
 
---- Whether vCLU hears from the object's CLU: false once the CLU stops answering (a renewal,
--- a poll or a firmware check), true again on its next answer; true for an object on no CLU.
+--- Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals,
+-- polls or firmware checks in a row and a minute without an answer), true again on its next
+-- answer; true for an object on no CLU.
 -- StateBus "availability_changed" {clu, available} tells when it changes.
 -- @api public
 -- @return boolean
 function ExposedHandle:isAvailable()
     local clu = self:_clu()
     return not (clu and clu._available == false)
+end
+
+-- The value as last reported, never asked from a CLU (getValue may fall back to a blocking get)
+function ExposedHandle:_cachedValue()
+    local o = self.object
+    if not self._exposed or type(o) ~= "table" then return nil end
+    if o._lastState ~= nil or rawget(o, "_clu") ~= nil then return o._lastState end
+    return self:getValue()
 end
 
 --- Get current value from object

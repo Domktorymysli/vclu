@@ -341,7 +341,7 @@ func TestCluOfflineNotResponding(t *testing.T) {
 		defer mu.Unlock()
 		return got["hk:sw"]
 	}
-	if _, err := engine.Execute(`CLU221000999:_unreachable()`); err != nil {
+	if _, err := engine.Execute(`CLU221000999:_unreachable(true)`); err != nil {
 		t.Fatal(err)
 	}
 	if v := last(); !math.IsNaN(v) {
@@ -358,8 +358,15 @@ func TestCluOfflineNotResponding(t *testing.T) {
 	if _, code := on.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
 		t.Errorf("CLU down after a refresh: On answers %d", code)
 	}
+	// a local (optimistic) write while the CLU does not answer stays unknown
+	if _, err := engine.Execute(`SW:updateState(0)`); err != nil {
+		t.Fatal(err)
+	}
+	if v := last(); !math.IsNaN(v) {
+		t.Errorf("write with the CLU down notified %v, want NaN", v)
+	}
 
-	if _, err := engine.Execute(`CLU221000999:_answered()`); err != nil {
+	if _, err := engine.Execute(`SW:updateState(1) CLU221000999:_answered()`); err != nil {
 		t.Fatal(err)
 	}
 	if v := last(); v != 1 {
@@ -368,5 +375,44 @@ func TestCluOfflineNotResponding(t *testing.T) {
 	s.deliver("hk:sw", last())
 	if v, code := on.ValueRequest(req); code != 0 || v != true {
 		t.Errorf("CLU back: %v, code %d", v, code)
+	}
+}
+
+// Reading what HomeKit shows of a cover never reported, or announcing its CLU back, asks the
+// CLU nothing: a get would block the Lua loop for its timeout against a dead CLU.
+func TestUnknownCoverAsksCLUNothing(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	var mu sync.Mutex
+	var asked []string
+	engine.SetCommandSender(func(ip, script string) (string, error) {
+		mu.Lock()
+		asked = append(asked, script)
+		mu.Unlock()
+		return "", errors.New("timeout")
+	})
+	engine.SetHomeKitStateHandler(func(string, float64, string) {})
+	if _, err := engine.Execute(`
+		CLU221000998 = CLU_REMOTE:new(221000998, "192.168.0.8", EventBus:getShared())
+		ROL = RemoteCover:new(CLU221000998, "ROL0001", "rol")
+		ROL._hasPosition = true
+		OLD = RemoteCover:new(CLU221000998, "ROL0002", "old")
+		expose(ROL, "cover", { path = "hk:rol" })
+		expose(OLD, "cover", { path = "hk:old" })`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{luaExecutor: engine}
+	for _, p := range []string{"hk:rol", "hk:old"} {
+		if _, st := s.readState(p); st != stateUnknown {
+			t.Errorf("%s: read %d, want unknown", p, st)
+		}
+	}
+	if _, err := engine.Execute(`CLU221000998:_unreachable(true) CLU221000998:_answered()`); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 0 {
+		t.Errorf("asked the CLU %v", asked)
 	}
 }

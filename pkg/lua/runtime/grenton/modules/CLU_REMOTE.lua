@@ -617,16 +617,26 @@ function CLU_REMOTE:_serial()
     return name
 end
 
+-- A CLU is offline after this many missed answers in a row, and this long since its last
+-- answer: one lost UDP packet must not make its devices flap
+CLU_REMOTE.OFFLINE_MISSES = 3
+CLU_REMOTE.OFFLINE_SECONDS = 60
+CLU_REMOTE._now = os.time -- tests replace it
+
 -- Any answer (command reply, report, renewal answer, poll) makes the CLU available
 function CLU_REMOTE:_answered()
     self._answers = (self._answers or 0) + 1
-    self._lastSeen = os.time()
+    self._misses = 0
+    self._lastSeen = CLU_REMOTE._now()
     self:_setAvailable(true)
 end
 
--- A renewal, poll or firmware check it did not answer makes it unavailable
-function CLU_REMOTE:_unreachable()
-    self:_setAvailable(false)
+-- A renewal, poll or firmware check it did not answer counts a miss; enough of them (or a
+-- send that failed here, now) make it unavailable
+function CLU_REMOTE:_unreachable(now)
+    self._misses = (self._misses or 0) + 1
+    local quiet = self._lastSeen == nil or CLU_REMOTE._now() - self._lastSeen >= CLU_REMOTE.OFFLINE_SECONDS
+    if now or (self._misses >= CLU_REMOTE.OFFLINE_MISSES and quiet) then self:_setAvailable(false) end
 end
 
 -- Available until it fails to answer (_available false); a change goes to StateBus as

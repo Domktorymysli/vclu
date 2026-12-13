@@ -330,8 +330,10 @@ never set, `_set`; a reload without persist) is not written: the CLU's value see
 with `map`. `_set` is separate so a set to the default is no meter reading. Contract: `remote_clu_bind_test.go`.
 
 ### Does the CLU answer (#418)
-`CLU_REMOTE:_answered()` (any reply, report, renewal answer, poll) and `_unreachable()` (a failed
-renewal, poll or firmware check) keep `_available`; a change is StateBus `availability_changed`.
+`CLU_REMOTE:_answered()` (any reply, report, renewal answer, poll) and `_unreachable()` (a missed
+renewal, poll or firmware answer) keep `_available`; a change is StateBus `availability_changed`.
+One lost UDP answer must not flap HA and HomeKit: offline takes `OFFLINE_MISSES` misses in a row
+and `OFFLINE_SECONDS` since the last answer (`_unreachable(true)` only for a send that failed here).
 A renewal is fire-and-forget, so an unplugged CLU shows only as a renewal still unanswered at the
 next one with nothing else heard since (`refresh`: `sub.renewMarks` and `clu._answers`). A new
 path that reads a CLU's answer calls `_answered()`. Contract: `clu_availability_test.go`.

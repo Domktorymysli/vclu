@@ -11,6 +11,8 @@ import (
 const cluAvailabilitySetup = `
 	__vclu_ip = "192.168.0.100"
 	CLU_DOWN = false
+	NOW = 1000
+	CLU_REMOTE._now = function() return NOW end
 	_avail = {}
 	StateBus:getShared():on("availability_changed", function(d)
 		table.insert(_avail, d.clu .. "=" .. tostring(d.available))
@@ -75,41 +77,65 @@ func TestCluOfflineMarksUnavailable(t *testing.T) {
 	}
 }
 
-// A renewal goes out without waiting; one that got no answer by the next renewal, with nothing
-// else heard from the CLU, marks it offline. A renewal answer brings it back.
+// renew runs one renewal round at NOW (s), the CLU answering it or not.
+const renewRound = `
+	function renew(at, answered)
+		NOW = at
+		RemoteSubscription.refreshAll()
+		if answered then
+			for _, sub in pairs(RemoteSubscription.activeSubscriptions) do
+				RemoteSubscription.applyRenewAnswer(sub.cluIP, sub.sessionID, {1})
+			end
+		end
+	end`
+
+// A renewal goes out without waiting: renewals still unanswered at the next one mark the CLU
+// offline after OFFLINE_MISSES of them and OFFLINE_SECONDS without an answer. An answer brings it back.
 func TestCluUnansweredRenewalMarksUnavailable(t *testing.T) {
 	engine := cluAvailabilityEngine(t)
-	mustExec(t, engine, `RemoteSubscription.refreshAll()`)
-	if got := mustExec(t, engine, `return tostring(H:isAvailable())`); got != "true" {
-		t.Fatalf("after the first renewal: %s", got)
+	mustExec(t, engine, renewRound)
+	mustExec(t, engine, `renew(1000) renew(1030) renew(1060)`)
+	if got := mustExec(t, engine, `return tostring(H:isAvailable()) .. " " .. avail()`); got != "true " {
+		t.Fatalf("after two unanswered renewals: %q, want still available", got)
 	}
-	mustExec(t, engine, `RemoteSubscription.refreshAll()`)
+	mustExec(t, engine, `renew(1090)`)
 	if got := mustExec(t, engine, `return tostring(H:isAvailable()) .. " " .. avail()`); got != "false CLU221000777=false" {
-		t.Errorf("after an unanswered renewal: %q", got)
+		t.Errorf("after three unanswered renewals in 90 s: %q", got)
 	}
-	mustExec(t, engine, `for _, sub in pairs(RemoteSubscription.activeSubscriptions) do
-		RemoteSubscription.applyRenewAnswer(sub.cluIP, sub.sessionID, {1})
-	end`)
+	mustExec(t, engine, `renew(1120, true)`)
 	if got := mustExec(t, engine, `return tostring(H:isAvailable()) .. " " .. avail()`); got != "true CLU221000777=true" {
 		t.Errorf("after a renewal answer: %q", got)
 	}
-	// answered meanwhile: the next renewal keeps it
-	mustExec(t, engine, `RemoteSubscription.refreshAll()
-		for _, sub in pairs(RemoteSubscription.activeSubscriptions) do
-			RemoteSubscription.handleReport(sub.cluIP, sub.sessionID, "{1}")
+}
+
+// A lost answer now and then (a renewal, a poll, a firmware check) never flips availability.
+func TestCluSingleLostAnswerKeepsAvailable(t *testing.T) {
+	engine := cluAvailabilityEngine(t)
+	mustExec(t, engine, renewRound)
+	mustExec(t, engine, `
+		renew(1000, true)
+		for i = 1, 20 do
+			renew(1000 + 60 * i)            -- lost
+			renew(1030 + 60 * i, true)      -- answered
 		end
-		RemoteSubscription.refreshAll()`)
+		NOW = 3000
+		CLU_DOWN = true
+		CLU221000777:_checkFirmware(0)     -- lost firmware check
+		CLU221000777:_unreachable()        -- lost poll
+		CLU_DOWN = false
+		CLU221000777:execute(0, "1")`)
 	if got := mustExec(t, engine, `return tostring(H:isAvailable()) .. " " .. avail()`); got != "true " {
-		t.Errorf("renewal after a report: %q", got)
+		t.Errorf("single lost answers: %q, want available and no event", got)
 	}
 }
 
-// A firmware check the CLU does not answer marks it offline too.
+// Firmware checks the CLU does not answer mark it offline too, the same way.
 func TestCluFailedFirmwareCheckMarksUnavailable(t *testing.T) {
 	engine := cluAvailabilityEngine(t)
-	mustExec(t, engine, `CLU_DOWN = true CLU221000777:_checkFirmware(0)`)
+	mustExec(t, engine, `CLU_DOWN = true
+		for i = 0, 2 do NOW = 1100 + 30 * i CLU221000777:_checkFirmware(0) end`)
 	if got := mustExec(t, engine, `return tostring(H:isAvailable()) .. " " .. avail()`); got != "false CLU221000777=false" {
-		t.Errorf("after a failed firmware check: %q", got)
+		t.Errorf("after failed firmware checks: %q", got)
 	}
 	mustExec(t, engine, `CLU_DOWN = false CLU221000777:execute(0, "1")`)
 	if got := mustExec(t, engine, `return tostring(H:isAvailable())`); got != "true" {
@@ -123,11 +149,13 @@ func TestHAPerCluAvailability(t *testing.T) {
 	engine := cluAvailabilityEngine(t)
 	mustExec(t, engine, `
 		_pub = {}
+		_onConnect = {}
 		HAStatePublisher.setup({
 			publish = function(self, topic, payload, qos, retain)
 				table.insert(_pub, { topic = topic, payload = payload, retain = retain })
 			end,
 			subscribe = function() end, unsubscribe = function() end,
+			onConnect = function(self, fn) table.insert(_onConnect, fn) end,
 		})
 		function last(topic)
 			local found
@@ -165,6 +193,12 @@ func TestHAPerCluAvailability(t *testing.T) {
 	mustExec(t, engine, `CLU_DOWN = false RemoteSubscription.autoSubscribe()`)
 	if got := mustExec(t, engine, `return last("`+topic+`")`); got != "online true" {
 		t.Errorf("CLU back: %q, want online retained", got)
+	}
+
+	// a reconnect publishes every CLU's availability again (a broker may have lost it)
+	mustExec(t, engine, `_pub = {} for _, fn in ipairs(_onConnect) do fn() end`)
+	if got := mustExec(t, engine, `return last("`+topic+`")`); got != "online true" {
+		t.Errorf("after a reconnect: %q, want online retained", got)
 	}
 
 	// an object on no CLU keeps vclu/status alone

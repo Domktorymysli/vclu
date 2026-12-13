@@ -166,7 +166,11 @@ end
 StateBus:getShared():on("state_changed", function(data)
     -- Only call if Go handler is registered; the value of a click's source is no click
     if __go_homekit_notify and data.type ~= "click" then
-        __go_homekit_notify(data.path, homekitValue(data.value), data.type or "")
+        -- a local write to an object whose CLU does not answer keeps it unknown
+        local h = ExposedObjects:get(data.path)
+        local value = homekitValue(data.value)
+        if h and not h:isAvailable() then value = nil end
+        __go_homekit_notify(data.path, value, data.type or "")
     end
 end)
 
@@ -177,7 +181,7 @@ StateBus:getShared():on("availability_changed", function(data)
         local clu = h:_clu()
         if clu and clu:_serial() == data.clu and h.type ~= "click" and h.options.homekit ~= false then
             local value
-            if data.available then value = homekitValue(h:getValue()) end
+            if data.available then value = homekitValue(h:_cachedValue()) end
             __go_homekit_notify(path, value, h.type)
         end
     end

@@ -488,7 +488,7 @@ func TestDashboardAreaUnknownNotOff(t *testing.T) {
 	if r := roomValues(t, engine, "s")["strych"]; r["on"] != 1.0 || r["unknown"] != 1.0 {
 		t.Errorf("room with one on = %v", r)
 	}
-	mustExec(t, engine, `CLU221000888:_unreachable()`)
+	mustExec(t, engine, `CLU221000888:_unreachable(true)`)
 	vals = roomValues(t, engine, "s")
 	if vals["area:strych.a"]["available"] != false || vals["area:strych.b"]["available"] != false {
 		t.Errorf("CLU down: %v %v", vals["area:strych.a"], vals["area:strych.b"])

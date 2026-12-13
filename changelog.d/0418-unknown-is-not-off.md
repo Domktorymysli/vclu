@@ -4,11 +4,11 @@
 
 ### Home Assistant
 
-- **Each CLU has its own availability** - `vclu/clu/<serial>/availability` (`online`/`offline`, retained) is listed with `vclu/status` in the discovery of the CLU's objects (`availability_mode: all`), so they become unavailable in Home Assistant when their CLU stops answering, not only when vclu stops. A light, dimmer, fan, cover, lock or garage door whose value is below 0 is `None` (unknown) instead of `OFF`, as switches and sensors already were; a temperature below 0 stays a reading ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+- **Each CLU has its own availability** - `vclu/clu/<serial>/availability` (`online`/`offline`, retained) is listed with `vclu/status` in the discovery of the CLU's objects (`availability_mode: all`) and published again on every MQTT reconnect, so they become unavailable in Home Assistant when their CLU stops answering, not only when vclu stops. A light, dimmer, fan, cover, lock or garage door whose value is below 0 is `None` (unknown) instead of `OFF`, as switches and sensors already were; a temperature below 0 stays a reading ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
 
 ### Grenton
 
-- **vclu notices a CLU that stops answering** - any answer (a command reply, a report, a renewal answer, a poll) marks a CLU available; a failed renewal, poll or firmware check, or a renewal still unanswered at the next one, marks it unavailable with a log line. Scripts read it with `ExposedHandle:isAvailable()` and StateBus `availability_changed` `{clu, available}` ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+- **vclu notices a CLU that stops answering** - any answer (a command reply, a report, a renewal answer, a poll) marks a CLU available; three missed answers in a row (renewals, polls, firmware checks) and a minute without any mark it unavailable with a log line, so a single lost packet changes nothing. Scripts read it with `ExposedHandle:isAvailable()` and StateBus `availability_changed` `{clu, available}` ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
 
 ### Dashboards
 

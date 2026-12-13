@@ -4,7 +4,7 @@
 local function currentState(path)
 	local h = ExposedObjects:get(path)
 	if not h then return "nil" end
-	local o, v = h.object, h:getValue()
+	local o, v = h.object, h:_cachedValue()
 	if v == nil or not h:isAvailable() then return "unknown" end
 	if h.type == "cover" and type(o) == "table" and type(o.getPosition) == "function" then
 		v = o:getPosition()
