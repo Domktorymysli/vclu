@@ -316,16 +316,17 @@ What happens when:
 
 | Event | What maxOn does |
 |---|---|
-| The output goes on again while on | Nothing: the deadline stays where the first ON put it. |
-| It is switched on with a button on the CLU | Seen only when the object is subscribed; `:maxOn` subscribes it, but only with Sync on (Grenton page). With Sync off it warns at load and sees only ONs made through vCLU. |
-| vCLU restarts | The start is kept (wall clock). Once the CLU sends the first value: still on and within the limit, it goes on to the old deadline; past it, off at once; on with no start kept, a new window. |
+| The output goes on again while on | Nothing: the deadline stays where the first ON put it. Within a run the window is timed on a clock that NTP does not move. |
+| It is switched on with a button on the CLU | Seen through the subscription: `:maxOn` subscribes the object, also with Sync off on the Grenton page (only the guarded outputs then). |
+| vCLU restarts | The start is kept (wall clock). Once the CLU sends the first value (no report within 10 s: the output is read once): still on and within the limit, it goes on to the old deadline; past it, off at once; on with no start kept, a new window. A start the clock cannot vouch for (set before the clock was right, or the clock went back) opens a new window. No value for a minute while a window is open: an error and a notification. |
 | vCLU reloads (promote, edit) | Nothing is switched off, unlike `VirtualThermostat`: a running pump would stop on every promote. The new state goes on with the kept start. |
-| The off does not happen (CLU offline) | A Grenton output is read back after the off. If it is still on or does not answer: an error in the log, a notification (vclu cloud), and again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off. |
+| The off does not happen (CLU offline) | The output is checked 5 s after the off (a Grenton output is read back). Still on or no answer: tried again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off; from the second failure on, an error in the log and one notification (vclu cloud). Someone switching it on meanwhile (not the CLU's own report) opens a new window. |
 | vCLU is down at the deadline | Nothing switches it off until vCLU is back; then it goes off at once. The CLU itself does not end it. |
 
-`:maxOn(false)` takes it off; `unexpose()` too. A start kept for an output no module guards any
-more is dropped once the modules load (not after a load with a failed module), so a `:maxOn`
-added back later starts a new window.
+`:maxOn(false)` takes it off; `unexpose()` too. A hidden object (`hidden = true`) is guarded too,
+by its registry path or its id. A start kept for an output no module guards any more is dropped
+a minute after the modules load (not after a load with a failed module), so a `:maxOn` added back
+later starts a new window.
 
 ## Meter readings: power, energy, voltage, current
 

@@ -13,13 +13,29 @@ import (
 )
 
 // expose():maxOn(s) (#417): an output is switched off s after it went on, whoever switched it
-// on, also across a restart and a Lua reload. A fake CLU keeps the relay and can go offline;
-// the guard's tick runs on a virtual clock.
+// on, also across a restart and a Lua reload. A fake CLU keeps the relay (with an optional lag,
+// as a ramp) and can go offline; timers and the monotonic clock are virtual, the wall clock is
+// the step clock and can jump on its own.
 
 const maxOnHarness = `
+	MONO = { ms = 0 }
+	__go_mono_ms = function() return MONO.ms end
 	TICKS = { list = {} }
-	__go_setInterval = function(fn, ms) TICKS.ms = ms; table.insert(TICKS.list, fn); return #TICKS.list end
+	-- only the guard's tick runs; other intervals (the subscription's renewals) stay idle
+	__go_setInterval = function(fn, ms)
+		if TICKS.fail then return -1 end
+		if ms ~= OutputGuard.TICK_MS then return 1000 + ms end
+		TICKS.ms = ms; table.insert(TICKS.list, fn); return #TICKS.list
+	end
 	function tick() for i, fn in ipairs(TICKS.list) do fn() end end
+	TOUT = { list = {} }
+	__go_setTimeout = function(fn, ms) table.insert(TOUT.list, { fn = fn, due = MONO.ms + ms }); return #TOUT.list end
+	__go_clearTimer = function(id) if TOUT.list[id] then TOUT.list[id].fn = nil end end
+	function fire()
+		for i, tm in ipairs(TOUT.list) do
+			if tm.fn and tm.due <= MONO.ms then local fn = tm.fn; tm.fn = nil; fn() end
+		end
+	end
 	LOGS = {}
 	for i, lvl in ipairs({ "info", "warn", "error" }) do
 		Logger[lvl] = function(self, fmt, ...) LOGS[#LOGS + 1] = lvl .. " " .. Logger:format(fmt, ...) end
@@ -34,16 +50,25 @@ const maxOnHarness = `
 		return table.concat(out, ";")
 	end
 	-- the CLU: commands go to Go (recorded across reloads), the relay follows them unless offline
-	CLU = { address = "192.168.0.5", relay = 0, offline = false }
+	CLU = { id = "CLU212345678", address = "192.168.0.5", relay = 0, offline = false }
 	function CLU:executeNoReply(m, script)
 		__go_send_command_noreply(self.address, script)
 		if self.offline then return end
-		if script:find(":execute%(1") then self.relay = 1 elseif script:find(":execute%(2") then self.relay = 0 end
+		if script:find(":execute%(1") then self.relay = 1
+		elseif script:find(":execute%(2") then
+			if self.lagMs then self.offAt = MONO.ms + self.lagMs else self.relay = 0 end
+		end
 	end
 	function CLU:executeAsync(script, done)
+		if self.throwAsk then error("no socket") end
 		__go_send_command_noreply(self.address, "ask " .. script)
 		if self.offline then return done(nil, "timeout") end
 		done(tostring(self.relay), nil)
+	end
+	function step(ms)
+		MONO.ms = MONO.ms + ms
+		if CLU.offAt and MONO.ms >= CLU.offAt then CLU.relay, CLU.offAt = 0, nil end
+		fire(); tick()
 	end
 	PUMP = RemoteSwitch:new(CLU, "DOU0001", "pompa")
 	registerObject("CLU212345678.DOU0001", PUMP)
@@ -52,8 +77,8 @@ const maxOnHarness = `
 	-- a report of the CLU (origin grenton); press() is the wall button
 	function report(v) RemoteSubscription.handleReport("192.168.0.5", 1, "{" .. v .. "}") end
 	function press() CLU.relay = 1; report(1) end
-	function entry()
-		local e = persist("outputguard"):get("CLU212345678.DOU0001")
+	function entry(path)
+		local e = persist("outputguard"):get(path or "CLU212345678.DOU0001")
 		return e and (e.origin .. "@" .. math.floor((e.since - T0) / 1000)) or "none"
 	end
 `
@@ -97,14 +122,14 @@ func (me *maxOnEngine) reload(t *testing.T) {
 	me.harness(t)
 }
 
-// advance moves the clock in steps of the guard's tick.
+// advance moves both clocks in 1 s steps, firing due timers and the guard's tick.
 func (me *maxOnEngine) advance(t *testing.T, d time.Duration) {
 	t.Helper()
 	for d > 0 {
 		s := min(time.Second, d)
 		me.clk.t = me.clk.t.Add(s)
 		d -= s
-		mustExec(t, me.LuaEngine, `tick()`)
+		mustExec(t, me.LuaEngine, `step(`+strconv.FormatInt(s.Milliseconds(), 10)+`)`)
 	}
 }
 
@@ -122,16 +147,21 @@ func (me *maxOnEngine) exec(t *testing.T, script string) string {
 	return mustExec(t, me.LuaEngine, script)
 }
 
-const offCmd = "DOU0001:execute(2, 0)"
+const (
+	offCmd = "DOU0001:execute(2, 0)"
+	askCmd = "ask DOU0001:get(0)"
+)
+
+var maxOnT0 = time.Date(2026, 12, 13, 18, 0, 0, 0, time.UTC)
 
 func newMaxOn(t *testing.T) *maxOnEngine {
 	t.Helper()
-	t0 := time.Date(2026, 12, 13, 18, 0, 0, 0, time.UTC)
-	return newMaxOnEngine(t, t.TempDir(), &stepClock{t: t0}, t0)
+	return newMaxOnEngine(t, t.TempDir(), &stepClock{t: maxOnT0}, maxOnT0)
 }
 
 // An ON the CLU reports (a wall button) and an ON from module code are switched off after the
-// limit, logged with who switched them on; the start is gone once off.
+// limit, logged with who switched them on; the off is read back a moment later and the start
+// is gone once off.
 func TestExposeMaxOn_OffAfterTheLimit(t *testing.T) {
 	me := newMaxOn(t)
 	me.exec(t, `PUMP:expose():maxOn(1800); report(0); tick(); logs()`)
@@ -147,8 +177,12 @@ func TestExposeMaxOn_OffAfterTheLimit(t *testing.T) {
 		t.Fatalf("before the limit: %q", got)
 	}
 	me.advance(t, time.Second)
-	if got := me.commands(); got != offCmd+";ask DOU0001:get(0)" {
-		t.Fatalf("at the limit: %q, want the off and its check", got)
+	if got := me.commands(); got != offCmd {
+		t.Fatalf("at the limit: %q, want the off", got)
+	}
+	me.advance(t, 5*time.Second)
+	if got := me.commands(); got != askCmd {
+		t.Fatalf("5 s later: %q, want the check", got)
 	}
 	got := me.exec(t, `return PUMP:getValue() .. "/" .. CLU.relay .. "/" .. entry() .. "|" .. logs()`)
 	if !strings.HasPrefix(got, "0/0/none|warn ") || !strings.Contains(got, "maxOn") || !strings.Contains(got, "grenton") {
@@ -158,10 +192,10 @@ func TestExposeMaxOn_OffAfterTheLimit(t *testing.T) {
 	// from module code
 	me.exec(t, `PUMP:switchOn()`)
 	me.commands()
-	if got := me.exec(t, `return entry()`); got != "lua@1800" {
-		t.Fatalf("entry after switchOn = %s, want lua@1800", got)
+	if got := me.exec(t, `return entry()`); got != "lua@1805" {
+		t.Fatalf("entry after switchOn = %s, want lua@1805", got)
 	}
-	me.advance(t, 1800*time.Second)
+	me.advance(t, 1805*time.Second)
 	got = me.exec(t, `return CLU.relay .. "/" .. entry() .. "|" .. logs()`)
 	if !strings.HasPrefix(got, "0/none|warn ") || !strings.Contains(got, "switched on by lua") {
 		t.Errorf("module code: %q, want off and a warning naming lua", got)
@@ -178,7 +212,7 @@ func TestExposeMaxOn_RepeatedOnKeepsTheDeadline(t *testing.T) {
 	me.advance(t, 300*time.Second)
 	me.exec(t, `press(); PUMP:switchOn(); expose(PUMP, "switch"):maxOn(600)`)
 	me.commands()
-	me.advance(t, 300*time.Second)
+	me.advance(t, 305*time.Second)
 	if got := me.exec(t, `return CLU.relay .. "/" .. entry()`); got != "0/none" {
 		t.Fatalf("at the first deadline: %s, want 0/none", got)
 	}
@@ -207,15 +241,14 @@ func TestExposeMaxOn_RepeatedOnKeepsTheDeadline(t *testing.T) {
 // the CLU's first value comes, and an ON with no start kept starts a new window.
 func TestExposeMaxOn_Restart(t *testing.T) {
 	dir := t.TempDir()
-	t0 := time.Date(2026, 12, 13, 18, 0, 0, 0, time.UTC)
-	clk := &stepClock{t: t0}
-	a := newMaxOnEngine(t, dir, clk, t0)
+	clk := &stepClock{t: maxOnT0}
+	a := newMaxOnEngine(t, dir, clk, maxOnT0)
 	a.exec(t, `PUMP:expose():maxOn(1800); report(0); press()`)
 	a.advance(t, 600*time.Second)
 	a.Close() // vCLU stops; the relay stays on
 	clk.t = clk.t.Add(60 * time.Second)
 
-	b := newMaxOnEngine(t, dir, clk, t0)
+	b := newMaxOnEngine(t, dir, clk, maxOnT0)
 	b.exec(t, `PUMP:expose():maxOn(1800); tick()`)
 	if got := b.exec(t, `return entry()`); got != "grenton@0" {
 		t.Fatalf("kept start = %s, want grenton@0", got)
@@ -230,13 +263,14 @@ func TestExposeMaxOn_Restart(t *testing.T) {
 	if got := b.commands(); !strings.HasPrefix(got, offCmd) {
 		t.Fatalf("at the original deadline: %q, want the off", got)
 	}
+	b.advance(t, 5*time.Second)
 
 	// expired while vCLU was down: off at once after the first value
 	b.exec(t, `press()`)
 	b.advance(t, 60*time.Second)
 	b.Close()
 	clk.t = clk.t.Add(time.Hour)
-	c := newMaxOnEngine(t, dir, clk, t0)
+	c := newMaxOnEngine(t, dir, clk, maxOnT0)
 	c.exec(t, `PUMP:expose():maxOn(1800); tick()`)
 	if got := c.commands(); got != "" {
 		t.Fatalf("before the first value: %q", got)
@@ -245,6 +279,7 @@ func TestExposeMaxOn_Restart(t *testing.T) {
 	if got := c.commands(); !strings.HasPrefix(got, offCmd) {
 		t.Fatalf("expired window: %q, want the off at once", got)
 	}
+	c.advance(t, 5*time.Second)
 	if got := c.exec(t, `return entry() .. "/" .. CLU.relay`); got != "none/0" {
 		t.Errorf("after the off: %s", got)
 	}
@@ -291,8 +326,254 @@ func TestExposeMaxOn_ReloadKeepsTheWindow(t *testing.T) {
 	}
 }
 
-// A start kept for a path no module guards any more is dropped once the modules have loaded
-// (not when one failed): guarded again later while on, the output gets a new window.
+// Sync off (the default), a reload: no report comes, so the guard reads the output once and the
+// window goes on to its deadline; with no answer at all it is told as an error and notified.
+func TestExposeMaxOn_NoValueIsRead(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `PUMP:expose():maxOn(1800); report(0); PUMP:switchOn()`)
+	me.advance(t, 900*time.Second)
+	me.reload(t)
+	me.exec(t, `CLU.relay = 1; PUMP:expose():maxOn(1800); logs()`)
+	me.commands()
+	me.advance(t, 11*time.Second)
+	if got := me.commands(); got != askCmd {
+		t.Fatalf("no value: %q, want one read", got)
+	}
+	me.advance(t, 888*time.Second)
+	if got := me.commands(); got != "" {
+		t.Fatalf("before the deadline: %q", got)
+	}
+	me.advance(t, time.Second)
+	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
+		t.Fatalf("at the deadline: %q, want the off", got)
+	}
+
+	// the CLU does not answer: told once the window is open with no value for a minute
+	me.advance(t, 5*time.Second)
+	me.exec(t, `press()`)
+	me.advance(t, 30*time.Second)
+	me.reload(t)
+	me.exec(t, `CLU.offline = true; PUMP:expose():maxOn(1800); logs()`)
+	me.advance(t, 61*time.Second)
+	got := me.exec(t, `return notes() .. "|" .. logs()`)
+	if !strings.HasPrefix(got, "Output state unknown|maxon:CLU212345678.DOU0001|") || !strings.Contains(got, "error [OutputGuard] CLU212345678.DOU0001: no value") {
+		t.Errorf("no answer: %q, want an error and a notification", got)
+	}
+}
+
+// An off the CLU does not take (offline) is retried with backoff; the first failure is a
+// warning, from the second on it is an error and notified once; the start stays until an OFF,
+// and the notification is replaced when it is off.
+func TestExposeMaxOn_FailedOffIsRetried(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `PUMP:expose():maxOn(60); report(0); press(); CLU.offline = true; logs()`)
+	me.advance(t, 65*time.Second) // off at 60, read back at 65
+	if got := me.commands(); got != offCmd+";"+askCmd {
+		t.Fatalf("at the limit: %q", got)
+	}
+	got := me.exec(t, `return entry() .. "|" .. notes() .. "|" .. logs()`)
+	if !strings.HasPrefix(got, "grenton@0||") || strings.Contains(got, "error ") || !strings.Contains(got, "warn [OutputGuard] CLU212345678.DOU0001: not switched off") {
+		t.Fatalf("after the first failed off: %q, want the entry kept and only a warning", got)
+	}
+	// again after 10 s: the second failure is an error, notified
+	me.advance(t, 9*time.Second)
+	if got := me.commands(); got != "" {
+		t.Fatalf("retried before 10 s: %q", got)
+	}
+	me.advance(t, 6*time.Second)
+	if got := me.commands(); got != offCmd+";"+askCmd {
+		t.Fatalf("no retry after 10 s: %q", got)
+	}
+	got = me.exec(t, `return entry() .. "|" .. notes() .. "|" .. logs()`)
+	if !strings.HasPrefix(got, "grenton@0|Output not switched off|maxon:CLU212345678.DOU0001|") || !strings.Contains(got, "timeout") || strings.Count(got, "error ") != 1 {
+		t.Fatalf("after the second failed off: %q, want an error and a notification", got)
+	}
+	// then after 20 s: an error, no second notification
+	me.advance(t, 25*time.Second)
+	got = me.exec(t, `return entry() .. "|" .. notes() .. "|" .. logs()`)
+	if !strings.HasPrefix(got, "grenton@0||") || strings.Count(got, "error ") != 1 {
+		t.Fatalf("third try: %q, want the entry kept, an error, no notification", got)
+	}
+
+	// the CLU is back: the next try switches it off and clears the start
+	me.exec(t, `CLU.offline = false`)
+	me.advance(t, 45*time.Second)
+	got = me.exec(t, `return CLU.relay .. "/" .. entry() .. "|" .. notes()`)
+	if got != "0/none|Output switched off|maxon:CLU212345678.DOU0001" {
+		t.Errorf("back online: %q, want off, no entry and the notification replaced", got)
+	}
+}
+
+// An output that goes off a few seconds after the command (a ramp, a slow gateway) is no failure.
+func TestExposeMaxOn_SlowOffIsNoFailure(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `CLU.lagMs = 3000; PUMP:expose():maxOn(60); report(0); press(); logs()`)
+	me.advance(t, 70*time.Second)
+	got := me.exec(t, `return CLU.relay .. "/" .. entry() .. "|" .. notes() .. "|" .. logs()`)
+	if !strings.HasPrefix(got, "0/none||") || strings.Contains(got, "not switched off") {
+		t.Errorf("slow off: %q, want off and no failure", got)
+	}
+}
+
+// A read that fails to send does not leave the guard waiting for an answer forever.
+func TestExposeMaxOn_AskThatThrowsIsRetried(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `PUMP:expose():maxOn(60); report(0); press(); CLU.throwAsk = true`)
+	me.advance(t, 65*time.Second)
+	me.exec(t, `CLU.throwAsk = false; CLU.relay = 1`)
+	me.advance(t, 20*time.Second)
+	if got := me.exec(t, `return CLU.relay .. "/" .. entry()`); got != "0/none" {
+		t.Errorf("after a read that threw: %s, want 0/none", got)
+	}
+}
+
+// The window is timed on the monotonic clock: a wall clock jump (NTP) neither ends nor stretches
+// it; a kept start the wall clock cannot vouch for (set before NTP) opens a new window.
+func TestExposeMaxOn_WallClockJumps(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `PUMP:expose():maxOn(600); report(0); press()`)
+	me.clk.t = me.clk.t.Add(48 * time.Hour) // the wall clock jumps, the monotonic one does not
+	me.exec(t, `tick()`)
+	me.advance(t, 599*time.Second)
+	if got := me.commands(); got != "" {
+		t.Fatalf("after a jump forward: %q, want nothing before 600 s", got)
+	}
+	me.advance(t, time.Second)
+	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
+		t.Fatalf("at 600 s: %q, want the off", got)
+	}
+	me.advance(t, 5*time.Second)
+	me.commands()
+
+	// an ON before NTP (wall clock in 1970), then a reload once the clock is right
+	me.clk.t = time.Unix(100, 0)
+	me.exec(t, `press()`)
+	me.clk.t = maxOnT0.Add(time.Hour)
+	me.reload(t)
+	me.exec(t, `PUMP:expose():maxOn(600); CLU.relay = 1; report(1); tick()`)
+	if got := me.exec(t, `return entry()`); got != "grenton@3600" {
+		t.Fatalf("start from before NTP: %s, want a new window grenton@3600", got)
+	}
+	me.advance(t, 599*time.Second)
+	if got := me.commands(); got != "" {
+		t.Fatalf("switched off before the new window ended: %q", got)
+	}
+	me.advance(t, time.Second)
+	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
+		t.Errorf("new window: %q, want the off", got)
+	}
+}
+
+// An ON from a nil state (no report yet) is told with its own origin; an ON by someone while an
+// off is being retried is a new window, not switched off.
+func TestExposeMaxOn_Origins(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `PUMP:expose():maxOn(60); PUMP:switchOn(); tick()`)
+	if got := me.exec(t, `return entry()`); got != "lua@0" {
+		t.Fatalf("ON from a nil state: %s, want lua@0", got)
+	}
+	me.advance(t, 65*time.Second)
+
+	me.exec(t, `press(); CLU.offline = true`)
+	me.advance(t, 70*time.Second) // off at 125, failed at 130, again at 140
+	me.exec(t, `CLU.offline = false; PUMP:switchOn()`)
+	me.commands()
+	if got := me.exec(t, `return entry()`); got != "lua@135" {
+		t.Fatalf("ON during a retry: %s, want a new window lua@135", got)
+	}
+	me.advance(t, 59*time.Second)
+	if got := me.commands(); got != "" {
+		t.Fatalf("new window cut short: %q", got)
+	}
+	me.advance(t, time.Second)
+	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
+		t.Errorf("new window: %q, want the off", got)
+	}
+}
+
+// A VirtualSwitch (and a VirtualDimmer) is guarded the same way; so is a hidden object.
+func TestExposeMaxOn_Virtual(t *testing.T) {
+	me := newMaxOn(t)
+	got := me.exec(t, `(function()
+		SW = VirtualSwitch:new("grzalka")
+		DIM = VirtualDimmer:new("led")
+		HID = VirtualSwitch:new("ukryta")
+		expose(SW, "switch", { id = "grzalka" }):maxOn(120)
+		expose(DIM, "dimmer", { id = "led" }):maxOn(60)
+		expose(HID, "switch", { id = "ukryta", hidden = true }):maxOn(60)
+		SW:switchOn(); DIM:setValue(0.4); HID:switchOn()
+		local e = persist("outputguard"):get("vclu:grzalka")
+		return e.origin .. "/" .. tostring(persist("outputguard"):get("vclu:led") ~= nil)
+	end)()`)
+	if got != "lua/true" {
+		t.Fatalf("entries = %s, want lua/true", got)
+	}
+	me.advance(t, 30*time.Second)
+	me.exec(t, `DIM:setValue(0.8)`) // brighter is no new window
+	me.advance(t, 30*time.Second)
+	if got := me.exec(t, `return SW:getValue() .. "/" .. DIM:getValue() .. "/" .. HID:getValue()`); got != "1/0/0" {
+		t.Fatalf("after 60 s: %s, want 1/0/0", got)
+	}
+	me.advance(t, 65*time.Second)
+	if got := me.exec(t, `return SW:getValue() .. "/" .. tostring(persist("outputguard"):get("vclu:grzalka"))`); got != "0/nil" {
+		t.Errorf("after 120 s: %s, want 0/nil", got)
+	}
+	// :maxOn(false) removes it, unexpose() too
+	me.exec(t, `expose(SW, "switch"):maxOn(false); SW:switchOn(); DIM:switchOn(); ExposedObjects:get("vclu:led"):unexpose()`)
+	me.advance(t, time.Hour)
+	if got := me.exec(t, `return SW:getValue() .. "/" .. DIM:getValue() .. "/" .. tostring(persist("outputguard"):get("vclu:led"))`); got != "1/0.8/nil" {
+		t.Errorf("removed guards: %s, want 1/0.8/nil", got)
+	}
+}
+
+// :maxOn subscribes a Grenton output next to the Sync list, and with Sync off alone, keeping the
+// renewals going; :maxOn(false) takes it off.
+func TestExposeMaxOn_Subscribes(t *testing.T) {
+	me := newMaxOn(t)
+	sub := `(function()
+		local seen = {}
+		RemoteSubscription.subscribe = function(ip, batch, serial)
+			for i, o in ipairs(batch) do table.insert(seen, serial .. "." .. o.objId) end
+			return 7
+		end
+		RemoteSubscription.autoSubscribe()
+		return table.concat(seen, ",")
+	end)()`
+	me.exec(t, `
+		registerObject("CLU212345678.DOU0002", RemoteSwitch:new(CLU, "DOU0002", "inna"))
+		RemoteSubscription.config.whitelist = { ["CLU212345678.DOU0002"] = true }
+		H = PUMP:expose():maxOn(60)`)
+	if got := me.exec(t, `RemoteSubscription.config.enabled = true; return `+sub); got != "CLU212345678.DOU0001,CLU212345678.DOU0002" {
+		t.Errorf("Sync on: subscribed %q", got)
+	}
+	if got := me.exec(t, `RemoteSubscription.config.enabled = false; return `+sub); got != "CLU212345678.DOU0001" {
+		t.Errorf("Sync off: subscribed %q, want the guarded output only", got)
+	}
+	if got := me.exec(t, `return tostring(RemoteSubscription._renewTimer ~= nil)`); got != "true" {
+		t.Errorf("Sync off: no renew timer")
+	}
+	if got := me.exec(t, `H:maxOn(false); return `+sub); got != "" {
+		t.Errorf("after maxOn(false): subscribed %q", got)
+	}
+}
+
+// No timer slot for the tick: an error, and the next ON tries again.
+func TestExposeMaxOn_NoTimer(t *testing.T) {
+	me := newMaxOn(t)
+	got := me.exec(t, `TICKS.fail = true; PUMP:expose():maxOn(60); report(0); TICKS.fail = false; return logs()`)
+	if !strings.Contains(got, "error [OutputGuard] no timer") {
+		t.Fatalf("logs %q, want an error", got)
+	}
+	me.exec(t, `press()`)
+	me.advance(t, 60*time.Second)
+	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
+		t.Errorf("after the timer came: %q, want the off", got)
+	}
+}
+
+// A start kept for a path no module guards any more is dropped a minute after the modules
+// loaded (not when one failed, nor a guard made in that minute): guarded again later while on,
+// the output gets a new window.
 func TestExposeMaxOn_StaleStartIsPruned(t *testing.T) {
 	me := newMaxOn(t)
 	dir := t.TempDir()
@@ -310,12 +591,20 @@ func TestExposeMaxOn_StaleStartIsPruned(t *testing.T) {
 		t.Helper()
 		me.reload(t)
 		me.LoadUserModules(dir)
+		me.exec(t, `CLU.relay = 1; report(1)`)
+		me.advance(t, 61*time.Second)
 	}
 	module("pompa.lua", `PUMP:expose():maxOn(600)`)
 	me.LoadUserModules(dir)
 	me.exec(t, `report(0); press()`)
 	me.advance(t, 100*time.Second)
 
+	// a guard made 30 s after the load keeps its start
+	module("pompa.lua", `TIMERS:setTimeout(30000, function() PUMP:expose():maxOn(600) end)`)
+	load()
+	if got := me.exec(t, `return entry()`); got != "grenton@0" {
+		t.Fatalf("guard made later: %s, want grenton@0 kept", got)
+	}
 	// a module failing to load leaves the starts alone
 	module("zepsuty.lua", `error("broken")`)
 	module("pompa.lua", `-- maxOn taken out`)
@@ -334,114 +623,19 @@ func TestExposeMaxOn_StaleStartIsPruned(t *testing.T) {
 	// past the old deadline, the guard comes back while the pump runs
 	me.advance(t, 1000*time.Second)
 	module("pompa.lua", `PUMP:expose():maxOn(600)`)
-	load()
+	me.reload(t)
+	me.LoadUserModules(dir)
 	me.exec(t, `CLU.relay = 1; report(1); tick()`)
-	if got := me.exec(t, `return entry()`); got != "grenton@1100" {
-		t.Fatalf("guard back: %s, want a new window grenton@1100", got)
+	if got := me.exec(t, `return entry()`); got != "grenton@1283" {
+		t.Fatalf("guard back: %s, want a new window grenton@1283", got)
 	}
 	me.advance(t, 599*time.Second)
-	if got := me.commands(); got != "" {
+	if got := me.commands(); strings.Contains(got, offCmd) {
 		t.Fatalf("switched off before the new window ended: %q", got)
 	}
 	me.advance(t, time.Second)
 	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
 		t.Errorf("new window: %q, want the off", got)
-	}
-}
-
-// An off the CLU does not take (offline) is retried with backoff, logged at error level and
-// notified once; the start stays until an OFF, and the notification is replaced when it is off.
-func TestExposeMaxOn_FailedOffIsRetried(t *testing.T) {
-	me := newMaxOn(t)
-	me.exec(t, `PUMP:expose():maxOn(60); report(0); press(); CLU.offline = true; logs()`)
-	me.advance(t, 60*time.Second)
-	if got := me.commands(); got != offCmd+";ask DOU0001:get(0)" {
-		t.Fatalf("at the limit: %q", got)
-	}
-	got := me.exec(t, `return entry() .. "|" .. notes() .. "|" .. logs()`)
-	if !strings.HasPrefix(got, "grenton@0|Output not switched off|maxon:CLU212345678.DOU0001|") ||
-		!strings.Contains(got, "error [OutputGuard] CLU212345678.DOU0001: not switched off") || !strings.Contains(got, "timeout") {
-		t.Fatalf("after a failed off: %q, want the entry kept, a notification and an error", got)
-	}
-	// 10 s, then 20 s
-	me.advance(t, 9*time.Second)
-	if got := me.commands(); got != "" {
-		t.Fatalf("retried before 10 s: %q", got)
-	}
-	me.advance(t, time.Second)
-	if got := me.commands(); !strings.HasPrefix(got, offCmd) {
-		t.Fatalf("no retry after 10 s: %q", got)
-	}
-	me.advance(t, 19*time.Second)
-	if got := me.commands(); got != "" {
-		t.Fatalf("retried before 20 s more: %q", got)
-	}
-	me.advance(t, time.Second)
-	me.commands()
-	got = me.exec(t, `return entry() .. "|" .. notes() .. "|" .. logs()`)
-	if !strings.HasPrefix(got, "grenton@0||") || strings.Count(got, "error ") != 2 {
-		t.Fatalf("retries: %q, want the entry kept, no second notification, an error each", got)
-	}
-
-	// the CLU is back: the next try switches it off and clears the start
-	me.exec(t, `CLU.offline = false`)
-	me.advance(t, 40*time.Second)
-	got = me.exec(t, `return CLU.relay .. "/" .. entry() .. "|" .. notes()`)
-	if got != "0/none|Output switched off|maxon:CLU212345678.DOU0001" {
-		t.Errorf("back online: %q, want off, no entry and the notification replaced", got)
-	}
-}
-
-// A VirtualSwitch (and a VirtualDimmer) is guarded the same way.
-func TestExposeMaxOn_Virtual(t *testing.T) {
-	me := newMaxOn(t)
-	got := me.exec(t, `(function()
-		SW = VirtualSwitch:new("grzalka")
-		DIM = VirtualDimmer:new("led")
-		expose(SW, "switch", { id = "grzalka" }):maxOn(120)
-		expose(DIM, "dimmer", { id = "led" }):maxOn(60)
-		SW:switchOn(); DIM:setValue(0.4)
-		local e = persist("outputguard"):get("vclu:grzalka")
-		return e.origin .. "/" .. tostring(persist("outputguard"):get("vclu:led") ~= nil)
-	end)()`)
-	if got != "lua/true" {
-		t.Fatalf("entries = %s, want lua/true", got)
-	}
-	me.advance(t, 30*time.Second)
-	me.exec(t, `DIM:setValue(0.8)`) // brighter is no new window
-	me.advance(t, 30*time.Second)
-	if got := me.exec(t, `return SW:getValue() .. "/" .. DIM:getValue()`); got != "1/0" {
-		t.Fatalf("after 60 s: %s, want 1/0", got)
-	}
-	me.advance(t, 60*time.Second)
-	if got := me.exec(t, `return SW:getValue() .. "/" .. tostring(persist("outputguard"):get("vclu:grzalka"))`); got != "0/nil" {
-		t.Errorf("after 120 s: %s, want 0/nil", got)
-	}
-	// :maxOn(false) removes it, unexpose() too
-	me.exec(t, `expose(SW, "switch"):maxOn(false); SW:switchOn(); DIM:switchOn(); ExposedObjects:get("vclu:led"):unexpose()`)
-	me.advance(t, time.Hour)
-	if got := me.exec(t, `return SW:getValue() .. "/" .. DIM:getValue() .. "/" .. tostring(persist("outputguard"):get("vclu:led"))`); got != "1/0.8/nil" {
-		t.Errorf("removed guards: %s, want 1/0.8/nil", got)
-	}
-}
-
-// :maxOn subscribes a Grenton output next to the Sync list.
-func TestExposeMaxOn_Subscribes(t *testing.T) {
-	me := newMaxOn(t)
-	got := me.exec(t, `(function()
-		RemoteSubscription.config.enabled = true
-		RemoteSubscription.config.whitelist = {}
-		local seen = {}
-		RemoteSubscription.subscribe = function(ip, batch, serial)
-			for i, o in ipairs(batch) do table.insert(seen, serial .. "." .. o.objId) end
-			return 7
-		end
-		PUMP:expose():maxOn(60)
-		RemoteSubscription.autoSubscribe()
-		return table.concat(seen, ",")
-	end)()`)
-	if got != "CLU212345678.DOU0001" {
-		t.Errorf("subscribed %q, want CLU212345678.DOU0001", got)
 	}
 }
 
@@ -463,6 +657,7 @@ func TestContract_ExposeMaxOn(t *testing.T) {
 		`PUMP:expose({ maxOn = 60 })`:        "expose: use :maxOn() instead of the option maxOn",
 		`expose(PUMP, "switch"):maxOn("x")`:  "expose:maxOn: expects seconds > 0, or false",
 		`expose(PUMP, "switch"):maxOn(-0.5)`: "expose:maxOn: expects seconds > 0, or false",
+		`expose(VirtualSwitch:new(), "switch", { hidden = true }):maxOn(60)`: "expose:maxOn: a hidden object needs a registry path or an id",
 	} {
 		_, err := me.Execute(script)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -480,7 +675,7 @@ func TestContract_ExposeMaxOn(t *testing.T) {
 		assert(H:maxOn(30) == H and H:maxOn(false) == H and H:maxOn(30) == H)
 		report(0)
 		H:setValue(1)`)
-	me.advance(t, 30*time.Second)
+	me.advance(t, 35*time.Second)
 	if got := me.exec(t, `return PUMP:getValue() .. "/" .. CLU.relay`); got != "0/0" {
 		t.Errorf("setValue then 30 s: %s, want 0/0", got)
 	}

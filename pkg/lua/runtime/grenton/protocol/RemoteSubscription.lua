@@ -78,23 +78,42 @@ RemoteSubscription.RENEW_WAIT_SECONDS = 20
 --- Delay (ms) of the first poll after autoSubscribe, past its clientDestroy series
 RemoteSubscription.POLL_FIRST_DELAY_MS = 1000
 
---- Paths subscribed whatever the Sync list says (an output under expose():maxOn), path -> true
+--- Paths subscribed whatever the Sync list says, also with Sync off (an output under
+-- expose():maxOn: safety goes before the switch), path -> true
 RemoteSubscription.followed = {}
 
---- Subscribes path next to the Sync list (with Sync on); after the CLUs were subscribed, again
--- a second after the last one added, so a series of them costs one autoSubscribe.
--- @param path string Registry path, e.g. "CLU212345678.DOU0001"
-function RemoteSubscription.follow(path)
-    if RemoteSubscription.followed[path] then return end
-    RemoteSubscription.followed[path] = true
-    local cfg = RemoteSubscription.config
-    if not RemoteSubscription._lastSync or not cfg.enabled or (cfg.whitelist or {})[path] then return end
+--- Whether anything is subscribed: Sync on, or a followed path
+function RemoteSubscription.on()
+    return RemoteSubscription.config.enabled == true or next(RemoteSubscription.followed) ~= nil
+end
+
+--- autoSubscribe a second after the last call, so a series of changes costs one
+function RemoteSubscription.resubscribeSoon()
     local bus = EventBus:getShared()
     if RemoteSubscription._followTimer then bus:clearInterval(RemoteSubscription._followTimer) end
     RemoteSubscription._followTimer = bus:setTimeout(function()
         RemoteSubscription._followTimer = nil
         RemoteSubscription.autoSubscribe()
     end, 1000)
+end
+
+--- Subscribes path next to the Sync list, also with Sync off; once the CLUs were subscribed,
+-- again soon. With Sync off it keeps the renewals going.
+-- @param path string Registry path, e.g. "CLU212345678.DOU0001"
+function RemoteSubscription.follow(path)
+    if RemoteSubscription.followed[path] then return end
+    RemoteSubscription.followed[path] = true
+    local cfg = RemoteSubscription.config
+    if not cfg.enabled and not RemoteSubscription._renewTimer then RemoteSubscription.startRenewTimer() end
+    if RemoteSubscription._lastSync and not (cfg.enabled and (cfg.whitelist or {})[path]) then
+        RemoteSubscription.resubscribeSoon()
+    end
+end
+
+--- Takes a path off the followed ones; the next autoSubscribe leaves it out.
+-- @param path string Registry path
+function RemoteSubscription.unfollow(path)
+    RemoteSubscription.followed[path] = nil
 end
 
 --- A poll or renew postponed until the other chain ends (the two never interleave)
@@ -633,15 +652,17 @@ function RemoteSubscription.autoSubscribe()
 end
 
 autoSubscribe = function()
-    if not RemoteSubscription.config.enabled then
+    if not RemoteSubscription.on() then
         Logger:getShared():debug("[RemoteSub] Sync disabled, skipping")
         return
     end
 
     -- the Sync list, the user features picked on the Grenton page and outputs under maxOn
     local wl = {}
-    for path in pairs(RemoteSubscription.config.whitelist or {}) do wl[path] = true end
-    for path in pairs(RemoteFeatures and RemoteFeatures.objects or {}) do wl[path] = true end
+    if RemoteSubscription.config.enabled then
+        for path in pairs(RemoteSubscription.config.whitelist or {}) do wl[path] = true end
+        for path in pairs(RemoteFeatures and RemoteFeatures.objects or {}) do wl[path] = true end
+    end
     for path in pairs(RemoteSubscription.followed) do wl[path] = true end
     if not next(wl) then
         Logger:getShared():info("[RemoteSub] No objects in whitelist, skipping")
@@ -829,7 +850,7 @@ end
 -- Sends are chained with a delay (gap survives RunLoop stalls): the CLU drops
 -- back-to-back packets, and a session whose renew is lost expires silently.
 function RemoteSubscription.refreshAll()
-    if not RemoteSubscription.config.enabled then return end
+    if not RemoteSubscription.on() then return end
 
     -- One chain at a time: two interleaved chains send back-to-back again
     local current = RemoteSubscription._renewRun
@@ -898,7 +919,7 @@ function RemoteSubscription.refreshAll()
         if RemoteSubscription._renewRun ~= run then return end -- abandoned as stale
         local entry = subs[i]
         -- Skip sessions replaced/destroyed meanwhile (not a failure)
-        if RemoteSubscription.config.enabled
+        if RemoteSubscription.on()
            and RemoteSubscription.activeSubscriptions[entry.key] == entry.sub then
             -- pcall: an error here would silently end the chain for all later sessions
             local ok, result, err = pcall(RemoteSubscription.refresh, entry.sub.cluIP, entry.sub.sessionID)
@@ -999,7 +1020,7 @@ end
 -- them polled. A CLU that does not answer is skipped for the rest of the run and its
 -- firmware forgotten.
 function RemoteSubscription.pollAll()
-    if not RemoteSubscription.config.enabled or not next(RemoteSubscription.polled) then return end
+    if not RemoteSubscription.on() or not next(RemoteSubscription.polled) then return end
 
     local current = RemoteSubscription._pollRun
     if current and os.time() - current.startedAt < RemoteSubscription.POLL_STALE_SECONDS then
@@ -1144,7 +1165,7 @@ end
 function RemoteSubscription.syncPolled()
     local wl = RemoteSubscription.config.whitelist or {}
     for path in pairs(RemoteSubscription.polled) do
-        if not RemoteSubscription.config.enabled or not (wl[path] or RemoteSubscription.followed[path]) then
+        if not ((RemoteSubscription.config.enabled and wl[path]) or RemoteSubscription.followed[path]) then
             RemoteSubscription.polled[path] = nil
         end
     end

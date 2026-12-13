@@ -277,12 +277,11 @@ function ExposedHandle:confirm(on)
     return self
 end
 
---- Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (a CLU's own change is seen with Sync on: maxOn subscribes the object). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is not guarded.
+--- Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
 -- @param s number Seconds > 0, or false
 -- @return ExposedHandle self for chaining
 -- @api public
 function ExposedHandle:maxOn(s)
-    if self._hidden then return self end
     if s == false then
         self._maxOn = nil
         if OutputGuard then OutputGuard.unwatch(self, true) end
@@ -294,8 +293,14 @@ function ExposedHandle:maxOn(s)
     if type(self.object) ~= 'table' or type(self.object.switchOff) ~= 'function' then
         error('expose:maxOn: needs an output with switchOff (a switch, light or dimmer)', 2)
     end
+    if self._hidden then
+        -- kept out of the integrations, still guarded: by its registry path or its id
+        local o = self.object
+        self._guardPath = o._registryPath or (self.options.id and ("vclu:" .. tostring(self.options.id)))
+        if not self._guardPath then error('expose:maxOn: a hidden object needs a registry path or an id', 2) end
+    end
     self._maxOn = s
-    if self._exposed and OutputGuard then OutputGuard.watch(self) end
+    if (self._exposed or self._hidden) and OutputGuard then OutputGuard.watch(self) end
     return self
 end
 

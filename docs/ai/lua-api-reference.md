@@ -886,7 +886,7 @@ Each command needs a confirmation, from the cloud's app, by voice or from an API
 
 ### `ExposedHandle:maxOn(s) → ExposedHandle self for chaining`
 
-Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (a CLU's own change is seen with Sync on: maxOn subscribes the object). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is not guarded.
+Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
 
 - `s` (number) — Seconds > 0, or false
 

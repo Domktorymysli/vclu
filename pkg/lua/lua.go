@@ -416,6 +416,12 @@ func registerTimerFunctions(L *lua.LState, tm *TimerManager) {
 		L.Push(lua.LNumber(ms))
 		return 1
 	}))
+
+	// __go_mono_ms() -> ms on a clock that NTP does not move (the virtual clock when one is set)
+	L.SetGlobal("__go_mono_ms", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(monoMs(L)))
+		return 1
+	}))
 }
 
 // doFile executes a Lua file via the work queue (or mutex fallback in stateInit).
@@ -653,7 +659,7 @@ func (le *LuaEngine) LoadUserModules(serverDir string) []ModuleLoadResult {
 			return results // a failed module's maxOn guards are missing, not removed
 		}
 	}
-	// the maxOn starts of paths no module guards any more (#417)
+	// the maxOn starts of paths no module guards any more, after a delay (#417)
 	if _, err := le.Execute("OutputGuard.prune()"); err != nil {
 		log.Printf("[LUA] OutputGuard.prune: %v", err)
 	}
