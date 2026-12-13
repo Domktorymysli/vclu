@@ -104,7 +104,7 @@ func TestStartupSequence(t *testing.T) {
 	if err != nil || !caps.Supports(sa.FuncSendData) || !caps.Supports(sa.FuncSerialAPISetup) || caps.Supports(sa.FuncSendDataBridge) {
 		t.Fatalf("%+v %v", caps, err)
 	}
-	subs, err := sa.DecodeSetupSupported(request(t, c, sa.FuncSerialAPISetup, sa.EncodeSetupGetSupported()...))
+	subs, err := sa.DecodeSetupSupported(request(t, c, sa.FuncSerialAPISetup, sa.EncodeSetupGetSupported()...), false)
 	if err != nil || !bytes.Contains(subs, []byte{sa.SetupSetRFRegion}) {
 		t.Fatal(subs, err)
 	}

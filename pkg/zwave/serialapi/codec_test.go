@@ -76,7 +76,7 @@ func TestSetup(t *testing.T) {
 	if !bytes.Equal(EncodeSetupSetNodeIDType(NodeID16), []byte{0x80, 0x02}) {
 		t.Fatal("node id type")
 	}
-	subs, err := DecodeSetupSupported(EncodeSetupSupported([]byte{SetupGetSupported, SetupGetRFRegion, SetupSetRFRegion, SetupSetNodeIDType, SetupGetLRMaxPayloadSize}))
+	subs, err := DecodeSetupSupported(EncodeSetupSupported([]byte{SetupGetSupported, SetupGetRFRegion, SetupSetRFRegion, SetupSetNodeIDType, SetupGetLRMaxPayloadSize}), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,5 +197,18 @@ func TestVersionAndStarted(t *testing.T) {
 	got, err := DecodeStarted(EncodeStarted(st))
 	if err != nil || !reflect.DeepEqual(got, st) {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestProtocolVersionPre7191(t *testing.T) {
+	for _, c := range []struct {
+		v    ProtocolVersion
+		want bool
+	}{{ProtocolVersion{Major: 6, Minor: 81}, true}, {ProtocolVersion{Major: 7, Minor: 19}, true},
+		{ProtocolVersion{Major: 7, Minor: 19, Patch: 1}, false}, {ProtocolVersion{Major: 7, Minor: 22}, false},
+		{ProtocolVersion{Major: 8}, false}} {
+		if got := c.v.Pre7191(); got != c.want {
+			t.Errorf("%+v: %v", c.v, got)
+		}
 	}
 }

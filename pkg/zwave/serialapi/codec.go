@@ -234,8 +234,9 @@ func DecodeSetupGetRegion(p []byte) (byte, error) {
 }
 
 // DecodeSetupSupported lists supported subcommands: the single-byte flags, plus the
-// extended bitmask (bit 0 = subcommand 1) when present.
-func DecodeSetupSupported(p []byte) ([]byte, error) {
+// extended bitmask when present. Before SDK 7.19.1 the mask starts at subcommand 0
+// (pre7191), later at subcommand 1; the protocol version tells which.
+func DecodeSetupSupported(p []byte, pre7191 bool) ([]byte, error) {
 	rest, err := DecodeSetup(p, SetupGetSupported)
 	if err != nil {
 		return nil, err
@@ -256,8 +257,12 @@ func DecodeSetupSupported(p []byte) ([]byte, error) {
 			add(1 << bit)
 		}
 	}
-	for _, id := range decodeMask(rest[1:], 1) {
-		if id < 256 {
+	first := uint16(1)
+	if pre7191 {
+		first = 0
+	}
+	for _, id := range decodeMask(rest[1:], first) {
+		if id > 0 && id < 256 {
 			add(byte(id))
 		}
 	}
@@ -629,6 +634,11 @@ type ProtocolVersion struct {
 	Type                byte
 	Major, Minor, Patch byte
 	Build               uint16
+}
+
+// Pre7191 reports an SDK older than 7.19.1, whose Serial API Setup mask is shifted.
+func (v ProtocolVersion) Pre7191() bool {
+	return v.Major < 7 || v.Major == 7 && (v.Minor < 19 || v.Minor == 19 && v.Patch < 1)
 }
 
 func DecodeProtocolVersion(p []byte) (ProtocolVersion, error) {

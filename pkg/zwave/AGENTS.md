@@ -47,6 +47,12 @@ first interview finished, a battery node is still treated as sleeping (`TestSlee
 either (`pkg/mcp/file_provider.go` allowlist); the backup carries both. Keys never go into an event,
 a log line or Lua.
 
+## Independent vectors
+Real S2 frames from Z-Wave-Alliance/z-wave-tools-core (BSD-3) decrypt in `s2/vectors_ztc_test.go`
+and our replies encrypt to the sniffed bytes: the 8-bit auth data layout, message length and SPAN
+mixing agree with another implementation. Long Range auth data is not covered (its upstream
+vector does not authenticate). Vectors only, never code; sources in THIRD-PARTY-NOTICES.
+
 ## Spec sources
 The Serial API guide is public; the Z-Wave Alliance specs were not reachable while writing this, so
 constants were checked against Z-Wave JS (MIT) and noted where used. Never read GPL/AGPL Z-Wave code;
