@@ -17,6 +17,7 @@ package.path = runtime_path .. "/?.lua;" ..
                runtime_path .. "/integrations/modbus/?.lua;" ..
                runtime_path .. "/integrations/gpio/?.lua;" ..
                runtime_path .. "/integrations/satel/?.lua;" ..
+               runtime_path .. "/integrations/zwave/?.lua;" ..
                runtime_path .. "/integrations/mcp/?.lua;" ..
                runtime_path .. "/integrations/homeassistant/?.lua;" ..
                runtime_path .. "/objects/?.lua;" ..
@@ -130,6 +131,15 @@ if __go_satel_poll_event then
     Satel.setup()
     EventBus:getShared():setInterval(function()
         Satel.pollEvents()
+    end, 100)
+end
+
+-- LAYER 10c: Z-Wave (objects need Virtual*, Registry). Polling starts in SetZWave;
+-- this guard covers Reinitialize, where __go_zwave_* are already registered.
+ZWave = require("ZWave")
+if __go_zwave_poll_event then
+    EventBus:getShared():setInterval(function()
+        ZWave.pollEvents()
     end, 100)
 end
 

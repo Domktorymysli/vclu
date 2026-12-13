@@ -58,6 +58,8 @@ TypeMap.grentonToExpose = {
     GATE_MODBUS_BINARY_SENSOR = "sensor",
     GATE_MODBUS_SWITCH = "switch",
     GATE_MODBUS_NUMBER = "number",
+    -- A Z-Wave measurement (ZWave.lua): meter, battery, a sensor without its own type; read-only
+    ZWAVE_SENSOR = "number",
 }
 
 -- Expose type to Home Assistant component mapping

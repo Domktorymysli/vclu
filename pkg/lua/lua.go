@@ -124,6 +124,7 @@ type LuaEngine struct {
 	kvManager              *plugins.KVStoreManager
 	gpioManager            *GPIOManager
 	satelManager           *SatelManager
+	zwave                  ZWaveBridge
 	metricsCollector       *metrics.Collector
 	historyStore           *history.Store
 	cameraManager          *camera.Manager
@@ -289,6 +290,7 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 	registerKVFunctions(L, le.kvManager)
 	registerGPIOFunctions(L, le.gpioManager)
 	registerSatelFunctions(L, le.satelManager)
+	registerZWaveFunctions(L, le.zwave)
 	registerMetricsFunctions(L, le.metricsCollector)
 	registerHistoryFunctions(L, le.historyStore)
 	registerCameraFunctions(L, le.cameraManager)
