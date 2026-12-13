@@ -40,17 +40,16 @@ reports a power or internet loss by SMS on its own battery and LTE.
 ## Proposal
 **Core (`vclu`).**
 - `pkg/lua/plugin_phone.go`: a fixed list of operations, each mapped by Go to one Termux:API
-  command with arguments Go builds (no string from Lua reaches a shell): `battery`, `sms_send`,
+  command with arguments Go builds (no string from Lua reaches a shell): `battery`, `sms`,
   `speak`. A missing `termux-*` command or Termux:API app gives a clear error, not a hang
   (timeout per call, proposal 15 s).
 - Two permissions in `plugin.json`: `"phone": {"why": "..."}` for `battery` and `speak`,
-  `"sms": {"why": "...", "per_hour": 10}` for `sms_send`. The limit is enforced in Go per plugin,
-  with a hard ceiling (proposal 30 per hour) whatever the manifest says. Both are wide
-  permissions in the consent dialog; `sms` names the cost.
-- Lua side in `core/PluginAPI.lua`: `plugin:phoneBattery(cb)`, `plugin:smsSend(number, text, cb)`,
-  `plugin:speak(text, cb)` (names to match existing plugin API style), all with callbacks.
-- MCP sandbox: blocked and listed in `blocked_calls`, with a canned result a test step can
-  deliver.
+  `"sms": {"why": "..."}` for `sms`. The SMS limit is fixed in Go, 10 an hour per plugin, not in
+  the manifest. Both wait for the user in the panel like `clu`; the warning for `sms` names
+  the cost.
+- Lua side in `core/PluginAPI.lua`: `plugin:phone()` with `:battery(cb)`, `:speak(text, cb)`,
+  `:sms(number, text, cb)`, all answering in callbacks like `plugin:tftp()`.
+- Plugins do not run in the MCP sandbox (it runs modules), so nothing changes there.
 - On a host that is not Termux the operations return "not available" at once.
 
 **Plugin `android` (`vclu-plugins`).**
@@ -72,15 +71,13 @@ with a scenario that needs them.
 - `pkg/lua/plugin_phone.go` and tests
 - `pkg/plugins/manifest.go`, `pkg/plugins/grants.go` (permissions `phone`, `sms`)
 - `pkg/lua/runtime/core/PluginAPI.lua`, `core/PluginSandbox.lua`
-- `pkg/mcp/sandbox.go`
 - web consent dialog strings (pl, en)
 - `vclu-plugins`: `plugins/android/`
 
 ## Acceptance criteria
 - [ ] A contract test: a plugin without `phone` or `sms` gets a permission error; with them, the
       calls reach a fake Termux:API command and the callback gets the parsed result.
-- [ ] The SMS limit holds per plugin and the hard ceiling holds over a manifest asking for more; a
-      test.
+- [ ] The SMS limit holds per plugin; a test.
 - [ ] No Lua string reaches a shell: arguments are passed as an argv list; a test with `;`, `$()`
       and quotes in the text and the number.
 - [ ] On the phone: the battery device updates within a minute, unplugging the charger raises the

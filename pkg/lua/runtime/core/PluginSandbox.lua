@@ -10,7 +10,7 @@ PluginSandbox.sandboxes = {}  -- pluginId -> sandbox data
 PluginSandbox.ioHandles = {}  -- Go handle id -> {call} of a plugin's socket, port or transfer
 
 -- Data for plugins' sockets, ports and transfers (pkg/lua/plugin_io.go): udp (bytes, ip,
--- port), serial (bytes), either (nil, err) once when it fails; tftp (bytes, err) once;
+-- port), serial (bytes), either (nil, err) once when it fails; tftp and phone (bytes, err) once;
 -- tcp ("connect" | "data" | "close", bytes | reason); ws ("open" | "message" | "close",
 -- protocol | message | reason, binary | code).
 function __vclu_plugin_io(id, kind, data, second, port)
@@ -24,7 +24,7 @@ function __vclu_plugin_io(id, kind, data, second, port)
         if h.call then h.call(second, data, port) end
         return
     end
-    if kind == "tftp" or data == nil then -- a transfer's answer, or a socket or port that failed
+    if kind == "tftp" or kind == "phone" or data == nil then -- a one-off answer, or a socket or port that failed
         PluginSandbox.ioHandles[id] = nil
         h.sandbox.ioHandles[id] = nil
     end
@@ -1432,6 +1432,8 @@ function PluginSandbox:create(pluginId, permissions)
         clu = permissions.clu == true,
         tftp = permissions.tftp == true,
         serial = permissions.serial == true,
+        phone = permissions.phone == true,
+        sms = permissions.sms == true,
     }
     -- How the user narrowed them (grants in .vclu.json): lists of hosts and topic filters,
     -- nil allows any, an empty list none
@@ -1475,7 +1477,8 @@ function PluginSandbox:create(pluginId, permissions)
             sandbox.limits.serialPorts, sandbox.permissions.udp, sandbox.limits.udpHosts,
             list(permissions.udpBroadcastPorts) or {}, sandbox.permissions.tcp, sandbox.limits.tcpHosts,
             list(permissions.tcpPorts) or {}, sandbox.limits.lanPorts, list(permissions.udpPorts) or {},
-            sandbox.limits.cluDiscovery, list(permissions.udpListenPorts) or {})
+            sandbox.limits.cluDiscovery, list(permissions.udpListenPorts) or {},
+            sandbox.permissions.phone, sandbox.permissions.sms)
     end
 
     -- Build wrapped API with automatic tracking
@@ -1950,6 +1953,53 @@ function PluginSandbox:buildAPI(sandbox)
                 transfer(name, tostring(bytes), function(_, e)
                     if callback then callback(e == nil or nil, e) end
                 end)
+            end,
+        }
+    end
+
+    -- The phone vclu runs on, through Termux:API: battery and speech (permission phone), SMS
+    -- (permission sms); every answer in a callback
+    api.phone = function()
+        local function run(op, args, done)
+            local id, err = __go_pluginio_phone(pluginId, op, args)
+            if not id then
+                api.setTimeout(0, function() done(nil, err) end)
+                return
+            end
+            track(id).call = ioCallback("phone", done)
+        end
+        local function done(callback)
+            return function(_, err)
+                if callback then callback(err == nil or nil, err) end
+            end
+        end
+        return {
+            battery = function(_, callback)
+                requireIO("phone", "phone")
+                run("battery", {}, function(data, err)
+                    if not callback then return end
+                    if err then return callback(nil, err) end
+                    local ok, t = pcall(JSON.decode, JSON, data)
+                    if not ok or type(t) ~= "table" then
+                        return callback(nil, "termux-battery-status did not answer with JSON")
+                    end
+                    callback({
+                        percentage = tonumber(t.percentage),
+                        charging = type(t.plugged) == "string" and t.plugged ~= "UNPLUGGED",
+                        plugged = t.plugged,
+                        status = t.status,
+                        health = t.health,
+                        temperature = tonumber(t.temperature),
+                    })
+                end)
+            end,
+            speak = function(_, text, callback)
+                requireIO("phone", "phone")
+                run("speak", { tostring(text) }, done(callback))
+            end,
+            sms = function(_, number, text, callback)
+                requireIO("sms", "sms")
+                run("sms", { tostring(number), tostring(text) }, done(callback))
             end,
         }
     end

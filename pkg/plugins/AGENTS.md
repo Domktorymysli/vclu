@@ -224,7 +224,7 @@ skip it until `Resume` (POST `/api/plugins/:id/resume`); runtime only, a restart
 `plugin.json` declares what a plugin reaches (`manifest.go`), each permission an object with its
 parameters, `true` short for one without any where that does not mean "everything", `why` (a
 `LocalText`) required for a wide one:
-`"permissions": {"internet": {"hosts": ["api.example.com"]}, "lan": {"ports": [80]}, "udp": {"ports": [7000], "broadcast": [7000], "listen": [6667]}, "tcp": {"ports": [23]}, "mqtt": {"subscribe": ["z2m/#"], "publish": ["z2m/+/set"]}, "modbus": true, "clu": {"why": "..."}, "tftp": {"why": "..."}, "serial": {"why": "..."}}`.
+`"permissions": {"internet": {"hosts": ["api.example.com"]}, "lan": {"ports": [80]}, "udp": {"ports": [7000], "broadcast": [7000], "listen": [6667]}, "tcp": {"ports": [23]}, "mqtt": {"subscribe": ["z2m/#"], "publish": ["z2m/+/set"]}, "modbus": true, "clu": {"why": "..."}, "tftp": {"why": "..."}, "serial": {"why": "..."}, "phone": {"why": "..."}, "sms": {"why": "..."}}`.
 Every object decodes with unknown fields refused (`decodeStrict`: a field spelled in another case
 or written twice counts as unknown, in dashboards and the form file too); an unknown permission,
 field, action field or form field type refuses the plugin as `ErrNewerVclu` (at download and at
@@ -287,6 +287,14 @@ and anything outside the local network, the socket cannot bind ports vCLU reserv
 plugin sockets (`FromPlugin`). Data comes back through `__vclu_plugin_io` on the run loop, queued per
 handle so a slow callback does not stop the reader. `PluginSandbox:cleanup` releases everything
 the plugin opened; a reload closes all of it.
+
+`phone` and `sms` (#426) reach the phone vclu runs on in Termux, through Termux:API; like `clu`
+only the user allows them (`{"phone": {}, "sms": {}}`). `PluginIO.Phone` (`pkg/lua/plugin_phone.go`)
+takes an operation name, not a command: `battery` and `speak` under `phone`, `sms` under `sms`;
+Go picks the command and passes text after `--` as argv, so nothing from Lua reaches a shell.
+SMS: one number, at most 480 characters, 10 an hour per plugin (fixed, not in plugin.json).
+Outside Termux (`TERMUX_VERSION` unset) every call answers "not available" at once; the
+`termux-api` helper waits forever without the app, so each call has a 15 s timeout.
 
 `udp` (API 2) is UDP to devices on the local network, for protocols such as a split air
 conditioner's: granted on install like `lan`, narrowed like `clu` (`{"udp": {"hosts": [...]}}`,

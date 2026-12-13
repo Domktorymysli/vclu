@@ -50,6 +50,9 @@ type PluginIO struct {
 	dialTCP  func(ctx context.Context, addr string) (net.Conn, error)
 	// mqttRoots: the CAs a plugin's MQTT broker is checked against; nil the system's (tests set it)
 	mqttRoots *x509.CertPool
+	smsSent   map[string][]time.Time // SMS of each plugin in the last hour
+	// runPhone runs a Termux:API command; nil runTermux (tests replace it)
+	runPhone func(ctx context.Context, name string, args []string) ([]byte, error)
 }
 
 // pluginIOGrant: what the user allowed a plugin; nil host lists allow any local host.
@@ -69,13 +72,14 @@ type pluginIOGrant struct {
 	tcpPorts       []int // tcp: from plugin.json
 	wsLANPorts     []int // WebSockets to local addresses: plugin.json's lan.ports, nil any
 	cluDiscovery   bool  // clu with cluHosts set: broadcasts to the CLU port all the same
+	phone, sms     bool  // the phone vclu runs on: battery and speech, sending SMS
 }
 
 type ioHandle struct {
 	id     int
 	plugin string
-	kind   string // "udp", "tcp", "ws", "mqtt", "serial", "tftp"
-	perm   string // udp: the permission it was opened under, "udp" or "clu"
+	kind   string // "udp", "tcp", "ws", "mqtt", "serial", "tftp", "phone"
+	perm   string // udp: the permission it was opened under, "udp" or "clu"; phone: "phone" or "sms"
 	path   string // serial: resolved path
 	conn   *net.UDPConn
 	port   io.ReadWriteCloser
@@ -166,6 +170,7 @@ func NewPluginIO() *PluginIO {
 		serial:   map[string]int{},
 		reserved: map[int]bool{},
 		sent:     map[int]time.Time{},
+		smsSent:  map[string][]time.Time{},
 		own:      ownAddr,
 		dialTCP:  dialTCPDefault,
 	}
@@ -293,6 +298,8 @@ func handleAllowed(p *PluginIO, g pluginIOGrant, h *ioHandle) bool {
 		return h.perm == "" || (h.perm == "udp" && g.udp) || (h.perm == "clu" && g.clu)
 	case "tftp":
 		return g.tftp
+	case "phone":
+		return (h.perm == "phone" && g.phone) || (h.perm == "sms" && g.sms)
 	case "serial":
 		return g.serial && (h.path == "" || slices.ContainsFunc(g.serialPorts, func(a string) bool { return realPath(a) == h.path }))
 	}
@@ -472,7 +479,7 @@ func (p *PluginIO) pump(h *ioHandle) {
 			}
 		}
 		// a transfer answers once; a port that failed stays closed
-		if n := len(events); n > 0 && (h.kind == "tftp" || events[n-1].err != "") {
+		if n := len(events); n > 0 && (h.kind == "tftp" || h.kind == "phone" || events[n-1].err != "") {
 			p.close(h)
 			return
 		}
@@ -891,7 +898,7 @@ func pushResult(L *lua.LState, v lua.LValue, err error) int {
 func registerPluginIOFunctions(L *lua.LState, p *PluginIO) {
 	// __go_pluginio_grant(pluginId, clu, tftp, serial, cluHosts, tftpHosts, serialPorts,
 	//   udp, udpHosts, broadcastPorts, tcp, tcpHosts, tcpPorts, lanPorts (nil any), udpPorts, cluDiscovery,
-	//   listenPorts)
+	//   listenPorts, phone, sms)
 	L.SetGlobal("__go_pluginio_grant", L.NewFunction(func(L *lua.LState) int {
 		id := L.CheckString(1)
 		g := pluginIOGrant{clu: L.ToBool(2), tftp: L.ToBool(3), serial: L.ToBool(4), udp: L.ToBool(8)}
@@ -911,6 +918,7 @@ func registerPluginIOFunctions(L *lua.LState, p *PluginIO) {
 		g.udpPorts = portsArg(L, 15)
 		g.cluDiscovery = L.ToBool(16)
 		g.listenPorts = portsArg(L, 17)
+		g.phone, g.sms = L.ToBool(18), L.ToBool(19)
 		p.SetGrant(id, g)
 		return 0
 	}))
@@ -985,6 +993,18 @@ func registerPluginIOFunctions(L *lua.LState, p *PluginIO) {
 	L.SetGlobal("__go_pluginio_cipher", L.NewFunction(func(L *lua.LState) int {
 		out, err := GrentonCipher(L.ToBool(1), L.CheckString(2), L.CheckString(3), []byte(L.CheckString(4)))
 		return pushResult(L, lua.LString(out), err)
+	}))
+
+	// __go_pluginio_phone(pluginId, op, {args}) -> id | nil, err; op: battery, speak, sms
+	L.SetGlobal("__go_pluginio_phone", L.NewFunction(func(L *lua.LState) int {
+		var args []string
+		if t, ok := L.Get(3).(*lua.LTable); ok {
+			for i := 1; i <= t.Len(); i++ {
+				args = append(args, lua.LVAsString(t.RawGetInt(i)))
+			}
+		}
+		id, err := p.Phone(L.CheckString(1), L.CheckString(2), args)
+		return pushResult(L, lua.LNumber(id), err)
 	}))
 
 	// __go_pluginio_tftp(pluginId, ip, port, name, bytes|nil) -> id | nil, err; nil bytes: get

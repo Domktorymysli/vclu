@@ -259,7 +259,7 @@ func TestPermissionNamesAndInstall(t *testing.T) {
 	if got := strings.Join(p.Names(), ","); got != "lan,udp,tcp,clu,tftp,serial" {
 		t.Errorf("names %q", got)
 	}
-	if got := strings.Join(AllPermissions.Names(), ","); got != "internet,lan,udp,tcp,mqtt,modbus,clu,tftp,serial" {
+	if got := strings.Join(AllPermissions.Names(), ","); got != "internet,lan,udp,tcp,mqtt,modbus,clu,tftp,serial,phone,sms" {
 		t.Errorf("all %q", got)
 	}
 	g := AllPermissions.Only([]string{"lan", "clu", "tftp", "serial", "bogus"}).Grants()
@@ -539,5 +539,34 @@ func TestMQTTDiscoveryAllWarning(t *testing.T) {
 		if got := slices.Contains(p.Warnings(), "mqtt_discovery_all"); got != c.want {
 			t.Errorf("%v: warned %v", c.sub, got)
 		}
+	}
+}
+
+// phone and sms (#426) need a why, never come with the install, and only the user allows them.
+func TestPhonePermissions(t *testing.T) {
+	var p Permissions
+	if err := json.Unmarshal([]byte(`{"sms": true}`), &p); err == nil {
+		t.Error("sms without a why accepted")
+	}
+	if err := json.Unmarshal([]byte(`{"phone": {"why": "battery"}, "sms": {"why": "power loss"}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Phone || !p.SMS || strings.Join(p.Risky(), ",") != "phone,sms" || strings.Join(p.Names(), ",") != "phone,sms" {
+		t.Fatalf("read %+v, risky %v", p, p.Risky())
+	}
+	if b, _ := json.Marshal(p); string(b) != `{"phone":{"why":"battery"},"sms":{"why":"power loss"}}` {
+		t.Errorf("written back: %s", b)
+	}
+	g := p.Grants()
+	if g.Phone != nil || g.SMS != nil {
+		t.Errorf("install allowed them: %+v", g)
+	}
+	allowed, pending := p.allowedBy(g)
+	if allowed.Phone || allowed.SMS || !pending.Phone || !pending.SMS {
+		t.Errorf("before the user: allowed %+v, pending %+v", allowed, pending)
+	}
+	g.Phone = &config.PhoneGrant{}
+	if allowed, pending = p.allowedBy(g); !allowed.Phone || allowed.SMS || pending.Phone || !pending.SMS {
+		t.Errorf("phone allowed: allowed %+v, pending %+v", allowed, pending)
 	}
 }

@@ -884,7 +884,7 @@ PluginsManager.prototype.toggle = function(id, enabled) {
  * Save what the user allows a plugin and re-render
  * @param {string} id - Plugin ID
  * @param {Object} grants - {internet: {hosts}, lan: {hosts, ports | anyPort}, udp: {hosts, ports, broadcast, listen}, tcp: {hosts, ports},
- *   mqtt: {subscribe, publish}, modbus: {hosts}, clu: {hosts, discovery}, tftp: {hosts}, serial: {ports}, actions: [names]};
+ *   mqtt: {subscribe, publish}, modbus: {hosts}, clu: {hosts, discovery}, tftp: {hosts}, serial: {ports}, phone: {}, sms: {}, actions: [names]};
  *   a missing key is not allowed
  */
 PluginsManager.prototype._saveGrants = function(id, grants, done) {
@@ -962,16 +962,20 @@ var PERMISSION_LABELS = {
     modbus: pt('label_modbus'),
     clu: pt('label_clu'),
     tftp: pt('label_tftp'),
-    serial: pt('label_serial')
+    serial: pt('label_serial'),
+    phone: pt('label_phone'),
+    sms: pt('label_sms')
 };
 
-var ALL_PERMISSIONS = ['internet', 'lan', 'udp', 'tcp', 'mqtt', 'modbus', 'clu', 'tftp', 'serial'];
+var ALL_PERMISSIONS = ['internet', 'lan', 'udp', 'tcp', 'mqtt', 'modbus', 'clu', 'tftp', 'serial', 'phone', 'sms'];
 
 // Allowed only by the user, never on install
 var PERMISSION_WARNINGS = {
     clu: pt('warn_clu'),
     tftp: pt('warn_tftp'),
-    serial: pt('warn_serial')
+    serial: pt('warn_serial'),
+    phone: pt('warn_phone'),
+    sms: pt('warn_sms')
 };
 
 // "internet": {"hosts": ["*"]} (any host) is allowed on install like a list, with this in front of it
@@ -1018,7 +1022,8 @@ function localText(t) {
 
 var PERMISSION_ICONS = {
     internet: 'bi-globe', lan: 'bi-house', udp: 'bi-broadcast', tcp: 'bi-terminal', mqtt: 'bi-chat-square-dots',
-    modbus: 'bi-diagram-3', clu: 'bi-cpu', tftp: 'bi-file-earmark-arrow-up', serial: 'bi-usb-plug'
+    modbus: 'bi-diagram-3', clu: 'bi-cpu', tftp: 'bi-file-earmark-arrow-up', serial: 'bi-usb-plug',
+    phone: 'bi-phone', sms: 'bi-chat-left-text'
 };
 
 // One badge style for the install dialog: new (primary), wide (warning), risky (danger)

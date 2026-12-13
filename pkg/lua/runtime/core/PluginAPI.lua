@@ -521,7 +521,7 @@ function Plugin:widget(name, spec)
 end
 
 -- ============================================
--- udp, tcp, clu, tftp, serial: only in a plugin's sandbox, with the permission
+-- udp, tcp, clu, tftp, serial, phone: only in a plugin's sandbox, with the permission
 -- ============================================
 
 --- A UDP socket for devices on the local network (permission udp); not to the CLU's ports
@@ -612,6 +612,16 @@ end
 --   nil, err if it cannot be opened. onData gets (nil, err) once when the port fails.
 function Plugin:serialOpen(path, opts)
     return sandboxAPI(self, "serialOpen").serialOpen(path, opts)
+end
+
+--- The phone vclu runs on, in Termux with Termux:API (permissions phone and sms)
+-- @return table phone:battery(function(info, err) end) with info {percentage, charging,
+--   plugged, status, health, temperature}; phone:speak(text, function(ok, err) end) (phone);
+--   phone:sms(number, text, function(ok, err) end) (sms: one number, at most 480 characters,
+--   10 an hour). Outside Termux every call answers (nil, "not available: ...").
+-- @usage plugin:phone():battery(function(b) if b and not b.charging then ... end end)
+function Plugin:phone()
+    return sandboxAPI(self, "phone").phone()
 end
 
 -- ============================================
