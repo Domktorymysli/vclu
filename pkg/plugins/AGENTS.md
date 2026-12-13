@@ -237,7 +237,7 @@ for later: `ReservedPermissions`.
 `dialPolicy.pluginLANPort`; without the list any port but those of another permission),
 checked in Go after DNS resolution, including this machine's own networks (`pkg/lua/http_lan.go`),
 but never the ports vclu listens on at this machine's addresses (`LuaEngine.SetOwnTCPPorts`, set in
-`cmd/vclu`; without it every port of this machine); `mqtt` and `modbus` give the plugin API
+`cmd/vclu` from `ownTCPPorts`, the app's LAN listener included; without it every port of this machine); `mqtt` and `modbus` give the plugin API
 and the `Modbus` table. A plugin on API 1 (no `"api"`) asks for all three; on API 2 for what it
 declares, nothing without the field (`permissions.go`).
 
@@ -314,9 +314,10 @@ lists were recorded: it allows what plugin.json asks for and `pinGrant` writes i
 filters a grant does not touch at all are new (`splitTopics`, `filterCovers`).
 
 `plugin:websocket` (`pkg/lua/plugin_ws.go`) has no permission of its own: it dials through the
-plugin's HTTP `dialPolicy` (internet list, `lan` and its hosts) plus a refusal of this vclu's
-addresses and, for a local address, `wsLANPort`: only `lan.ports` (any without the list), never a
-port of another permission or the MQTT broker's host, and gorilla/websocket does TLS after that dial. The handle lives in `PluginIO` like a
+plugin's HTTP `dialPolicy` (internet list, `lan` and its hosts, vclu's own ports refused on this
+machine by the same `allowsPort`, #338) and, for a local address, `wsLANPort`: only `lan.ports`
+(any without the list, none on this machine's addresses), never a port of another permission or
+the MQTT broker's host (on this machine: its port at every address), and gorilla/websocket does TLS after that dial. The handle lives in `PluginIO` like a
 `tcp` connection (queue, writer, 16 handles); `HTTPManager.SetOnPolicy` lets a changed `lan` or
 internet list close the connections it no longer allows.
 

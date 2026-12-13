@@ -770,8 +770,16 @@ func ownTCPPorts(cluDir string, webPort int) []int {
 			ports = append(ports, b.WSPort)
 		}
 	}
-	if mc, _ := config.ReadMasterConfig(cluDir); mc != nil && mc.HomeKit != nil && mc.HomeKit.Enabled {
+	mc, _ := config.ReadMasterConfig(cluDir)
+	if mc != nil && mc.HomeKit != nil && mc.HomeKit.Enabled {
 		ports = append(ports, cmp.Or(mc.HomeKit.Port, 5123))
+	}
+	var cc *config.VCLUCloudConfig // the app's LAN listener (startLocalAccess)
+	if mc != nil {
+		cc = mc.Cloud
+	}
+	if p := cc.LocalListenPort(); p > 0 {
+		ports = append(ports, p)
 	}
 	return ports
 }
