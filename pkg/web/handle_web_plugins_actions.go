@@ -40,7 +40,7 @@ func (s *Server) handlePluginsAPIActions(c *gin.Context) {
 // handlePluginsAPICallAction runs a plugin's action with the JSON body as its params, as the
 // request's initiator: {result}, or {error} with 404 (no such action), 400 (params), 409 (it
 // asks for the user's confirmation: ?confirmed=true once the user agreed; or reason expired, for
-// ?issuedAt= in unix ms too old or from before vclu started) or 422.
+// ?issuedAt= in unix ms over 60 s off or from before vclu started) or 422.
 func (s *Server) handlePluginsAPICallAction(c *gin.Context) {
 	if s.luaExecutor == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Lua engine not ready"})

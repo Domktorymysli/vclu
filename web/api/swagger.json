@@ -5008,7 +5008,7 @@
                     "type": "boolean"
                 },
                 "issuedAt": {
-                    "description": "unix ms when sent; older than 60 s or from before vclu started: 409 expired",
+                    "description": "unix ms when sent, in vclu's time; over 60 s off or from before vclu started: 409 expired",
                     "type": "integer",
                     "example": 1765620000000
                 },

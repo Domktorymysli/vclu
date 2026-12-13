@@ -954,7 +954,7 @@ func (s *Server) handleAPIDashboardAction(c *gin.Context) {
 		Confirmed bool        `json:"confirmed"` // the remote viewer confirmed (remote = { confirm = true })
 		ActionID  string      `json:"actionId"`  // a repeat of the same id gets the first answer (action_replay.go)
 		Check     bool        `json:"check"`     // only how the action under ActionID went; runs nothing
-		IssuedAt  int64       `json:"issuedAt"`  // unix ms; too old or from before the start: 409 expired
+		IssuedAt  int64       `json:"issuedAt"`  // unix ms; too far off or from before the start: 409 expired
 		// the page held the press for the widget's hold; anyone can send it, so it only stops a stray tap
 		Held bool `json:"held"`
 	}

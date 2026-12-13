@@ -240,7 +240,7 @@ type ClientCmd struct {
 	Value     *float64 `json:"value,omitempty" example:"50"`
 	Confirmed bool     `json:"confirmed,omitempty"` // for a device whose access is confirm
 	Pin       string   `json:"pin,omitempty"`       // for a device whose access is pin
-	// unix ms when sent; older than 60 s or from before vclu started: 409 expired
+	// unix ms when sent, in vclu's time; over 60 s off or from before vclu started: 409 expired
 	IssuedAt int64 `json:"issuedAt,omitempty" example:"1765620000000"`
 }
 

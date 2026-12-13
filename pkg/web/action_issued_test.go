@@ -94,7 +94,14 @@ func TestDashboardActionIssuedAt(t *testing.T) {
 	if p := pulses(); p != "0" {
 		t.Errorf("pulses after expired actions = %s, want 0", p)
 	}
-	if w := post(tap("phone-1002", k.ago(5*time.Second))); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 1") {
+	// a clock 5 min fast would pass both rules after a restart
+	if w := post(tap("phone-1007", k.ago(-61*time.Second))); w.Code != http.StatusConflict || w.Body.String() != wantExpired {
+		t.Errorf("61 s ahead = %d %s", w.Code, w.Body)
+	}
+	if w := post(tap("phone-1002", k.ago(-5*time.Second))); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 1") {
+		t.Errorf("5 s ahead = %d %s", w.Code, w.Body)
+	}
+	if w := post(tap("phone-1008", k.ago(5*time.Second))); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 2") {
 		t.Errorf("5 s old = %d %s", w.Code, w.Body)
 	}
 
@@ -103,20 +110,20 @@ func TestDashboardActionIssuedAt(t *testing.T) {
 	if w := post(tap("phone-1003", k.ago(40*time.Second))); w.Code != http.StatusConflict || w.Body.String() != wantExpired {
 		t.Errorf("issued before the start = %d %s", w.Code, w.Body)
 	}
-	if w := post(tap("phone-1004", k.ago(20*time.Second))); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 2") {
+	if w := post(tap("phone-1004", k.ago(20*time.Second))); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 3") {
 		t.Errorf("issued after the start = %d %s", w.Code, w.Body)
 	}
 
 	k.trust = false
-	if w := post(tap("phone-1005", k.ago(time.Hour))); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 3") {
+	if w := post(tap("phone-1005", k.ago(time.Hour))); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 4") {
 		t.Errorf("an untrusted clock = %d %s", w.Code, w.Body)
 	}
 	k.trust = true
-	if w := post(`{"widgetId":"gate","action":"tap","actionId":"phone-1006"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 4") {
+	if w := post(`{"widgetId":"gate","action":"tap","actionId":"phone-1006","issuedAt":0}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pulse 5") {
 		t.Errorf("without issuedAt = %d %s", w.Code, w.Body)
 	}
-	if p := pulses(); p != "4" {
-		t.Errorf("pulses = %s, want 4", p)
+	if p := pulses(); p != "5" {
+		t.Errorf("pulses = %s, want 5", p)
 	}
 }
 
@@ -147,6 +154,9 @@ func TestClientCmdIssuedAt(t *testing.T) {
 
 	if res := cmd("on", k.ago(61*time.Second)); res.code != http.StatusConflict || res.body["reason"] != "expired" || res.body["ok"] == true {
 		t.Errorf("61 s old: %d %v", res.code, res.body)
+	}
+	if res := cmd("on", k.ago(-61*time.Second)); res.code != http.StatusConflict || res.body["reason"] != "expired" {
+		t.Errorf("61 s ahead: %d %v", res.code, res.body)
 	}
 	if c := calls(); c != "0" {
 		t.Errorf("calls after an expired command = %s", c)
@@ -187,12 +197,14 @@ func TestPluginActionIssuedAt(t *testing.T) {
 		setup      func()
 	}{
 		{"61 s old", at(k.ago(61 * time.Second)), http.StatusConflict, wantExpired, nil},
+		{"61 s ahead", at(k.ago(-61 * time.Second)), http.StatusConflict, wantExpired, nil},
 		{"5 s old", at(k.ago(5 * time.Second)), http.StatusOK, `{"result":{"count":1`, nil},
 		{"before the start", at(k.ago(40 * time.Second)), http.StatusConflict, wantExpired, func() {
 			k.started = k.at.Add(-30 * time.Second)
 		}},
 		{"untrusted clock", at(k.ago(time.Hour)), http.StatusOK, `"count":2`, func() { k.trust = false }},
 		{"without issuedAt", path, http.StatusOK, `"count":3`, func() { k.trust = true }},
+		{"issuedAt=0 is none", path + "?issuedAt=0", http.StatusOK, `"count":4`, nil},
 		{"not a number", path + "?issuedAt=soon", http.StatusBadRequest, `invalid issuedAt`, nil},
 	} {
 		if tc.setup != nil {

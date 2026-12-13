@@ -16,7 +16,8 @@ import (
 // action twice: a gate gets one pulse however many times the request arrives.
 
 // The memory is lost on a restart, so a client may also say when it issued the action
-// (`issuedAt`, unix ms): one older than actionFreshFor, or from before vclu started, does not run.
+// (`issuedAt`, unix ms, in vclu's time): one older than actionFreshFor, as far ahead, or from
+// before vclu started, does not run.
 
 const (
 	actionReplayTTL = 2 * time.Minute
@@ -138,10 +139,11 @@ func (k *issuedClock) expired(ms int64) bool {
 	issued := time.UnixMilli(ms)
 	// the start on today's wall clock: the uptime is monotonic, an NTP step after boot does not move it
 	started := now.Add(-now.Sub(k.started))
-	return issued.Before(started) || now.Sub(issued) > actionFreshFor
+	age := now.Sub(issued)
+	return issued.Before(started) || age > actionFreshFor || age < -actionFreshFor
 }
 
-// issuedExpired parses an issuedAt query value: "" is none; bad says it is not a number.
+// issuedExpired parses an issuedAt query value: "" or 0 is none; bad says it is not a number.
 func issuedExpired(v string) (expired, bad bool) {
 	if v == "" {
 		return false, false
@@ -150,5 +152,5 @@ func issuedExpired(v string) (expired, bad bool) {
 	if err != nil {
 		return false, true
 	}
-	return actionIssued.expired(ms), false
+	return ms != 0 && actionIssued.expired(ms), false
 }

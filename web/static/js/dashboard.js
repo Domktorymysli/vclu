@@ -353,6 +353,13 @@
     function fetchJSON(url, opts) {
         return fetch(url, opts).then(learnClock).then(function(r) {
             if (r.status === 404) return { _notFound: true };
+            if (r.status === 409) {
+                return r.json().catch(function() { return {}; }).then(function(d) {
+                    var e = new Error('HTTP 409');
+                    e.expired = d.reason === 'expired';
+                    throw e;
+                });
+            }
             if (!r.ok) throw new Error('HTTP ' + r.status);
             return r.json();
         });
@@ -1714,6 +1721,8 @@
                     st.edit = null;
                     st.sel = null;
                     load();
+                } else if (r.data.reason === 'expired') {
+                    VCLU.showToast(T.expired, 'warning');
                 } else if (r.status === 409) {
                     VCLU.showToast(T.schedConflict, 'warning');
                     st.edit = null;
@@ -2190,6 +2199,8 @@
                 if (r.ok && r.data.success) {
                     if (done) done();
                     load();
+                } else if (r.data.reason === 'expired') {
+                    VCLU.showToast(T.expired, 'warning');
                 } else {
                     VCLU.showToast((r.data && r.data.error) || ('HTTP ' + r.status), 'danger');
                 }
@@ -5222,8 +5233,9 @@
             if (result && result.message) {
                 VCLU.showToast(result.message, 'success');
             }
-        }).catch(function() {
-            if (onAnswer) onAnswer({ error: T.notSent }, !latest());
+        }).catch(function(e) {
+            if (e && e.expired) VCLU.showToast(T.expired, 'warning');
+            if (onAnswer) onAnswer({ error: e && e.expired ? T.expired : T.notSent }, !latest());
             if (!latest()) return;
             revert();
         });
