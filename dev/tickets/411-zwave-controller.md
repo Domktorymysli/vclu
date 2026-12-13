@@ -6,7 +6,7 @@
 - **Epic:** —
 - **Blocked by:** —
 - **Skill:** —
-- **Needs hardware:** Home Assistant Connect ZWA-2 (EU, 800 series, EFR32ZG23) and a few Z-Wave devices: a switch/plug, a dimmer, a battery sensor, one S2 device, one Long Range device
+- **Needs hardware:** Home Assistant Connect ZWA-2 (EU, 800 series, EFR32ZG23); Shelly Wave Plug S LR, Shelly Wave Dimmer EU LR, Aeotec Door Window Sensor 8 (all S2 and Long Range, the Shellys also mesh)
 
 > State (who, status) lives in the GitHub issue, not here. To take the ticket, ask in the issue;
 > a maintainer assigns it. This file is the specification: change it by PR.
@@ -58,7 +58,17 @@ zw:include()                            -- starts inclusion; progress through ev
 zw:on("dsk", function(req) req:pin("12345") end)   -- S2: first 5 digits of the DSK
 zw:exclude()
 zw:node(5):config(3, 10)                -- parameter 3 = 10 (size from the interview)
+
+-- raw access, the Z-Wave counterpart of Modbus.request: any command class, any device
+zw:node(5):send(0x25, 0x01, {0xFF})     -- CC, command, payload; S2 encapsulation automatic
+zw:node(5):on("frame", function(cc, cmd, payload) end)   -- every frame, also unknown CCs
 ```
+
+**Devices the core does not know** are handled in Lua the way Modbus devices are: device-specific
+behaviour in Z-Wave is mostly Configuration parameters (generic `config`, numbers from the device
+manual) and, rarely, a class outside the MVP or a manufacturer-proprietary one, which `send` and
+the `frame` event cover. A module or plugin can implement a whole command class this way; the
+security layer stays in Go, so raw frames never carry or reveal keys.
 
 Node objects follow the registry and `get`/`set`/`execute` conventions of existing objects, so
 `expose`, HomeKit, HA, history, dashboards and MCP work without Z-Wave-specific code.
@@ -78,6 +88,7 @@ security-critical: a plugin may start inclusion and answer the PIN request, neve
 3. **Command classes (MVP).** Basic, Binary Switch, Multilevel Switch, Multilevel Sensor, Meter,
    Notification, Battery, Wake Up, Configuration, Association, Multi Channel (endpoints as separate
    objects), Supervision, Central Scene. Unsupported classes are listed on the node, not fatal.
+   Raw `send` and the `frame` event work for every class, known or not.
 4. **S2 security.** Bootstrapping (KEX, ECDH X25519, DSK/PIN), key classes S2 Unauthenticated,
    Authenticated, Access Control; S2 encapsulation (AES-CCM, CMAC key derivation, CTR_DRBG, SPAN
    and MPAN, nonce resync). Network keys generated once, stored in `data/` with 0600 and never
@@ -102,6 +113,7 @@ config DB licence first).
 - [ ] Inclusion, interview, restart with persisted interview, exclusion: tests against the simulator.
 - [ ] Each MVP command class: encode/decode tests from the spec examples; node objects reach the registry and change on reports.
 - [ ] S2: crypto against the test vectors in the specs (CCM, CMAC, CTR_DRBG, KEX), full bootstrapping with the simulated S2 node, wrong PIN fails cleanly; network keys absent from logs, Lua and MCP (test).
+- [ ] Raw access: a Lua module drives a simulated node with a class outside the MVP through `send` and `frame`, plain and under S2.
 - [ ] Lua: a module with `ZWave.new(...)` loads in the sandbox without hardware (`vclu_draft_test`), a node can be `expose`d to HA and HomeKit.
 - [ ] Plugin without the `zwave` permission gets no Z-Wave API (test).
 - [ ] Hardware, ZWA-2 over USB: include a plug, a dimmer and a battery sensor without security, one device with S2 Authenticated and one Long Range device; control and reports work after a vclu restart. Same controller over TCP.
