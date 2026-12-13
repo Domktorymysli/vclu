@@ -180,6 +180,7 @@ func TestSleepingNodeInterviewedAtWakeUp(t *testing.T) {
 	h := newHarness(t, t.TempDir(), func(s *sim.Sim) { s.AddNode(3, door) })
 	h.m.Open("dom", "serial", "/dev/sim", "eu")
 	h.waitEvent("connected", typ("connected"))
+	waitFor(t, "sensor known asleep", func() bool { return h.logged("node 3 sleeps") })
 
 	// nothing reaches a sleeping node until it wakes up
 	h.call("getParam", `{"node":3,"param":1}`, "p1")

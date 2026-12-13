@@ -51,6 +51,9 @@ type peer struct {
 	spanTemp  bool
 	seq       byte
 	lastSeq   int // -1: nothing received yet
+	// sentNonce is the nonce of our last frame, until a frame from the peer decrypts: when
+	// both sides sent at once they used the same one (accepted once, as Z-Wave JS does).
+	sentNonce *[security.NonceSize]byte
 	granted   Class
 	temp      *security.DerivedKeys
 	mpans     map[byte]*mpan
@@ -116,7 +119,7 @@ func (e *Engine) keysFor(id uint16, p *peer, c Class, temp bool) (security.Deriv
 // dropStale forgets a SPAN whose key is no longer usable; e.mu held.
 func (p *peer) dropStale() {
 	if p.state == spanReady && ((p.spanTemp && p.temp == nil) || (!p.spanTemp && !p.granted.Has(p.spanClass))) {
-		p.state, p.span = spanNone, nil
+		p.state, p.span, p.sentNonce = spanNone, nil, nil
 	}
 }
 
@@ -149,7 +152,7 @@ func (e *Engine) SetTempKey(id uint16, prk security.Key) {
 	p.temp = &dk
 	// a receiver EI we sent stays valid: the frame answering it is tried with this key
 	if p.state != spanLocalEI {
-		p.state, p.span = spanNone, nil
+		p.state, p.span, p.sentNonce = spanNone, nil, nil
 	}
 }
 
@@ -177,7 +180,7 @@ func (e *Engine) Reset(id uint16) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if p := e.peers[id]; p != nil {
-		p.state, p.span = spanNone, nil
+		p.state, p.span, p.sentNonce = spanNone, nil, nil
 	}
 }
 
@@ -208,7 +211,7 @@ func (e *Engine) NonceReport(id uint16) ([]byte, error) {
 	defer e.mu.Unlock()
 	p := e.peer(id)
 	p.seq++
-	p.state, p.span, p.ei = spanLocalEI, nil, ei
+	p.state, p.span, p.ei, p.sentNonce = spanLocalEI, nil, ei, nil
 	r := NonceReport{Seq: p.seq, SOS: true, REI: ei}
 	for g, m := range p.mpans {
 		if !m.ok {
@@ -240,7 +243,7 @@ func (e *Engine) HandleNonceReport(id uint16, r NonceReport) {
 	defer e.mu.Unlock()
 	p := e.peer(id)
 	if r.SOS {
-		p.state, p.span, p.ei = spanRemoteEI, nil, r.REI
+		p.state, p.span, p.ei, p.sentNonce = spanRemoteEI, nil, r.REI, nil
 	}
 }
 
@@ -275,7 +278,7 @@ func (e *Engine) Encapsulate(id uint16, cmd []byte) ([]byte, error) {
 	}
 	dk, ok := e.keysFor(id, p, p.spanClass, p.spanTemp)
 	if !ok {
-		p.state, p.span = spanNone, nil
+		p.state, p.span, p.sentNonce = spanNone, nil, nil
 		return nil, ErrNoKey
 	}
 	p.seq++
@@ -286,6 +289,7 @@ func (e *Engine) Encapsulate(id uint16, cmd []byte) ([]byte, error) {
 	frame := appendExtensions([]byte{CC, CmdMessageEncapsulation, p.seq, flags}, exts)
 	aad := e.aad(e.own, id, len(frame)+len(cmd)+security.TagSize, frame[2:])
 	nonce := p.span.NextNonce()
+	p.sentNonce = &nonce
 	return security.NewCCM(dk.CCM).Seal(frame, nonce[:], cmd, aad), nil
 }
 
@@ -331,7 +335,7 @@ func (e *Engine) Decapsulate(id uint16, frame []byte, multicast bool) (Message, 
 		exts, n, err = parseExtensions(frame[off:], len(frame)-off-security.TagSize, false)
 		if err != nil {
 			if !multicast {
-				p.state, p.span = spanNone, nil
+				p.state, p.span, p.sentNonce = spanNone, nil, nil
 			}
 			return Message{}, ErrAuth
 		}
@@ -360,6 +364,9 @@ func (e *Engine) Decapsulate(id uint16, frame []byte, multicast bool) (Message, 
 	switch spanExt := find(exts, ExtSPAN); {
 	case p.state == spanReady && spanExt == nil:
 		dk, ok := e.keysFor(id, p, p.spanClass, p.spanTemp)
+		if ok && p.sentNonce != nil && (p.lastSeq < 0 || seq == byte(p.lastSeq+1)) {
+			plain, _ = security.NewCCM(dk.CCM).Open(nil, p.sentNonce[:], ct, aad)
+		}
 		for i := 0; ok && i < decryptAttempts && plain == nil; i++ {
 			nonce := p.span.NextNonce()
 			plain, _ = security.NewCCM(dk.CCM).Open(nil, nonce[:], ct, aad)
@@ -395,10 +402,11 @@ func (e *Engine) Decapsulate(id uint16, frame []byte, multicast bool) (Message, 
 		return Message{}, ErrNoSPAN
 	}
 	if plain == nil {
-		p.state, p.span = spanNone, nil
+		p.state, p.span, p.sentNonce = spanNone, nil, nil
 		return Message{}, ErrAuth
 	}
 	p.lastSeq = int(seq)
+	p.sentNonce = nil
 	msg := Message{Class: p.spanClass, Temp: p.spanTemp}
 	if p.spanTemp {
 		msg.Class = 0

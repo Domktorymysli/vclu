@@ -53,6 +53,10 @@ func grantedOf(node *NodeState) s2.Class {
 func (n *network) granted(id uint16) s2.Class {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.grantedLocked(id)
+}
+
+func (n *network) grantedLocked(id uint16) s2.Class {
 	if n.st == nil || n.st.Nodes[id] == nil {
 		return 0
 	}
@@ -80,8 +84,7 @@ func (n *network) acceptPlain(src uint16, c byte) bool {
 	return slices.Contains(node.InsecureClasses, c) && !slices.Contains(node.SecureClasses, c)
 }
 
-// s2signal tells a waiting s2Send what came from the node: a Nonce Report SOS, or (sos
-// false) a frame that decrypted, which proves the SPAN is in sync.
+// s2signal tells an s2Send waiting for a nonce that the node's Nonce Report SOS arrived.
 type s2signal struct{ sos bool }
 
 func (n *network) watchS2(id uint16) chan s2signal {
@@ -100,75 +103,177 @@ func (n *network) unwatchS2(id uint16, ch chan s2signal) {
 	n.mu.Unlock()
 }
 
-func (n *network) signalS2(id uint16, sig s2signal) {
+// signalS2 hands a Nonce Report to an s2Send waiting for it; false when none waits.
+func (n *network) signalS2(id uint16, sig s2signal) bool {
 	n.mu.Lock()
 	ch := n.s2watch[id]
 	n.mu.Unlock()
-	if ch != nil {
-		select {
-		case ch <- sig:
-		default:
-		}
+	if ch == nil {
+		return false
 	}
+	select {
+	case ch <- sig:
+	default:
+	}
+	return true
 }
 
-func drain(ch chan s2signal) {
-	for {
-		select {
-		case <-ch:
-		default:
-			return
-		}
-	}
-}
-
-// s2Send encapsulates cmd for node id, getting a nonce first when none is shared. When the
-// node answers with a Nonce Report SOS (it could not decrypt), the frame is sent once more
-// with a new SPAN.
+// s2Send encapsulates cmd for node id, getting a nonce first when none is shared, and
+// returns once the stick delivered it. The command is kept for S2Verify in case the node
+// answers with a Nonce Report SOS (it could not decrypt); see resyncS2.
 func (n *network) s2Send(ctx context.Context, id uint16, cmd []byte) error {
+	return n.s2SendTry(ctx, id, cmd, 0)
+}
+
+func (n *network) s2SendTry(ctx context.Context, id uint16, cmd []byte, resends int) error {
 	eng := n.engine()
 	if eng == nil {
 		return errNotConnected
 	}
 	n.s2mu.Lock()
 	defer n.s2mu.Unlock()
-	ch := n.watchS2(id)
-	defer n.unwatchS2(id, ch)
-	for attempt := 0; attempt < 2; attempt++ {
-		frame, err := eng.Encapsulate(id, cmd)
-		if errors.Is(err, s2.ErrNoSPAN) {
-			drain(ch)
-			if err := n.transmit(ctx, id, eng.NonceGet(id)); err != nil {
-				return err
-			}
-			if !n.waitSOS(ctx, ch, n.m.opts.ReportTimeout) {
-				return fmt.Errorf("zwave: node %d sent no S2 nonce", id)
-			}
-			frame, err = eng.Encapsulate(id, cmd)
-		}
+	frame, err := eng.Encapsulate(id, cmd)
+	// a frame from the node that failed meanwhile can drop the nonce again: one more try
+	for try := 0; try < 2 && errors.Is(err, s2.ErrNoSPAN); try++ {
+		ch := n.watchS2(id)
+		err = n.transmit(ctx, id, eng.NonceGet(id))
+		ok := err == nil && n.waitSOS(ctx, ch, n.m.opts.S2Timeout)
+		n.unwatchS2(id, ch)
 		if err != nil {
-			return fmt.Errorf("zwave: node %d: %w", id, err)
-		}
-		drain(ch)
-		if err := n.transmit(ctx, id, frame); err != nil {
 			return err
 		}
-		t := time.NewTimer(n.m.opts.S2Verify)
+		if !ok {
+			return fmt.Errorf("zwave: node %d sent no S2 nonce", id)
+		}
+		frame, err = eng.Encapsulate(id, cmd)
+	}
+	if err != nil {
+		return fmt.Errorf("zwave: node %d: %w", id, err)
+	}
+	if cmd[0] == s2.CC {
+		return n.transmit(ctx, id, frame) // key exchange is never kept: it may carry a key
+	}
+	n.mu.Lock()
+	rs := n.resync(id)
+	rs.sent = append(rs.sent, s2sent{cmd: append([]byte(nil), cmd...), class: n.grantedLocked(id),
+		epoch: rs.epoch, at: time.Now(), resends: resends})
+	if len(rs.sent) > maxS2Sent {
+		rs.sent = rs.sent[len(rs.sent)-maxS2Sent:]
+	}
+	n.mu.Unlock()
+	return n.transmit(ctx, id, frame)
+}
+
+// s2sent is an S2 command kept for a resend: plaintext and key class, never the ciphertext.
+type s2sent struct {
+	cmd     []byte
+	class   s2.Class
+	epoch   uint64 // Nonce Reports SOS seen from the node when it was sealed
+	at      time.Time
+	resends int
+}
+
+// s2resync is a node's recent S2 commands and the failures it reported; n.mu.
+type s2resync struct {
+	sent      []s2sent
+	epoch     uint64    // Nonce Reports SOS received (not answering our Nonce Get)
+	failed    int       // of those, not yet resent
+	lastSOS   time.Time // when the last one came
+	scheduled bool
+}
+
+const (
+	maxS2Sent    = 8
+	maxS2Resends = 2
+	// s2Quiet is how long the resync waits for further Nonce Reports in flight, so the
+	// resends use the node's newest entropy input.
+	s2Quiet = 100 * time.Millisecond
+)
+
+func (n *network) resync(id uint16) *s2resync {
+	rs := n.s2rs[id]
+	if rs == nil {
+		rs = &s2resync{}
+		n.s2rs[id] = rs
+	}
+	return rs
+}
+
+// failedS2 counts a Nonce Report SOS that answers a frame of ours; runs on the reader.
+func (n *network) failedS2(id uint16) {
+	n.mu.Lock()
+	rs := n.resync(id)
+	rs.epoch++
+	rs.failed++
+	rs.lastSOS = time.Now()
+	start := !rs.scheduled
+	rs.scheduled = true
+	n.mu.Unlock()
+	if start && !n.enqueue(func(ctx context.Context) { n.resyncS2(ctx, id) }) {
+		n.mu.Lock()
+		rs.scheduled = false
+		n.mu.Unlock()
+	}
+}
+
+// resyncS2 resends, on the worker, the commands the node could not decrypt: one per Nonce
+// Report SOS, the latest sealed before the last of them, once those in flight have arrived.
+func (n *network) resyncS2(ctx context.Context, id uint16) {
+	for {
+		n.mu.Lock()
+		wait := time.Until(n.resync(id).lastSOS.Add(s2Quiet))
+		n.mu.Unlock()
+		if wait <= 0 {
+			break
+		}
 		select {
-		case sig := <-ch:
-			t.Stop()
-			if !sig.sos {
-				return nil
-			}
-			n.logf("node %d could not decrypt a frame, sending it with a new nonce", id)
-		case <-t.C:
-			return nil
+		case <-time.After(wait):
 		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
+			return
 		}
 	}
-	return fmt.Errorf("zwave: node %d could not decrypt the frame", id)
+	n.mu.Lock()
+	rs := n.resync(id)
+	k := rs.failed
+	rs.failed, rs.scheduled = 0, false
+	var again []s2sent
+	keep := rs.sent[:0]
+	for i := len(rs.sent) - 1; i >= 0; i-- {
+		e := rs.sent[i]
+		if len(again) < k && e.epoch < rs.epoch && e.resends < maxS2Resends && time.Since(e.at) <= n.m.opts.S2Verify {
+			again = append(again, e)
+			continue
+		}
+		keep = append(keep, e)
+	}
+	slices.Reverse(keep)
+	rs.sent = keep
+	n.mu.Unlock()
+	slices.Reverse(again)
+	for _, e := range again {
+		if n.granted(id) != e.class {
+			continue
+		}
+		n.logf("node %d could not decrypt a frame, sending it with a new nonce", id)
+		if err := n.s2SendTry(ctx, id, e.cmd, e.resends+1); err != nil {
+			n.logf("node %d: resend: %v", id, err)
+		}
+	}
+}
+
+// confirmS2 forgets the commands a node's frame proves delivered: those sealed since its
+// last Nonce Report SOS, under the SPAN it just used.
+func (n *network) confirmS2(id uint16) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	rs := n.resync(id)
+	keep := rs.sent[:0]
+	for _, e := range rs.sent {
+		if e.epoch < rs.epoch {
+			keep = append(keep, e)
+		}
+	}
+	rs.sent = keep
 }
 
 func (n *network) waitSOS(ctx context.Context, ch chan s2signal, d time.Duration) bool {
@@ -214,7 +319,7 @@ func (n *network) handleS2(src uint16, cmd []byte, multicast bool) {
 			n.s2Failed(eng, src, err, multicast, b, tempSet)
 			return
 		}
-		n.signalS2(src, s2signal{})
+		n.confirmS2(src)
 		if msg.MOS {
 			n.transmitAsync(src, eng.MOSReport(src))
 		}
@@ -243,7 +348,9 @@ func (n *network) handleS2(src uint16, cmd []byte, multicast bool) {
 		}
 		if r := c.(s2.NonceReport); r.SOS {
 			eng.HandleNonceReport(src, r)
-			n.signalS2(src, s2signal{sos: true})
+			if !n.signalS2(src, s2signal{sos: true}) {
+				n.failedS2(src) // not the answer to our Nonce Get: a frame failed
+			}
 		}
 	default:
 		// KEX Report, Public Key Report and KEX Fail come unencrypted during bootstrapping

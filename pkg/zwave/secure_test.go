@@ -238,10 +238,8 @@ func TestS2ReplayDropped(t *testing.T) {
 func TestS2NonceResync(t *testing.T) {
 	h, sn, id := secureHarness(t)
 	sn.ForgetSPAN()
-	secureSwitch(h, id, false)
-	if sn.Inner().(*sim.Switch).On() {
-		t.Fatal("command lost after the node forgot its nonce")
-	}
+	h.call("command", fmt.Sprintf(`{"node":%d,"fn":"switch","value":0}`, int(id)), "")
+	waitFor(t, "switch off after resync", func() bool { return !sn.Inner().(*sim.Switch).On() })
 	if !h.logged("sending it with a new nonce") {
 		t.Fatal("no resync")
 	}
@@ -310,5 +308,31 @@ func TestS2KeysNeverLeak(t *testing.T) {
 				t.Fatalf("secret %d found in logs or events", i)
 			}
 		}
+	}
+}
+
+func TestS2CommandsNotSpacedByResendWindow(t *testing.T) {
+	// with an hour-long resend window, back-to-back commands still go out at once
+	h := newHarness(t, t.TempDir(), nil, func(o *Options) { o.S2Verify = time.Hour })
+	h.m.Open("dom", "serial", "/dev/sim", "eu")
+	h.waitEvent("connected", typ("connected"))
+	sn := sim.NewSecureSwitch()
+	id := includeSecure(t, h, sn, "default", "")
+	const n = 10
+	for i := 0; i < n; i++ {
+		h.call("send", fmt.Sprintf(`{"node":%d,"cc":37,"cmd":1,"payload":[%d]}`, int(id), 255*((i+1)%2)), fmt.Sprintf("s%d", i))
+	}
+	for i := 0; i < n; i++ {
+		req := fmt.Sprintf("s%d", i)
+		ev := h.waitEvent(req, func(ev event) bool { return ev["type"] == "result" && ev["req"] != nil })
+		if ev["req"] != req || ev["ok"] != true {
+			t.Fatalf("result %d = %v", i, ev)
+		}
+	}
+	if sn.Inner().(*sim.Switch).On() {
+		t.Fatal("last command (off) not applied last")
+	}
+	if h.logged("could not decrypt") {
+		t.Fatal("unexpected resend")
 	}
 }

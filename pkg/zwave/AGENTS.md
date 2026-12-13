@@ -20,7 +20,13 @@ network as soon as the reply it waits for queues behind it.
 
 ## S2
 `secure.go`: `sendData` encapsulates for a node with granted classes (`s2Send`, one frame at a
-time under `s2mu`, waiting `S2Verify` for a Nonce Report SOS to resend once). Nonce Reports the
+time under `s2mu`) and never waits for the node. Commands (not key exchange) are kept for
+`S2Verify`; a Nonce Report SOS counts a failure and one worker job (`resyncS2`) resends, after
+the SOS reports in flight have arrived, one command per SOS under a fresh SPAN: resending per
+SOS at once cascades, each resend sealed with an entropy input the next SOS already replaced.
+Frames crossing on air use the same SPAN nonce; `Engine` accepts the peer's next frame under the
+nonce it just sent (`TestCrossingFramesShareANonce`), without that back-to-back commands
+desynchronise. Nonce Reports the
 reader owes a node go out on their own goroutine (`transmitAsync`), never through `enqueue`:
 during bootstrapping the worker is waiting for exactly the frame that needs that nonce.
 Decrypted Security 2 commands (Network Key Report carries a key) never reach `emit`; a plain frame

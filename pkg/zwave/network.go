@@ -40,6 +40,7 @@ type network struct {
 	s2               *s2.Engine // n.mu; replaced at every connection
 	s2mu             sync.Mutex // one S2 frame (and its delivery check) at a time
 	s2watch          map[uint16]chan s2signal
+	s2rs             map[uint16]*s2resync // n.mu
 	boots            map[uint16]*boot
 }
 
@@ -49,7 +50,7 @@ func newNetwork(m *Manager, name, kind, addr, region string) *network {
 		done: make(chan struct{}), work: make(chan func(context.Context), 256), workerDone: make(chan struct{}),
 		waiters: map[*waiter]struct{}{}, awake: map[uint16]bool{}, asleep: map[uint16][]func(context.Context){},
 		lastScene: map[uint16]byte{}, interviewing: map[uint16]bool{}, nifWaiters: map[uint16]chan sa.NodeInfo{},
-		s2watch: map[uint16]chan s2signal{}, boots: map[uint16]*boot{}}
+		s2watch: map[uint16]chan s2signal{}, s2rs: map[uint16]*s2resync{}, boots: map[uint16]*boot{}}
 }
 
 func (n *network) logf(format string, args ...any) {

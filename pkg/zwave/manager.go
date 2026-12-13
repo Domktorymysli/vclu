@@ -29,8 +29,8 @@ type Options struct {
 	DSKTimeout time.Duration
 	// S2Timeout bounds each step of S2 bootstrapping (TA1-TA5, 10 s).
 	S2Timeout time.Duration
-	// S2Verify is how long an S2 frame waits for a Nonce Report saying the node could not
-	// decrypt it, before the next frame goes out (500 ms).
+	// S2Verify is how long an S2 command is kept for one resend after a Nonce Report SOS
+	// says the node could not decrypt it (500 ms). Sending never waits for it.
 	S2Verify time.Duration
 	Logf     func(format string, args ...any)
 }

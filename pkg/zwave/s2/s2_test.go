@@ -334,3 +334,30 @@ func TestParsersNeverPanic(t *testing.T) {
 		ctrl.Decapsulate(5, f, i%3 == 0)
 	}
 }
+
+func TestCrossingFramesShareANonce(t *testing.T) {
+	ctrl, dev := pair(t, 5, Unauthenticated)
+	handshake(t, ctrl, dev, 1, 5)
+	a, _ := ctrl.Encapsulate(5, []byte{0x25, 0x02})
+	if _, err := dev.Decapsulate(1, a, false); err != nil {
+		t.Fatal(err)
+	}
+	// the node answers while the controller already sends its next frame: same nonce
+	r, _ := dev.Encapsulate(1, []byte{0x25, 0x03, 0xFF})
+	b, _ := ctrl.Encapsulate(5, []byte{0x25, 0x01, 0x00})
+	if m, err := ctrl.Decapsulate(5, r, false); err != nil || m.Command[2] != 0xFF {
+		t.Fatalf("report: %v", err)
+	}
+	if m, err := dev.Decapsulate(1, b, false); err != nil || m.Command[2] != 0x00 {
+		t.Fatalf("set: %v", err)
+	}
+	// and they stay in step
+	c, _ := ctrl.Encapsulate(5, []byte{0x25, 0x02})
+	if _, err := dev.Decapsulate(1, c, false); err != nil {
+		t.Fatalf("after crossing: %v", err)
+	}
+	r, _ = dev.Encapsulate(1, []byte{0x25, 0x03, 0x00})
+	if _, err := ctrl.Decapsulate(5, r, false); err != nil {
+		t.Fatalf("answer after crossing: %v", err)
+	}
+}
