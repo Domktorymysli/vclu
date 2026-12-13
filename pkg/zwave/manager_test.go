@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,10 +20,15 @@ type harness struct {
 	m   *Manager
 	sim *sim.Sim
 	dir string
+
+	mu     sync.Mutex
+	logs   []string
+	events [][]byte
 }
 
 // newHarness starts a manager whose controller is a simulator; the dir keeps state across harnesses.
-func newHarness(t *testing.T, dir string, setup func(*sim.Sim)) *harness {
+// It records every log line and every event it drains.
+func newHarness(t *testing.T, dir string, setup func(*sim.Sim), tune ...func(*Options)) *harness {
 	t.Helper()
 	h := &harness{t: t, dir: dir}
 	host, stick := net.Pipe()
@@ -31,7 +37,7 @@ func newHarness(t *testing.T, dir string, setup func(*sim.Sim)) *harness {
 		setup(h.sim)
 	}
 	dialed := false
-	h.m = NewManager(dir, Options{
+	opts := Options{
 		Dial: func(ctx context.Context, kind, addr string) (io.ReadWriteCloser, error) {
 			if dialed {
 				return nil, fmt.Errorf("simulator already used")
@@ -40,8 +46,18 @@ func newHarness(t *testing.T, dir string, setup func(*sim.Sim)) *harness {
 			return host, nil
 		},
 		ReportTimeout: 300 * time.Millisecond,
-		Logf:          t.Logf,
-	})
+		Logf: func(format string, args ...any) {
+			line := fmt.Sprintf(format, args...)
+			h.mu.Lock()
+			h.logs = append(h.logs, line)
+			h.mu.Unlock()
+			t.Log(line)
+		},
+	}
+	for _, f := range tune {
+		f(&opts)
+	}
+	h.m = NewManager(dir, opts)
 	t.Cleanup(func() {
 		h.m.Close()
 		h.sim.Close()
@@ -60,6 +76,9 @@ func (h *harness) waitEvent(desc string, match func(event) bool) event {
 			time.Sleep(5 * time.Millisecond)
 			continue
 		}
+		h.mu.Lock()
+		h.events = append(h.events, b)
+		h.mu.Unlock()
 		var ev event
 		if err := json.Unmarshal(b, &ev); err != nil {
 			h.t.Fatalf("bad event %s: %v", b, err)
@@ -222,6 +241,8 @@ func TestCallErrors(t *testing.T) {
 		{"warp", `{}`}, {"command", `{"node":0,"fn":"switch","value":1}`},
 		{"setParam", `{"node":2,"param":0,"value":1}`}, {"send", `{"node":2,"cc":0,"cmd":1}`},
 		{"send", `{"node":2,"cc":37,"cmd":1,"payload":[300]}`}, {"command", `not json`},
+		{"send", `{"node":2,"cc":159,"cmd":3,"payload":[1]}`}, // raw Security 2 frames
+		{"dsk", `{"pin":"12345"}`},                            // no PIN request waiting
 	} {
 		if err := h.m.Call("dom", c.op, []byte(c.args), ""); err == nil {
 			t.Errorf("%s %s accepted", c.op, c.args)
@@ -237,4 +258,44 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		}
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestOperationsBeforeConnectFail(t *testing.T) {
+	h := &harness{t: t}
+	h.m = NewManager(t.TempDir(), Options{
+		Dial: func(ctx context.Context, kind, addr string) (io.ReadWriteCloser, error) {
+			return nil, fmt.Errorf("stick unplugged")
+		},
+		Reconnect: time.Hour,
+		Logf:      t.Logf,
+	})
+	t.Cleanup(h.m.Close)
+	h.m.Open("dom", "serial", "/dev/none", "eu")
+	h.waitEvent("disconnected", typ("disconnected"))
+	for i, c := range []struct{ op, args string }{
+		{"refresh", `{"node":5}`}, {"command", `{"node":5,"fn":"switch","value":1}`},
+		{"setParam", `{"node":5,"param":3,"value":1}`}, {"getParam", `{"node":5,"param":3}`},
+		{"send", `{"node":5,"cc":37,"cmd":2}`}, {"include", `{}`},
+	} {
+		req := fmt.Sprintf("r%d", i)
+		h.call(c.op, c.args, req)
+		ev := h.waitEvent(c.op+" result", func(ev event) bool { return ev["type"] == "result" && ev["req"] == req })
+		if ev["ok"] != false || !strings.Contains(ev["err"].(string), "not connected") {
+			t.Errorf("%s before connect: %v", c.op, ev)
+		}
+	}
+}
+
+func TestSleepingNodeQueueBounded(t *testing.T) {
+	h := newHarness(t, t.TempDir(), func(s *sim.Sim) { s.AddNode(3, sim.NewDoorSensor()) })
+	h.m.Open("dom", "serial", "/dev/sim", "eu")
+	h.waitEvent("connected", typ("connected"))
+	waitFor(t, "sensor known asleep", func() bool { return h.logged("node 3 sleeps") })
+	for i := 0; i <= maxAsleep; i++ {
+		h.call("getParam", `{"node":3,"param":1}`, fmt.Sprintf("p%d", i))
+	}
+	ev := h.waitEvent("refused", func(ev event) bool { return ev["type"] == "result" && ev["ok"] == false })
+	if ev["req"] != fmt.Sprintf("p%d", maxAsleep) || !strings.Contains(ev["err"].(string), "asleep, queue full") {
+		t.Fatalf("result = %v", ev)
+	}
 }

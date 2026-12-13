@@ -1,6 +1,6 @@
 package cc
 
-// Security 2 command ids. The S2 codec lives in pkg/zwave/security; Decode returns
+// Security 2 command ids. The S2 codec lives in pkg/zwave/s2; Decode returns
 // Unknown for this class.
 const (
 	S2CmdNonceGet                byte = 0x01

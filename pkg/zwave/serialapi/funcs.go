@@ -84,6 +84,12 @@ const (
 	TxDefault = TxACK | TxAutoRoute | TxExplore
 )
 
+// Receive status bits of ApplicationCommandHandler (frame type).
+const (
+	RxBroadcast = 0x04
+	RxMulticast = 0x08
+)
+
 // Transmit status in the SendData callback.
 const (
 	TxStatusOK       = 0x00

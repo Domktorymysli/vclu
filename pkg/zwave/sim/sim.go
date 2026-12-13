@@ -185,6 +185,14 @@ func (s *Sim) Inject(id uint16, cmd []byte) {
 	s.fromNode(id, cmd)
 }
 
+// InjectRaw sends a frame from node id to the host without S2 encapsulation: a plain
+// frame from a secure node, or a replayed or forged one.
+func (s *Sim) InjectRaw(id uint16, frame []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.deliver(id, frame)
+}
+
 // WakeUp wakes a battery node; its Wake Up Notification goes to the host.
 func (s *Sim) WakeUp(id uint16) bool {
 	s.mu.Lock()
@@ -501,17 +509,32 @@ func (s *Sim) sendData(p []byte) {
 		s.req(sa.FuncSendData, sa.EncodeTxReport(sa.TxReport{CallbackID: r.CallbackID, Status: status, TransmitTicks: 2}))
 	}
 	for _, c := range replies {
-		s.fromNode(r.Node, c)
+		s.deliver(r.Node, c)
 	}
 }
 
-// toNode is the only host-to-node command path; S2 decapsulation will wrap it here.
+// toNode is the only host-to-node command path; it returns the node's answers as sent on
+// air (an S2 node decrypts and encrypts itself).
 func (s *Sim) toNode(id uint16, cmd []byte) [][]byte {
+	if sn, ok := s.nodes[id].(*SecureNode); ok {
+		return sn.fromHost(s.cfg.HomeID, id, cmd)
+	}
 	return s.nodes[id].Handle(cmd)
 }
 
-// fromNode is the only node-to-host command path; S2 encapsulation will wrap it here.
+// fromNode sends a command a node issues on its own, S2 encapsulated for a secure node.
 func (s *Sim) fromNode(id uint16, cmd []byte) {
+	if sn, ok := s.nodes[id].(*SecureNode); ok {
+		for _, f := range sn.toHost(s.cfg.HomeID, id, cmd) {
+			s.deliver(id, f)
+		}
+		return
+	}
+	s.deliver(id, cmd)
+}
+
+// deliver puts a frame from a node on the host link as it is.
+func (s *Sim) deliver(id uint16, cmd []byte) {
 	s.req(sa.FuncApplicationCommandHandler, sa.EncodeAppCommand(sa.AppCommand{
 		Source: id, Command: cmd, RSSI: -60, HasRSSI: true}, s.idType))
 }

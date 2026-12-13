@@ -19,23 +19,28 @@ type NetworkState struct {
 
 // NodeState is one node's interview result.
 type NodeState struct {
-	ID            uint16          `json:"id"`
-	LongRange     bool            `json:"lr,omitempty"`
-	Listening     bool            `json:"listening"`
-	FLiRS         bool            `json:"flirs,omitempty"`
-	Basic         byte            `json:"basic,omitempty"`
-	Generic       byte            `json:"generic,omitempty"`
-	Specific      byte            `json:"specific,omitempty"`
-	Manufacturer  uint16          `json:"manufacturerId,omitempty"`
-	ProductType   uint16          `json:"productType,omitempty"`
-	ProductID     uint16          `json:"productId,omitempty"`
-	Classes       map[byte]byte   `json:"classes,omitempty"` // CC -> version (0 = not asked yet)
-	Endpoints     map[byte][]byte `json:"endpoints,omitempty"`
-	Security      string          `json:"security,omitempty"` // "", "s2_unauthenticated", "s2_authenticated", "s2_access"
-	ParamSizes    map[uint16]byte `json:"paramSizes,omitempty"`
-	WakeUpSeconds uint32          `json:"wakeUpSeconds,omitempty"`
-	Interviewed   bool            `json:"interviewed"`
-	Functions     []Function      `json:"functions,omitempty"`
+	ID           uint16          `json:"id"`
+	LongRange    bool            `json:"lr,omitempty"`
+	Listening    bool            `json:"listening"`
+	FLiRS        bool            `json:"flirs,omitempty"`
+	Basic        byte            `json:"basic,omitempty"`
+	Generic      byte            `json:"generic,omitempty"`
+	Specific     byte            `json:"specific,omitempty"`
+	Manufacturer uint16          `json:"manufacturerId,omitempty"`
+	ProductType  uint16          `json:"productType,omitempty"`
+	ProductID    uint16          `json:"productId,omitempty"`
+	Classes      map[byte]byte   `json:"classes,omitempty"` // CC -> version (0 = not asked yet)
+	Endpoints    map[byte][]byte `json:"endpoints,omitempty"`
+	Security     string          `json:"security,omitempty"` // "", "s2_unauthenticated", "s2_authenticated", "s2_access"
+	Granted      []string        `json:"granted,omitempty"`  // every S2 class granted, highest first
+	// SecureClasses came in the S2 Commands Supported Report; InsecureClasses in the NIF.
+	// A secure node's plain frames are accepted only for classes insecure and not secure.
+	SecureClasses   []byte          `json:"secureClasses,omitempty"`
+	InsecureClasses []byte          `json:"insecureClasses,omitempty"`
+	ParamSizes      map[uint16]byte `json:"paramSizes,omitempty"`
+	WakeUpSeconds   uint32          `json:"wakeUpSeconds,omitempty"`
+	Interviewed     bool            `json:"interviewed"`
+	Functions       []Function      `json:"functions,omitempty"`
 }
 
 // Function is one object a node gives Lua: "switch", "dimmer", "sensor.temperature", ...
@@ -55,12 +60,22 @@ func (n *NodeState) addFunction(ep byte, fn string) bool {
 	return true
 }
 
-// Keys are the S2 network keys of one network: data/zwave/<homeId>.keys, mode 0600.
-// They never leave Go; JSON is only their own file format.
+// Keys are the S2 network keys of one network and the controller's X25519 private key:
+// data/zwave/<homeId>.keys, mode 0600. They never leave Go; JSON is only their own file format.
+// Long Range has its own Authenticated and Access Control keys.
 type Keys struct {
 	S2Unauthenticated [16]byte `json:"s2u"`
 	S2Authenticated   [16]byte `json:"s2a"`
 	S2AccessControl   [16]byte `json:"s2c"`
+	LRAuthenticated   [16]byte `json:"lra"`
+	LRAccessControl   [16]byte `json:"lrc"`
+	Private           [32]byte `json:"x25519"`
+}
+
+// secrets lists every key, for generation and checks.
+func (k *Keys) secrets() [][]byte {
+	return [][]byte{k.S2Unauthenticated[:], k.S2Authenticated[:], k.S2AccessControl[:],
+		k.LRAuthenticated[:], k.LRAccessControl[:], k.Private[:]}
 }
 
 // String hides the keys from logs and %v.
@@ -107,7 +122,8 @@ func (s *Store) SaveState(st *NetworkState) error {
 	return s.write(s.path(st.HomeID, ".json"), b, 0o644)
 }
 
-// LoadOrCreateKeys returns the network keys, generating and saving them on first use.
+// LoadOrCreateKeys returns the keys, generating and saving those missing; an existing key
+// is never replaced.
 func (s *Store) LoadOrCreateKeys(homeID uint32) (Keys, error) {
 	var k Keys
 	b, err := os.ReadFile(s.path(homeID, ".keys"))
@@ -115,15 +131,20 @@ func (s *Store) LoadOrCreateKeys(homeID uint32) (Keys, error) {
 		if err := json.Unmarshal(b, &k); err != nil {
 			return Keys{}, fmt.Errorf("zwave: keys file of %08x unreadable", homeID)
 		}
-		return k, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return Keys{}, err
 	}
-	for _, key := range []*[16]byte{&k.S2Unauthenticated, &k.S2Authenticated, &k.S2AccessControl} {
-		if _, err := rand.Read(key[:]); err != nil {
-			return Keys{}, err
+	missing := false
+	for _, key := range k.secrets() {
+		if allZero(key) {
+			missing = true
+			if _, err := rand.Read(key); err != nil {
+				return Keys{}, err
+			}
 		}
+	}
+	if !missing {
+		return k, nil
 	}
 	b, err = json.Marshal(k)
 	if err != nil {
@@ -133,6 +154,15 @@ func (s *Store) LoadOrCreateKeys(homeID uint32) (Keys, error) {
 		return Keys{}, err
 	}
 	return k, nil
+}
+
+func allZero(b []byte) bool {
+	for _, c := range b {
+		if c != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Store) write(path string, b []byte, mode os.FileMode) error {

@@ -51,3 +51,25 @@ func TestStoreKeysCreatedOncePrivateAndRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreKeysCompletedNeverReplaced(t *testing.T) {
+	s := NewStore(t.TempDir())
+	// a keys file from before Long Range keys and the controller's key pair
+	old := `{"s2u":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"s2a":[2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2],"s2c":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}`
+	if err := s.write(s.path(0xC0FFEE01, ".keys"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k, err := s.LoadOrCreateKeys(0xC0FFEE01)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.S2Unauthenticated[0] != 1 || k.S2Authenticated[0] != 2 || k.S2AccessControl[0] != 3 {
+		t.Fatal("existing keys replaced")
+	}
+	if k.LRAuthenticated == [16]byte{} || k.LRAccessControl == [16]byte{} || k.Private == [32]byte{} {
+		t.Fatal("missing keys not generated")
+	}
+	if k2, err := s.LoadOrCreateKeys(0xC0FFEE01); err != nil || k2 != k {
+		t.Fatalf("completed keys not saved: %v", err)
+	}
+}

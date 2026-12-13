@@ -34,7 +34,14 @@ func TestKeyMaterialRedacted(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	for _, h := range []slog.Handler{slog.NewTextHandler(&buf, nil), slog.NewJSONHandler(&buf, nil)} {
+	// without the time: a timestamp such as 14:17:17.1 contains "171"
+	noTime := &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if a.Key == slog.TimeKey && len(groups) == 0 {
+			return slog.Attr{}
+		}
+		return a
+	}}
+	for _, h := range []slog.Handler{slog.NewTextHandler(&buf, noTime), slog.NewJSONHandler(&buf, noTime)} {
 		slog.New(h).Info("x", "key", k, "secret", s, "priv", p, "pers", dk.Personalization, "derived", dk)
 	}
 	if out := buf.String(); strings.Contains(out, "171") || strings.Contains(out, "ab,") || strings.Contains(strings.ToLower(out), "abcdef") {

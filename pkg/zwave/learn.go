@@ -170,9 +170,11 @@ func (n *network) finishInclusion(ctx context.Context, l *learning) {
 	n.stopLearn(ctx)
 	n.save()
 	n.logf("node %d included", id)
-	if s2 && l.mode != "insecure" {
-		// TODO(#411 S2): bootstrapping; until then the device joins without keys
-		n.logf("node %d asks for S2, not supported yet: included without security", id)
+	switch {
+	case s2 && l.mode != "insecure":
+		n.secureInclusion(ctx, id, l.mode == "lr")
+	case l.mode == "lr":
+		n.logf("WARNING: Long Range node %d does not offer S2 and cannot be used; exclude it", id)
 	}
 	n.emit("included", map[string]any{"node": id})
 	n.interview(ctx, id)
@@ -203,6 +205,9 @@ func (n *network) forget(id uint16) {
 	delete(n.st.Nodes, id)
 	delete(n.asleep, id)
 	delete(n.awake, id)
+	if n.s2 != nil {
+		n.s2.Forget(id)
+	}
 	n.mu.Unlock()
 	n.save()
 	n.emit("excluded", map[string]any{"node": id})
@@ -229,10 +234,4 @@ func (n *network) removeFailed(ctx context.Context, id uint16) error {
 	}
 	n.forget(id)
 	return nil
-}
-
-// answerDSK takes the user's PIN for an S2 inclusion.
-func (n *network) answerDSK(a args) error {
-	// TODO(#411 S2): hand the PIN to the bootstrapping in progress
-	return errors.New("zwave: S2 inclusion is not supported yet")
 }

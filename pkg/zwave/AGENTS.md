@@ -7,6 +7,7 @@ Go side of `ZWave.lua` (decision `dev/decisions/0005-zwave-lua-api.md`, ticket #
 | `serialapi` | Serial API frames (INS12350), one transaction at a time, serial/TCP transports |
 | `cc` | Command class codecs, pure functions; an unknown class decodes to `Unknown` |
 | `security` | S2 crypto primitives; key types redact themselves and refuse JSON |
+| `s2` | S2 command codec and `Engine` (SPAN table, sequence numbers, MPAN), shared by controller and sim |
 | `sim` | A simulated stick with scripted nodes; every test above `serialapi` runs against it |
 | `.` | `Manager` (Lua bridge), `network` (one stick), inclusion, interview, reports, `Store` |
 
@@ -16,6 +17,19 @@ never wait on the stick; the worker runs Lua's operations and interviews one at 
 wait (`ask`). Work the reader needs done on the stick (Supervision replies, finishing an
 inclusion, a wake-up) goes through `enqueue`. A new blocking call on the reader deadlocks the
 network as soon as the reply it waits for queues behind it.
+
+## S2
+`secure.go`: `sendData` encapsulates for a node with granted classes (`s2Send`, one frame at a
+time under `s2mu`, waiting `S2Verify` for a Nonce Report SOS to resend once). Nonce Reports the
+reader owes a node go out on their own goroutine (`transmitAsync`), never through `enqueue`:
+during bootstrapping the worker is waiting for exactly the frame that needs that nonce.
+Decrypted Security 2 commands (Network Key Report carries a key) never reach `emit`; a plain frame
+from a secure node passes only for classes in `InsecureClasses` and not in `SecureClasses`
+(`TestS2PlainReportFromSecureNodeIgnored`). While the PIN is awaited the node's KEX Set echo
+cannot be decrypted and is dropped silently; once the temporary key is set the controller asks
+for it again with a Nonce Report SOS, and two failures under that key mean a wrong PIN.
+Recovering from a panic does not release `n.mu`: guards (`ready`) are the fix, `recover` only a
+backstop.
 
 ## Sleeping nodes
 `sleeps` is true once the stick gave the node's protocol info (`Generic != 0`) and the node is
@@ -31,7 +45,10 @@ a log line or Lua.
 The Serial API guide is public; the Z-Wave Alliance specs were not reachable while writing this, so
 constants were checked against Z-Wave JS (MIT) and noted where used. Never read GPL/AGPL Z-Wave code;
 Silicon Labs' MSLA repos are not open source either. Unverified on hardware: Long Range node list
-request format, RemoveNode status layout with 16-bit ids, the Done status after stopping inclusion.
+request format, RemoveNode status layout with 16-bit ids, the Done status after stopping inclusion,
+everything S2 (the simulator shares `s2.Engine`, so a symmetric mistake passes the tests): the
+auth data layout and message length, Long Range keys and 16-bit ids in the auth data, the
+`S2Verify` window, nodes accepting S2 for classes they list only in the NIF.
 
 ## Plugins (`zwave` permission)
 The sandbox facade (`zwaveFacade` in `PluginSandbox.lua`) hands out only known nodes and read-only

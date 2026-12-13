@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Domktorymysli/vclu/pkg/zwave/cc"
+	"github.com/Domktorymysli/vclu/pkg/zwave/s2"
 	sa "github.com/Domktorymysli/vclu/pkg/zwave/serialapi"
 )
 
@@ -26,7 +27,11 @@ func (n *network) handleFrame(f sa.Frame) {
 			n.logf("command frame: %v", err)
 			return
 		}
-		n.handleCommand(a.Source, 0, a.Command)
+		if len(a.Command) > 0 && a.Command[0] == s2.CC {
+			n.handleS2(a.Source, a.Command, a.RxStatus&(sa.RxBroadcast|sa.RxMulticast) != 0)
+			return
+		}
+		n.handleCommand(a.Source, 0, a.Command, 0)
 	case sa.FuncApplicationUpdate:
 		u, err := sa.DecodeAppUpdate(f.Payload, conn.NodeIDType())
 		if err != nil {
@@ -49,20 +54,28 @@ func (n *network) handleFrame(f sa.Frame) {
 	}
 }
 
-// handleCommand unwraps encapsulation and turns a node's command into events.
-func (n *network) handleCommand(src uint16, ep byte, cmd []byte) {
+// handleCommand unwraps encapsulation and turns a node's command into events. sec is the
+// S2 class that authenticated it, 0 for a plain frame.
+func (n *network) handleCommand(src uint16, ep byte, cmd []byte, sec s2.Class) {
+	if len(cmd) == 0 || cmd[0] == s2.CC {
+		return // Security 2 inside other encapsulation is never valid
+	}
+	if sec == 0 && !n.acceptPlain(src, cmd[0]) {
+		n.logf("node %d: unencrypted %s frame from a secure node dropped", src, cc.Name(cmd[0]))
+		return
+	}
 	r, err := cc.Decode(cmd)
 	if err != nil {
 		n.logf("node %d: %v", src, err)
 	}
 	switch v := r.(type) {
 	case cc.MultiChannelEncapsulation:
-		n.handleCommand(src, v.Source, v.Command)
+		n.handleCommand(src, v.Source, v.Command, sec)
 		return
 	case cc.SupervisionGetCommand:
 		reply := cc.SupervisionReply(v.SessionID, false, cc.SupervisionSuccess, cc.Duration{})
 		n.enqueue(func(ctx context.Context) { n.sendData(ctx, src, ep, reply) })
-		n.handleCommand(src, ep, v.Command)
+		n.handleCommand(src, ep, v.Command, sec)
 		return
 	}
 	if len(cmd) >= 2 {

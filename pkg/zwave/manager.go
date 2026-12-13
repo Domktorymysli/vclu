@@ -25,7 +25,14 @@ type Options struct {
 	ReportTimeout time.Duration
 	// Reconnect is the first pause after a lost controller; it doubles up to a minute.
 	Reconnect time.Duration
-	Logf      func(format string, args ...any)
+	// DSKTimeout bounds the wait for the user's S2 PIN (TAI2, 240 s).
+	DSKTimeout time.Duration
+	// S2Timeout bounds each step of S2 bootstrapping (TA1-TA5, 10 s).
+	S2Timeout time.Duration
+	// S2Verify is how long an S2 frame waits for a Nonce Report saying the node could not
+	// decrypt it, before the next frame goes out (500 ms).
+	S2Verify time.Duration
+	Logf     func(format string, args ...any)
 }
 
 const maxEvents = 4096
@@ -56,6 +63,15 @@ func NewManager(dir string, opts Options) *Manager {
 	}
 	if opts.Reconnect == 0 {
 		opts.Reconnect = 2 * time.Second
+	}
+	if opts.DSKTimeout == 0 {
+		opts.DSKTimeout = 240 * time.Second
+	}
+	if opts.S2Timeout == 0 {
+		opts.S2Timeout = 10 * time.Second
+	}
+	if opts.S2Verify == 0 {
+		opts.S2Verify = 500 * time.Millisecond
 	}
 	if opts.Logf == nil {
 		opts.Logf = log.Printf

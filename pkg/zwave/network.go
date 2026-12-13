@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/zwave/cc"
+	"github.com/Domktorymysli/vclu/pkg/zwave/s2"
 	sa "github.com/Domktorymysli/vclu/pkg/zwave/serialapi"
 )
 
@@ -35,6 +37,10 @@ type network struct {
 	lastScene        map[uint16]byte
 	interviewing     map[uint16]bool
 	nifWaiters       map[uint16]chan sa.NodeInfo
+	s2               *s2.Engine // n.mu; replaced at every connection
+	s2mu             sync.Mutex // one S2 frame (and its delivery check) at a time
+	s2watch          map[uint16]chan s2signal
+	boots            map[uint16]*boot
 }
 
 func newNetwork(m *Manager, name, kind, addr, region string) *network {
@@ -42,7 +48,8 @@ func newNetwork(m *Manager, name, kind, addr, region string) *network {
 	return &network{m: m, name: name, kind: kind, addr: addr, region: region, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), work: make(chan func(context.Context), 256), workerDone: make(chan struct{}),
 		waiters: map[*waiter]struct{}{}, awake: map[uint16]bool{}, asleep: map[uint16][]func(context.Context){},
-		lastScene: map[uint16]byte{}, interviewing: map[uint16]bool{}, nifWaiters: map[uint16]chan sa.NodeInfo{}}
+		lastScene: map[uint16]byte{}, interviewing: map[uint16]bool{}, nifWaiters: map[uint16]chan sa.NodeInfo{},
+		s2watch: map[uint16]chan s2signal{}, boots: map[uint16]*boot{}}
 }
 
 func (n *network) logf(format string, args ...any) {
@@ -69,9 +76,29 @@ func (n *network) worker() {
 		case <-n.ctx.Done():
 			return
 		case f := <-n.work:
-			f(n.ctx)
+			n.runJob(f)
 		}
 	}
+}
+
+// safeHandleFrame keeps a bad frame from a node from taking vclu down.
+func (n *network) safeHandleFrame(f sa.Frame) {
+	defer func() {
+		if r := recover(); r != nil {
+			n.logf("frame 0x%02x: internal error: %v\n%s", f.Func, r, debug.Stack())
+		}
+	}()
+	n.handleFrame(f)
+}
+
+// runJob runs one job; a panic is logged and the worker goes on.
+func (n *network) runJob(f func(context.Context)) {
+	defer func() {
+		if r := recover(); r != nil {
+			n.logf("internal error: %v\n%s", r, debug.Stack())
+		}
+	}()
+	f(n.ctx)
 }
 
 // enqueue runs f on the worker; false when the queue is full.
@@ -134,7 +161,7 @@ func (n *network) session() error {
 	go func() {
 		defer close(readerDone)
 		for f := range conn.Unsolicited() {
-			n.handleFrame(f)
+			n.safeHandleFrame(f)
 		}
 	}()
 	n.emit("connected", map[string]any{"homeId": fmt.Sprintf("%08x", n.st.HomeID), "region": n.region})
@@ -228,6 +255,11 @@ func (n *network) startController(conn *sa.Conn) error {
 		return err
 	}
 	st.OwnID = own
+	keys, err := n.m.store.LoadOrCreateKeys(homeID)
+	if err != nil {
+		return fmt.Errorf("zwave: S2 keys: %w", err)
+	}
+	eng := newEngine(homeID, own, &keys)
 	present := map[uint16]bool{}
 	for _, id := range ids {
 		if id == own {
@@ -243,8 +275,12 @@ func (n *network) startController(conn *sa.Conn) error {
 			delete(st.Nodes, id)
 		}
 	}
+	for id, node := range st.Nodes {
+		eng.SetGranted(id, grantedOf(node))
+	}
 	n.mu.Lock()
 	n.st = st
+	n.s2 = eng
 	n.mu.Unlock()
 	return n.save()
 }
@@ -293,12 +329,23 @@ func (n *network) save() error {
 	return nil
 }
 
-// node returns the node's state under n.mu, creating it.
+// node returns the node's state under n.mu, creating it; before the first connection a
+// detached state, so a caller that did not check ready cannot crash.
 func (n *network) node(id uint16) *NodeState {
+	if n.st == nil {
+		return &NodeState{ID: id, LongRange: id > 255}
+	}
 	if n.st.Nodes[id] == nil {
 		n.st.Nodes[id] = &NodeState{ID: id, LongRange: id > 255}
 	}
 	return n.st.Nodes[id]
+}
+
+// ready reports whether the controller is connected and its node table loaded.
+func (n *network) ready() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.st != nil && n.conn != nil
 }
 
 func (n *network) currentConn() *sa.Conn {
@@ -340,25 +387,42 @@ func (n *network) sleeps(id uint16) bool {
 	return node != nil && node.Generic != 0 && !node.Listening && !node.FLiRS
 }
 
-// whenAwake runs f now for a listening node, or after the node's next wake-up.
-func (n *network) whenAwake(ctx context.Context, id uint16, f func(context.Context)) {
+// maxAsleep bounds the work queued for one sleeping node.
+const maxAsleep = 16
+
+// whenAwake runs f now for a listening node, or after the node's next wake-up; false when
+// the node's queue is full.
+func (n *network) whenAwake(ctx context.Context, id uint16, f func(context.Context)) bool {
 	if !n.sleeps(id) {
 		f(ctx)
-		return
+		return true
 	}
 	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.asleep[id]) >= maxAsleep {
+		return false
+	}
 	n.asleep[id] = append(n.asleep[id], f)
-	n.mu.Unlock()
+	return true
 }
 
-// sendData sends one command to a node (endpoint 0 = the node itself).
+// sendData sends one command to a node (endpoint 0 = the node itself), S2 encapsulated
+// with the node's highest class when it has one; Multi Channel goes inside S2.
 func (n *network) sendData(ctx context.Context, id uint16, ep byte, cmd []byte) error {
+	if ep > 0 {
+		cmd = cc.MultiChannelEncap(0, ep, cmd)
+	}
+	if n.granted(id) != 0 && !s2.MustBePlain(cmd) {
+		return n.s2Send(ctx, id, cmd)
+	}
+	return n.transmit(ctx, id, cmd)
+}
+
+// transmit sends a command as it is.
+func (n *network) transmit(ctx context.Context, id uint16, cmd []byte) error {
 	conn := n.currentConn()
 	if conn == nil {
 		return errNotConnected
-	}
-	if ep > 0 {
-		cmd = cc.MultiChannelEncap(0, ep, cmd)
 	}
 	cid := conn.NextCallbackID()
 	payload, err := sa.EncodeSendData(id, conn.NodeIDType(), cmd, sa.TxDefault, cid)
@@ -462,6 +526,9 @@ func (n *network) call(op string, raw []byte, req string) error {
 		return n.answerDSK(a)
 	case "refresh":
 		f = func(ctx context.Context) (any, error) {
+			if !n.ready() {
+				return nil, errNotConnected
+			}
 			n.mu.Lock()
 			if node := n.st.Nodes[a.Node]; node != nil {
 				node.Interviewed = false
@@ -479,10 +546,18 @@ func (n *network) call(op string, raw []byte, req string) error {
 			return err
 		}
 		ok := n.enqueue(func(ctx context.Context) {
-			n.whenAwake(ctx, a.Node, func(ctx context.Context) {
+			if !n.ready() {
+				n.finish(req, nil, errNotConnected)
+				return
+			}
+			queued := n.whenAwake(ctx, a.Node, func(ctx context.Context) {
+				defer n.recoverOp(op, req)
 				v, err := inner(ctx)
 				n.finish(req, v, err)
 			})
+			if !queued {
+				n.finish(req, nil, fmt.Errorf("zwave: node %d asleep, queue full", a.Node))
+			}
 		})
 		if !ok {
 			return errors.New("zwave: busy")
@@ -492,12 +567,21 @@ func (n *network) call(op string, raw []byte, req string) error {
 		return fmt.Errorf("zwave: unknown operation %q", op)
 	}
 	if !n.enqueue(func(ctx context.Context) {
+		defer n.recoverOp(op, req)
 		v, err := f(ctx)
 		n.finish(req, v, err)
 	}) {
 		return errors.New("zwave: busy")
 	}
 	return nil
+}
+
+// recoverOp turns a panic in an operation into its error result.
+func (n *network) recoverOp(op, req string) {
+	if r := recover(); r != nil {
+		n.logf("%s: internal error: %v\n%s", op, r, debug.Stack())
+		n.finish(req, nil, fmt.Errorf("zwave: %s failed: internal error", op))
+	}
 }
 
 func (n *network) finish(req string, value any, err error) {
@@ -540,6 +624,9 @@ func (n *network) nodeOp(op string, a args) (func(context.Context) (any, error),
 	case "send":
 		if a.CC < 1 || a.CC > 255 || a.Cmd < 0 || a.Cmd > 255 {
 			return nil, errors.New("zwave: send needs a class 1-255 and a command 0-255")
+		}
+		if byte(a.CC) == s2.CC {
+			return nil, errors.New("zwave: Security 2 is handled by the controller")
 		}
 		cmd := []byte{byte(a.CC), byte(a.Cmd)}
 		for _, b := range a.Payload {
