@@ -1432,6 +1432,7 @@ function PluginSandbox:create(pluginId, permissions)
         clu = permissions.clu == true,
         tftp = permissions.tftp == true,
         serial = permissions.serial == true,
+        zwave = permissions.zwave == true,
     }
     -- How the user narrowed them (grants in .vclu.json): lists of hosts and topic filters,
     -- nil allows any, an empty list none
@@ -1449,6 +1450,7 @@ function PluginSandbox:create(pluginId, permissions)
         lanPorts = list(permissions.lanPorts), -- nil: any local port
         tftpHosts = list(limits.tftpHosts),
         serialPorts = list(limits.serialPorts),
+        zwaveNetworks = list(limits.zwaveNetworks), -- nil: every network
         -- internet hosts on API 2 (from the loader; any other caller: none), API 1 any
         internetHosts = sandbox.apiVersion >= 2 and (list(limits.internetHosts) or {}) or nil,
     }
@@ -2261,6 +2263,249 @@ end
 --- Build isolated Lua environment for the plugin
 -- @param sandbox table The sandbox instance
 -- @return table The environment table
+-- ==========================================================================
+-- Z-Wave for a plugin with "zwave" (dev/decisions/0005): ZWave.get on the networks the
+-- user allowed; management and raw commands, never the transport, the region or a _ field
+-- ==========================================================================
+
+-- Data from the controller (interview, results, frames) as the plugin's own copy
+local function zwaveData(v, depth)
+    if type(v) ~= "table" then
+        if type(v) == "function" then return nil end
+        return v
+    end
+    depth = depth or 0
+    if depth > 8 then return nil end
+    local out = {}
+    for k, x in originalPairs(v) do
+        if type(k) ~= "table" then out[k] = zwaveData(x, depth + 1) end
+    end
+    return out
+end
+
+local MAX_ZWAVE_PAYLOAD = 256
+
+local function zwaveFacade(sandbox)
+    local pluginId = sandbox.id
+    local log = sandbox.log
+    sandbox.zwaveHandlers = {}   -- wrapped callbacks -> true, removed from ZWave on cleanup
+    sandbox.zwaveRefused = {}    -- network names outside the grant, logged once
+    local facades = setmetatable({}, { __mode = "k" })   -- node or endpoint handle -> facade
+
+    -- Methods only, called with ":" while the plugin runs; fields read-only
+    local function facade(name, fns, fields)
+        local obj = {}
+        local methods = {}
+        for k, f in originalPairs(fns) do
+            methods[k] = function(self, ...)
+                if self ~= obj then error(name .. ": call " .. k .. " as a method (with :)", 2) end
+                if sandbox.dead then error("plugin " .. pluginId .. " is disabled", 2) end
+                return f(self, ...)
+            end
+        end
+        return setmetatable(obj, {
+            __index = function(_, key)
+                local m = methods[key]
+                if m ~= nil then return m end
+                return fields and fields[key] or nil
+            end,
+            __newindex = function() error("Read-only: plugins cannot modify a " .. name, 2) end,
+        })
+    end
+
+    -- A plugin's callback: runs only while the plugin is alive, its error logged as its own;
+    -- once: a call's result (dropped from the tracked set after it ran)
+    local function wrap(what, fn, args, once)
+        local wrapped
+        wrapped = function(...)
+            if once then sandbox.zwaveHandlers[wrapped] = nil end
+            if sandbox.dead then return end
+            local ok, err = pcall(fn, args(...))
+            if not ok then log:error("[" .. pluginId .. "] ZWave " .. what .. " error: " .. tostring(err)) end
+        end
+        sandbox.zwaveHandlers[wrapped] = true
+        return wrapped
+    end
+    local function handler(what, fn, args)
+        if type(fn) ~= "function" then error("ZWave: " .. what .. " takes a function", 4) end
+        return wrap(what, fn, args, false)
+    end
+    local function reply(what, fn, args)
+        if fn == nil then return nil end
+        if type(fn) ~= "function" then error("ZWave: " .. what .. "'s callback must be a function", 4) end
+        return wrap(what, fn, args, true)
+    end
+
+    local function number(v, what)
+        if type(v) ~= "number" then error("ZWave: " .. what .. " must be a number", 4) end
+        return v
+    end
+    local function byte(v, what)
+        if type(v) ~= "number" or v < 0 or v > 255 or v % 1 ~= 0 then
+            error("ZWave: " .. what .. " must be a byte 0-255", 4)
+        end
+        return v
+    end
+    local function bytes(payload)
+        if payload == nil then return {} end
+        if type(payload) ~= "table" then error("ZWave: payload must be a list of bytes", 4) end
+        local n = #payload
+        if n > MAX_ZWAVE_PAYLOAD then error("ZWave: payload longer than " .. MAX_ZWAVE_PAYLOAD .. " bytes", 4) end
+        local out = {}
+        for i = 1, n do
+            local b = payload[i]
+            if type(b) ~= "number" or b < 0 or b > 255 or b % 1 ~= 0 then
+                error("ZWave: payload must be a list of bytes 0-255", 4)
+            end
+            out[i] = b
+        end
+        return out
+    end
+
+    local function resultArgs(value, err) return zwaveData(value), err end
+    local function frameArgs(cc, cmd, payload, ep) return cc, cmd, zwaveData(payload or {}), ep end
+    local function noArgs() end
+
+    -- Objects the node already has, read-only as every home object (decision 0004)
+    local function objects(node, ep, fns)
+        local function get(fn)
+            local obj = ZWave._object(node, ep, fn)
+            if obj == nil then return nil end
+            return readOnlyProxy(obj, pluginId)
+        end
+        fns.switch = function() return get("switch") end
+        fns.dimmer = function() return get("dimmer") end
+        fns.sensor = function(_, kind) return get("sensor." .. tostring(kind)) end
+        fns.meter = function(_, kind) return get("meter." .. tostring(kind)) end
+        fns.notification = function(_, kind) return get("notification." .. tostring(kind)) end
+        fns.scene = function(_, n) return get("scene." .. tostring(n)) end
+        return fns
+    end
+
+    local function endpointFacade(node, h)
+        local f = facades[h]
+        if f then return f end
+        f = facade("Z-Wave endpoint", objects(node, h.ep, {
+            send = function(self, cc, cmd, payload, cb)
+                h:send(byte(cc, "class"), byte(cmd, "command"), bytes(payload), reply("send", cb, resultArgs))
+                return self
+            end,
+        }), { id = h.ep })
+        facades[h] = f
+        return f
+    end
+
+    local function nodeFacade(node)
+        if node == nil then return nil end
+        local f = facades[node]
+        if f then return f end
+        f = facade("Z-Wave node", objects(node, 0, {
+            info = function() return zwaveData(node:info()) end,
+            setParam = function(self, param, value, size, cb)
+                if type(size) == "function" then cb, size = size, nil end
+                if size ~= nil then number(size, "size") end
+                node:setParam(number(param, "param"), number(value, "value"), size, reply("setParam", cb, resultArgs))
+                return self
+            end,
+            getParam = function(self, param, cb)
+                node:getParam(number(param, "param"), reply("getParam", cb, resultArgs))
+                return self
+            end,
+            send = function(self, cc, cmd, payload, cb)
+                node:send(byte(cc, "class"), byte(cmd, "command"), bytes(payload), reply("send", cb, resultArgs))
+                return self
+            end,
+            onFrame = function(self, fn)
+                node:onFrame(handler("onFrame", fn, frameArgs))
+                return self
+            end,
+            refresh = function(self) node:refresh(); return self end,
+            endpoint = function(_, ep) return endpointFacade(node, node:endpoint(ep)) end,
+            battery = function() local o = ZWave._object(node, 0, "battery"); return o and readOnlyProxy(o, pluginId) or nil end,
+        }), { id = node.id })
+        facades[node] = f
+        return f
+    end
+
+    local function dskArgs(req)
+        return facade("Z-Wave DSK request", {
+            pin = function(_, pin)
+                if type(pin) ~= "string" and type(pin) ~= "number" then error("ZWave: pin must be a string", 2) end
+                req:pin(pin)
+            end,
+            reject = function() req:reject() end,
+        }, { dsk = req.dsk, keys = zwaveData(req.keys) })
+    end
+    local function nodeArgs(node) return nodeFacade(node) end
+    local function idArgs(id) return id end
+
+    local nets = {}   -- network name -> {raw, facade}
+    local function netFacade(net)
+        local held = nets[net.name]
+        if held and held.raw == net then return held.facade end
+        local f = facade("Z-Wave network", {
+            node = function(_, id) return nodeFacade(net:node(id)) end,
+            nodes = function()
+                local out = {}
+                for i, node in originalIpairs(net:nodes()) do out[i] = nodeFacade(node) end
+                return out
+            end,
+            isConnected = function() return net:isConnected() == true end,
+            include = function()
+                local inc = net:include()
+                return facade("Z-Wave inclusion", {
+                    insecure = function(self) inc:insecure(); return self end,
+                    longRange = function(self) inc:longRange(); return self end,
+                })
+            end,
+            exclude = function(self) net:exclude(); return self end,
+            stop = function(self) net:stop(); return self end,
+            removeFailed = function(self, id, cb)
+                net:removeFailed(number(id, "node id"), reply("removeFailed", cb, resultArgs))
+                return self
+            end,
+            onDsk = function(self, fn) net:onDsk(handler("onDsk", fn, dskArgs)); return self end,
+            onIncluded = function(self, fn) net:onIncluded(handler("onIncluded", fn, nodeArgs)); return self end,
+            onExcluded = function(self, fn) net:onExcluded(handler("onExcluded", fn, idArgs)); return self end,
+            onConnected = function(self, fn) net:onConnected(handler("onConnected", fn, noArgs)); return self end,
+            onDisconnected = function(self, fn) net:onDisconnected(handler("onDisconnected", fn, noArgs)); return self end,
+        }, { name = net.name })
+        nets[net.name] = { raw = net, facade = f }
+        return f
+    end
+
+    local function get(name)
+        if sandbox.dead then error("plugin " .. pluginId .. " is disabled", 2) end
+        if type(name) ~= "string" then return nil end
+        local allowed = sandbox.limits.zwaveNetworks
+        if allowed then
+            local found = false
+            for _, n in originalIpairs(allowed) do
+                if n == name then found = true break end
+            end
+            if not found then
+                if not sandbox.zwaveRefused[name] then
+                    sandbox.zwaveRefused[name] = true
+                    log:warn("[" .. pluginId .. "] ZWave.get(" .. string.format("%q", name)
+                        .. "): not among the networks allowed in its settings")
+                end
+                return nil
+            end
+        end
+        local net = ZWave.get(name)
+        if net == nil then return nil end
+        return netFacade(net)
+    end
+
+    return setmetatable({}, {
+        __index = function(_, key)
+            if key == "get" then return get end
+            error("ZWave." .. tostring(key) .. " is not available in a plugin; ZWave.get(name) gives a network a module opened", 2)
+        end,
+        __newindex = function() error("Read-only: plugins cannot modify ZWave", 2) end,
+    })
+end
+
 function PluginSandbox:buildEnvironment(sandbox)
     local api = sandbox.api
     local pluginId = sandbox.id
@@ -2351,6 +2596,19 @@ function PluginSandbox:buildEnvironment(sandbox)
             __index = function()
                 error(missingPermission(sandbox, pluginId, "Modbus", "modbus"), 2)
             end,
+        })
+    end
+
+    -- ZWave the same way: networks a module opened, only with the permission
+    local zwave
+    if sandbox.permissions.zwave and ZWave then
+        zwave = zwaveFacade(sandbox)
+    else
+        zwave = setmetatable({}, {
+            __index = function()
+                error(missingPermission(sandbox, pluginId, "ZWave", "zwave"), 2)
+            end,
+            __newindex = function() error("Read-only: plugins cannot modify ZWave", 2) end,
         })
     end
 
@@ -2467,6 +2725,7 @@ function PluginSandbox:buildEnvironment(sandbox)
             decode = function(_, ...) return JSON:decode(...) end,
         }, { "encode", "decode" }),
         Modbus = modbus,
+        ZWave = zwave,
         -- bindings for plugin:widget's draw; the scene's builder comes as its argument
         Draw = Draw and setmetatable({}, {
             __index = { bind = Draw.bind },
@@ -3020,6 +3279,11 @@ function PluginSandbox:cleanup(pluginId)
         pcall(poller.stop, poller)
     end
     sandbox.pollers = {}
+    -- its Z-Wave handlers and pending results
+    if sandbox.zwaveHandlers and ZWave and ZWave._off then
+        pcall(ZWave._off, sandbox.zwaveHandlers)
+        sandbox.zwaveHandlers = {}
+    end
     -- its dashboards (still its own) and actions
     for id in pairs(sandbox.dashboards) do
         if _dashboards and _dashboards[id] and _dashboards[id]._plugin == pluginId then

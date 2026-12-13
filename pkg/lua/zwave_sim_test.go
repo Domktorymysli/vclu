@@ -18,7 +18,7 @@ func TestZWaveModuleDrivesSimulatedStick(t *testing.T) {
 	host, stick := net.Pipe()
 	s := sim.New(stick, sim.Config{HomeID: 0xC0FFEE01, Region: sa.RegionEU})
 	m := zwave.NewManager(t.TempDir(), zwave.Options{
-		Dial: func(ctx context.Context, kind, addr string) (io.ReadWriteCloser, error) { return host, nil },
+		Dial:          func(ctx context.Context, kind, addr string) (io.ReadWriteCloser, error) { return host, nil },
 		ReportTimeout: 300 * time.Millisecond,
 		Logf:          t.Logf,
 	})

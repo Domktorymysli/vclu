@@ -392,6 +392,26 @@ function DskRequest:reject()
     call(self.net, "dsk", { req = self.id, reject = true })
 end
 
+--- The object a node already has for a function, or nil (the plugin sandbox creates none).
+function ZWave._object(node, ep, fn) return node._objects[ep .. ":" .. fn] end
+
+--- Drops the handlers and pending callbacks in fns (fn -> true) from every network: the
+--- plugin sandbox, when a plugin stops.
+function ZWave._off(fns)
+    local function prune(list)
+        for i = #list, 1, -1 do
+            if fns[list[i]] then table.remove(list, i) end
+        end
+    end
+    for name, net in pairs(ZWave._nets) do
+        for event, list in pairs(net._handlers) do prune(list) end
+        for id, node in pairs(net._nodes) do prune(node._frame) end
+        for req, cb in pairs(net._pending) do
+            if fns[cb] then net._pending[req] = nil end
+        end
+    end
+end
+
 -- ==========================================================================
 -- Events from Go
 -- ==========================================================================

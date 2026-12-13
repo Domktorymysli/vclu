@@ -76,6 +76,9 @@ func ValidateGrants(g config.PluginGrants) error {
 	if g.Serial != nil {
 		lists = append(lists, g.Serial.Ports)
 	}
+	if g.ZWave != nil {
+		lists = append(lists, g.ZWave.Networks)
+	}
 	if g.Actions != nil {
 		lists = append(lists, *g.Actions)
 	}
@@ -124,6 +127,13 @@ func ValidateGrants(g config.PluginGrants) error {
 		for _, port := range g.Serial.Ports {
 			if !strings.HasPrefix(port, "/dev/") || strings.Contains(port, "..") || len(port) > 128 {
 				return fmt.Errorf("serial: %q is not a device path such as /dev/ttyUSB0", port)
+			}
+		}
+	}
+	if g.ZWave != nil {
+		for _, n := range g.ZWave.Networks {
+			if !validNetworkName(n) {
+				return fmt.Errorf("zwave: %q is not a network name (letters, digits, _)", n)
 			}
 		}
 	}
@@ -227,4 +237,17 @@ func validPorts(name string, ports *[]int) error {
 		}
 	}
 	return nil
+}
+
+// validNetworkName: a Z-Wave network as ZWave.new names it, letters, digits and _.
+func validNetworkName(n string) bool {
+	if n == "" || len(n) > 64 {
+		return false
+	}
+	for _, r := range n {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
 }

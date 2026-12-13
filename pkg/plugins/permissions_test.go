@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
+	lua "github.com/yuin/gopher-lua"
 )
 
 func permissionsLoader(t *testing.T, repos []config.PluginRepository, installed []config.InstalledPlugin) *Loader {
@@ -305,6 +306,66 @@ func TestSensitivePermissionsLimits(t *testing.T) {
 	}
 }
 
+// zwave is allowed only by the user, like serial; its grant narrows it to network names.
+func TestZWavePermission(t *testing.T) {
+	m, err := readManifest(t, manifestWith(`{"lan": {"ports": [80]}, "zwave": {"why": "an inclusion wizard"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := *m.Permissions
+	if !asked.ZWave || asked.Why["zwave"].In("en") != "an inclusion wizard" || strings.Join(asked.Risky(), ",") != "zwave" {
+		t.Fatalf("read: %+v, risky %v", asked, asked.Risky())
+	}
+	if out, _ := json.Marshal(asked); !strings.Contains(string(out), `"zwave":{"why":"an inclusion wizard"}`) {
+		t.Errorf("marshal: %s", out)
+	}
+	if g := asked.Grants(); g.ZWave != nil || g.LAN == nil {
+		t.Errorf("install grants %+v, want lan only", g)
+	}
+	if g := AllPermissions.Only([]string{"zwave"}).Grants(); g.ZWave != nil {
+		t.Errorf("accepted on install: %+v", g.ZWave)
+	}
+	allowed, pending := asked.allowedBy(nil)
+	if allowed.ZWave || strings.Join(pending.Names(), ",") != "zwave" {
+		t.Errorf("without grants: allowed %v, pending %v", allowed.Names(), pending.Names())
+	}
+	allowed, pending = asked.allowedBy(&config.PluginGrants{LAN: &config.LANGrant{Ports: ports(80)}, ZWave: &config.ZWaveGrant{}})
+	if strings.Join(allowed.Names(), ",") != "lan,zwave" || len(pending.Names()) != 0 {
+		t.Errorf("allowed by the user: %v, pending %v", allowed.Names(), pending.Names())
+	}
+	if allowed, _ = (Permissions{}).allowedBy(&config.PluginGrants{ZWave: &config.ZWaveGrant{}}); allowed.ZWave {
+		t.Error("a grant without the request allows zwave")
+	}
+
+	l := permissionsLoader(t, nil, []config.InstalledPlugin{{ID: "@jan/zw", Grants: &config.PluginGrants{
+		ZWave: &config.ZWaveGrant{Networks: []string{"dom"}},
+	}}})
+	perms, limits, _, _ := l.effectivePermissions("@jan/zw", PluginManifest{API: 2, Permissions: &Permissions{ZWave: true}})
+	data, _ := json.Marshal(limits)
+	if !perms.ZWave || string(data) != `{"internetHosts":[],"zwaveNetworks":["dom"]}` {
+		t.Errorf("effective %+v, limits %s", perms, data)
+	}
+	l = permissionsLoader(t, nil, []config.InstalledPlugin{{ID: "@jan/zw", Grants: &config.PluginGrants{ZWave: &config.ZWaveGrant{}}}})
+	if _, limits, _, _ = l.effectivePermissions("@jan/zw", PluginManifest{API: 2, Permissions: &Permissions{ZWave: true}}); limits.ZWaveNetworks != nil {
+		t.Errorf("no list must reach the sandbox as nil (every network): %v", limits.ZWaveNetworks)
+	}
+
+	for _, nets := range [][]string{{"dom"}, {"Dom_2", "garage"}, {}} {
+		if err := ValidateGrants(config.PluginGrants{ZWave: &config.ZWaveGrant{Networks: nets}}); err != nil {
+			t.Errorf("%v: %v", nets, err)
+		}
+	}
+	for _, nets := range [][]string{{""}, {"dom-1"}, {"dom.n5"}, {"../x"}, {"dom "}, {"dóm"}, {strings.Repeat("a", 65)}} {
+		if err := ValidateGrants(config.PluginGrants{ZWave: &config.ZWaveGrant{Networks: nets}}); err == nil {
+			t.Errorf("%q accepted", nets)
+		}
+	}
+	var g config.PluginGrants
+	if err := json.Unmarshal([]byte(`{"zwave":{"networks":["dom"]}}`), &g); err != nil || g.ZWave == nil || g.ZWave.Networks[0] != "dom" {
+		t.Errorf("grant JSON: %+v %v", g.ZWave, err)
+	}
+}
+
 // Only the repository a plugin came from updates it; an entry without one takes an @vclu id
 // only from the official repository.
 func TestFromRepository(t *testing.T) {
@@ -338,5 +399,45 @@ func TestFromRepository(t *testing.T) {
 	}
 	if !IsOfficialRepo(official) || IsOfficialRepo(impostor) || IsOfficialRepo(notDefault) {
 		t.Error("IsOfficialRepo: only the default repository at the official URL")
+	}
+}
+
+// The loader hands zwave and its network list to the sandbox only once the user allowed it.
+func TestZWaveReachesTheSandbox(t *testing.T) {
+	manifest := `{"id":"zw","version":"1.0.0","api":2,"permissions":{"zwave":{"why":"wizard"}}}`
+	for _, c := range []struct {
+		grants *config.PluginGrants
+		zwave  lua.LValue
+		limits string
+	}{
+		{&config.PluginGrants{}, lua.LFalse, `{"internetHosts":[]}`},
+		{&config.PluginGrants{ZWave: &config.ZWaveGrant{Networks: []string{"dom"}}}, lua.LTrue, `{"internetHosts":[],"zwaveNetworks":["dom"]}`},
+	} {
+		l := permissionsLoader(t, nil, []config.InstalledPlugin{{ID: "@jan/zw", Version: "1.0.0", Enabled: true, Grants: c.grants}})
+		writePluginFiles(t, l, "@jan/zw", "1.0.0", manifest)
+		L := lua.NewState()
+		t.Cleanup(L.Close)
+		if err := L.DoString(`
+			got = {}
+			JSON = {}
+			function JSON:decode(s) return s end
+			PluginSandbox = {}
+			function PluginSandbox:create(id, opts) got.zwave = opts.zwave; got.limits = opts.limits end
+			function PluginSandbox:setConfig() end
+			function PluginSandbox:execute() return true end
+			function PluginSandbox:cleanup() end
+			Plugin = {}
+			function Plugin.initFromConfig() end
+		`); err != nil {
+			t.Fatal(err)
+		}
+		l.SetLuaExecutor(&luaStateExecutor{L})
+		if err := l.LoadPlugin("@jan/zw", nil); err != nil {
+			t.Fatal(err)
+		}
+		got := L.GetGlobal("got").(*lua.LTable)
+		if got.RawGetString("zwave") != c.zwave || got.RawGetString("limits").String() != c.limits {
+			t.Errorf("grants %+v: zwave=%v limits=%v", c.grants, got.RawGetString("zwave"), got.RawGetString("limits"))
+		}
 	}
 }
