@@ -5,9 +5,11 @@
 CLU calls are recorded, not sent. Anything new a draft can reach must be faked here too.
 
 ## Timeouts in tests
-The sandbox stops a draft after `sandboxTimeout` and above `sandboxMemoryLimit`. Under the race
-detector Lua runs several times slower, so `TestMain` raises the timeout for race builds; a test of
-the timeout itself sets its own value. Do not assert wall-clock bounds tighter than that.
+The sandbox stops a draft after `sandboxTimeout` of draft time and above `sandboxMemoryLimit`;
+building the environment (every load up to the drafts) has `sandboxStartTimeout`
+(`sandbox_budget.go`). Under the race detector Lua runs several times slower, so `TestMain` raises
+the timeout for race builds; a test of the timeout itself sets its own value. Do not assert
+wall-clock bounds tighter than that.
 
 ## The memory guard confirms with a GC
 `guardMemory` (`sandbox.go`) confirms a crossing with a forced GC and subtracts what was allocated
