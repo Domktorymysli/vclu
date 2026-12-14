@@ -214,6 +214,7 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 	case <-ctx.Done():
 		// The context aborts Lua and advance; result is only safe to read once
 		// the goroutine has returned.
+		budget.freeze() // the memory guard's cancel does not go through the budget
 		timeoutErr := limitErr().Error()
 		if errors.Is(context.Cause(ctx), errSandboxMemory) {
 			defer debug.FreeOSMemory()

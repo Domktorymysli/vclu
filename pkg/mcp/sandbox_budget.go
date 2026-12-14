@@ -39,7 +39,8 @@ type sandboxBudget struct {
 	cur    sandboxPhase
 	since  time.Time
 	timer  *time.Timer
-	builds int // environment builds: the first load and each reload
+	builds int            // environment builds: the first load and each reload
+	frozen *SandboxTiming // the timing when a limit ran out, kept from then on
 }
 
 func newSandboxBudget(cancel context.CancelCauseFunc) *sandboxBudget {
@@ -73,7 +74,10 @@ func (b *sandboxBudget) arm() {
 	if c == 1 {
 		cause = errSandboxDraft
 	}
-	b.timer = time.AfterFunc(max(left, 0), func() { b.cancel(cause) })
+	b.timer = time.AfterFunc(max(left, 0), func() {
+		b.freeze()
+		b.cancel(cause)
+	})
 }
 
 // enter switches to phase p, moving the timer when the clock changes.
@@ -105,22 +109,39 @@ func (b *sandboxBudget) stop() {
 	b.timer.Stop()
 }
 
+// freeze keeps the timing of this moment, so the result and the error show
+// the phases when a limit ran out, not after the grace wait.
+func (b *sandboxBudget) freeze() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.frozen == nil {
+		b.frozen = b.timingLocked()
+	}
+}
+
 // timing is safe to call while the run is still going.
 func (b *sandboxBudget) timing() *SandboxTiming {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.frozen != nil {
+		t := *b.frozen
+		return &t
+	}
+	return b.timingLocked()
+}
+
+func (b *sandboxBudget) timingLocked() *SandboxTiming {
 	spent := b.spent
 	spent[b.cur] += time.Since(b.since)
-	ms := func(d time.Duration) int64 { return d.Milliseconds() }
-	start := spent[phaseGC] + spent[phaseObjects] + spent[phaseRuntime] + spent[phaseOM]
-	return &SandboxTiming{
-		StartMs:   ms(start),
-		GCMs:      ms(spent[phaseGC]),
-		ObjectsMs: ms(spent[phaseObjects]),
-		RuntimeMs: ms(spent[phaseRuntime]),
-		OMMs:      ms(spent[phaseOM]),
-		DraftMs:   ms(spent[phaseDraft]),
+	t := &SandboxTiming{
+		GCMs:      spent[phaseGC].Milliseconds(),
+		ObjectsMs: spent[phaseObjects].Milliseconds(),
+		RuntimeMs: spent[phaseRuntime].Milliseconds(),
+		OMMs:      spent[phaseOM].Milliseconds(),
+		DraftMs:   spent[phaseDraft].Milliseconds(),
 	}
+	t.StartMs = t.GCMs + t.ObjectsMs + t.RuntimeMs + t.OMMs // exactly the sum shown
+	return t
 }
 
 // startError says the environment, not the draft, ran out of time.
