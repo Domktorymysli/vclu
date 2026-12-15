@@ -1,5 +1,51 @@
 # Changelog
 
+## v1.15.2 (2026-12-15)
+
+### English
+
+**Highlights:** Home Assistant gets vclu's entities back after the MQTT broker or Home Assistant restarts, without restarting vclu.
+
+**Fixes**
+- When vclu connects to the MQTT broker again (after a broker restart, or to a broker that started after vclu), it publishes the discovery and current states of the visible entities again. Before, a broker without persistence that restarted, or one unreachable while vclu started, left the entities unavailable in Home Assistant until vclu was restarted ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- When Home Assistant starts and announces itself `online` on `homeassistant/status`, vclu publishes the entities again. It waits 1–5 s and publishes at most once a minute; hidden entities stay hidden and read-only ones stay read-only. A module's own subscription to `homeassistant/status` keeps working ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- The log shows one line per republish, `[HA] republished discovery for N objects after reconnect`; the per-entity "Object exposed" lines are now at debug level ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.15.1...v1.15.2
+
+### Po polsku
+
+**Najważniejsze:** encje vclu wracają do Home Assistanta po restarcie brokera MQTT albo samego Home Assistanta, bez restartu vclu.
+
+**Poprawki**
+- Gdy vclu ponownie połączy się z brokerem MQTT (po jego restarcie albo gdy broker wstał później niż vclu), znów publikuje discovery i bieżące stany widocznych encji. Wcześniej broker bez persistence po restarcie albo broker niedostępny przy starcie vclu zostawiał encje w Home Assistancie jako niedostępne aż do restartu vclu ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- Gdy Home Assistant wstanie i ogłosi `online` na `homeassistant/status`, vclu publikuje encje ponownie. Czeka 1–5 s i robi to najwyżej raz na minutę; ukryte encje zostają ukryte, a tylko do odczytu zostają tylko do odczytu. Własna subskrypcja `homeassistant/status` w module dalej działa ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- W logu jest jedna linia na ponowną publikację, `[HA] republished discovery for N objects after reconnect`; linie „Object exposed” dla każdej encji są teraz na poziomie debug ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.15.1...v1.15.2
+
+## v1.15.1 (2026-12-15)
+
+### English
+
+**Highlights:** draft tests no longer run out of time on slower machines and in large homes.
+
+**Fixes**
+- Testing a module before it goes live (`vclu_draft_test`) gives the module its full 5 s. Starting the test environment has its own 15 s, so on a slower machine or in a home with hundreds of modules the test no longer stops before the module runs. When the start itself is too slow, the agent is told it is the machine, not the module ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+- The test result shows where the time went (`timing`: start, live objects, runtime, Object Manager files, the module), so a slow test can be reported with numbers ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.15.0...v1.15.1
+
+### Po polsku
+
+**Najważniejsze:** testy modułów przestają się kończyć przekroczeniem czasu na wolniejszych komputerach i w dużych instalacjach.
+
+**Poprawki**
+- Test modułu przed wdrożeniem (`vclu_draft_test`) daje samemu modułowi pełne 5 s. Start środowiska testowego ma osobne 15 s, więc na wolniejszym komputerze albo przy setkach modułów test nie kończy się, zanim moduł w ogóle ruszy. Gdy za wolny jest sam start, asystent dostaje informację, że to wina maszyny, a nie modułu ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+- Wynik testu pokazuje, gdzie poszedł czas (`timing`: start, obiekty z vclu, runtime, pliki z Object Managera, moduł), więc wolny test można zgłosić z konkretnymi liczbami ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.15.0...v1.15.1
+
 ## v1.15.0 (2026-12-11)
 
 ### English

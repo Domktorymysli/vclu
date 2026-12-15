@@ -2893,6 +2893,125 @@ label.dash-list-body { cursor: pointer; }
     }
 }
 
+/* section:part and header:side (#401): only a page using them gets .dash-layout; a phone stacks as before */
+@media (min-width: 601px) {
+    .dash-sections {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        align-items: start;
+        padding: 0 8px;
+    }
+    :where(.dash-layout) .dash-section {
+        grid-column: 1 / -1;
+        min-width: 0;
+        max-width: none;
+        margin: 0;
+        padding: 0 8px 8px;
+    }
+    /* a portrait tablet: every part takes half */
+    :where(.dash-layout) .dash-section[data-part] {
+        grid-column: span 6;
+    }
+    :where(.dash-full) .dash-sections {
+        padding: 0 4px;
+    }
+    :where(.dash-full .dash-layout) .dash-section {
+        padding: 0 4px 8px;
+    }
+}
+@media (min-width: 901px) {
+    :where(.dash-layout) .dash-section[data-part="third"] {
+        grid-column: span 4;
+    }
+    :where(.dash-layout) .dash-section[data-part="quarter"] {
+        grid-column: span 3;
+    }
+    /* a narrow part keeps tiles in their track; the whole toggle tile switches, as on a phone */
+    :where(.dash-layout) [data-part="third"] .dash-widget,
+    :where(.dash-layout) [data-part="quarter"] .dash-widget {
+        min-width: 0;
+        overflow: hidden;
+    }
+    :where(.dash-layout) [data-part="third"] .dash-toggle-switch,
+    :where(.dash-layout) [data-part="quarter"] .dash-toggle-switch {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    :where(.dash-layout) [data-part="third"] .dash-widget-toggle:focus-within,
+    :where(.dash-layout) [data-part="quarter"] .dash-widget-toggle:focus-within {
+        outline: 2px solid var(--tile-c);
+        outline-offset: 2px;
+    }
+    /* the header as a column on the left, kept in view while the sections scroll */
+    .dash-layout-side {
+        display: flex;
+        align-items: flex-start;
+    }
+    .dash-layout-side > .dash-sections {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+    .dash-layout-side > .dash-header-side {
+        flex: 0 0 260px;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        align-items: stretch;
+        justify-content: flex-start;
+        position: sticky;
+        top: 0;
+        max-height: 100vh;
+        overflow-y: auto;
+        margin: 8px 0 8px 16px;
+        padding: 8px 12px 8px 0;
+        border-bottom: none;
+        border-right: 1px solid rgba(128,128,128,0.16);
+    }
+    :where(.dash-full) .dash-layout-side > .dash-header-side {
+        margin-left: 8px;
+    }
+    /* header:side('right'): the same column on the right */
+    .dash-layout-side-right {
+        flex-direction: row-reverse;
+    }
+    .dash-layout-side-right > .dash-header-side {
+        margin: 8px 16px 8px 0;
+        padding: 8px 0 8px 12px;
+        border-right: none;
+        border-left: 1px solid rgba(128,128,128,0.16);
+    }
+    :where(.dash-full) .dash-layout-side-right > .dash-header-side {
+        margin-left: 0;
+        margin-right: 8px;
+    }
+    /* the column has height to spare: a long chip wraps instead of being cut */
+    .dash-header-side .dash-header-chip .dash-header-value {
+        max-width: none;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+@media (min-width: 1200px) {
+    .dash-layout > .dash-sections,
+    .dash-layout-side {
+        max-width: 1100px;
+        margin: 0 auto;
+    }
+    .dash-layout-side {
+        max-width: 1320px;
+    }
+    .dash-layout-side > .dash-sections {
+        max-width: none;
+        margin: 0;
+    }
+    :where(.dash-full) .dash-layout > .dash-sections,
+    :where(.dash-full) .dash-layout-side {
+        max-width: none;
+    }
+}
+
 /* Calendar widget: month grid and day view */
 .dash-widget-calendar {
     contain: inline-size; /* the grid track must not grow to the month's content */

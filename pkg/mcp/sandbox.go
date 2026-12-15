@@ -164,26 +164,45 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 		Errors:       []string{},
 	}
 
-	// Run with timeout and a memory guard
-	tctx, cancelTimeout := context.WithTimeout(context.Background(), sandboxTimeout)
-	defer cancelTimeout()
-	ctx, cancel := context.WithCancelCause(tctx)
+	// Two time limits (sandbox_budget.go) and a memory guard
+	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
+	budget := newSandboxBudget(cancel)
+	defer budget.stop()
 	memLimit := sandboxMemoryLimit
 	runtime.GC() // a base without leftover garbage, the same every run
 	go guardMemory(ctx, cancel, memLimit, liveBytes())
 
 	done := make(chan error, 1)
 	go func() {
-		done <- se.runScenario(ctx, draftPaths, sc, result, memLimit)
+		done <- se.runScenario(ctx, budget, draftPaths, sc, result, memLimit)
 	}()
+
+	// limitErr is the error of whichever limit cancelled ctx, if any.
+	limitErr := func() error {
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, errSandboxMemory):
+			return memoryError(memLimit)
+		case errors.Is(cause, errSandboxStart):
+			return budget.startError()
+		case errors.Is(cause, errSandboxDraft):
+			return fmt.Errorf("%w (%s)", errSandboxDraft, budget.limits[1])
+		default:
+			return cause // nil while ctx runs
+		}
+	}
 
 	select {
 	case err := <-done:
+		result.Timing = budget.timing() // before DurationMs, so the phases fit in it
 		result.DurationMs = time.Since(start).Milliseconds()
 		if errors.Is(context.Cause(ctx), errSandboxMemory) {
-			err = memoryError(memLimit)
+			err = limitErr()
 			debug.FreeOSMemory()
+		} else if lerr := limitErr(); err != nil && errors.Is(lerr, errSandboxDraft) {
+			err = fmt.Errorf("%v: %w", lerr, err) // keeps where the draft stopped
+		} else if err != nil && lerr != nil {
+			err = lerr
 		}
 		if err != nil {
 			result.Errors = append(result.Errors, err.Error())
@@ -195,9 +214,9 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 	case <-ctx.Done():
 		// The context aborts Lua and advance; result is only safe to read once
 		// the goroutine has returned.
-		timeoutErr := fmt.Sprintf("sandbox timeout (%s)", sandboxTimeout)
+		budget.freeze() // the memory guard's cancel does not go through the budget
+		timeoutErr := limitErr().Error()
 		if errors.Is(context.Cause(ctx), errSandboxMemory) {
-			timeoutErr = memoryError(memLimit).Error()
 			defer debug.FreeOSMemory()
 		}
 		select {
@@ -207,6 +226,7 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 			result = &SandboxResult{Env: "sandbox", Errors: []string{timeoutErr}}
 		}
 		result.Success = false
+		result.Timing = budget.timing()
 		result.DurationMs = time.Since(start).Milliseconds()
 		return result, nil
 	}
@@ -217,6 +237,7 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 type sandboxRun struct {
 	memLimit uint64 // heap growth that stops the scenario
 	ctx      context.Context
+	clocks   *sandboxBudget // the start and draft time limits
 	se       *SandboxEngine
 	drafts   []string
 	result   *SandboxResult
@@ -236,7 +257,7 @@ type sandboxRun struct {
 }
 
 // runScenario does the actual sandbox execution (called in goroutine).
-func (se *SandboxEngine) runScenario(ctx context.Context, draftPaths []string, sc SandboxScenario, result *SandboxResult, memLimit uint64) error {
+func (se *SandboxEngine) runScenario(ctx context.Context, budget *sandboxBudget, draftPaths []string, sc SandboxScenario, result *SandboxResult, memLimit uint64) error {
 	at := time.Now()
 	if !sc.At.IsZero() {
 		at = sc.At
@@ -244,6 +265,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, draftPaths []string, s
 	run := &sandboxRun{
 		memLimit: memLimit,
 		ctx:      ctx,
+		clocks:   budget,
 		budget:   maxCallbacksPerScenario,
 		se:       se,
 		drafts:   draftPaths,
@@ -253,6 +275,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, draftPaths []string, s
 		verbose:  sc.Verbose,
 	}
 	run.history = history.New(history.DefaultConfig(), run.clock.Now)
+	run.clocks.enter(phaseObjects)
 	if err := run.resolveObjects(sc.Fixtures); err != nil {
 		return err
 	}
@@ -291,9 +314,11 @@ func (se *SandboxEngine) runScenario(ctx context.Context, draftPaths []string, s
 
 // load builds a fresh Lua state: bootstrap, om.lua, proxies, integration
 // objects, then the drafts. The first load also takes the state snapshot.
+// Up to the drafts it runs on the start clock, also on a reload.
 func (run *sandboxRun) load() (*lua.LState, error) {
 	se, result := run.se, run.result
 	run.loads++
+	run.clocks.startBuild()
 	run.startup = true
 	defer func() { run.startup = false }()
 
@@ -388,6 +413,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 
 	// 9. package.path, user.lua, then om.lua: the order of LoadCLUData, since
 	// om.lua event bindings may reference functions from user.lua
+	run.clocks.enter(phaseOM)
 	packageScript := fmt.Sprintf(`package.path = "%s/?.lua;" .. package.path`, se.cluDataPath)
 	if err := L.DoString(packageScript); err != nil {
 		log.Printf("[SANDBOX] failed to set package.path: %v", err)
@@ -417,9 +443,11 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	}
 
 	// 11c. Integration objects (satel.zone.N...) from the live snapshot or fixtures
+	run.clocks.enter(phaseObjects)
 	if err := run.loadObjects(L); err != nil {
 		return L, err
 	}
+	run.clocks.enter(phaseRuntime)
 
 	// 11d. Zone of the live runtime (set by modules/init.lua there), so drafts
 	// see the same local hour without loading init.lua
@@ -453,6 +481,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	}
 	before := vclulua.LoadedModules(L)
 	run.startup = false
+	run.clocks.enter(phaseDraft)
 	for _, dp := range run.drafts {
 		// as in LuaEngine.LoadUserModules: a module acts as itself
 		name := strings.TrimSuffix(filepath.Base(dp), ".lua")

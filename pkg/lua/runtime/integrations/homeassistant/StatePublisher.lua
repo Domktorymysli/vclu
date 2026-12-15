@@ -10,6 +10,20 @@ HAStatePublisher.topicPrefix = "vclu"
 HAStatePublisher.mqttInstance = nil
 HAStatePublisher.enabled = false
 HAStatePublisher.availabilityTopic = "vclu/status"  -- LWT topic
+HAStatePublisher.haStatusTopic = "homeassistant/status"  -- HA's birth message
+
+-- Discovery again after a reconnect or HA's "online", after a random delay in this range (#434)
+HAStatePublisher.REPUBLISH_MIN_MS = 1000
+HAStatePublisher.REPUBLISH_MAX_MS = 5000
+-- at most one republish per this interval; a request inside it waits for its end
+HAStatePublisher.REPUBLISH_INTERVAL_MS = 60000
+-- only a connect event this soon after setup can be the one setup published on
+HAStatePublisher.SKIP_CONNECT_MS = 5000
+HAStatePublisher._republish = { pending = false, skipConnect = false, setupAt = 0, lastAt = nil, hooked = nil }
+HAStatePublisher.clock = function()
+    if __go_time_ms then return __go_time_ms() end
+    return os.time() * 1000
+end
 
 -- HA picks an MQTT light's schema (default or json) when it creates the entity and
 -- refuses a later config in the other one, so a light whose schema changed (a Grenton
@@ -520,7 +534,7 @@ local function onObjectExposed(data)
     end
 
     if Logger then
-        Logger:getShared():info("[HA Publisher] Object exposed: %s (%s)", path, exposedType)
+        Logger:getShared():debug("[HA Publisher] Object exposed: %s (%s)", path, exposedType)
     end
 
     -- Publish discovery message for Home Assistant
@@ -839,6 +853,7 @@ local function onObjectExposed(data)
             publishExposedState(handle)
         end
     end
+    return true
 end
 
 -- Handle ExposedObject removal (remove discovery)
@@ -972,27 +987,93 @@ function HAStatePublisher.reconcile()
     end
 end
 
--- Re-evaluate HA discovery for every currently-exposed object against the CURRENT
--- AccessControl state, then reconcile. Re-runs onObjectExposed (which now clears
--- discovery for Hidden objects and publishes for visible ones), so changing an
--- object's access (e.g. to Hidden) in the panel applies live - without a restart.
-function HAStatePublisher.refresh()
-    if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance then
-        return
-    end
+-- Discovery and state of every exposed object by the current access; returns how many
+-- objects were published.
+local function publishExposed()
+    local published = 0
     if ExposedObjects then
         for path, handle in pairs(ExposedObjects:list()) do
-            onObjectExposed({
+            if onObjectExposed({
                 path = path,
                 type = handle.type,
                 name = handle.options.name,
                 options = handle.options,
-            })
+            }) then
+                published = published + 1
+            end
         end
     end
+    return published
+end
+
+-- Re-evaluate HA discovery for every currently-exposed object against the CURRENT
+-- AccessControl state, then reconcile. Re-runs onObjectExposed (which now clears
+-- discovery for Hidden objects and publishes for visible ones), so changing an
+-- object's access (e.g. to Hidden) in the panel applies live - without a restart.
+-- Returns the number of objects whose discovery was published.
+function HAStatePublisher.refresh()
+    if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance then
+        return 0
+    end
+    local published = publishExposed()
     HAStatePublisher.reconcile()
     if Logger then
         Logger:getShared():info("[HA Publisher] refresh: re-evaluated discovery against current access")
+    end
+    return published
+end
+
+-- One republish after a random delay, not sooner than REPUBLISH_INTERVAL_MS after the
+-- last one; a request while one waits joins it. No reconcile: that is the panel's refresh.
+local function scheduleRepublish(reason)
+    local st = HAStatePublisher._republish
+    if st.pending then return end
+    st.pending = true
+    local delay = math.random(HAStatePublisher.REPUBLISH_MIN_MS, HAStatePublisher.REPUBLISH_MAX_MS)
+    if st.lastAt then
+        local wait = st.lastAt + HAStatePublisher.REPUBLISH_INTERVAL_MS - HAStatePublisher.clock()
+        if wait > delay then delay = wait end
+    end
+    HAStatePublisher.timer(delay, function()
+        st.pending = false
+        local mqtt = HAStatePublisher.mqttInstance
+        -- dropped again: the next connect asks once more
+        if not HAStatePublisher.enabled or not mqtt or not mqtt:isConnected() then return end
+        st.lastAt = HAStatePublisher.clock()
+        mqtt:publish(HAStatePublisher.availabilityTopic, "online", 0, true)
+        local n = publishExposed()
+        if Logger then
+            Logger:getShared():info("[HA] republished discovery for %d objects %s", n, reason)
+        end
+    end)
+end
+
+-- Reconnects and HA's birth message, hooked once per client in this Lua state.
+-- liveAtStart: the link was open before setup's first publish.
+local function hookReconnect(mqtt, liveAtStart)
+    if type(mqtt.isConnected) ~= "function" or type(mqtt.onConnect) ~= "function" then return end
+    local st = HAStatePublisher._republish
+    st.skipConnect = liveAtStart
+    st.setupAt = HAStatePublisher.clock()
+    if st.hooked == mqtt then return end
+    st.hooked = mqtt
+    mqtt:onConnect(function()
+        local skip = st.skipConnect and HAStatePublisher.clock() - st.setupAt <= HAStatePublisher.SKIP_CONNECT_MS
+        st.skipConnect = false
+        if not skip then scheduleRepublish("after reconnect") end
+    end)
+    mqtt:onDisconnect(function() st.skipConnect = false end)
+    -- onMessage + _listen: modules and plugins keep their own callback on this topic
+    local topic = HAStatePublisher.haStatusTopic
+    local full = type(mqtt._applyPrefix) == "function" and mqtt:_applyPrefix(topic) or topic
+    mqtt:onMessage(function(t, payload, qos, retain)
+        -- a retained "online" is an old one, not HA starting
+        if t == full and payload == "online" and not retain then
+            scheduleRepublish("after Home Assistant came online")
+        end
+    end)
+    if type(mqtt._listen) == "function" then
+        mqtt:_listen(topic)
     end
 end
 
@@ -1011,6 +1092,8 @@ function HAStatePublisher.setup(mqttInstance, options)
     options = options or {}
 
     HAStatePublisher.mqttInstance = mqttInstance
+    -- before the first publish: a link opening during setup may have lost them
+    local liveAtStart = type(mqttInstance.isConnected) == "function" and mqttInstance:isConnected() == true
 
     -- Subscribe to StateBus
     if StateBus and StateBus:getShared() then
@@ -1050,6 +1133,8 @@ function HAStatePublisher.setup(mqttInstance, options)
         -- left on the broker by previous runs). Publish-only, runs after the
         -- current exposed set has been republished above.
         HAStatePublisher.reconcile()
+
+        hookReconnect(mqttInstance, liveAtStart)
 
         return true
     else

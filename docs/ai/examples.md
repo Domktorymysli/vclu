@@ -748,6 +748,46 @@ Dashboard.new('home')
 -- Section options (3rd argument of :section()):
 -- { columns = 4 }        -- override the column count for this section
 -- { visible = function() return true end }   -- the whole section, header included
+-- :section(...):part('third')  -- side by side on a wide screen (see "A wall tablet" below)
+```
+
+### A wall tablet: sections side by side, the header in a side column
+
+`section:part('half' | 'third' | 'quarter')` makes a section take that part of a wide screen, so
+sections stand side by side and wrap to the next row when the row is full; `'full'` (default) is the
+whole width. On a portrait tablet a third or a quarter takes half, on a phone every section takes the
+whole width, as without it. A third or a quarter shows its tiles in at most 2 columns unless the
+section sets `{ columns = n }`. `:width('full')` is the page's width, `:part()` a section's share of it.
+After `dash:floor('Parter')`, `:part('third')` applies to each of the floor's sections. `dash:header():side()` puts the header's tiles and chips in a column on the left of
+a wide screen from 901 px (`:side('right')` on the right) and keeps it above the sections on a phone and a portrait tablet.
+Dashboards without them look as before. Layout only: the tiles are the same widgets.
+
+```lua
+-- File: modules/dashboards/tablet.lua
+local r = _registry
+
+Dashboard.new('tablet')
+  :name('Dom')
+  :icon('tablet-landscape')
+  :width('full')
+  :auth('pin'):pin('2580')
+  :header():side()
+    :status('czas', 'Godzina', 'clock', function() return os.date('%H:%M') end)
+    :status('temp_out', 'Na zewnątrz', 'thermometer-half',
+      function() return r:value("CLU212345678.ANA4201") end, '°C', { decimals = 1 })
+    :chip('swiatla', 'lightbulb', function()
+      local n = 0
+      for _, p in ipairs({ "CLU212345678.DOU0001", "CLU212345678.DOU0002" }) do
+        if r:value(p) == 1 then n = n + 1 end
+      end
+      return n > 0 and (n .. ' włączone') or nil
+    end)
+  :section('Salon', 'sofa'):area('Salon'):part('third')
+  :section('Kuchnia', 'cup-hot'):area('Kuchnia'):part('third')
+  :section('Sypialnia', 'moon'):area('Sypialnia'):part('third')
+  :section('Skróty', 'lightning')
+    :button('wyjscie', 'Wyjście', 'box-arrow-right', function() r:get("scene:wyjscie"):execute() end)
+  :build()
 ```
 
 ### Grenton reads and commands with Wire (optional)

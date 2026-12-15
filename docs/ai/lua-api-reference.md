@@ -20,7 +20,7 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
-- [Dashboard](#dashboard) (95 functions)
+- [Dashboard](#dashboard) (98 functions)
 - [core.Draw](#coredraw) (15 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
@@ -1652,6 +1652,18 @@ Who sees the remote dashboard in vclu cloud (see DashboardBuilder:roles).
 
 Set the page width (delegates to DashboardBuilder:width).
 
+### `SectionHandle:part(p)`
+
+Set how much of the page's width this section takes, so sections stand side by side: 'half', 'third' or 'quarter' of a wide screen (a third or a quarter takes half on a portrait tablet; on a phone every section takes the whole width), 'full' (default) the whole width. A third or a quarter shows its tiles in at most 2 columns unless section(name, icon, { columns = n }) says otherwise. :width() is the page's.
+
+- `p` (string) — "full", "half", "third" or "quarter"
+
+### `SectionHandle:side(where)`
+
+Put the header in a column beside the sections on a wide screen (wall tablets): on the left (default) or the right; on a phone and a portrait tablet it stays above them.
+
+- `where` (string) — "left" (default, also without an argument) or "right"
+
 ### `DashboardBuilder:name(s)`
 
 Set the display name for this dashboard.
@@ -1736,6 +1748,12 @@ Add one section per area on a floor (expose(..., { area = "Salon", floor = "Part
 
 - `floor` (string) — Floor name
 - `opts` (table) — Optional: {order={area, ...} (first, in this order; the rest by name), titles={[area]=title}, kinds, skip, rooms=true, visible=function()->bool (each of its sections)}
+
+### `DashboardBuilder:part(p)`
+
+Set the part of the page the last section takes (see SectionHandle:part); after dash:floor(), each of its sections.
+
+- `p` (string) — "full", "half", "third" or "quarter"
 
 ### `DashboardBuilder:room(id, area, opts)`
 

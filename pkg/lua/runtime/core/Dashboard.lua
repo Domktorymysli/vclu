@@ -39,7 +39,8 @@ end
 -- :width() of a dashboard; level points the error at the module's line
 local function setWidth(b, w, level)
     if w ~= 'full' and w ~= 'normal' then
-        error(":width(): expected 'full' or 'normal', got " .. (type(w) == 'string' and "'" .. w .. "'" or type(w)), level)
+        local hint = (w == 'half' or w == 'third' or w == 'quarter') and "; a section's part of the page is :part('" .. w .. "')" or ''
+        error(":width(): expected 'full' or 'normal', got " .. (type(w) == 'string' and "'" .. w .. "'" or type(w)) .. hint, level)
     end
     b._width = w
 end
@@ -1893,11 +1894,11 @@ local function expandAreas(dash)
                     overlays[#overlays] = nil
                 end
             end
-            if #tiles > 0 then add({ name = sec.name, icon = sec.icon, _visible = spec.visible }, tiles) end
+            if #tiles > 0 then add({ name = sec.name, icon = sec.icon, _visible = spec.visible, _part = sec._part }, tiles) end
         elseif spec then
             for _, a in ipairs(E and E._areasOn and E:_areasOn(spec.floor, spec.order) or {}) do
                 local widgets = areaWidgets(spec, { a }, used, spec.floor)
-                if #widgets > 0 then add({ name = spec.titles[a] or a, icon = sec.icon, _visible = spec.visible }, widgets) end
+                if #widgets > 0 then add({ name = spec.titles[a] or a, icon = sec.icon, _visible = spec.visible, _part = sec._part }, widgets) end
             end
         else
             local widgets = sec._area and areaWidgets(sec._area, sec._area.areas, used) or {}
@@ -2625,6 +2626,47 @@ end
 -- @api public
 function SectionHandle:width(w) setWidth(self._builder, w, 3); return self end
 
+--- Set how much of the page's width this section takes, so sections stand side by side: 'half', 'third'
+-- or 'quarter' of a wide screen (a third or a quarter takes half on a portrait tablet; on a phone every
+-- section takes the whole width), 'full' (default) the whole width. A third or a quarter shows its tiles
+-- in at most 2 columns unless section(name, icon, { columns = n }) says otherwise. :width() is the page's.
+-- @param p string "full", "half", "third" or "quarter"
+-- @api public
+function SectionHandle:part(p)
+    SectionHandle._setPart(self._builder._sections[self._sectionIndex], p, 3)
+    return self
+end
+
+-- :part() of a section; level points the error at the module's line
+function SectionHandle._setPart(sec, p, level)
+    if not sec then error(':part(): call it after dash:section() or dash:floor()', level) end
+    if sec._isHeader then
+        error(':part(): the header is not a section; dash:header():side() puts it beside the sections', level)
+    end
+    if p ~= 'full' and p ~= 'half' and p ~= 'third' and p ~= 'quarter' then
+        error(":part(): expected 'full', 'half', 'third' or 'quarter', got "
+            .. (type(p) == 'string' and "'" .. p .. "'" or type(p)), level)
+    end
+    sec._part = p ~= 'full' and p or nil
+end
+
+--- Put the header in a column beside the sections on a wide screen (wall tablets): on the left
+-- (default) or the right; on a phone and a portrait tablet it stays above them.
+-- @param where string "left" (default, also without an argument) or "right"
+-- @api public
+function SectionHandle:side(where)
+    if not self._builder._sections[self._sectionIndex]._isHeader then
+        error(':side(): only the header goes to the side; call it after dash:header()', 2)
+    end
+    where = where or 'left'
+    if where ~= 'left' and where ~= 'right' then
+        error(":side(): expected 'left' or 'right', got "
+            .. (type(where) == 'string' and "'" .. where .. "'" or type(where)), 2)
+    end
+    self._builder._sections[self._sectionIndex]._side = where
+    return self
+end
+
 -- ==========================================================================
 -- DashboardBuilder
 -- ==========================================================================
@@ -2845,6 +2887,14 @@ end
 function DashboardBuilder:floor(floor, opts)
     local b = self:_floor(floor, opts) -- no tail call: errors count the levels
     return b
+end
+
+--- Set the part of the page the last section takes (see SectionHandle:part); after dash:floor(), each of its sections.
+-- @param p string "full", "half", "third" or "quarter"
+-- @api public
+function DashboardBuilder:part(p)
+    SectionHandle._setPart(self._sections[#self._sections], p, 3)
+    return self
 end
 
 --- Add a room tile to the current section (see SectionHandle:room).
@@ -4530,6 +4580,8 @@ function DashboardAPI.getDefinition(id, role)
         local secDef = { name = sec.name, icon = sec.icon }
         if sec._isHeader then secDef.isHeader = true end
         if sec._columns then secDef.columns = sec._columns end
+        if sec._part then secDef.part = sec._part end
+        if sec._side then secDef.side = sec._side end
         if sec._covers and not hiddenKeys['_section_' .. (si - 1)] then
             secDef.covers = sectionCoverCounts(id, sec, covers, hidden)
         end
