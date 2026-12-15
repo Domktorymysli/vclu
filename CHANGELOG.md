@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.15.2 (2026-12-15)
+
+### English
+
+**Highlights:** Home Assistant gets vclu's entities back after the MQTT broker or Home Assistant restarts, without restarting vclu.
+
+**Fixes**
+- When vclu connects to the MQTT broker again (after a broker restart, or to a broker that started after vclu), it publishes the discovery and current states of the visible entities again. Before, a broker without persistence that restarted, or one unreachable while vclu started, left the entities unavailable in Home Assistant until vclu was restarted ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- When Home Assistant starts and announces itself `online` on `homeassistant/status`, vclu publishes the entities again. It waits 1–5 s and publishes at most once a minute; hidden entities stay hidden and read-only ones stay read-only. A module's own subscription to `homeassistant/status` keeps working ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- The log shows one line per republish, `[HA] republished discovery for N objects after reconnect`; the per-entity "Object exposed" lines are now at debug level ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.15.1...v1.15.2
+
+### Po polsku
+
+**Najważniejsze:** encje vclu wracają do Home Assistanta po restarcie brokera MQTT albo samego Home Assistanta, bez restartu vclu.
+
+**Poprawki**
+- Gdy vclu ponownie połączy się z brokerem MQTT (po jego restarcie albo gdy broker wstał później niż vclu), znów publikuje discovery i bieżące stany widocznych encji. Wcześniej broker bez persistence po restarcie albo broker niedostępny przy starcie vclu zostawiał encje w Home Assistancie jako niedostępne aż do restartu vclu ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- Gdy Home Assistant wstanie i ogłosi `online` na `homeassistant/status`, vclu publikuje encje ponownie. Czeka 1–5 s i robi to najwyżej raz na minutę; ukryte encje zostają ukryte, a tylko do odczytu zostają tylko do odczytu. Własna subskrypcja `homeassistant/status` w module dalej działa ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+- W logu jest jedna linia na ponowną publikację, `[HA] republished discovery for N objects after reconnect`; linie „Object exposed” dla każdej encji są teraz na poziomie debug ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.15.1...v1.15.2
+
 ## v1.15.1 (2026-12-15)
 
 ### English

@@ -1,3 +1,0 @@
-### Home Assistant
-
-- **Visible entities come back after the MQTT broker or Home Assistant restarts** - when vclu reconnects to the broker, also to one that started after vclu, or Home Assistant announces itself `online` on `homeassistant/status`, vclu publishes discovery and current states of the visible objects again, 1-5 s later and at most once a minute (hidden stays hidden, read-only stays read-only). Before, a broker without persistence that restarted, or one unreachable while vclu started, left Home Assistant without the entities until vclu was restarted. A module's own subscription to `homeassistant/status` keeps working. The log says `[HA] republished discovery for N objects after reconnect` ([#434](https://github.com/Domktorymysli/vclu/issues/434)).
