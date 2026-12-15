@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/Domktorymysli/vclu/pkg/broker"
 )
 
 // retainedSetup: a switch, a dimmer, a blind with tilt and a VirtualThermostat, all exposed.
@@ -113,4 +116,79 @@ func TestContract_HA_RetainedCommandIgnoredOnResubscribe(t *testing.T) {
 	if got := calls(); got != "0" {
 		t.Errorf("retained ON on a second subscribe: %s CLU calls, want 0", got)
 	}
+}
+
+// Contract: after a reconnect of the same client the broker sends the retained command again on
+// the new subscriptions; it runs nothing. A command HA publishes with retain while vclu is
+// subscribed comes as live (the broker clears the flag) and runs.
+func TestContract_HA_RetainedCommandIgnoredAfterReconnect(t *testing.T) {
+	b, port := startTestBroker(t)
+	engine := NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(retainedSetup); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+	defer mustExec(t, engine, `VT:stop()`)
+
+	const topic = "vclu/exposed/vclu/switch/clu1_dou1/set"
+	mustExec(t, engine, `(function()
+		_ignored = 0
+		local log = Logger:getShared()
+		local warn = log.warn
+		log.warn = function(self, fmt, ...)
+			if tostring(fmt):find("Retained command ignored", 1, true) then _ignored = _ignored + 1 end
+			return warn(self, fmt, ...)
+		end
+		_calls = {}
+		cli = MQTT:new("retained_r")
+		cli:setHost("127.0.0.1"):setPort(`+fmt.Sprint(port)+`)
+		HACommands.setup(cli)
+		cli:connect()
+		return ""
+	end)()`)
+	calls := func() string { got, _ := engine.Execute(`return tostring(#_calls)`); return got }
+	ignored := func() int { got, _ := engine.Execute(`return _ignored`); n := 0; _, _ = fmt.Sscan(got, &n); return n }
+	subscribed := func(b *broker.Broker) func() bool {
+		return func() bool { return slices.Contains(brokerSubs(b, "vclu_retained_r"), "vclu/exposed/+/+/+/set") }
+	}
+	waitMQTT(t, engine, "subscription", subscribed(b))
+
+	// published with retain while subscribed: delivered live, runs
+	if err := b.Publish(topic, []byte("ON"), true); err != nil {
+		t.Fatal(err)
+	}
+	waitMQTT(t, engine, "live ON with retain", func() bool { return calls() == "1" })
+	if n := ignored(); n != 0 {
+		t.Fatalf("live ON published with retain was ignored (%d)", n)
+	}
+
+	// the broker goes away and comes back with the command still retained
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	b2 := broker.New(&broker.Config{Enabled: true, Port: port})
+	if err := b2.Start(); err != nil {
+		t.Skipf("port taken meanwhile: %v", err)
+	}
+	t.Cleanup(func() { _ = b2.Stop() })
+	if err := b2.Publish(topic, []byte("ON"), true); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, engine, `_calls = {}; return ""`)
+	deadline := time.Now().Add(30 * time.Second)
+	for ignored() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no retained command after the reconnect within 30 s")
+		}
+		_, _ = engine.Execute(`MQTT.pollEvents(); MQTT.pollMessages()`)
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := calls(); got != "0" {
+		t.Fatalf("retained ON after a reconnect: %s CLU calls, want 0", got)
+	}
+
+	if err := b2.Publish(topic, []byte("OFF"), false); err != nil {
+		t.Fatal(err)
+	}
+	waitMQTT(t, engine, "live OFF after the reconnect", func() bool { return calls() == "1" })
 }
