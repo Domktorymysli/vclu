@@ -326,7 +326,7 @@ internet list, also without a permission of its own: TLS only (`mqtts://`, `ssl:
 `PluginIO.mqttRoots` in tests), dialed through the plugin's `dialPolicy` with `noLAN` forced, so
 a local address or this machine is refused before and after DNS. `mqttLimitConn` ends a packet
 announced over 1 MiB before paho allocates it. It does not reconnect; subscriptions are kept and
-sent on connect. `SetOnPolicy` closes it with the WebSockets (`recheckMQTT`).
+sent on connect. `onMessage` gets `(topic, payload, retain)`. `SetOnPolicy` closes it with the WebSockets (`recheckMQTT`).
 
 `plugin:lanSubnets()` (`pkg/lua/lan_subnets.go`, #361) needs `lan` and returns this machine's
 private IPv4 networks on interfaces that are up (`{address, prefix}`), without loopback and

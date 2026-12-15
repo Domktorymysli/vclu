@@ -427,3 +427,31 @@ func TestPluginMQTTClientURLRedacted(t *testing.T) {
 		}
 	}
 }
+
+// onMessage gets the retain flag: a message the broker kept comes as retained, a live one not.
+func TestPluginMQTTClientRetainFlag(t *testing.T) {
+	port, roots, b := mqttTLSBrokerOf(t)
+	if err := b.Publish("dev/state", []byte("kept"), true); err != nil {
+		t.Fatal(err)
+	}
+	engine := wsEngine(t, "@t/ret", `{api = 2, limits = {internetHosts = {"example.com"}}}`)
+	engine.PluginIO().mqttRoots = roots
+	hm := engine.httpManager
+	hm.isLocal = func(netip.Addr) bool { return false }
+	hm.testResolve = map[string]string{"example.com": "127.0.0.1"}
+	if _, e := runPlugin(t, engine, "@t/ret", `
+		local p = Plugin:new("ret")
+		p.events = ""
+		local mq = assert(p:mqttClient("mqtts://example.com:`+port+`", {clientId = "r1"}))
+		assert(mq:subscribe("dev/#", 0))
+		mq:onConnect(function() assert(mq:publish("dev/cmd", "live")) end)
+		mq:onMessage(function(topic, payload, retain)
+			p.events = p.events .. payload .. "=" .. tostring(retain) .. ","
+			if payload == "live" then mq:close() end
+		end)
+	`); e != "nil" {
+		t.Fatal(e)
+	}
+	waitPlugin(t, engine, `Plugin._lookup("@t/ret").events`, "kept=true,live=false,")
+	waitHandles(t, engine.PluginIO(), 0)
+}

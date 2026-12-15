@@ -315,25 +315,26 @@ function HACommands.setup(mqttInstance)
         Logger:getShared():info("[HA] Subscribing to exposed command topics: %s", expPattern)
     end
 
-    mqttInstance:subscribe(expPattern, function(topic, payload)
+    -- A retained command is resent on every subscribe (reconnect, reload): run only live ones
+    local function onCommand(topic, payload, qos, retain)
+        if retain then
+            if Logger then
+                Logger:getShared():warn("[HA] Retained command ignored: %s (clear it: publish an empty retained message)", topic)
+            end
+            return
+        end
         HACommands.handleExposedMessage(topic, payload)
-    end)
+    end
 
-    mqttInstance:subscribe(expBrightness, function(topic, payload)
-        HACommands.handleExposedMessage(topic, payload)
-    end)
+    mqttInstance:subscribe(expPattern, onCommand)
 
-    mqttInstance:subscribe(expPosition, function(topic, payload)
-        HACommands.handleExposedMessage(topic, payload)
-    end)
+    mqttInstance:subscribe(expBrightness, onCommand)
 
-    mqttInstance:subscribe(expTilt, function(topic, payload)
-        HACommands.handleExposedMessage(topic, payload)
-    end)
+    mqttInstance:subscribe(expPosition, onCommand)
 
-    mqttInstance:subscribe(expTarget, function(topic, payload)
-        HACommands.handleExposedMessage(topic, payload)
-    end)
+    mqttInstance:subscribe(expTilt, onCommand)
+
+    mqttInstance:subscribe(expTarget, onCommand)
 
     if Logger then
         Logger:getShared():info("[HA] Command handler setup complete")

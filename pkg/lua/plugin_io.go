@@ -100,6 +100,7 @@ type ioEvent struct {
 	data []byte
 	// ws: a binary message; port is the close code with err
 	binary bool
+	retain bool // mqtt: a message the broker kept (retained)
 	ip     string
 	port   int
 	err    string
@@ -498,7 +499,7 @@ func callIO(L *lua.LState, h *ioHandle, e ioEvent) error {
 		return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true},
 			lua.LNumber(h.id), lua.LString(h.kind), data, lua.LString(e.what), lua.LBool(e.binary))
 	}
-	if h.kind == "mqtt" { // (id, "mqtt", payload | reason, "connect" | "message" | "close", topic)
+	if h.kind == "mqtt" { // (id, "mqtt", payload | reason, "connect" | "message" | "close", topic, retain)
 		what, topic := e.what, lua.LValue(lua.LNil)
 		switch {
 		case e.err != "":
@@ -507,7 +508,7 @@ func callIO(L *lua.LState, h *ioHandle, e ioEvent) error {
 			topic = lua.LString(e.ip)
 		}
 		return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true},
-			lua.LNumber(h.id), lua.LString(h.kind), data, lua.LString(what), topic)
+			lua.LNumber(h.id), lua.LString(h.kind), data, lua.LString(what), topic, lua.LBool(e.retain))
 	}
 	if h.kind == "tcp" { // (id, "tcp", bytes | reason, "connect" | "data" | "close")
 		what := "data"
