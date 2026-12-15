@@ -341,6 +341,13 @@ refuse a command sent to its topic. Check access where the command executes, wit
 object is registered, and add a test that sends the command. Contract: `pkg/lua/access_*_test.go`,
 `pkg/lua/ha_*readonly_test.go`.
 
+### Discovery again after a reconnect (#434)
+`hookReconnect` in `StatePublisher.lua` hooks the default client once per Lua state: a connect
+after a drop, or a non-retained `online` on `homeassistant/status`, runs `refresh()` once after
+1-5 s (`_republish.pending` joins requests). The connect event of the connection setup already
+published on is skipped (`skipConnect`). A fake client without `onConnect`/`isConnected` is not
+hooked. Contract: `pkg/lua/ha_rediscovery_test.go`.
+
 ### A write through the generic path skips an object's own methods
 `ExposedHandle:setValue` ends in `obj:set(0, v)` (`runtime/core/ExposedObjects.lua`). Objects whose real
 action is a method (a dimmer's `setBrightness`, a cover's `setPosition`, Satel arming) need that
