@@ -2650,14 +2650,20 @@ function SectionHandle._setPart(sec, p, level)
     sec._part = p ~= 'full' and p or nil
 end
 
---- Put the header in a column on the left of a wide screen (wall tablets), beside the sections;
--- on a phone and a portrait tablet it stays above them.
+--- Put the header in a column beside the sections on a wide screen (wall tablets): on the left
+-- (default) or the right; on a phone and a portrait tablet it stays above them.
+-- @param where string "left" (default, also without an argument) or "right"
 -- @api public
-function SectionHandle:side()
+function SectionHandle:side(where)
     if not self._builder._sections[self._sectionIndex]._isHeader then
         error(':side(): only the header goes to the side; call it after dash:header()', 2)
     end
-    self._builder._sections[self._sectionIndex]._side = true
+    where = where or 'left'
+    if where ~= 'left' and where ~= 'right' then
+        error(":side(): expected 'left' or 'right', got "
+            .. (type(where) == 'string' and "'" .. where .. "'" or type(where)), 2)
+    end
+    self._builder._sections[self._sectionIndex]._side = where
     return self
 end
 
@@ -4575,7 +4581,7 @@ function DashboardAPI.getDefinition(id, role)
         if sec._isHeader then secDef.isHeader = true end
         if sec._columns then secDef.columns = sec._columns end
         if sec._part then secDef.part = sec._part end
-        if sec._side then secDef.side = true end
+        if sec._side then secDef.side = sec._side end
         if sec._covers and not hiddenKeys['_section_' .. (si - 1)] then
             secDef.covers = sectionCoverCounts(id, sec, covers, hidden)
         end

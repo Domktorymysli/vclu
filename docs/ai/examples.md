@@ -759,7 +759,7 @@ whole width. On a portrait tablet a third or a quarter takes half, on a phone ev
 whole width, as without it. A third or a quarter shows its tiles in at most 2 columns unless the
 section sets `{ columns = n }`. `:width('full')` is the page's width, `:part()` a section's share of it.
 After `dash:floor('Parter')`, `:part('third')` applies to each of the floor's sections. `dash:header():side()` puts the header's tiles and chips in a column on the left of
-a wide screen (from 901 px) and keeps it above the sections on a phone and a portrait tablet.
+a wide screen from 901 px (`:side('right')` on the right) and keeps it above the sections on a phone and a portrait tablet.
 Dashboards without them look as before. Layout only: the tiles are the same widgets.
 
 ```lua
