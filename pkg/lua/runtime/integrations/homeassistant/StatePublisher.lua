@@ -534,7 +534,7 @@ local function onObjectExposed(data)
     end
 
     if Logger then
-        Logger:getShared():info("[HA Publisher] Object exposed: %s (%s)", path, exposedType)
+        Logger:getShared():debug("[HA Publisher] Object exposed: %s (%s)", path, exposedType)
     end
 
     -- Publish discovery message for Home Assistant
