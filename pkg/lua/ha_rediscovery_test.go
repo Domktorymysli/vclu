@@ -2,6 +2,7 @@ package lua
 
 import (
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -15,12 +16,17 @@ import (
 
 // The real MQTT client on a fake link; timers are held until _fire().
 const haRediscoverySetup = `
-	__link = { up = true, events = {}, pub = {}, logs = {} }
+	__link = { up = true, events = {}, pub = {}, logs = {}, subs = {}, unsubs = {}, upAt = nil }
 	__go_mqtt_is_connected = function() return __link.up end
-	__go_mqtt_subscribe = function() return true end
+	__go_mqtt_subscribe = function(id, topic) table.insert(__link.subs, topic); return true end
+	__go_mqtt_unsubscribe = function(id, topic) table.insert(__link.unsubs, topic); return true end
 	__go_mqtt_publish = function(id, topic, payload)
 		table.insert(__link.pub, { topic = topic, payload = payload })
+		-- the link opens on this publish
+		if __link.upAt and #__link.pub >= __link.upAt then __link.up = true end
 	end
+	__clock = { now = 0 }
+	HAStatePublisher.clock = function() return __clock.now end
 	__go_mqtt_poll_event = function()
 		if #__link.events == 0 then return nil end
 		return table.remove(__link.events, 1), "MQTT", "", ""
@@ -50,6 +56,8 @@ const haRediscoverySetup = `
 	expose(mk(), "switch", { name = "Shown", path = "t:shown" })
 	expose(mk(), "switch", { name = "Hidden", path = "t:hidden" })
 	expose(mk(), "switch", { name = "Ro", path = "t:ro" })
+	-- in the registry, not exposed: the panel's refresh clears its discovery
+	registerObject("CLU212345678.DIN0001", mk())
 
 	-- non-empty configs published to a topic
 	function _configs(topic)
@@ -63,6 +71,15 @@ const haRediscoverySetup = `
 		local v = ""
 		for i, p in ipairs(__link.pub) do if p.topic == topic then v = p.payload end end
 		return v
+	end
+	function _count(sub)
+		local n = 0
+		for i, p in ipairs(__link.pub) do if p.topic:find(sub, 1, true) then n = n + 1 end end
+		return n
+	end
+	function _has(list, v)
+		for i, x in ipairs(list) do if x == v then return true end end
+		return false
 	end
 	function _events(...)
 		for i, e in ipairs({ ... }) do table.insert(__link.events, e) end
@@ -254,6 +271,163 @@ func TestHARediscovery_StatusDuringReconnectOneRefresh(t *testing.T) {
 	mustLua(t, engine, `_configs("`+shownTopic+`")`, "2")
 }
 
+// The link opens while setup publishes: its first publishes were lost, so its connect
+// event is a republish.
+func TestHARediscovery_LinkOpensDuringSetup(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	if _, err := engine.Execute(haRediscoverySetup + `
+		__link.up = false
+		__link.upAt = #__link.pub + 2
+		HAIntegration.setup(MQTT)
+		_events("connect_result")
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `tostring(__link.up)`, "true")
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `#__link.logs`, "1")
+}
+
+// A republish sends the exposed objects only; clearing the others is the panel's refresh.
+func TestHARediscovery_NoReconcileOnRepublish(t *testing.T) {
+	engine := newRediscoveryEngine(t)
+	before := mustExec(t, engine, `_count("clu212345678_din0001")`)
+	if before == "0" {
+		t.Fatal("setup did not reconcile the registry object")
+	}
+	reconnect(t, engine)
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `_count("clu212345678_din0001")`, before)
+	mustLua(t, engine, `_configs("`+shownTopic+`")`, "2")
+	// the panel's refresh still reconciles
+	if _, err := engine.Execute(`HAStatePublisher.refresh()`); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustExec(t, engine, `_count("clu212345678_din0001")`); got == before {
+		t.Error("refresh() did not reconcile")
+	}
+}
+
+// A flapping broker: a reconnect inside the interval after a republish waits for its end,
+// joined with the others.
+func TestHARediscovery_MinimumInterval(t *testing.T) {
+	engine := newRediscoveryEngine(t)
+	reconnect(t, engine)
+	mustLua(t, engine, `_fire()`, "1")
+
+	if _, err := engine.Execute(`__clock.now = 10000`); err != nil {
+		t.Fatal(err)
+	}
+	reconnect(t, engine)
+	reconnect(t, engine)
+	if _, err := engine.Execute(`MQTT:_handleMessage("homeassistant/status", "online", 0, false)`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `#_timers`, "1")
+	mustLua(t, engine, `tostring(_timers[1].ms >= 50000)`, "true")
+	if _, err := engine.Execute(`__clock.now = 70000`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `#__link.logs`, "2")
+
+	// past the interval: the usual 1-5 s
+	if _, err := engine.Execute(`__clock.now = 200000`); err != nil {
+		t.Fatal(err)
+	}
+	reconnect(t, engine)
+	mustLua(t, engine, `tostring(_timers[1].ms >= 1000 and _timers[1].ms <= 5000)`, "true")
+}
+
+// A connect event long after setup is a reconnect, also when its connection_lost was lost.
+func TestHARediscovery_LateConnectEventIsReconnect(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	if _, err := engine.Execute(haRediscoverySetup + `
+		HAIntegration.setup(MQTT)
+		__clock.now = 30000
+		_events("connect_result")
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `_fire()`, "1")
+}
+
+// A module's or plugin's callback on homeassistant/status and HA's both work, and their
+// unsubscribe leaves HA's subscription on the broker.
+func TestHARediscovery_StatusTopicShared(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	if _, err := engine.Execute(haRediscoverySetup + `
+		_mine = { n = 0 }
+		MQTT:subscribe("homeassistant/status", function() _mine.n = _mine.n + 1 end)
+		HAIntegration.setup(MQTT)
+		_events("connect_result")
+		MQTT:_handleMessage("homeassistant/status", "online", 0, false)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `_mine.n`, "1")
+	mustLua(t, engine, `_fire()`, "1")
+
+	// subscribed after HA: both still
+	if _, err := engine.Execute(`
+		MQTT:subscribe("homeassistant/status", function() _mine.n = _mine.n + 10 end)
+		__clock.now = 100000
+		MQTT:_handleMessage("homeassistant/status", "online", 0, false)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `_mine.n`, "11")
+	mustLua(t, engine, `_fire()`, "1")
+
+	// their unsubscribe: the broker subscription stays, sent again on a reconnect
+	if _, err := engine.Execute(`
+		MQTT:unsubscribe("homeassistant/status")
+		__link.subs = {}
+		__clock.now = 200000
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `tostring(_has(__link.unsubs, "homeassistant/status"))`, "false")
+	reconnect(t, engine)
+	mustLua(t, engine, `tostring(_has(__link.subs, "homeassistant/status"))`, "true")
+	mustLua(t, engine, `_fire()`, "1")
+	if _, err := engine.Execute(`
+		__clock.now = 300000
+		MQTT:_handleMessage("homeassistant/status", "online", 0, false)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `_mine.n`, "11")
+	mustLua(t, engine, `#__link.logs`, "4")
+}
+
+// The embedded broker (pkg/server/lua/connect_broker.lua) sets HA up inside the first
+// onConnect: no republish for it, one after a drop.
+func TestHARediscovery_EmbeddedBrokerPath(t *testing.T) {
+	src, err := os.ReadFile("pkg/server/lua/connect_broker.lua") // tests run from the repo root
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	if _, err := engine.Execute(haRediscoverySetup + string(src) + `
+		__go_mqtt_connect = function() end
+		connectBroker(1883, "", "")
+		_events("connect_result")
+	`); err != nil {
+		t.Fatal(err)
+	}
+	mustLua(t, engine, `_configs("`+shownTopic+`")`, "1")
+	mustLua(t, engine, `#_timers`, "0")
+	reconnect(t, engine)
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `_configs("`+shownTopic+`")`, "2")
+}
+
 // The broker comes up after vclu: the first connect fails, the HA integration starts while
 // the client is still retrying, and the late connect republishes once and subscribes to
 // homeassistant/status. A real client and broker, as at a start with an external broker.
@@ -291,9 +465,9 @@ func TestHARediscovery_BrokerUpAfterStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// the first connect is still retrying when the integration starts
-	connected := make(chan error, 1)
-	go func() { connected <- mm.Reconnect("MQTT", "127.0.0.1", port, "vclu_late", "", "") }()
+	// the first connect is still retrying when the integration starts; Reconnect's own
+	// 10 s wait does not matter, the test waits for the open connection
+	go func() { _ = mm.Reconnect("MQTT", "127.0.0.1", port, "vclu_late", "", "") }()
 	deadline := time.Now().Add(5 * time.Second)
 	for mm.GetClientCredentials("MQTT") == nil && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -301,19 +475,23 @@ func TestHARediscovery_BrokerUpAfterStart(t *testing.T) {
 	if _, err := engine.Execute(`HAIntegration.setup(MQTT)`); err != nil {
 		t.Fatal(err)
 	}
+	// retrying is not connected, for Lua and for the panel's status alike
+	if mm.IsConnected("MQTT") || mm.Stats().ConnectedClients != 0 {
+		t.Errorf("connected while retrying: IsConnected %v, Stats %d", mm.IsConnected("MQTT"), mm.Stats().ConnectedClients)
+	}
 
 	b := broker.New(&broker.Config{Enabled: true, Port: port})
 	if err := b.Start(); err != nil {
-		t.Fatal(err)
+		t.Skipf("the free port was taken meanwhile: %v", err)
 	}
 	t.Cleanup(func() { _ = b.Stop() })
-	select {
-	case err := <-connected:
-		if err != nil {
-			t.Fatalf("late connect: %v", err)
+	for end := time.Now().Add(30 * time.Second); !mm.IsConnected("MQTT"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no connect within 30 s")
 		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("no connect within 30 s")
+	}
+	if mm.Stats().ConnectedClients != 1 {
+		t.Errorf("Stats after the connect: %d connected", mm.Stats().ConnectedClients)
 	}
 
 	// poll: the connect event, then one refresh

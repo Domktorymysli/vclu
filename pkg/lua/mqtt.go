@@ -508,7 +508,7 @@ func (mm *MQTTManager) Stats() MQTTStats {
 	}
 
 	for _, wrapper := range mm.clients {
-		connected := wrapper.client != nil && wrapper.client.IsConnected()
+		connected := wrapper.client != nil && wrapper.client.IsConnectionOpen() // as IsConnected
 		if connected {
 			stats.ConnectedClients++
 		}
