@@ -482,13 +482,14 @@ func (mm *MQTTManager) GetPendingEvent() *mqttEvent {
 	}
 }
 
-// IsConnected checks if a client is connected
+// IsConnected checks if a client has an open connection. paho's IsConnected is also true
+// while a first connect or a reconnect is still retrying (#434).
 func (mm *MQTTManager) IsConnected(instanceID string) bool {
 	mm.mu.RLock()
 	defer mm.mu.RUnlock()
 
 	if wrapper, ok := mm.clients[instanceID]; ok && wrapper.client != nil {
-		return wrapper.client.IsConnected()
+		return wrapper.client.IsConnectionOpen()
 	}
 	return false
 }
@@ -685,18 +686,25 @@ func (mm *MQTTManager) Reconnect(instanceID, host string, port int, clientID, us
 
 	token := client.Connect()
 	if !token.WaitTimeout(10 * time.Second) {
+		mm.mu.Lock()
 		wrapper.lastError = "connection timeout (auto-reconnect active)"
+		mm.mu.Unlock()
 		log.Printf("[MQTT] %s initial connect timeout, auto-reconnect will retry", instanceID)
 		return fmt.Errorf("connection timeout (auto-reconnect active)")
 	}
 	if err := token.Error(); err != nil {
+		mm.mu.Lock()
 		wrapper.lastError = err.Error()
+		mm.mu.Unlock()
 		log.Printf("[MQTT] %s initial connect failed: %v, auto-reconnect will retry", instanceID, err)
 		return fmt.Errorf("connection failed: %w (auto-reconnect active)", err)
 	}
 
+	// The OnConnect handler writes these too, under the lock
+	mm.mu.Lock()
 	wrapper.connected = true
 	wrapper.connectedAt = time.Now()
+	mm.mu.Unlock()
 
 	if len(savedSubs) > 0 {
 		log.Printf("[MQTT] %s reconnected (%d subscriptions restored)", instanceID, len(savedSubs))

@@ -1,8 +1,12 @@
 package lua
 
 import (
+	"net"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Domktorymysli/vclu/pkg/broker"
 )
 
 // After the default MQTT client reconnects, or Home Assistant sends "online" on
@@ -248,4 +252,104 @@ func TestHARediscovery_StatusDuringReconnectOneRefresh(t *testing.T) {
 	}
 	mustLua(t, engine, `_fire()`, "1")
 	mustLua(t, engine, `_configs("`+shownTopic+`")`, "2")
+}
+
+// The broker comes up after vclu: the first connect fails, the HA integration starts while
+// the client is still retrying, and the late connect republishes once and subscribes to
+// homeassistant/status. A real client and broker, as at a start with an external broker.
+func TestHARediscovery_BrokerUpAfterStart(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	mm := engine.GetMQTTManager()
+	if _, err := engine.Execute(`
+		_timers = {}
+		HAStatePublisher.timer = function(ms, fn) table.insert(_timers, { ms = ms, fn = fn }) end
+		_logs = {}
+		local lg = Logger:getShared()
+		local info = lg.info
+		lg.info = function(self, fmt, ...)
+			if type(fmt) == "string" and fmt:find("republished discovery", 1, true) then
+				table.insert(_logs, string.format(fmt, ...))
+			end
+			return info(self, fmt, ...)
+		end
+		function _fire()
+			local t = _timers
+			_timers = {}
+			for i, x in ipairs(t) do x.fn() end
+			return #t
+		end
+		expose(VirtualSwitch:new("late"), "switch", { name = "Late", path = "t:late" })
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	// the first connect is still retrying when the integration starts
+	connected := make(chan error, 1)
+	go func() { connected <- mm.Reconnect("MQTT", "127.0.0.1", port, "vclu_late", "", "") }()
+	deadline := time.Now().Add(5 * time.Second)
+	for mm.GetClientCredentials("MQTT") == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := engine.Execute(`HAIntegration.setup(MQTT)`); err != nil {
+		t.Fatal(err)
+	}
+
+	b := broker.New(&broker.Config{Enabled: true, Port: port})
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Stop() })
+	select {
+	case err := <-connected:
+		if err != nil {
+			t.Fatalf("late connect: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no connect within 30 s")
+	}
+
+	// poll: the connect event, then one refresh
+	waitLua := func(expr, want string) {
+		t.Helper()
+		var got string
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			got = mustExec(t, engine, `MQTT.pollEvents(); MQTT.pollMessages(); return `+expr)
+			if got == want {
+				return
+			}
+		}
+		t.Fatalf("%s = %q, want %q", expr, got, want)
+	}
+	waitLua(`#_timers`, "1")
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `table.concat(_logs, "|")`, "[HA] republished discovery for 1 objects after reconnect")
+	for end := time.Now().Add(5 * time.Second); len(b.GetRetainedByFilter("homeassistant/switch/t_late/config")) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("discovery config not on the broker")
+		}
+	}
+
+	// homeassistant/status is subscribed: HA's birth message gives one more refresh
+	waitLua(`tostring(__go_mqtt_is_connected("MQTT"))`, "true")
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if err := b.Publish("homeassistant/status", []byte("online"), false); err != nil {
+			t.Fatal(err)
+		}
+		if mustExec(t, engine, `MQTT.pollMessages(); return #_timers`) == "1" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("homeassistant/status online not received")
+		}
+	}
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `_logs[2]`, "[HA] republished discovery for 1 objects after Home Assistant came online")
 }
