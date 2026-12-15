@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,19 +78,13 @@ func (c *wsConn) still() error {
 	if err := p.checkURL(c.url); err != nil {
 		return err
 	}
-	ip := c.remote.Addr()
-	if err := p.allows(c.url.Hostname(), ip); err != nil {
-		return err
-	}
-	if p.lanPort != nil && p.isLocal(ip) {
-		return p.lanPort(ip, int(c.remote.Port()))
-	}
-	return nil
+	return p.check(c.url.Hostname(), c.remote.Addr(), strconv.Itoa(int(c.remote.Port())))
 }
 
 // wsLANPort: a WebSocket to a local address goes only to the ports in plugin.json's lan.ports
-// (any without the list), never to a port of another permission or to the MQTT broker vclu uses.
-func (p *PluginIO) wsLANPort(plugin string) func(netip.Addr, int) error {
+// (any without the list, but none on this machine), never to a port of another permission or
+// to the MQTT broker vclu uses (its host; on this machine its port).
+func (p *PluginIO) wsLANPort(plugin string, own func(netip.Addr) bool) func(netip.Addr, int) error {
 	return func(ip netip.Addr, port int) error {
 		p.mu.Lock()
 		ports, taken := p.grants[plugin].wsLANPorts, p.tcpTaken
@@ -99,10 +94,15 @@ func (p *PluginIO) wsLANPort(plugin string) func(netip.Addr, int) error {
 		}
 		if taken != nil {
 			for to, perm := range taken() {
-				if to.Addr() == ip {
+				// a broker on this machine: its port at every address of it, other ports by lan.ports
+				if to.Addr() == ip && !own(ip) || own(to.Addr()) && own(ip) && int(to.Port()) == port {
 					return fmt.Errorf("refused %s: vclu uses it with the %s permission", ip, perm)
 				}
 			}
+		}
+		if ports == nil && own(ip) {
+			return fmt.Errorf("refused %s: a service on this machine only on a port in plugin.json's permissions.lan.ports",
+				net.JoinHostPort(ip.String(), strconv.Itoa(port)))
 		}
 		if ports != nil && !slices.Contains(ports, port) {
 			return fmt.Errorf("refused port %d: not in plugin.json's permissions.lan.ports", port)
@@ -118,7 +118,8 @@ func wsHeaderSetByLibrary(name string) bool {
 }
 
 // OpenWS connects the plugin to a WebSocket server where its HTTP may go (the internet
-// host list, lan and its hosts), not to this vclu; it opens, or fails, through the queue.
+// host list, lan and its hosts), on this machine only to a listed port that is not vclu's;
+// it opens, or fails, through the queue.
 func (p *PluginIO) OpenWS(plugin, rawURL string, headers map[string]string, protocols []string, timeout time.Duration, policy func() dialPolicy) (int, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Hostname() == "" {
@@ -341,11 +342,14 @@ func registerPluginWSFunctions(L *lua.LState, p *PluginIO, hm *HTTPManager) {
 		}
 		timeout := time.Duration(float64(L.OptNumber(5, 0)) * float64(time.Second))
 		id, err := p.OpenWS(plugin, L.CheckString(2), headers, protocols, timeout, func() dialPolicy {
+			// this machine as for HTTP: vclu's own ports refused; not yet a plugin there: every port
 			pol := hm.policy(plugin)
-			p.mu.Lock()
-			pol.own = p.own
-			p.mu.Unlock()
-			pol.lanPort = p.wsLANPort(plugin)
+			if pol.ownAddr == nil {
+				p.mu.Lock()
+				pol.ownAddr, pol.ownPorts = p.own, nil
+				p.mu.Unlock()
+			}
+			pol.lanPort = p.wsLANPort(plugin, pol.ownAddr)
 			return pol
 		})
 		return pushResult(L, lua.LNumber(id), err)

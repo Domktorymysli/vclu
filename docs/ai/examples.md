@@ -266,6 +266,25 @@ There is no `"-name"` form: `:action("-clear_all")` is an error pointing to `:re
 `"confirm": true` from `plugin.json` holds in the app too; vclu checks the grant, roles, PIN,
 params and confirmation of every call.
 
+## A plugin reaching a service on this machine
+
+A plugin's HTTP and WebSocket reach a service running next to vclu (matter-server on
+`127.0.0.1:5580`) only on a port its `plugin.json` lists in `lan.ports`; the user allows `lan`
+when installing. Without the list a WebSocket to this machine is refused, and vclu's own ports
+(panel, API, MCP, the MQTT broker) are refused even when listed.
+
+```json
+"permissions": { "lan": { "ports": [5580], "why": "matter-server on this machine" } }
+```
+
+```lua
+local ws = plugin:websocket("ws://127.0.0.1:5580/ws")
+ws:onOpen(function() ws:send('{"message_id":"1","command":"start_listening"}') end)
+ws:onClose(function(code, reason) plugin:log("warn", "matter-server: " .. reason) end)
+```
+
+The same holds for the machine's LAN address, `::1` and a name resolving to the machine.
+
 ## Noisy sensor: reporting threshold
 
 A 1-Wire thermometer jumps 22.1 <-> 22.2. `filter` passes to history,

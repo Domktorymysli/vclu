@@ -2,10 +2,14 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/history"
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
@@ -387,5 +391,22 @@ func TestCloudCalendarActions(t *testing.T) {
 	}
 	if r := run(proto.AppAction{ID: "late", Plugin: "calendar/rodzina", Name: "list", Actor: child}, time.Now().Add(-time.Second)); r.Reason != proto.ReasonExpired {
 		t.Errorf("past its deadline = %+v", r)
+	}
+}
+
+// The app's LAN listener is one of vclu's own ports, which a plugin's HTTP and WebSocket do not reach here.
+func TestOwnTCPPortsCloudListener(t *testing.T) {
+	dir := t.TempDir()
+	if got := ownTCPPorts(dir, 8080); !slices.Contains(got, config.DefaultLocalPort) {
+		t.Errorf("no config: %v", got)
+	}
+	for conf, want := range map[string]int{`{"cloud":{"localPort":9500}}`: 9500, `{"cloud":{"localPort":-1}}`: 0} {
+		if err := os.WriteFile(filepath.Join(dir, ".vclu.json"), []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := ownTCPPorts(dir, 8080)
+		if want == 0 && slices.Contains(got, config.DefaultLocalPort) || want != 0 && !slices.Contains(got, want) {
+			t.Errorf("%s: %v", conf, got)
+		}
 	}
 }

@@ -81,7 +81,7 @@ type dialPolicy struct {
 	internet   plugins.InternetHosts
 	isLocal    func(netip.Addr) bool
 	resolve    map[string]string                   // tests: a name's address instead of DNS
-	own        func(netip.Addr) bool               // set: this machine's addresses refused (a plugin's WebSocket)
+	own        func(netip.Addr) bool               // set: this machine's addresses refused (a plugin's MQTT)
 	ownAddr    func(netip.Addr) bool               // set: on this machine, ownPorts refused (a plugin's HTTP)
 	ownPorts   func() []int                        // nil or returning nil: every port
 	lanPort    func(ip netip.Addr, port int) error // set: a local address only on the ports it allows
@@ -174,20 +174,25 @@ func (p dialPolicy) dialContext(ctx context.Context, network, addr string) (net.
 			if err != nil {
 				return fmt.Errorf("refused %s: not an IP address", address)
 			}
-			if err := p.allowsPort(ip, port); err != nil {
-				return err
-			}
-			if err := p.allows(host, ip); err != nil {
-				return err
-			}
-			if p.lanPort != nil && p.isLocal(ip.WithZone("").Unmap()) {
-				n, _ := strconv.Atoi(port)
-				return p.lanPort(ip.WithZone("").Unmap(), n)
-			}
-			return nil
+			return p.check(host, ip, port)
 		},
 	}
 	return d.DialContext(ctx, network, target)
+}
+
+// check: the address host resolved to, and its port, may be reached (the dialer, after DNS).
+func (p dialPolicy) check(host string, ip netip.Addr, port string) error {
+	if err := p.allowsPort(ip, port); err != nil {
+		return err
+	}
+	if err := p.allows(host, ip); err != nil {
+		return err
+	}
+	if p.lanPort != nil && p.isLocal(ip.WithZone("").Unmap()) {
+		n, _ := strconv.Atoi(port)
+		return p.lanPort(ip.WithZone("").Unmap(), n)
+	}
+	return nil
 }
 
 // allowsPort refuses this machine's addresses on vclu's own ports (all of them when not set).

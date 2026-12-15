@@ -555,7 +555,8 @@ function Plugin:tcpConnect(opts)
 end
 
 --- A WebSocket client (ws:// or wss://) to where the plugin's HTTP may go: internet hosts on
--- the permissions.internet list, local ones with lan on its ports; no permission of its own
+-- the permissions.internet list, local ones with lan on its ports; a service on this machine
+-- (127.0.0.1, its LAN address) only on a port in lan.ports, never vclu's own; no permission of its own
 -- @param url string "wss://example.com/events"
 -- @param opts table|nil {headers = {Authorization = "..."}, protocols = {"json"}, timeout = 10}
 -- @return table|nil ws:send(data, {binary = true}?) after onOpen, ws:onOpen(function(protocol) end),
