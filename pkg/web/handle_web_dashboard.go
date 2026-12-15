@@ -954,6 +954,7 @@ func (s *Server) handleAPIDashboardAction(c *gin.Context) {
 		Confirmed bool        `json:"confirmed"` // the remote viewer confirmed (remote = { confirm = true })
 		ActionID  string      `json:"actionId"`  // a repeat of the same id gets the first answer (action_replay.go)
 		Check     bool        `json:"check"`     // only how the action under ActionID went; runs nothing
+		IssuedAt  int64       `json:"issuedAt"`  // unix ms; too far off or from before the start: 409 expired
 		// the page held the press for the widget's hold; anyone can send it, so it only stops a stray tap
 		Held bool `json:"held"`
 	}
@@ -993,6 +994,11 @@ func (s *Server) handleAPIDashboardAction(c *gin.Context) {
 			c.Data(prev.status, "application/json", prev.body)
 			return
 		}
+	}
+	if req.IssuedAt != 0 && actionIssued.expired(req.IssuedAt) {
+		finish(http.StatusConflict, expiredBody) // a repeat gets the same
+		c.Data(http.StatusConflict, "application/json", expiredBody)
+		return
 	}
 	status, body := s.runDashboardAction(c, id, req.WidgetID, req.Action, req.Value, req.Held, req.Confirmed)
 	if status == http.StatusTooManyRequests {
