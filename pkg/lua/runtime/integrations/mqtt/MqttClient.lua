@@ -58,6 +58,8 @@ function MQTT:new(id)
 
         -- Subscriptions
         _subscriptions = {},
+        -- Topics the runtime listens to through onMessage, apart from _subscriptions
+        _listens = {},
 
         -- Message queue (for testing without Go)
         _outbox = {},
@@ -319,6 +321,7 @@ function MQTT:destroy()
 
     self._props.connected = false
     self._subscriptions = {}
+    self._listens = {}
     self._eventHandlers = {}
     MQTT._instances[self._instanceId] = nil
 
@@ -418,11 +421,22 @@ function MQTT:unsubscribe(topic)
 
     self._subscriptions[fullTopic] = nil
 
-    -- Call Go backend if available (with instanceId)
-    if __go_mqtt_unsubscribe then
+    -- Call Go backend if available (with instanceId); a topic the runtime listens to stays
+    if __go_mqtt_unsubscribe and not self._listens[fullTopic] then
         return __go_mqtt_unsubscribe(self._instanceId, fullTopic)
     end
 
+    return true
+end
+
+--- Subscribe on the broker without a callback slot: messages reach onMessage handlers,
+-- a subscribe or unsubscribe of the same topic by others does not take it (internal)
+function MQTT:_listen(topic)
+    local fullTopic = self:_applyPrefix(topic)
+    self._listens[fullTopic] = true
+    if __go_mqtt_subscribe then
+        return __go_mqtt_subscribe(self._instanceId, fullTopic)
+    end
     return true
 end
 
@@ -873,6 +887,11 @@ function MQTT.pollEvents()
                     for subTopic, _ in pairs(instance._subscriptions) do
                         __go_mqtt_subscribe(instance._instanceId, subTopic)
                     end
+                    for subTopic, _ in pairs(instance._listens) do
+                        if not instance._subscriptions[subTopic] then
+                            __go_mqtt_subscribe(instance._instanceId, subTopic)
+                        end
+                    end
                 end
                 -- after the subscriptions are sent again (plugins' onMqttConnection)
                 instance:_emit("resubscribed")
@@ -890,7 +909,7 @@ function MQTT.pollEvents()
             instance:_emit("disconnect")
         elseif eventType == "subscribe_result" then
             if errMsg ~= "" and Logger then
-                if not instance._props.connected and instance._subscriptions[topic] then
+                if not instance._props.connected and (instance._subscriptions[topic] or instance._listens[topic]) then
                     -- kept; connect_result subscribes it (at start modules load before the client)
                     Logger:debug("MQTT[%s] subscribe '%s' waits for the connection", instanceId, topic)
                 else
