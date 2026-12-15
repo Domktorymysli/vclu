@@ -2955,7 +2955,7 @@ label.dash-list-body { cursor: pointer; }
         min-width: 0;
     }
     .dash-layout-side > .dash-header-side {
-        flex: 0 0 220px;
+        flex: 0 0 260px;
         flex-direction: column;
         flex-wrap: nowrap;
         align-items: stretch;
@@ -2971,6 +2971,12 @@ label.dash-list-body { cursor: pointer; }
     }
     :where(.dash-full) .dash-layout-side > .dash-header-side {
         margin-left: 8px;
+    }
+    /* the column has height to spare: a long chip wraps instead of being cut */
+    .dash-header-side .dash-header-chip .dash-header-value {
+        max-width: none;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 }
 @media (min-width: 1200px) {
