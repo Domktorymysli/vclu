@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.15.1 (2026-12-15)
+
+### English
+
+**Highlights:** draft tests no longer run out of time on slower machines and in large homes.
+
+**Fixes**
+- Testing a module before it goes live (`vclu_draft_test`) gives the module its full 5 s. Starting the test environment has its own 15 s, so on a slower machine or in a home with hundreds of modules the test no longer stops before the module runs. When the start itself is too slow, the agent is told it is the machine, not the module ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+- The test result shows where the time went (`timing`: start, live objects, runtime, Object Manager files, the module), so a slow test can be reported with numbers ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.15.0...v1.15.1
+
+### Po polsku
+
+**Najważniejsze:** testy modułów przestają się kończyć przekroczeniem czasu na wolniejszych komputerach i w dużych instalacjach.
+
+**Poprawki**
+- Test modułu przed wdrożeniem (`vclu_draft_test`) daje samemu modułowi pełne 5 s. Start środowiska testowego ma osobne 15 s, więc na wolniejszym komputerze albo przy setkach modułów test nie kończy się, zanim moduł w ogóle ruszy. Gdy za wolny jest sam start, asystent dostaje informację, że to wina maszyny, a nie modułu ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+- Wynik testu pokazuje, gdzie poszedł czas (`timing`: start, obiekty z vclu, runtime, pliki z Object Managera, moduł), więc wolny test można zgłosić z konkretnymi liczbami ([#431](https://github.com/Domktorymysli/vclu/issues/431)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.15.0...v1.15.1
+
 ## v1.15.0 (2026-12-11)
 
 ### English
