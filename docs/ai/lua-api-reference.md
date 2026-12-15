@@ -1658,9 +1658,11 @@ Set how much of the page's width this section takes, so sections stand side by s
 
 - `p` (string) — "full", "half", "third" or "quarter"
 
-### `SectionHandle:side()`
+### `SectionHandle:side(where)`
 
-Put the header in a column on the left of a wide screen (wall tablets), beside the sections; on a phone and a portrait tablet it stays above them.
+Put the header in a column beside the sections on a wide screen (wall tablets): on the left (default) or the right; on a phone and a portrait tablet it stays above them.
+
+- `where` (string) — "left" (default, also without an argument) or "right"
 
 ### `DashboardBuilder:name(s)`
 

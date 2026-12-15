@@ -516,6 +516,7 @@
                 if (layout && sec.side) {
                     bar.classList.add('dash-header-side');
                     contentEl.classList.add('dash-layout-side');
+                    if (sec.side === 'right') contentEl.classList.add('dash-layout-side-right');
                 }
                 for (var wi = 0; wi < widgets.length; wi++) {
                     bar.appendChild(renderHeaderWidget(widgets[wi]));

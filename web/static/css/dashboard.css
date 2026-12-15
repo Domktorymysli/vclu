@@ -2972,6 +2972,20 @@ label.dash-list-body { cursor: pointer; }
     :where(.dash-full) .dash-layout-side > .dash-header-side {
         margin-left: 8px;
     }
+    /* header:side('right'): the same column on the right */
+    .dash-layout-side-right {
+        flex-direction: row-reverse;
+    }
+    .dash-layout-side-right > .dash-header-side {
+        margin: 8px 16px 8px 0;
+        padding: 8px 0 8px 12px;
+        border-right: none;
+        border-left: 1px solid rgba(128,128,128,0.16);
+    }
+    :where(.dash-full) .dash-layout-side-right > .dash-header-side {
+        margin-left: 0;
+        margin-right: 8px;
+    }
     /* the column has height to spare: a long chip wraps instead of being cut */
     .dash-header-side .dash-header-chip .dash-header-value {
         max-width: none;

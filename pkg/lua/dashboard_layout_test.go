@@ -28,6 +28,10 @@ func TestDashboardLayout(t *testing.T) {
 				:button('b1', 'Off', 'power', function() end)
 			:floor('Pietro'):part('quarter')
 			:build()
+		Dashboard.new('right')
+			:header():side('right'):status('h', 'Outside', 'thermometer-half', function() return 3 end, '°C')
+			:section('S', 'grid'):part('half'):toggle('t', 'T', 'lamp', function() return true end, function() end)
+			:build()
 		Dashboard.new('plain')
 			:header():status('h', 'Outside', 'thermometer-half', function() return 3 end, '°C')
 			:section('S', 'grid'):toggle('t', 'T', 'lamp', function() return true end, function() end)
@@ -50,7 +54,7 @@ func TestDashboardLayout(t *testing.T) {
 			t.Fatalf("%s: %d sections, want 7: %v", call, len(secs), secs)
 		}
 		want := []map[string]any{
-			{"isHeader": true, "side": true},
+			{"isHeader": true, "side": "left"},                          // :side() with no argument
 			{"name": "Salon", "part": "third"},                          // section:area keeps it
 			{"name": "Kuchnia", "part": "third", "columns": float64(3)}, // columns stay the section's
 			{"name": "Sypialnia", "part": "half"},                       // the last call wins
@@ -74,6 +78,10 @@ func TestDashboardLayout(t *testing.T) {
 		}
 	}
 
+	if secs := sections(`Dashboard.API.getDefinition("right")`); len(secs) != 2 || secs[0]["side"] != "right" {
+		t.Errorf("right: sections %v, want the header with side = right", secs)
+	}
+
 	for _, sec := range sections(`Dashboard.API.getDefinition("plain")`) {
 		for _, k := range []string{"part", "side", "columns"} {
 			if v, set := sec[k]; set {
@@ -92,6 +100,8 @@ func TestDashboardLayoutBadUse(t *testing.T) {
 		`:header():part('third')`:               "the header is not a section",
 		`:section('S', 'grid'):side()`:          "only the header goes to the side",
 		`:header():section('S', 'grid'):side()`: "only the header goes to the side",
+		`:header():side('top')`:                 "expected 'left' or 'right', got 'top'",
+		`:header():side(true)`:                  "got boolean",
 		`:floor('P'):part('wide')`:              "got 'wide'",
 		`:part('half')`:                         "call it after dash:section() or dash:floor()",
 		`:section('S', 'grid'):width('third')`:  "a section's part of the page is :part('third')",
