@@ -15,7 +15,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns all exposed objects from the Lua registry together with their per-integration access levels (mqtt, homekit, cloud), what Lua's :remote() says about the cloud (cloudLua: false or {access, roles}; it decides over access.cloud) and the resolved access level for each MCP bot. Returns an empty object list when the Lua engine is unavailable.",
+                "description": "Returns all exposed objects from the Lua registry together with their per-integration access levels (mqtt, homekit, cloud, automations), what Lua's :remote() says about the cloud (cloudLua: false or {access, roles}; it decides over access.cloud) and the resolved access level for each MCP bot. Returns an empty object list when the Lua engine is unavailable.",
                 "produces": [
                     "application/json"
                 ],
@@ -25,7 +25,7 @@
                 "summary": "List objects with access levels",
                 "responses": {
                     "200": {
-                        "description": "objects [{path, name, type, cluId, access {mqtt, homekit, cloud}, cloudLua, botAccess {botId: level}}], integrations []string, bots [{id, name}]",
+                        "description": "objects [{path, name, type, cluId, access {mqtt, homekit, cloud, automations}, cloudLua, botAccess {botId: level}}], integrations []string, bots [{id, name}]",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -39,7 +39,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Sets the access level (full, readonly or hidden) for a single object path and integration (mqtt, homekit, mcp or cloud). Persists the change to the access control file and syncs it to the Lua runtime.",
+                "description": "Sets the access level (full, readonly or hidden) for a single object path and integration (mqtt, homekit, mcp, cloud or automations). Persists the change to the access control file and syncs it to the Lua runtime.",
                 "consumes": [
                     "application/json"
                 ],
@@ -248,7 +248,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the static list of integrations that support access control (mqtt, homekit, mcp, cloud) with display names and icons.",
+                "description": "Returns the static list of integrations that support access control (mqtt, homekit, mcp, cloud, automations) with display names and icons.",
                 "produces": [
                     "application/json"
                 ],
@@ -431,6 +431,57 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/access/sees": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The report the vclu app gets for a member with the given home role (none or \"everyone\": a member without roles), with the module's file and line in each fix. Needs the panel's session, not an API key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "access"
+                ],
+                "summary": "What each person sees",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "A home role, or everyone",
+                        "name": "role",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.SeesReport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
                         }
@@ -1790,6 +1841,173 @@
                         "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/media": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The picture library: name, address, size, dimensions, description and the dashboards that name each picture (media:\u003cname\u003e).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "media"
+                ],
+                "summary": "List media",
+                "responses": {
+                    "200": {
+                        "description": "items, total, limit",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "JPEG, PNG or WebP up to 10 MB; written again without metadata, at most 2048 px on the long side. replace=1 takes the place of a picture of that name.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "media"
+                ],
+                "summary": "Upload a picture",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "409": {
+                        "description": "a picture of that name exists",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "415": {
+                        "description": "not JPEG, PNG or WebP",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "507": {
+                        "description": "the library is full",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/media/{name}": {
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "A picture dashboards name (media:\u003cname\u003e) is refused with the places unless force=1; those tiles stay empty.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "media"
+                ],
+                "summary": "Delete a picture",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Picture name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "1: delete also when used",
+                        "name": "force",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "409": {
+                        "description": "error, usedIn",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The address stays (it is the hash); dashboards naming the old name must be changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "media"
+                ],
+                "summary": "Rename a picture or set its description",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Picture name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -4031,7 +4249,7 @@
                     "type": "integer"
                 },
                 "batchSize": {
-                    "description": "Entries per subscription request (default: 4, min: 2, max: 28)",
+                    "description": "Entries per subscription request (default: 8, min: 2, max: 28)",
                     "type": "integer"
                 },
                 "enabled": {
@@ -4358,6 +4576,10 @@
                 "area": {
                     "type": "string"
                 },
+                "automations": {
+                    "description": "Automations: the Automations column of the access page for it (full, readonly or hidden),\nso the cloud's assistant offers only devices automations may use",
+                    "type": "string"
+                },
                 "class": {
                     "description": "Class: what the device is, expose's device_class in Home Assistant's words (\"gate\",\n\"garage\", \"shutter\", \"awning\", ...), for assistants that tell a gate from a blind",
                     "type": "string"
@@ -4532,6 +4754,9 @@
         "stats.AppMetricsSnapshot": {
             "type": "object",
             "properties": {
+                "automations": {
+                    "$ref": "#/definitions/stats.AutomationsSnapshot"
+                },
                 "homekit": {
                     "$ref": "#/definitions/stats.HomeKitSnapshot"
                 },
@@ -4561,6 +4786,47 @@
                 },
                 "uptime": {
                     "$ref": "#/definitions/time.Duration"
+                }
+            }
+        },
+        "stats.AutomationsSnapshot": {
+            "type": "object",
+            "properties": {
+                "devices": {
+                    "type": "integer"
+                },
+                "dropped": {
+                    "type": "integer"
+                },
+                "effects": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "paused": {
+                    "type": "boolean"
+                },
+                "refused": {
+                    "type": "integer"
+                },
+                "run_errors": {
+                    "type": "integer"
+                },
+                "runs": {
+                    "type": "integer"
+                },
+                "statuses": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "timers": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
@@ -4855,6 +5121,7 @@
                         "metrics",
                         "backups",
                         "plugins",
+                        "media",
                         "other"
                     ]
                 }
@@ -4905,8 +5172,6 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -4921,8 +5186,6 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5319,6 +5582,293 @@
                 "success": {
                     "type": "boolean",
                     "example": true
+                }
+            }
+        },
+        "web.SeesAction": {
+            "type": "object",
+            "properties": {
+                "confirm": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pin": {
+                    "type": "boolean"
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "pluginName": {
+                    "description": "from the plugin's manifest: a text or {\"pl\", \"en\"}; null for a calendar"
+                }
+            }
+        },
+        "web.SeesCounts": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "integer"
+                },
+                "automations": {
+                    "type": "integer"
+                },
+                "dashboards": {
+                    "type": "integer"
+                },
+                "dashboardsNotSeen": {
+                    "type": "integer"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "notSeen": {
+                    "type": "integer"
+                },
+                "warnings": {
+                    "type": "integer"
+                }
+            }
+        },
+        "web.SeesDashboard": {
+            "type": "object",
+            "properties": {
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pin": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "web.SeesDashboards": {
+            "type": "object",
+            "properties": {
+                "notSeen": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
+                },
+                "seen": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesDashboard"
+                    }
+                }
+            }
+        },
+        "web.SeesDevice": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "description": "full or readonly",
+                    "type": "string"
+                },
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "area": {
+                    "type": "string"
+                },
+                "automations": {
+                    "description": "what this person's automations from the app reach",
+                    "type": "string"
+                },
+                "channels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "confirm": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pin": {
+                    "type": "boolean"
+                },
+                "readable": {
+                    "description": "null: the type has no state to read",
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesFinding": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "dashboard": {
+                    "$ref": "#/definitions/web.SeesRef"
+                },
+                "device": {
+                    "$ref": "#/definitions/web.SeesRef"
+                },
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesRef"
+                    }
+                },
+                "docs": {
+                    "type": "string"
+                },
+                "fix": {
+                    "$ref": "#/definitions/web.SeesFix"
+                },
+                "fixable": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "suggestion": {},
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesFix": {
+            "type": "object",
+            "properties": {
+                "current": {},
+                "field": {
+                    "type": "string"
+                },
+                "file": {
+                    "type": "string"
+                },
+                "hint": {
+                    "$ref": "#/definitions/web.SeesHint"
+                },
+                "line": {
+                    "type": "integer"
+                },
+                "where": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesHint": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesRef": {
+            "type": "object",
+            "properties": {
+                "area": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesReport": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesAction"
+                    }
+                },
+                "automations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
+                },
+                "availableRoles": {
+                    "description": "AvailableRoles are the roles the panel's picker offers (panel only).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "counts": {
+                    "$ref": "#/definitions/web.SeesCounts"
+                },
+                "dashboards": {
+                    "$ref": "#/definitions/web.SeesDashboards"
+                },
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesDevice"
+                    }
+                },
+                "generatedAt": {
+                    "type": "string"
+                },
+                "notSeen": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "rolesKnown": {
+                    "type": "boolean"
+                },
+                "truncated": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
                 }
             }
         },

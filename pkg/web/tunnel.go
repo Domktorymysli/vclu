@@ -74,6 +74,7 @@ func (s *Server) remoteRoutes(r *gin.Engine) {
 	r.POST("/api/dashboard/:id/action", s.handleAPIDashboardAction)
 	r.POST("/api/dashboard/:id/auth", s.handleAPIDashboardAuth)
 	r.GET("/api/camera/:id/snapshot", s.handleTunnelCameraSnapshot)
+	r.GET(PathSees, s.handleSees)
 	r.Static("/static", filepath.Join(s.webDir, "static"))
 }
 

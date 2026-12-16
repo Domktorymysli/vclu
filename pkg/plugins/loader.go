@@ -1296,6 +1296,21 @@ func (l *Loader) GetLoadedPlugins() map[string]*LoadedPlugin {
 	return maps.Clone(l.loaded)
 }
 
+// PluginName is a loaded plugin's name from its manifest (plain text, or {"pl", "en"} when it
+// marshals), nil when it has none.
+func (l *Loader) PluginName(pluginID string) any {
+	l.loadedMu.RLock()
+	p, ok := l.loaded[pluginID]
+	l.loadedMu.RUnlock()
+	if !ok || p == nil {
+		return nil
+	}
+	if n := p.Manifest.Name; n.Text != "" || n.PL != "" || n.EN != "" {
+		return n
+	}
+	return nil
+}
+
 // IsLoaded checks if a plugin is loaded
 func (l *Loader) IsLoaded(pluginID string) bool {
 	l.loadedMu.RLock()

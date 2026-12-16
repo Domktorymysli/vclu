@@ -202,6 +202,7 @@ type rateLimiter struct {
 	buckets map[string]*bucket
 	rate    float64 // tokens per second
 	burst   float64
+	now     func() time.Time // nil: time.Now
 }
 
 type bucket struct {
@@ -224,6 +225,9 @@ func (rl *rateLimiter) allow(ip string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	now := time.Now()
+	if rl.now != nil {
+		now = rl.now()
+	}
 	b, ok := rl.buckets[ip]
 	if !ok {
 		b = &bucket{tokens: rl.burst, lastCheck: now}
