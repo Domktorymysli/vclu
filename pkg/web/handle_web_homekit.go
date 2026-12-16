@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/homekit"
 	"log"
 	"net/http"
@@ -59,6 +60,10 @@ func (s *Server) handleHomeKit(c *gin.Context) {
 	data["lang"] = trans["lang"]
 	data["t"] = trans["t"]
 	data["langs"] = trans["langs"]
+	data["accessTable"] = accessTableData(s.getLang(c), accessTable{
+		ID: "homekit-objects", Title: "access.in_homekit", Link: "/access", LinkText: "access.overview_link",
+		Columns: []accesscontrol.Integration{accesscontrol.IntegrationHomeKit}, Cell: "select", Filter: "visible",
+	})
 
 	s.renderHTML(c, http.StatusOK, "homekit.html", data)
 }

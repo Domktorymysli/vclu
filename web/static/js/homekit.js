@@ -45,8 +45,33 @@ HomeKitManager.prototype.init = function() {
         });
     }
 
+    this._bindAccessNotice();
+
     // Start auto-refresh
     this.startAutoRefresh();
+};
+
+/**
+ * Counts access changes made in the "Objects in HomeKit" table and offers a bridge restart.
+ */
+HomeKitManager.prototype._bindAccessNotice = function() {
+    var self = this;
+    var table = document.getElementById('homekit-objects');
+    var notice = document.getElementById('homekitAccessNotice');
+    if (!table || !notice) return;
+    this.accessChanges = 0;
+    table.addEventListener('access-change', function() {
+        self.accessChanges++;
+        document.getElementById('homekitAccessNoticeText').textContent =
+            notice.dataset.text.split('{n}').join(String(self.accessChanges));
+        notice.style.display = 'block';
+    });
+    var restartBtn = document.getElementById('homekitAccessRestart');
+    if (restartBtn) {
+        restartBtn.addEventListener('click', function(e) {
+            self.restart(e.target);
+        });
+    }
 };
 
 /**
@@ -137,6 +162,9 @@ HomeKitManager.prototype.restart = function(btn) {
                 VCLU.showToast('Error: ' + result.error, 'danger');
             } else {
                 VCLU.showToast('HomeKit bridge restarted successfully!', 'success');
+                self.accessChanges = 0;
+                var notice = document.getElementById('homekitAccessNotice');
+                if (notice) notice.style.display = 'none';
                 // Reload status after short delay
                 setTimeout(function() {
                     self.loadStatus();

@@ -1,0 +1,79 @@
+{{define "access_table"}}
+<!-- One access table; access.js finds everything inside by data-ac, never by id -->
+<div class="card mb-3" id="{{.id}}" data-access-table data-integrations="{{.integrations}}"
+     data-cell="{{.cell}}" data-filter="{{.filter}}" data-bots="{{.bots}}">
+    <script type="application/json" data-ac="texts">{{json .texts}}</script>
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-shield-lock"></i> {{index .t .title}}</span>
+        <div class="d-flex align-items-center gap-2">
+            <span data-ac="count" class="badge bg-secondary">...</span>
+            {{if .link}}<a href="{{.link}}" class="text-muted small text-nowrap">{{index .t .linkText}}</a>{{end}}
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="row mb-3 g-2">
+            <div class="col-md-5">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" class="form-control" data-ac="search" placeholder="{{index .t "access.search_placeholder"}}">
+                </div>
+            </div>
+            <div class="col-md-2">
+                <select class="form-select form-select-sm" data-ac="type">
+                    <option value="">{{index .t "access.all_types"}}</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select class="form-select form-select-sm" data-ac="visibility">
+                    <option value="all">{{index .t "access.filter_all"}}</option>
+                    <option value="visible">{{index .t "access.filter_visible"}}</option>
+                    <option value="hidden">{{index .t "access.filter_hidden"}}</option>
+                </select>
+            </div>
+            <div class="col-md-2 text-end">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-ac="refresh" title="{{index .t "access.refresh"}}">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="mb-3 gap-2 align-items-center flex-wrap" data-ac="bulk" style="display: none;">
+            <span class="text-muted small"><strong data-ac="selected">0</strong> {{index .t "access.selected"}}</span>
+            <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown">
+                    {{index .t "access.set_all"}}
+                </button>
+                <ul class="dropdown-menu" data-ac="bulk-menu"></ul>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-ac="clear"><i class="bi bi-x"></i></button>
+            <span data-ac="progress" style="display: none;">
+                <span class="spinner-border spinner-border-sm text-primary me-1"></span>
+                <span class="small text-muted" data-ac="progress-text">0/0</span>
+            </span>
+        </div>
+
+        <div data-ac="loading" class="text-center py-3">
+            <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+        </div>
+
+        <div data-ac="empty" class="alert alert-secondary" style="display: none;">
+            <i class="bi bi-info-circle"></i> {{index .t "access.no_objects"}}
+            {{index .t "access.import_hint"}} <a href="/grenton?tab=omfiles">{{index .t "access.om_files_page"}}</a> {{index .t "access.page_first"}}
+        </div>
+
+        <div data-ac="table" style="display: none;">
+            <div class="table-responsive">
+                <table class="table table-sm table-hover">
+                    <thead><tr data-ac="head"></tr></thead>
+                    <tbody data-ac="body"></tbody>
+                </table>
+            </div>
+            {{if .bots}}
+            <div class="small text-muted" data-ac="bots-note" style="display: none;">
+                <i class="bi bi-robot"></i> {{index .t "access.mcp_bots_note"}} <a href="/mcp-dashboard">{{index .t "access.mcp_dashboard"}}</a>.
+            </div>
+            {{end}}
+        </div>
+    </div>
+</div>
+{{end}}

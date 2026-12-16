@@ -24,7 +24,10 @@ func (s *Server) handleAccess(c *gin.Context) {
 		"lang":            trans["lang"],
 		"t":               trans["t"],
 		"langs":           trans["langs"],
-		"integrations":    []string{"mqtt", "homekit", "mcp"},
+		"accessTable": accessTableData(s.getLang(c), accessTable{
+			ID: "access-table", Title: "access.object_access", Link: "/access/profiles", LinkText: "access.profiles_link",
+			Columns: accessColumnKeys(), Cell: "badge", Filter: "all", Bots: true,
+		}),
 	}
 
 	s.renderHTML(c, http.StatusOK, "access.html", data)
@@ -71,7 +74,7 @@ func (s *Server) handleAccessProfileEdit(c *gin.Context) {
 //	@Description	Returns all exposed objects from the Lua registry together with their per-integration access levels (mqtt, homekit, cloud, automations), what Lua's :remote() says about the cloud (cloudLua: false or {access, roles}; it decides over access.cloud) and the resolved access level for each MCP bot. Returns an empty object list when the Lua engine is unavailable.
 //	@Tags			access
 //	@Produce		json
-//	@Success		200	{object}	map[string]interface{}	"objects [{path, name, type, cluId, access {mqtt, homekit, cloud, automations}, cloudLua, botAccess {botId: level}}], integrations []string, bots [{id, name}]"
+//	@Success		200	{object}	map[string]interface{}	"objects [{path, name, type, cluId, access {mqtt, homekit, cloud, automations}, cloudLua, automationsLua, botAccess {botId: level}}], integrations []string, columns [{key, icon, label, hint, lua}], bots [{id, name}]"
 //	@Security		ApiKeyAuth
 //	@Router			/api/access [get]
 func (s *Server) handleAPIAccessList(c *gin.Context) {
@@ -113,19 +116,13 @@ func (s *Server) handleAPIAccessList(c *gin.Context) {
 	// Build response with access levels from manager
 	var response []map[string]interface{}
 	for _, obj := range objects {
-		accessMap := make(map[string]string)
-
-		if s.accessManager != nil {
-			// Only include MQTT and HomeKit as integration columns
-			accessMap["mqtt"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationMQTT, obj.Path))
-			accessMap["homekit"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationHomeKit, obj.Path))
-			accessMap["cloud"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationCloud, obj.Path))
-			accessMap["automations"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationAutomations, obj.Path))
-		} else {
-			accessMap["mqtt"] = "full"
-			accessMap["homekit"] = "full"
-			accessMap["cloud"] = "hidden"
-			accessMap["automations"] = "hidden"
+		accessMap := make(map[string]string, len(accessColumns))
+		for _, col := range accessColumns {
+			level := accesscontrol.DefaultLevel(col.Key)
+			if s.accessManager != nil {
+				level = s.accessManager.GetAccess(col.Key, obj.Path)
+			}
+			accessMap[string(col.Key)] = string(level)
 		}
 
 		// Per-bot resolved access
@@ -174,9 +171,14 @@ func (s *Server) handleAPIAccessList(c *gin.Context) {
 		})
 	}
 
+	var integrations []string
+	for _, k := range accessColumnKeys() {
+		integrations = append(integrations, string(k))
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"objects":      response,
-		"integrations": []string{"mqtt", "homekit", "cloud", "automations"},
+		"integrations": integrations,
+		"columns":      accessColumnsJSON(s.getLang(c)),
 		"bots":         botsMeta,
 	})
 }
