@@ -3228,7 +3228,7 @@ local rule, why = RemoteEventScheduler.checkRule("30 6 * * 1,2,3,4,5")
 
 ### `RemoteEventScheduler.parseRules(text) → table|nil`
 
-Reads the CLU's rule list {{id, state, "rule"}, ...} into a list sorted by id. An entry is { id, enabled, rule, minute, hour, days } (days nil: every day; minute, hour and days nil when the rule does not read as one). Empty for an empty list or N\A, nil for no text.
+Reads the CLU's rule list {{id, state, "rule"}, ...} into a list sorted by id. An entry is { id, enabled, rule, minute, hour, days } (days nil: every day; minute, hour and days nil when the rule does not read as one). Empty for an empty list or N\A, nil for no text or text that is not a rule list.
 
 - `text` (string) — RuleList as the CLU gives it
 

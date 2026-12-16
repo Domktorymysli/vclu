@@ -1593,7 +1593,8 @@ function TextW.schedulerState(w, readonly)
     entry.running = o:isRunning()
     local rules = o:getRules()
     if not rules then
-        entry.loading = true
+        -- read but no list (no answer, or not a rule list): unknown, not loading
+        if o._readAt then entry.error = 'no rule list from the CLU' else entry.loading = true end
         return entry
     end
     local list = {}

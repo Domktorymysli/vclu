@@ -321,3 +321,17 @@ func TestEventSchedulerWidgetNextIn(t *testing.T) {
 		}
 	}
 }
+
+// A read that brought no rule list shows the tile as unknown, not loading forever.
+func TestEventSchedulerWidgetNoList(t *testing.T) {
+	engine, clu, _ := newSchedulerEngine(t)
+	if err := clu.L.DoString(`function SCH0001:get(i) return "error" end`); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, engine, schedulerDash)
+	readScheduler(t, engine)
+	v := schedulerValues(t, engine, "h", "")
+	if v["loading"] != nil || v["error"] == nil || v["rules"] != nil {
+		t.Errorf("no list: %v", v)
+	}
+}

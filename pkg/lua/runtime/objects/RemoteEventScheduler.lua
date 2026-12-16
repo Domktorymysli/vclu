@@ -101,14 +101,33 @@ function RemoteEventScheduler.checkRule(rule)
     return string.format("%d %d * * %s", minute, hour, days and table.concat(days, ",") or "*")
 end
 
+-- Days as a rule on the CLU may have them: *, a list, ranges like 1-5; false when unreadable
+local function readDays(s)
+    if s == "*" then return nil end
+    local days, seen = {}, {}
+    for part in (s .. ","):gmatch("([^,]*),") do
+        local a, b = part:match("^([0-6])%-([0-6])$")
+        if not a then a = part:match("^[0-6]$"); b = a end
+        a, b = tonumber(a), tonumber(b)
+        if not a or a > b then return false end
+        for d = a, b do
+            if not seen[d] then
+                seen[d] = true
+                days[#days + 1] = d
+            end
+        end
+    end
+    table.sort(days)
+    return days
+end
+
 -- One {id, state, "rule"} as an entry; the rule's fields only when it reads as one
 local function entry(id, state, text)
     local e = { id = tonumber(id), enabled = tonumber(state) == 1, rule = text }
     local m, h, d = text:match("^%s*(%d+)%s+(%d+)%s+%*%s+%*%s+(%S+)%s*$")
-    if m then
-        e.minute, e.hour = tonumber(m), tonumber(h)
-        local days, why = parseDays(d)
-        if not why then e.days = days end
+    local days = m and readDays(d)
+    if m and days ~= false and tonumber(m) <= 59 and tonumber(h) <= 23 then
+        e.minute, e.hour, e.days = tonumber(m), tonumber(h), days
     end
     return e
 end
@@ -123,16 +142,21 @@ end
 
 --- Reads the CLU's rule list {{id, state, "rule"}, ...} into a list sorted by id. An entry is
 -- { id, enabled, rule, minute, hour, days } (days nil: every day; minute, hour and days nil
--- when the rule does not read as one). Empty for an empty list or N\A, nil for no text.
+-- when the rule does not read as one). Empty for an empty list or N\A, nil for no text or
+-- text that is not a rule list.
 -- @param text string RuleList as the CLU gives it
 -- @return table|nil
 -- @api public
 function RemoteEventScheduler.parseRules(text)
     if type(text) ~= "string" then return nil end
+    text = unquote(text)
     local list = {}
-    for id, state, rule in unquote(text):gmatch('{%s*(%d+)%s*,%s*(%d+)%s*,%s*"([^"]*)"%s*}') do
+    local rest = text:gsub('{%s*(%d+)%s*,%s*(%d+)%s*,%s*"([^"]*)"%s*}', function(id, state, rule)
         list[#list + 1] = entry(id, state, rule)
-    end
+        return ","
+    end)
+    -- whatever is left must be the list's braces and commas
+    if text ~= "N\\A" and not rest:match("^%s*{?[%s,]*}?%s*$") then return nil end
     table.sort(list, function(a, b) return a.id < b.id end)
     return list
 end
@@ -160,15 +184,24 @@ end
 
 local function log() return Logger:getShared() end
 
--- One feature, asked without blocking; done(text) with nil on no answer
+-- One feature, asked without blocking; done(text) with nil on no answer. A failing step ends
+-- the read, so the next one can start.
 local function ask(self, index, done)
-    self._clu:executeAsync(self._objId .. ":get(" .. index .. ")", function(result, err)
+    local function finish(result)
+        local ok, e = pcall(done, result)
+        if not ok then
+            self._reading = false
+            log():warn("[EventScheduler] %s: read failed: %s", tostring(self._objId), tostring(e))
+        end
+    end
+    local ok = pcall(self._clu.executeAsync, self._clu, self._objId .. ":get(" .. index .. ")", function(result, err)
         if err then
             log():debug("[EventScheduler] %s:get(%d): %s", tostring(self._objId), index, tostring(err))
-            return done(nil)
+            return finish(nil)
         end
-        done(result)
+        finish(result)
     end)
+    if not ok then finish(nil) end
 end
 
 -- Reads the list, the next rule, the current rule and the state, one after another
@@ -181,7 +214,12 @@ local function read(self)
         if rules then
             local old = self._rulesText
             self._rules, self._rulesText = rules, unquote(text)
-            if old ~= self._rulesText then self:emit("OnRulesChange", self:getRules()) end
+            if old ~= self._rulesText then
+                local ok, e = pcall(self.emit, self, "OnRulesChange", self:getRules())
+                if not ok then log():warn("[EventScheduler] OnRulesChange: %s", tostring(e)) end
+            end
+        elseif text ~= nil then
+            log():debug("[EventScheduler] %s: not a rule list: %s", tostring(self._objId), tostring(text))
         end
         ask(self, RemoteEventScheduler.FEATURE_NEXT, function(next)
             if next then self._next = parseOne(next) end

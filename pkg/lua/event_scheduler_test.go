@@ -128,6 +128,16 @@ func TestEventSchedulerParseRules(t *testing.T) {
 		{`'"{{4,1,\"0 8 * * *\"}}"'`, `4 on 8:0 days=* rule=0 8 * * *`},
 		// a rule that does not read as one keeps its text, without fields
 		{`'{{5,1,"*/5 * * * *"}}'`, `5 on nil:nil days=* rule=*/5 * * * *`},
+		// days as a range, as the CLU may keep a rule made elsewhere
+		{`'{{6,1,"0 7 * * 1-5"}}'`, `6 on 7:0 days=1,2,3,4,5 rule=0 7 * * 1-5`},
+		// days or a time out of range: no fields, not "every day"
+		{`'{{7,1,"0 7 * * 9"}}'`, `7 on nil:nil days=* rule=0 7 * * 9`},
+		{`'{{8,1,"0 7 * * 5-1"}}'`, `8 on nil:nil days=* rule=0 7 * * 5-1`},
+		{`'{{9,1,"75 7 * * *"}}'`, `9 on nil:nil days=* rule=75 7 * * *`},
+		// not a rule list: unknown, not empty
+		{`"table: 0x1234"`, `nil`},
+		{`"error"`, `nil`},
+		{`'{{1,1,"0 7 * * *"},{2,1}}'`, `nil`},
 	} {
 		got := mustExec(t, engine, `local list = RemoteEventScheduler.parseRules(`+tc.in+`)
 			if list == nil then return "nil" end
@@ -416,5 +426,38 @@ return p`); e != "nil" {
 	}
 	if got := cmds.take(); got != "" {
 		t.Errorf("the plugin sent %q", got)
+	}
+}
+
+// An answer that is not a rule list keeps the list read before; a failing OnRulesChange
+// handler does not stop later reads.
+func TestEventSchedulerReadKeepsListOnOddAnswer(t *testing.T) {
+	engine, clu, _ := newSchedulerEngine(t)
+	if err := clu.L.DoString(`SCH0001.rules = { [1] = { on = 1, rule = "30 6 * * 1" } }`); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, engine, `SCH:getRules()`)
+	settled(t, engine)
+	if err := clu.L.DoString(`local get = SCH0001.get
+		function SCH0001:get(i) if i == 0 and ODD then return ODD end return get(self, i) end
+		ODD = "table: 0x1234"`); err != nil {
+		t.Fatal(err)
+	}
+	readScheduler(t, engine)
+	if got := mustExec(t, engine, `return `+rulesText); got != "1:true:30 6 * * 1" {
+		t.Errorf("after an odd answer: %q", got)
+	}
+
+	mustExec(t, engine, `SCH:onEvent("OnRulesChange", function() error("handler") end)`)
+	if err := clu.L.DoString(`ODD = nil; SCH0001.rules[2] = { on = 1, rule = "0 7 * * *" }`); err != nil {
+		t.Fatal(err)
+	}
+	readScheduler(t, engine)
+	if err := clu.L.DoString(`SCH0001.rules[3] = { on = 0, rule = "0 8 * * *" }`); err != nil {
+		t.Fatal(err)
+	}
+	readScheduler(t, engine)
+	if got := mustExec(t, engine, `return `+rulesText); got != "1:true:30 6 * * 1|2:true:0 7 * * *|3:false:0 8 * * *" {
+		t.Errorf("after a failing handler: %q", got)
 	}
 }
