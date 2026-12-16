@@ -20,6 +20,9 @@ import (
 // the picture, so serving never scales (#441).
 var Widths = []int{320, 640, 1080, 2048}
 
+// MaxServed is the most a remote /media/ answer carries, as the cloud and the apps take.
+const MaxServed = 5 << 19 // 2.5 MB
+
 // ValidWidth says whether w is one of Widths.
 func ValidWidth(w int) bool { return slices.Contains(Widths, w) }
 
@@ -29,21 +32,26 @@ var scaledRe = regexp.MustCompile(`^([0-9a-f]{64})-(320|640|1080|2048)\.(jpg|png
 // ValidFile says whether file may name a stored picture (as /media/ serves it).
 func ValidFile(file string) bool { return fileRe.MatchString(file) }
 
-// Scaled is a copy of a picture at one of Widths.
+// Scaled is a copy of a picture at one of Widths; Over: it came out above MaxServed and is not
+// stored.
 type Scaled struct {
 	Width int   `json:"w"`
 	Size  int64 `json:"size"`
+	Over  bool  `json:"over,omitempty"`
 }
 
 // ScaledFile is the stored name of the copy at width w.
 func (it Item) ScaledFile(w int) string { return it.Hash + "-" + strconv.Itoa(w) + "." + it.Ext }
 
-// wantWidths are the widths the picture needs a copy at: the ones narrower than it.
+// wantWidths are the widths the picture needs a copy at: the ones narrower than it and, for a
+// picture above MaxServed, the next one at its own size (written again to fit).
 func (it Item) wantWidths() []int {
 	var out []int
 	for _, w := range Widths {
 		if w < it.Width {
 			out = append(out, w)
+		} else if it.Size > MaxServed {
+			return append(out, w)
 		}
 	}
 	return out
@@ -75,7 +83,7 @@ func cleanScaled(it Item) []Scaled {
 	var out []Scaled
 	for _, w := range it.wantWidths() {
 		for _, sc := range it.Scaled {
-			if sc.Width == w && sc.Size > 0 {
+			if sc.Width == w && (sc.Size > 0) != sc.Over {
 				out = append(out, sc)
 				break
 			}
@@ -84,10 +92,10 @@ func cleanScaled(it Item) []Scaled {
 	return out
 }
 
-// scaleCopies makes the copies of a processed picture at the widths narrower than it, in its
-// own format.
+// scaleCopies makes the copies of a processed picture (wantWidths) in its own format; a copy
+// above MaxServed is nil.
 func scaleCopies(pic Picture) (map[int][]byte, error) {
-	it := Item{Width: pic.Width}
+	it := Item{Width: pic.Width, Size: int64(len(pic.Data))}
 	widths := it.wantWidths()
 	if len(widths) == 0 {
 		return nil, nil
@@ -99,20 +107,39 @@ func scaleCopies(pic Picture) (map[int][]byte, error) {
 	out := map[int][]byte{}
 	b := img.Bounds()
 	for _, w := range widths {
-		h := max(1, b.Dy()*w/b.Dx())
-		small := resize(img, w, h)
-		var buf bytes.Buffer
-		if pic.Ext == "png" {
-			err = (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&buf, small)
-		} else {
-			err = jpeg.Encode(&buf, small, &jpeg.Options{Quality: 80})
+		small := img
+		if w < b.Dx() {
+			small = resize(img, w, max(1, b.Dy()*w/b.Dx()))
 		}
+		data, err := encodeCopy(small, pic.Ext)
 		if err != nil {
 			return nil, err
 		}
-		out[w] = buf.Bytes()
+		if len(data) > MaxServed {
+			data = nil
+		}
+		out[w] = data
 	}
 	return out, nil
+}
+
+// encodeCopy writes a copy as PNG, or as JPEG at the first quality within MaxServed.
+func encodeCopy(img image.Image, ext string) ([]byte, error) {
+	var buf bytes.Buffer
+	if ext == "png" {
+		err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&buf, img)
+		return buf.Bytes(), err
+	}
+	for _, q := range []int{80, 65, 50} {
+		buf.Reset()
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
+			return nil, err
+		}
+		if buf.Len() <= MaxServed {
+			break
+		}
+	}
+	return buf.Bytes(), nil
 }
 
 // writeCopiesLocked stores copies of it's file; the caller has checked the library's room.
@@ -121,6 +148,10 @@ func (s *Store) writeCopiesLocked(it Item, copies map[int][]byte) ([]Scaled, err
 	for _, w := range it.wantWidths() {
 		data, ok := copies[w]
 		if !ok {
+			continue
+		}
+		if data == nil {
+			out = append(out, Scaled{Width: w, Over: true})
 			continue
 		}
 		if err := writeAtomic(filepath.Join(s.dir, it.ScaledFile(w)), data); err != nil {
@@ -264,6 +295,16 @@ type Served struct {
 // LookupWidth is Lookup for width w (0: the original): the copy at w when the picture is wider,
 // else the original as it is. It touches no disk.
 func (s *Store) LookupWidth(file string, w int) (Served, bool) {
+	return s.lookupWidth(file, w, false)
+}
+
+// LookupRemote is LookupWidth within MaxServed: a copy or original above it is replaced by the
+// largest stored copy within it, up to w; false when there is none (or its copy is not made yet).
+func (s *Store) LookupRemote(file string, w int) (Served, bool) {
+	return s.lookupWidth(file, w, true)
+}
+
+func (s *Store) lookupWidth(file string, w int, capped bool) (Served, bool) {
 	m := fileRe.FindStringSubmatch(file)
 	if m == nil || (w != 0 && !ValidWidth(w)) {
 		return Served{}, false
@@ -286,14 +327,43 @@ func (s *Store) LookupWidth(file string, w int) (Served, bool) {
 	if it.Ext == "jpg" {
 		out.Type = "image/jpeg"
 	}
-	out.Path, out.Size = filepath.Join(s.dir, it.File()), it.Size
-	if w != 0 && w < it.Width {
-		if sc, ok := it.scaledAt(w); ok {
+	fits := func(n int64) bool { return !capped || n <= MaxServed }
+	original := func(pending bool) (Served, bool) {
+		out.Path, out.Size, out.Pending = filepath.Join(s.dir, it.File()), it.Size, pending
+		return out, fits(it.Size)
+	}
+	if w == 0 || w >= it.Width {
+		if fits(it.Size) {
+			return original(false)
+		}
+	} else {
+		sc, ok := it.scaledAt(w)
+		switch {
+		case !ok:
+			return original(true) // within the limit only
+		case !sc.Over && fits(sc.Size):
 			out.Path, out.Size = filepath.Join(s.dir, it.ScaledFile(w)), sc.Size
-		} else {
-			out.Pending = true
+			return out, true
 		}
 	}
+	// above MaxServed: the largest copy within it, once the copies are made
+	if !it.scaledDone() {
+		return Served{}, false
+	}
+	limit := w
+	if limit == 0 {
+		limit = Widths[len(Widths)-1]
+	}
+	var best Scaled
+	for _, sc := range it.Scaled {
+		if !sc.Over && sc.Size <= MaxServed && sc.Width <= limit && sc.Width > best.Width {
+			best = sc
+		}
+	}
+	if best.Width == 0 {
+		return Served{}, false
+	}
+	out.Path, out.Size = filepath.Join(s.dir, it.ScaledFile(best.Width)), best.Size
 	return out, true
 }
 

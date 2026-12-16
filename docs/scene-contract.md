@@ -129,7 +129,8 @@ sun, thermo, unlock, walk. A new icon is a vocabulary addition (a new version).
   puts the stored file's address in the definition. The file at an address never changes, so a
   client keeps it by its name for as long as it likes, fetches it once, and may ask for a smaller
   one with `?w=320`, `640`, `1080` or `2048` (a picture narrower than the width comes as it is; any
-  other query is refused). It is served to the people who see the dashboards, on the LAN and
+  other query is refused; an answer is at most 2.5 MB, a larger picture comes as its largest copy
+  within that). It is served to the people who see the dashboards, on the LAN and
   through the cloud, within hourly limits per member and per home (429 above them).
 - a small PNG or JPEG as a `data:` URI in base64, within the limit of section 13.
 

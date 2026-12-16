@@ -228,3 +228,72 @@ func TestStore_ScaleMissingEnds(t *testing.T) {
 		t.Fatal("ScaleMissing did not end")
 	}
 }
+
+// noisePNG is a picture PNG cannot make smaller, with transparency so it stays PNG.
+func noisePNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	x := uint32(12345)
+	for i := range img.Pix {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		img.Pix[i] = byte(x)
+	}
+	return pngBytes(t, img)
+}
+
+// A picture above MaxServed goes remotely as its largest copy within it; the panel keeps it.
+func TestStore_RemoteWithinMaxServed(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	it, err := s.Put("duza", "", "test", noisePNG(t, 1000, 1000), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.Ext != "png" || it.Size <= MaxServed {
+		t.Fatalf("test picture %s, %d B: want a PNG above %d", it.Ext, it.Size, MaxServed)
+	}
+	check := func(stage string) {
+		t.Helper()
+		sc640, _ := it.scaledAt(640)
+		if x, _ := s.Get("duza"); len(x.Scaled) != 3 {
+			t.Fatalf("%s: copies %+v, want 320, 640 and 1080 (over)", stage, x.Scaled)
+		} else if sc, _ := x.scaledAt(1080); !sc.Over || exists(t, filepath.Join(dir, it.ScaledFile(1080))) {
+			t.Errorf("%s: the copy at its own size is above the limit and not stored: %+v", stage, sc)
+		} else {
+			sc640, _ = x.scaledAt(640)
+		}
+		for w, want := range map[int]string{0: it.ScaledFile(640), 2048: it.ScaledFile(640), 1080: it.ScaledFile(640),
+			640: it.ScaledFile(640), 320: it.ScaledFile(320)} {
+			got, ok := s.LookupRemote(it.File(), w)
+			if !ok || filepath.Base(got.Path) != want || got.Size > MaxServed || got.Pending {
+				t.Errorf("%s: remote w=%d: %+v %v, want %s", stage, w, got, ok, want)
+			}
+		}
+		if sc640.Size == 0 || sc640.Size > MaxServed {
+			t.Errorf("%s: copy at 640: %+v", stage, sc640)
+		}
+		if got, ok := s.LookupWidth(it.File(), 0); !ok || filepath.Base(got.Path) != it.File() {
+			t.Errorf("%s: the panel's original: %+v", stage, got)
+		}
+	}
+	check("upload")
+
+	// stored before the copies: nothing remotely until they are made, then the same
+	s.mu.Lock()
+	x := s.items["duza"]
+	x.Scaled = nil
+	s.items["duza"] = x
+	s.mu.Unlock()
+	s.removeCopies(it)
+	for _, w := range []int{0, 320, 2048} {
+		if got, ok := s.LookupRemote(it.File(), w); ok {
+			t.Errorf("before the copies, w=%d: %+v", w, got)
+		}
+	}
+	s.ScaleMissing()
+	check("background")
+	s, _ = Open(dir)
+	check("reopened")
+}

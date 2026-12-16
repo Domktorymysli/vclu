@@ -1276,7 +1276,8 @@ Dashboard.new('dom')
 - The phone apps get a picture through the cloud and on the LAN only when a `:remote()` dashboard
   they may open (its `:roles()`, its PIN) names it, and not from a widget with `remote = false`.
   They may ask for a narrower copy with `?w=320`, `640`, `1080` or `2048`; vclu makes the copies at
-  upload and counts them in the 200 MB. Per member 60 pictures and 30 MB an hour, per home 300,
+  upload and counts them in the 200 MB. An app gets at most 2.5 MB: a larger picture (a big PNG) goes
+  as its largest copy within that. Per member 60 pictures and 30 MB an hour, per home 300,
   150 MB and 4 at once; above that the app gets 429 for the rest of the hour.
 
 ### Weather forecast

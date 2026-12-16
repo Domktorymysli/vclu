@@ -123,7 +123,9 @@ func (s *Store) dropOrphansLocked() {
 	for _, it := range s.items {
 		kept[it.File()] = true
 		for _, sc := range it.Scaled {
-			kept[it.ScaledFile(sc.Width)] = true
+			if !sc.Over {
+				kept[it.ScaledFile(sc.Width)] = true
+			}
 		}
 	}
 	for _, e := range entries {

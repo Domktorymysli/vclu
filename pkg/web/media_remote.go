@@ -56,7 +56,7 @@ func (s *Server) handleRemoteMediaFile(c *gin.Context) {
 		return
 	}
 	defer lim.done(member)
-	got, found := s.media.LookupWidth(file, w)
+	got, found := s.media.LookupRemote(file, w)
 	// a picture not stored is checked like one not allowed: the same answer after the same work
 	if !s.remoteMayViewMedia(c, got.Names) || !found {
 		c.AbortWithStatus(http.StatusNotFound)
@@ -69,6 +69,10 @@ func (s *Server) handleRemoteMediaFile(c *gin.Context) {
 		return
 	}
 	defer func() { _ = f.Close() }()
+	if fi.Size() > media.MaxServed {
+		c.AbortWithStatus(http.StatusNotFound)
+		return
+	}
 	if c.Request.Method == http.MethodGet && !lim.take(member, fi.Size()) {
 		lim.refused(member)
 		c.AbortWithStatus(http.StatusTooManyRequests)

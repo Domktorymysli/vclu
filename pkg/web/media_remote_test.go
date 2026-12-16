@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	_ "image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,7 +28,7 @@ import (
 const remoteMediaDashboards = `
 Dashboard.new('r'):name('Dom'):remote():theme({ wallpaper = 'media:tlo' })
   :section('S'):image('i', 'Salon', 'media:salon'):image('p', 'Plan', 'media:plan', { remote = false })
-  :image('m', 'Mała', 'media:mala')
+  :image('m', 'Mała', 'media:mala'):image('d', 'Duża', 'media:duza')
   :build()
 Dashboard.new('h'):name('W domu'):section('S'):image('i', 'Kuchnia', 'media:kuchnia'):build()
 Dashboard.new('g'):name('Gosia'):remote():roles('gosia'):section('S'):image('i', 'Gosia', 'media:gosia'):build()
@@ -481,5 +482,40 @@ func TestMediaLimiter_AtOnceConcurrent(t *testing.T) {
 	wg.Wait()
 	if peak > mediaHomeAtOnce || peak == 0 {
 		t.Errorf("peak %d at once", peak)
+	}
+}
+
+// A 4 MB PNG goes to the apps as its largest copy within 2.5 MB, with and without ?w=; the panel
+// keeps the original.
+func TestRemoteMedia_WithinMaxServed(t *testing.T) {
+	rig := newRemoteMediaRig(t)
+	img := image.NewNRGBA(image.Rect(0, 0, 1000, 1000))
+	x := uint32(12345)
+	for i := range img.Pix {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		img.Pix[i] = byte(x)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	it, err := rig.store.Put("duza", "", "test", buf.Bytes(), false)
+	if err != nil || it.Size <= media.MaxServed {
+		t.Fatalf("test picture: %d B, %v", it.Size, err)
+	}
+	rig.both(func(where string, get func(string, string) *httptest.ResponseRecorder) {
+		for _, q := range []string{"", "?w=2048", "?w=1080"} {
+			r := get("GET", it.URL()+q)
+			cfg, format, err := image.DecodeConfig(bytes.NewReader(r.Body.Bytes()))
+			if r.Code != http.StatusOK || err != nil || format != "png" || cfg.Width != 640 || r.Body.Len() > media.MaxServed {
+				t.Errorf("%s %q: %d %s %dpx, %d B (%v)", where, q, r.Code, format, cfg.Width, r.Body.Len(), err)
+			}
+		}
+	})
+	r := rig.serve(rig.panel, httptest.NewRequest("GET", it.URL(), nil))
+	if r.Code != http.StatusOK || int64(r.Body.Len()) != it.Size {
+		t.Errorf("panel: %d, %d B", r.Code, r.Body.Len())
 	}
 }
