@@ -43,7 +43,8 @@
         chart: 'graph-up', select: 'list-ul', image: 'image', cover: 'arrows-expand', covers: 'window', dimmer: 'lightbulb',
         color: 'palette', calendar: 'calendar3', schedule: 'calendar-week', player: 'music-note-beamed', forecast: 'cloud-sun',
         room: 'door-open', thermostat: 'thermometer-half', table: 'table', gauge: 'speedometer2', gate: 'door-closed', bars: 'bar-chart', colorTemp: 'lightbulb', energy: 'lightning-charge',
-        latency: 'speedometer2', input: 'input-cursor-text', list: 'list-check', scene: 'easel', frame: 'window'
+        latency: 'speedometer2', input: 'input-cursor-text', list: 'list-check', scene: 'easel', frame: 'window',
+        event_scheduler: 'clock'
     };
 
     // 23.9 -> "23,9" in Polish; with decimals rounded to them (21 -> "21,0"); text as it is
@@ -276,6 +277,9 @@
             if (d.state === 'closed') return ['value', T.closed];
             if (d.state === 'opening' || d.state === 'closing' || d.state === 'moving') return ['moving', T[d.state]];
             return ['unknown', T.unknown];
+        case 'event_scheduler':
+            // the line is drawn by updateEventScheduler (the next rule's time in bold)
+            return [d.running === false ? 'off' : 'value', null];
         case 'button':
             return ['value', T.run];
         case 'link':
@@ -303,6 +307,7 @@
         if (type === 'forecast') updateForecast(el, w, d);
         if (type === 'table') updateTable(el, w, d);
         if (type === 'list') updateList(el, w, d);
+        if (type === 'event_scheduler') updateEventScheduler(el, w, d);
         if (type === 'energy') updateEnergy(el, w, d);
         if (type === 'room') updateRoom(el, w, d, st[1]);
         if (type === 'thermostat') updateThermostat(el, w, d);
@@ -641,8 +646,10 @@
         el.dataset.widgetId = w.id;
         el.dataset.type = w.type;
 
-        // Span (stored as data-attr; CSS responsive rules can override); a player, a forecast, a table, an energy flow and a scene are two wide
-        var wide = w.type === 'player' || w.type === 'forecast' || w.type === 'table' || w.type === 'energy' || w.type === 'scene';
+        // Span (stored as data-attr; CSS responsive rules can override); a player, a forecast, a table, an energy flow, a scene
+        // and an event scheduler are two wide
+        var wide = w.type === 'player' || w.type === 'forecast' || w.type === 'table' || w.type === 'energy' || w.type === 'scene' ||
+            w.type === 'event_scheduler';
         var span = w.span || (wide && cols > 1 ? 2 : 0);
         if (narrow) span = Math.min(span, cols); // a part's track has no room for more
         if (span > 1) {
@@ -722,6 +729,8 @@
             renderInput(el, w);
         } else if (w.type === 'list') {
             renderList(el, w);
+        } else if (w.type === 'event_scheduler') {
+            renderEventScheduler(el, w);
         } else if (w.type === 'energy') {
             renderEnergy(el, w);
         } else if (w.type === 'room') {
@@ -3706,6 +3715,253 @@
         el.querySelector('.dash-list-empty').hidden = d.items.length > 0;
     }
 
+    // ---- Event scheduler: a CLU's rules (minute, hour, days 0 Mon .. 6 Sun) ----
+
+    var ESCH_WORKDAYS = [0, 1, 2, 3, 4], ESCH_WEEKEND = [5, 6], ESCH_ALL = [0, 1, 2, 3, 4, 5, 6];
+
+    // T.weekdays starts on Sunday
+    function eschDay(i) { return T.weekdays[(i + 1) % 7]; }
+    function eschTime(r) { return r.hour == null ? r.rule : pad2(r.hour) + ':' + pad2(r.minute); }
+
+    // "dziś 05:30", "jutro 06:45", "sb 07:00": nextIn is counted by vclu from the house's today
+    function eschWhen(r, nextIn, zone) {
+        if (r.hour == null) return r.rule;
+        if (nextIn == null) return eschTime(r);
+        if (nextIn === 0) return T.today + ' ' + eschTime(r);
+        if (nextIn === 1) return T.eschTomorrow + ' ' + eschTime(r);
+        return eschDay((eschHouseDay(zone) + nextIn) % 7) + ' ' + eschTime(r);
+    }
+
+    // Today's weekday in the house's zone, 0 Monday; the device's own without a zone
+    function eschHouseDay(zone) {
+        try {
+            // en-CA writes the date as YYYY-MM-DD
+            var p = new Date().toLocaleDateString('en-CA', { timeZone: zone || undefined }).split('-');
+            var day = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+            if (day >= 0) return (day + 6) % 7;
+        } catch (e) { /* an unknown zone: the device's */ }
+        return (new Date().getDay() + 6) % 7;
+    }
+
+    function eschSwitch(cls, label, on, onChange) {
+        var b = calEl('button', cls);
+        b.type = 'button';
+        b.setAttribute('role', 'switch');
+        b.setAttribute('aria-label', label);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.addEventListener('click', function(e) {
+            e.stopPropagation();
+            var next = b.getAttribute('aria-checked') !== 'true';
+            b.setAttribute('aria-checked', next ? 'true' : 'false');
+            onChange(next);
+        });
+        return b;
+    }
+
+    function renderEventScheduler(el, w) {
+        el.style.cursor = 'default';
+        var head = el.querySelector('.dash-tile-head');
+        var run = eschSwitch('dash-esch-sw', T.eschRunning, false, function(on) {
+            el.classList.toggle('dash-esch-off', !on);
+            eschAction(el, w, on ? 'start' : 'stop');
+        });
+        run.hidden = true;
+        head.appendChild(run);
+        el.appendChild(calEl('div', 'dash-esch-rules'));
+        el.appendChild(calEl('div', 'dash-esch-foot'));
+        // the add form is this viewer's: a poll redraws the rules, never the form
+        var ed = calEl('div', 'dash-esch-editor');
+        ed.hidden = true;
+        el.appendChild(ed);
+        el._esch = { run: run, editor: ed, open: false, sel: ESCH_WORKDAYS.slice(), time: '06:30' };
+    }
+
+    // Any action's answer: a refusal is a toast; the add form shows its own input's (a 400)
+    function eschAction(el, w, action, value, done) {
+        executeAction(w.id, action, value, null, false, false, function(res) {
+            if (done && (!res.error || res.status === 400)) return done(res.error || null);
+            if (done) done(null, true);
+            if (res.error) {
+                VCLU.showToast(res.error === 'readonly' ? T.eschReadOnly : res.error, 'danger');
+                el._eschKey = null;
+                live.poll();
+            }
+        });
+    }
+
+    function eschEditor(el, w) {
+        var st = el._esch, ed = st.editor;
+        ed.textContent = '';
+        var rowT = calEl('div', 'dash-esch-row');
+        var lt = calEl('label', 'dash-esch-lbl', T.eschTime);
+        var input = calEl('input', 'dash-esch-time');
+        input.type = 'time';
+        input.value = st.time;
+        input.id = 'esch-t-' + w.id;
+        lt.htmlFor = input.id;
+        input.addEventListener('change', function() { st.time = input.value; });
+        rowT.appendChild(lt);
+        rowT.appendChild(input);
+        ed.appendChild(rowT);
+
+        var rowD = calEl('div', 'dash-esch-row');
+        rowD.appendChild(calEl('span', 'dash-esch-lbl', T.eschDays));
+        var pick = calEl('div', 'dash-esch-pick');
+        ESCH_ALL.forEach(function(i) {
+            var b = calEl('button', null, eschDay(i));
+            b.type = 'button';
+            b.setAttribute('aria-pressed', st.sel.indexOf(i) >= 0 ? 'true' : 'false');
+            b.addEventListener('click', function() {
+                st.sel = st.sel.indexOf(i) >= 0 ? st.sel.filter(function(x) { return x !== i; }) : st.sel.concat([i]).sort();
+                eschEditor(el, w);
+            });
+            pick.appendChild(b);
+        });
+        rowD.appendChild(pick);
+        ed.appendChild(rowD);
+
+        var rowQ = calEl('div', 'dash-esch-row');
+        rowQ.appendChild(calEl('span', 'dash-esch-lbl'));
+        var quick = calEl('div', 'dash-esch-quick');
+        [[T.eschWorkdays, ESCH_WORKDAYS], [T.eschWeekend, ESCH_WEEKEND], [T.eschEveryDay, ESCH_ALL]].forEach(function(q) {
+            var b = calEl('button', null, q[0]);
+            b.type = 'button';
+            b.addEventListener('click', function() { st.sel = q[1].slice(); eschEditor(el, w); });
+            quick.appendChild(b);
+        });
+        rowQ.appendChild(quick);
+        ed.appendChild(rowQ);
+
+        if (st.err) {
+            var err = calEl('div', 'dash-esch-err', st.err);
+            err.setAttribute('role', 'alert');
+            ed.appendChild(err);
+        }
+        var acts = calEl('div', 'dash-esch-acts');
+        var cancel = calEl('button', 'dash-esch-btn', T.schedCancel);
+        cancel.type = 'button';
+        cancel.addEventListener('click', function() { st.open = false; st.err = ''; eschDraw(el, w); });
+        var save = calEl('button', 'dash-esch-btn pri', T.eschSave);
+        save.type = 'button';
+        save.addEventListener('click', function() {
+            var m = /^(\d{1,2}):(\d{2})/.exec(st.time || '');
+            if (!m) { st.err = T.eschPickTime; return eschEditor(el, w); }
+            if (!st.sel.length) { st.err = T.eschPickDay; return eschEditor(el, w); }
+            save.disabled = true;
+            var value = { hour: +m[1], minute: +m[2] };
+            if (st.sel.length < 7) value.days = st.sel.slice();
+            eschAction(el, w, 'add', value, function(error, toasted) {
+                save.disabled = false;
+                if (toasted) return;
+                if (error) { st.err = error; return eschEditor(el, w); }
+                st.open = false;
+                st.err = '';
+                eschDraw(el, w);
+            });
+        });
+        acts.appendChild(cancel);
+        acts.appendChild(save);
+        ed.appendChild(acts);
+    }
+
+    // The rules, the footer and the form as the last values and this viewer's form say
+    function eschDraw(el, w) {
+        var d = el._data || {}, st = el._esch;
+        var ro = !!d.readonly, rules = Array.isArray(d.rules) ? d.rules.slice() : null;
+        var list = el.querySelector('.dash-esch-rules'), foot = el.querySelector('.dash-esch-foot');
+        list.textContent = '';
+        foot.textContent = '';
+        if (ro) st.open = false;
+        st.run.hidden = ro || d.running == null;
+        st.run.setAttribute('aria-checked', d.running ? 'true' : 'false');
+        el.classList.toggle('dash-esch-off', d.running === false);
+        if (!rules) {
+            list.appendChild(calEl('div', 'dash-esch-empty', d.error ? T.unknown : T.loading));
+            foot.hidden = st.editor.hidden = true;
+            return;
+        }
+        // by time, as a day goes; a rule vclu cannot read last
+        rules.sort(function(a, b) {
+            var x = a.hour == null ? 1e4 + a.id : a.hour * 60 + a.minute, y = b.hour == null ? 1e4 + b.id : b.hour * 60 + b.minute;
+            return x - y;
+        });
+        rules.forEach(function(r) {
+            var t = eschTime(r);
+            var row = calEl('div', 'dash-esch-rule' + (r.enabled ? '' : ' dis') + (d.current === r.id ? ' now' : ''));
+            row.appendChild(calEl('div', 'dash-esch-t', t));
+            if (!r.days) {
+                var every = calEl('div', 'dash-esch-days');
+                every.appendChild(calEl('span', 'dash-esch-every', T.eschEveryDay));
+                row.appendChild(every);
+            } else {
+                var days = calEl('div', 'dash-esch-days');
+                ESCH_ALL.forEach(function(i) {
+                    days.appendChild(calEl('span', 'dash-esch-d' + (r.days.indexOf(i) >= 0 ? ' on' : ''), eschDay(i)));
+                });
+                row.appendChild(days);
+            }
+            if (!ro) {
+                row.appendChild(eschSwitch('dash-esch-sw sm', T.eschRule.replace('{time}', t), r.enabled, function(on) {
+                    row.classList.toggle('dis', !on);
+                    eschAction(el, w, on ? 'enable' : 'disable', { id: r.id });
+                }));
+                var del = calEl('button', 'dash-esch-del');
+                del.type = 'button';
+                del.setAttribute('aria-label', T.deleteItem + ': ' + t);
+                del.appendChild(calEl('i', 'bi bi-trash'));
+                del.addEventListener('click', function() {
+                    row.classList.add('removing');
+                    eschAction(el, w, 'delete', { id: r.id });
+                });
+                row.appendChild(del);
+            }
+            list.appendChild(row);
+        });
+        var full = rules.length >= (d.max || 16);
+        var count = T.eschCount.replace('{n}', rules.length).replace('{max}', d.max || 16);
+        if (ro) {
+            foot.className = 'dash-esch-foot ro';
+            foot.appendChild(calEl('span', 'dash-esch-pill', T.eschReadOnly));
+            if (full) foot.appendChild(calEl('span', 'dash-esch-pill', count));
+        } else {
+            foot.className = 'dash-esch-foot';
+            foot.hidden = st.open;
+            foot.appendChild(calEl('span', 'dash-esch-count', count));
+            if (full) {
+                foot.appendChild(calEl('span', 'dash-esch-pill', T.eschFull));
+            } else {
+                var add = calEl('button', 'dash-esch-btn', T.eschAdd);
+                add.type = 'button';
+                add.addEventListener('click', function() { st.open = true; st.err = ''; eschDraw(el, w); });
+                foot.appendChild(add);
+            }
+        }
+        var wasOpen = !st.editor.hidden;
+        st.editor.hidden = !st.open || ro;
+        if (st.open && !ro && !wasOpen) eschEditor(el, w);
+    }
+
+    // Redrawn only when what it shows changed; the state line names the next rule
+    function updateEventScheduler(el, w, d) {
+        var line = el.querySelector('.dash-tile-state');
+        line.textContent = '';
+        var rules = Array.isArray(d.rules) ? d.rules : [];
+        var next = null;
+        rules.forEach(function(r) { if (r.id === d.next) next = r; });
+        if (d.running === false) {
+            line.appendChild(calEl('span', 'dash-esch-pill warn', T.eschStopped));
+        } else if (next) {
+            line.appendChild(document.createTextNode(T.eschNext + ' '));
+            line.appendChild(calEl('b', null, eschWhen(next, d.nextIn, w.zone)));
+        } else if (rules.length && !rules.some(function(r) { return r.enabled; })) {
+            line.textContent = T.eschNone;
+        }
+        var key = JSON.stringify([d.rules, d.current, d.running, d.readonly, d.max, d.error]);
+        if (el._eschKey === key) return;
+        el._eschKey = key;
+        eschDraw(el, w);
+    }
+
     // ---- Dimmer widget ----
 
     // A slider sends the value it was moved to: after a pause, or at once when let go, so
@@ -4873,7 +5129,8 @@
 
     // Widgets read with getValue: no value in a poll means the function gave nil
     var valueTypes = { toggle: true, slider: true, status: true, select: true };
-    var pollKeys = { cover: ['position', 'tilt'], dimmer: ['value', 'on'], color: ['rgb', 'brightness', 'white', 'on'] };
+    var pollKeys = { cover: ['position', 'tilt'], dimmer: ['value', 'on'], color: ['rgb', 'brightness', 'white', 'on'],
+        event_scheduler: ['rules', 'next', 'nextIn', 'current', 'running', 'loading', 'count', 'readonly', 'error'] };
 
     function updateWidget(wid, data, force) {
         var el = widgetEls[wid];

@@ -215,6 +215,13 @@ Feature 0 is Source (the sensor binding), so a thermostat must never be exposed 
 TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climate calls
 `setSetpoint`, never `set(0)`.
 
+`EventScheduler` (class 43, a CLU's own object, newer firmware only; `RemoteEventScheduler`): features
+0 RuleList (text `{{id, state, "rule"},...}`), 1 CurrentRule (for a minute, then `N\A`), 2 NextRule,
+3 RuleCount, 4 RuleAvailableCount, 5 State (settable); execute 0 Start, 1 Stop, 2 AddRule(text),
+3 DeleteRule(id), 4 GetRule, 5 EnableRule, 6 DisableRule. Rule ids 1-16. Method 9 (delete all) is
+off in the definition: never send it. After a change the list is read again with `get(0)` in the
+background (`refresh`), never from a plugin's call (it has no clu permission): reads start on a timer.
+
 ### A thermostat in Home Assistant (`climate`, #61)
 An object is a thermostat when it has `getValue` (temperature), `getTarget` and `setSetpoint`;
 `getState` and `CHANGE_EVENTS` are optional. Decisions, kept by HomeKit (#62) too: both take the
