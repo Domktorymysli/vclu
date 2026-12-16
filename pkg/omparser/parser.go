@@ -140,6 +140,7 @@ func Parse(content string) (*ParsedOM, error) {
 				ID:         matches[1],
 				Address:    addr,
 				ModuleType: modType,
+				ZWave:      isZWaveType(matches[3]),
 				Serial:     matches[4],
 			})
 			continue
@@ -270,6 +271,26 @@ func Parse(content string) (*ParsedOM, error) {
 		result.ObjectMap[obj.ID] = obj
 	}
 
+	// A Z-Wave class means something only on a Z-Wave device, and a TF-Bus class nothing there
+	zwave := map[string]bool{}
+	for _, m := range result.Modules {
+		zwave[m.ID] = m.ZWave
+	}
+	for i, obj := range result.Objects {
+		if obj.ModuleID == "" || zwave[obj.ModuleID] == obj.Class.IsZWave() || obj.Class.String() == "UNKNOWN" {
+			continue
+		}
+		where := "a Z-Wave device"
+		if !zwave[obj.ModuleID] {
+			where = "a module that is no Z-Wave device"
+		}
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"%s: class %d on %s is not a %s, listed without a type", obj.ID, obj.Class, where, obj.Class))
+		obj.Class = ClassUnknown
+		result.Objects[i] = obj
+		result.ObjectMap[obj.ID] = obj
+	}
+
 	// Apply collected IO names to objects
 	for i, obj := range result.Objects {
 		if name, ok := ioNames[obj.ID]; ok {
@@ -303,15 +324,11 @@ func parseHexUint32(s string) (uint32, error) {
 	return uint32(val), nil
 }
 
-// parseHexInt parses a hex string to int
-func parseHexInt(s string) (int, error) {
+// parseHexInt parses a hex string to int64: a Z-Wave device's type id has 12 digits
+func parseHexInt(s string) (int64, error) {
 	s = strings.TrimPrefix(s, "0x")
 	s = strings.TrimPrefix(s, "0X")
-	val, err := strconv.ParseInt(s, 16, 32)
-	if err != nil {
-		return 0, err
-	}
-	return int(val), nil
+	return strconv.ParseInt(s, 16, 64)
 }
 
 // IPToString converts a uint32 IP to dotted string
