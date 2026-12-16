@@ -205,7 +205,9 @@ func TestPluginWSLAN(t *testing.T) {
 	}
 	for _, c := range cases {
 		engine := sandboxEngine(t, c.id, c.perms)
-		if !c.own {
+		if c.own {
+			engine.httpManager.ownAddr = ownAddr // no own ports set: every port of this machine
+		} else {
 			loopbackAllowed(engine)
 		}
 		engine.StartTimers()
@@ -419,5 +421,152 @@ func TestPluginWSLANPorts(t *testing.T) {
 		}
 		expr := `Plugin._lookup("` + c.id + `").r`
 		waitPlugin(t, engine, expr+` ~= "" and (`+expr+`):find(`+strconv.Quote(c.want)+`, 1, true) ~= nil`, "true")
+	}
+}
+
+// wsServerOn: an echo WebSocket server listening on ip; its port, "" when ip cannot be bound.
+func wsServerOn(t *testing.T, ip string) string {
+	t.Helper()
+	l, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
+	if err != nil {
+		return ""
+	}
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := up.Upgrade(w, r, nil); err == nil {
+			echo(c, r)
+			_ = c.Close()
+		}
+	}))
+	_ = srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+}
+
+// machineIPv4: a non-loopback IPv4 address of this machine, "" without one.
+func machineIPv4() string {
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
+			return n.IP.String()
+		}
+	}
+	return ""
+}
+
+// A WebSocket to this machine (loopback, ::1, its LAN address, a name resolving to it) goes only
+// to a port in lan.ports, and never to vclu's own port, as HTTP (#338).
+func TestPluginWSThisMachine(t *testing.T) {
+	v4 := wsServerOn(t, "127.0.0.1")
+	panel := wsServerOn(t, "127.0.0.1") // stands for vclu's panel
+	type target struct{ name, host, port string }
+	targets := []target{{"loopback", "127.0.0.1", v4}, {"name", "matter.lan", v4}}
+	if p := wsServerOn(t, "::1"); p != "" {
+		targets = append(targets, target{"ipv6", "[::1]", p})
+	}
+	if ip := machineIPv4(); ip != "" {
+		if p := wsServerOn(t, ip); p != "" {
+			targets = append(targets, target{"lan address", ip, p})
+		}
+	}
+	panelHosts := []string{"127.0.0.1", "localhost", "matter.lan", "[::1]", "[::ffff:127.0.0.1]", "127.0.0.2"}
+	if ip := machineIPv4(); ip != "" {
+		panelHosts = append(panelHosts, ip)
+	}
+	n := 0
+	try := func(perms, url string) string {
+		t.Helper()
+		n++
+		id := "@t/m" + strconv.Itoa(n)
+		engine := sandboxEngine(t, id, perms)
+		engine.httpManager.ownAddr = ownAddr // this machine is this vclu again
+		engine.httpManager.testResolve = map[string]string{"matter.lan": "127.0.0.1"}
+		pp, _ := strconv.Atoi(panel)
+		engine.httpManager.SetOwnPorts(func() []int { return []int{pp} })
+		engine.StartTimers()
+		if _, e := runPlugin(t, engine, id, `
+			local p = Plugin:new("m")
+			p.r = ""
+			local ws, err = p:websocket("`+url+`")
+			if not ws then p.r = "refused:" .. err return end
+			ws:onOpen(function() p.r = "open" end)
+			ws:onClose(function(code, reason) p.r = "close:" .. reason end)
+		`); e != "nil" {
+			t.Fatal(e)
+		}
+		expr := `Plugin._lookup("` + id + `").r`
+		waitPlugin(t, engine, expr+` ~= ""`, "true")
+		got, _ := engine.Execute(expr)
+		return got
+	}
+	for _, c := range targets {
+		url := "ws://" + c.host + ":" + c.port + "/"
+		if got := try(`{api = 2, lan = true, lanPorts = {`+c.port+`}}`, url); got != "open" {
+			t.Errorf("%s, port listed: %s", c.name, got)
+		}
+		if got := try(`{api = 2, lan = true}`, url); !strings.Contains(got, "a service on this machine only on a port in plugin.json's permissions.lan.ports") {
+			t.Errorf("%s, no lan.ports: %s", c.name, got)
+		}
+		if got := try(`{api = 2, lan = true, lanPorts = {8123}}`, url); !strings.Contains(got, "not in plugin.json's permissions.lan.ports") {
+			t.Errorf("%s, another port listed: %s", c.name, got)
+		}
+		// without lan: a name is refused before DNS, an address after it
+		if got := try(`{api = 2, lanPorts = {`+c.port+`}}`, url); !strings.Contains(got, `needs "lan"`) && !strings.Contains(got, "is not on the host list") {
+			t.Errorf("%s, without lan: %s", c.name, got)
+		}
+	}
+	for _, h := range panelHosts {
+		if got := try(`{api = 2, lan = true, lanPorts = {`+panel+`}}`, "ws://"+h+":"+panel+"/"); !strings.Contains(got, "an address of this vclu") {
+			t.Errorf("vclu's own port at %s, listed: %s", h, got)
+		}
+	}
+}
+
+// The MQTT broker vclu uses on this machine is refused on its port at every address of the
+// machine; another port there follows lan.ports.
+func TestPluginWSBrokerOnThisMachine(t *testing.T) {
+	broker := wsServerOn(t, "0.0.0.0")
+	other := wsServerOn(t, "127.0.0.1")
+	hosts := []string{"127.0.0.1", "0.0.0.0", "localhost", "127.0.0.2"}
+	if ip := machineIPv4(); ip != "" {
+		hosts = append(hosts, ip)
+	}
+	n := 0
+	try := func(url string) string {
+		t.Helper()
+		n++
+		id := "@t/b" + strconv.Itoa(n)
+		engine := sandboxEngine(t, id, `{api = 2, lan = true, lanPorts = {`+broker+`, `+other+`}}`)
+		engine.httpManager.ownAddr = ownAddr
+		engine.httpManager.SetOwnPorts(func() []int { return []int{1} })
+		bp, _ := strconv.Atoi(broker)
+		engine.PluginIO().SetTCPTaken(func() map[netip.AddrPort]string {
+			return map[netip.AddrPort]string{netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(bp)): "mqtt"}
+		})
+		engine.StartTimers()
+		if _, e := runPlugin(t, engine, id, `
+			local p = Plugin:new("b")
+			p.r = ""
+			local ws, err = p:websocket("`+url+`")
+			if not ws then p.r = "refused:" .. err return end
+			ws:onOpen(function() p.r = "open" end)
+			ws:onClose(function(code, reason) p.r = "close:" .. reason end)
+		`); e != "nil" {
+			t.Fatal(e)
+		}
+		expr := `Plugin._lookup("` + id + `").r`
+		waitPlugin(t, engine, expr+` ~= ""`, "true")
+		got, _ := engine.Execute(expr)
+		return got
+	}
+	for _, h := range hosts {
+		if got := try("ws://" + h + ":" + broker + "/"); !strings.Contains(got, "vclu uses it with the mqtt permission") {
+			t.Errorf("broker at %s: %s", h, got)
+		}
+	}
+	if got := try("ws://127.0.0.1:" + other + "/"); got != "open" {
+		t.Errorf("another listed port next to the broker: %s", got)
 	}
 }

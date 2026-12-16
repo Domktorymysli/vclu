@@ -82,7 +82,9 @@ func (s *MCPServer) registerSandboxTools() {
 	s.addTool("vclu_draft_test", "Run drafts in the sandbox (isolated Lua engine, no real side effects). "+
 		"Time is virtual and stands still; timers fire only on an advance step. CLU commands are recorded in clu_calls, not sent. "+
 		"CLU objects come from imports/proxy_*.lua; integration objects (v1: Satel zones) from the live runtime or fixtures. "+
-		"Failed expect_* steps are listed in errors and make success false.", s.handleDraftTest,
+		"Failed expect_* steps are listed in errors and make success false. "+
+		fmt.Sprintf("The drafts and steps have %s; starting the test environment has its own %s (timing in the result shows where the time went).",
+			sandboxTimeout, sandboxStartTimeout), s.handleDraftTest,
 		map[string]any{
 			"path": map[string]any{
 				"description": "Draft file path (string) or array of paths (for multi-file test)",

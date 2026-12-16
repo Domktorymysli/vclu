@@ -266,6 +266,25 @@ There is no `"-name"` form: `:action("-clear_all")` is an error pointing to `:re
 `"confirm": true` from `plugin.json` holds in the app too; vclu checks the grant, roles, PIN,
 params and confirmation of every call.
 
+## A plugin reaching a service on this machine
+
+A plugin's HTTP and WebSocket reach a service running next to vclu (matter-server on
+`127.0.0.1:5580`) only on a port its `plugin.json` lists in `lan.ports`; the user allows `lan`
+when installing. Without the list a WebSocket to this machine is refused, and vclu's own ports
+(panel, API, MCP, the MQTT broker) are refused even when listed.
+
+```json
+"permissions": { "lan": { "ports": [5580], "why": "matter-server on this machine" } }
+```
+
+```lua
+local ws = plugin:websocket("ws://127.0.0.1:5580/ws")
+ws:onOpen(function() ws:send('{"message_id":"1","command":"start_listening"}') end)
+ws:onClose(function(code, reason) plugin:log("warn", "matter-server: " .. reason) end)
+```
+
+The same holds for the machine's LAN address, `::1` and a name resolving to the machine.
+
 ## Noisy sensor: reporting threshold
 
 A 1-Wire thermometer jumps 22.1 <-> 22.2. `filter` passes to history,
@@ -300,6 +319,34 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 ```lua
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
+
+## Output switched off after a set time: maxOn
+
+A pump, valve, heater or contactor that must not run for long: `:maxOn(seconds)` on its expose
+handle, instead of an auto-off written in a module. It counts every way the output goes on: a
+dashboard, Home Assistant, HomeKit, MCP, module code, an OM script, a wall button.
+
+```lua
+CLU212345678.DOU0001:expose({ name = "Pompa cyrkulacyjna" }):maxOn(1800)  -- off 30 min after it went on
+expose(heater, "switch", { id = "grzalka" }):maxOn(3600)
+```
+
+What happens when:
+
+| Event | What maxOn does |
+|---|---|
+| The output goes on again while on | Nothing: the deadline stays where the first ON put it. Within a run the window is timed on a clock that NTP does not move. |
+| It is switched on with a button on the CLU | Seen through the subscription: `:maxOn` subscribes the object, also with Sync off on the Grenton page (only the guarded outputs then). |
+| vCLU restarts | The start is kept (wall clock). Once the CLU sends the first value (no report within 10 s: the output is read once): still on and within the limit, it goes on to the old deadline; past it, off at once; on with no start kept, a new window. A start the clock cannot vouch for (set before the clock was right, or the clock went back) opens a new window. No value for a minute while a window is open: an error and a notification. |
+| vCLU reloads (promote, edit) | Nothing is switched off, unlike `VirtualThermostat`: a running pump would stop on every promote. The new state goes on with the kept start. |
+| The off does not happen (CLU offline) | The output is checked 5 s after the off (a Grenton output is read back). Still on or no answer: tried again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off; from the second failure on, an error in the log and one notification (vclu cloud). Someone switching it on meanwhile (not the CLU's own report) opens a new window. |
+| Many outputs on one CLU reach the limit together | Their offs and read-backs go out one by one, `batchDelay` (Grenton page, 30-100 ms) apart: a CLU drops a burst of packets. Other CLUs and virtual objects are not held up. |
+| vCLU is down at the deadline | Nothing switches it off until vCLU is back; then it goes off at once. The CLU itself does not end it. |
+
+`:maxOn(false)` takes it off; `unexpose()` too. A hidden object (`hidden = true`) is guarded too,
+by its registry path or its id. A start kept for an output no module guards any more is dropped
+a minute after the modules load (not after a load with a failed module), so a `:maxOn` added back
+later starts a new window.
 
 ## Meter readings: power, energy, voltage, current
 
@@ -748,6 +795,46 @@ Dashboard.new('home')
 -- Section options (3rd argument of :section()):
 -- { columns = 4 }        -- override the column count for this section
 -- { visible = function() return true end }   -- the whole section, header included
+-- :section(...):part('third')  -- side by side on a wide screen (see "A wall tablet" below)
+```
+
+### A wall tablet: sections side by side, the header in a side column
+
+`section:part('half' | 'third' | 'quarter')` makes a section take that part of a wide screen, so
+sections stand side by side and wrap to the next row when the row is full; `'full'` (default) is the
+whole width. On a portrait tablet a third or a quarter takes half, on a phone every section takes the
+whole width, as without it. A third or a quarter shows its tiles in at most 2 columns unless the
+section sets `{ columns = n }`. `:width('full')` is the page's width, `:part()` a section's share of it.
+After `dash:floor('Parter')`, `:part('third')` applies to each of the floor's sections. `dash:header():side()` puts the header's tiles and chips in a column on the left of
+a wide screen from 901 px (`:side('right')` on the right) and keeps it above the sections on a phone and a portrait tablet.
+Dashboards without them look as before. Layout only: the tiles are the same widgets.
+
+```lua
+-- File: modules/dashboards/tablet.lua
+local r = _registry
+
+Dashboard.new('tablet')
+  :name('Dom')
+  :icon('tablet-landscape')
+  :width('full')
+  :auth('pin'):pin('2580')
+  :header():side()
+    :status('czas', 'Godzina', 'clock', function() return os.date('%H:%M') end)
+    :status('temp_out', 'Na zewnątrz', 'thermometer-half',
+      function() return r:value("CLU212345678.ANA4201") end, '°C', { decimals = 1 })
+    :chip('swiatla', 'lightbulb', function()
+      local n = 0
+      for _, p in ipairs({ "CLU212345678.DOU0001", "CLU212345678.DOU0002" }) do
+        if r:value(p) == 1 then n = n + 1 end
+      end
+      return n > 0 and (n .. ' włączone') or nil
+    end)
+  :section('Salon', 'sofa'):area('Salon'):part('third')
+  :section('Kuchnia', 'cup-hot'):area('Kuchnia'):part('third')
+  :section('Sypialnia', 'moon'):area('Sypialnia'):part('third')
+  :section('Skróty', 'lightning')
+    :button('wyjscie', 'Wyjście', 'box-arrow-right', function() r:get("scene:wyjscie"):execute() end)
+  :build()
 ```
 
 ### Grenton reads and commands with Wire (optional)

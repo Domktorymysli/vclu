@@ -3,17 +3,26 @@ package web
 import (
 	"context"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
+
+	"github.com/Domktorymysli/vclu/pkg/calendar"
+	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 )
 
 // A phone on a weak signal may send an action, lose the answer and send it again. A client that
 // names its action (`actionId`) gets the first answer back for a repeat instead of running the
 // action twice: a gate gets one pulse however many times the request arrives.
 
+// The memory is lost on a restart, so a client may also say when it issued the action
+// (`issuedAt`, unix ms, in vclu's time): one older than actionFreshFor, as far ahead, or from
+// before vclu started, does not run.
+
 const (
 	actionReplayTTL = 2 * time.Minute
 	actionReplayMax = 2048
+	actionFreshFor  = 60 * time.Second
 )
 
 var actionIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
@@ -104,4 +113,44 @@ func (r *actionReplays) prune(now time.Time) {
 		}
 		delete(r.byID, oldest)
 	}
+}
+
+// expiredBody answers an action refused by its issuedAt.
+var expiredBody = []byte(`{"error":"` + proto.ReasonExpired + `","reason":"` + proto.ReasonExpired + `"}`)
+
+// issuedClock decides whether an issuedAt is too old; tests replace actionIssued.
+type issuedClock struct {
+	now     func() time.Time
+	started time.Time
+	trusted func(time.Time) bool
+}
+
+var actionIssued = &issuedClock{now: time.Now, started: time.Now(), trusted: func(t time.Time) bool {
+	ok, _ := calendar.ClockTrusted(t)
+	return ok
+}}
+
+// expired reports whether an action issued at ms (unix) must not run; never on an untrusted clock.
+func (k *issuedClock) expired(ms int64) bool {
+	now := k.now()
+	if !k.trusted(now) {
+		return false
+	}
+	issued := time.UnixMilli(ms)
+	// the start on today's wall clock: the uptime is monotonic, an NTP step after boot does not move it
+	started := now.Add(-now.Sub(k.started))
+	age := now.Sub(issued)
+	return issued.Before(started) || age > actionFreshFor || age < -actionFreshFor
+}
+
+// issuedExpired parses an issuedAt query value: "" or 0 is none; bad says it is not a number.
+func issuedExpired(v string) (expired, bad bool) {
+	if v == "" {
+		return false, false
+	}
+	ms, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return false, true
+	}
+	return ms != 0 && actionIssued.expired(ms), false
 }

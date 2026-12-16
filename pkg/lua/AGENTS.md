@@ -242,6 +242,9 @@ Before a Lua state goes away (reload, `RunLoop` stop, `Close` before the loop ra
 the internal `__vclu_release_thermostats()` (`releaseOutputs` in `history.go`), before MQTT and the other
 managers close; a Grenton command opens its own UDP socket, so `Server.Stop` closing
 `commandConn` first does not stop it. Contract: `virtual_thermostat_release_test.go`.
+`expose():maxOn` (`core/OutputGuard.lua`) is not released there on purpose: a reload must not
+stop a running pump. Its start is in `persist("outputguard")`; the new state goes on from it.
+Contract: `expose_maxon_test.go`.
 A timed `RemoteSwitch:switchOn(ms)` leaves an expected switch-off (`StateChange.expectLater`);
 `VirtualThermostat`'s `lease` renews with it and forgets that right after, or a change from Grenton
 near the lease's end would be recorded as vCLU's. Contract: `virtual_thermostat_lease_test.go`.
@@ -349,6 +352,16 @@ Discovery and command handling are separate paths. An object hidden from an inte
 refuse a command sent to its topic. Check access where the command executes, with the path as the
 object is registered, and add a test that sends the command. Contract: `pkg/lua/access_*_test.go`,
 `pkg/lua/ha_*readonly_test.go`.
+
+### Discovery again after a reconnect (#434)
+`hookReconnect` in `StatePublisher.lua` hooks the default client once per Lua state: a connect
+after a drop, or a non-retained `online` on `homeassistant/status`, publishes the exposed objects
+once after 1-5 s, at most once per `REPUBLISH_INTERVAL_MS`, without `reconcile` (that is the
+panel's `refresh()`). Only a connect event within `SKIP_CONNECT_MS` of a setup that found the link
+open (read before its first publish) is skipped. HA listens through `onMessage` + `MQTT:_listen`,
+so a module's `subscribe`/`unsubscribe` of that topic does not take it. paho's `IsConnected` is
+true while a connect is still retrying, so `MQTTManager.IsConnected` and `Stats` ask
+`IsConnectionOpen`. Contract: `pkg/lua/ha_rediscovery_test.go`.
 
 ### A write through the generic path skips an object's own methods
 `ExposedHandle:setValue` ends in `obj:set(0, v)` (`runtime/core/ExposedObjects.lua`). Objects whose real

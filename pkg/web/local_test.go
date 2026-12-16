@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,8 +167,9 @@ func TestLocalHandler(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &out.body) // not JSON: raw has it
 		return out
 	}
-	if r := lan(http.MethodGet, "/api/local/ping", g.Token, ""); r.code != http.StatusOK || r.body["role"] != "member" {
-		t.Errorf("ping = %d %s", r.code, r.raw)
+	ping := lan(http.MethodGet, "/api/local/ping", g.Token, "")
+	if caps, _ := ping.body["caps"].([]any); ping.code != http.StatusOK || ping.body["role"] != "member" || !slices.Contains(caps, any(proto.CapIssuedAt)) {
+		t.Errorf("ping = %d %s", ping.code, ping.raw)
 	}
 	for _, tok := range []string{"", "vclu_local_nope", "cloud:1"} {
 		if r := lan(http.MethodGet, "/api/dashboard/home", tok, ""); r.code != http.StatusUnauthorized {

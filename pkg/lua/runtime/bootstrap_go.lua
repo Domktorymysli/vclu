@@ -104,6 +104,9 @@ Cloud = require("Cloud")
 -- LAYER 7f: the panel's notifications, for handlers that pass them on
 Notifications = require("Notifications")
 
+-- LAYER 7g: expose():maxOn, outputs switched off after a set time on
+OutputGuard = require("OutputGuard")
+
 -- LAYER 8: Factories (OM compatibility)
 OBJECT = require("ObjectFactory")
 GATE = require("GateFactory")

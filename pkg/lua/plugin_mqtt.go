@@ -320,7 +320,7 @@ func (p *PluginIO) OpenMQTT(plugin, rawURL string, o mqttOptions, policy func() 
 		m.end(h, "connection lost: "+err.Error())
 	})
 	opts.SetDefaultPublishHandler(func(c mqtt.Client, msg mqtt.Message) {
-		if !h.q.push(ioEvent{what: "message", data: msg.Payload(), ip: msg.Topic()}, false) {
+		if !h.q.push(ioEvent{what: "message", data: msg.Payload(), ip: msg.Topic(), retain: msg.Retained()}, false) {
 			// dropping would lose state changes silently: the plugin gets a close and reconnects
 			m.endWhole(h, fmt.Sprintf("messages over %d bytes wait for the plugin", pluginIOQueueBytes))
 			go c.Disconnect(0)

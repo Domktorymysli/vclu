@@ -413,7 +413,7 @@ func (s *Server) LocalHandler() http.Handler {
 	r.UseRawPath, r.UnescapePathValues = true, true
 	r.Use(gin.Recovery(), limitBody, markLAN, s.localViewer, staticCache)
 	r.GET("/api/local/ping", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"ok": true, "role": remoteRole(c)})
+		c.JSON(http.StatusOK, gin.H{"ok": true, "role": remoteRole(c), "caps": []string{proto.CapIssuedAt}})
 	})
 	// a camera's stream address carries its password: only here, never through the tunnel
 	r.GET("/api/camera/:id/stream", s.handleLocalCameraStream)

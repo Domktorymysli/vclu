@@ -59,10 +59,14 @@ function LuaAPI.syncRemoteConfig(config)
     RemoteSubscription.syncPolled()
     if RemoteFeatures then RemoteFeatures.configure(config.features) end
     -- Manage renew timer
-    if config.enabled then
+    if RemoteSubscription.on() then
         RemoteSubscription.startRenewTimer()
     else
         RemoteSubscription.stopRenewTimer()
+    end
+    -- Sync off with outputs under maxOn: their sessions alone stay
+    if not config.enabled and next(RemoteSubscription.followed) and RemoteSubscription._lastSync then
+        RemoteSubscription.resubscribeSoon()
     end
     return "OK"
 end

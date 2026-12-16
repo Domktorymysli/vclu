@@ -342,9 +342,28 @@
         if (!/^HTTP \d+$/.test(e && e.message)) console.error(e);
     }
 
+    // vclu's clock minus this device's, from a response's Date, so issuedAt is in vclu's time
+    var clockSkew = null;
+    function learnClock(r) {
+        var d = Date.parse(r.headers.get('Date') || '');
+        if (!isNaN(d)) clockSkew = d - Date.now();
+        return r;
+    }
+    // when an action is sent (action_replay.go); none before vclu's clock is known
+    function issuedAt() {
+        return clockSkew === null ? undefined : Date.now() + clockSkew;
+    }
+
     function fetchJSON(url, opts) {
-        return fetch(url, opts).then(function(r) {
+        return fetch(url, opts).then(learnClock).then(function(r) {
             if (r.status === 404) return { _notFound: true };
+            if (r.status === 409) {
+                return r.json().catch(function() { return {}; }).then(function(d) {
+                    var e = new Error('HTTP 409');
+                    e.expired = d.reason === 'expired';
+                    throw e;
+                });
+            }
             if (!r.ok) throw new Error('HTTP ' + r.status);
             return r.json();
         });
@@ -495,6 +514,14 @@
             sectionWidgets[si].push(w);
         }
 
+        // section:part and header:side: the sections go in a grid of their own, the header beside it
+        var layout = def.sections.some(function(s) { return s.room == null && (s.part || (s.isHeader && s.side)); });
+        var sectionsEl = contentEl;
+        if (layout) {
+            contentEl.classList.add('dash-layout');
+            sectionsEl = calEl('div', 'dash-sections');
+        }
+
         for (var si = 0; si < def.sections.length; si++) {
             var sec = def.sections[si];
             var widgets = sectionWidgets[si] || [];
@@ -509,6 +536,11 @@
                 // Header bar — compact flex row
                 var bar = document.createElement('div');
                 bar.className = 'dash-header-bar';
+                if (layout && sec.side) {
+                    bar.classList.add('dash-header-side');
+                    contentEl.classList.add('dash-layout-side');
+                    if (sec.side === 'right') contentEl.classList.add('dash-layout-side-right');
+                }
                 for (var wi = 0; wi < widgets.length; wi++) {
                     bar.appendChild(renderHeaderWidget(widgets[wi]));
                 }
@@ -519,6 +551,7 @@
 
             var secEl = document.createElement('div');
             secEl.className = 'dash-section';
+            if (layout && sec.part) secEl.setAttribute('data-part', sec.part);
 
             // Section header
             var hdr = document.createElement('div');
@@ -535,19 +568,22 @@
             var grid = document.createElement('div');
             grid.className = 'dash-grid';
             var cols = sec.columns || def.columns || 3;
-            // --dash-columns-mid: a full-width page on a portrait tablet keeps up to 3 columns
-            grid.style.cssText = '--dash-columns:' + cols + ';--dash-columns-mid:' + Math.min(cols, 3);
+            // a third or a quarter has room for 2 tiles across unless the section says otherwise
+            if (layout && !sec.columns && (sec.part === 'third' || sec.part === 'quarter')) cols = Math.min(cols, 2);
+            // --dash-columns-mid: a full-width page on a portrait tablet keeps up to 3 columns (a part is half of it: 2)
+            grid.style.cssText = '--dash-columns:' + cols + ';--dash-columns-mid:' + Math.min(cols, layout && sec.part ? 2 : 3);
 
             for (var wi = 0; wi < widgets.length; wi++) {
-                var wEl = renderWidget(widgets[wi], cols);
+                var wEl = renderWidget(widgets[wi], cols, layout && sec.part);
                 if (widgets[wi].type === 'group') layoutEls['_section_' + si + '/' + widgets[wi].id] = wEl;
                 grid.appendChild(wEl);
             }
 
             secEl.appendChild(grid);
             layoutEls['_section_' + si] = secEl;
-            contentEl.appendChild(secEl);
+            sectionsEl.appendChild(secEl);
         }
+        if (layout) contentEl.appendChild(sectionsEl);
         applyHidden(def.hidden, false);
     }
 
@@ -602,7 +638,7 @@
         }
     }
 
-    function renderWidget(w, cols) {
+    function renderWidget(w, cols, narrow) {
         if (w.type === 'group') return renderGroup(w);
         var el = document.createElement('div');
         el.className = 'dash-widget dash-widget-' + w.type;
@@ -612,6 +648,7 @@
         // Span (stored as data-attr; CSS responsive rules can override); a player, a forecast, a table, an energy flow and a scene are two wide
         var wide = w.type === 'player' || w.type === 'forecast' || w.type === 'table' || w.type === 'energy' || w.type === 'scene';
         var span = w.span || (wide && cols > 1 ? 2 : 0);
+        if (narrow) span = Math.min(span, cols); // a part's track has no room for more
         if (span > 1) {
             el.style.gridColumn = 'span ' + span;
             el.dataset.span = span;
@@ -1696,8 +1733,8 @@
             fetch('/api/dashboard/' + dashId + '/action', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId() })
-            }).then(function(resp) {
+                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId(), issuedAt: issuedAt() })
+            }).then(learnClock).then(function(resp) {
                 return resp.json().catch(function() { return {}; }).then(function(data) { return { status: resp.status, data: data }; });
             }).then(function(r) {
                 st.busy = false;
@@ -1706,6 +1743,8 @@
                     st.edit = null;
                     st.sel = null;
                     load();
+                } else if (r.data.reason === 'expired') {
+                    VCLU.showToast(T.expired, 'warning');
                 } else if (r.status === 409) {
                     VCLU.showToast(T.schedConflict, 'warning');
                     st.edit = null;
@@ -2175,13 +2214,15 @@
             fetch('/api/dashboard/' + dashId + '/action', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId() })
-            }).then(function(resp) {
+                body: JSON.stringify({ widgetId: w.id, action: action, value: value, actionId: newActionId(), issuedAt: issuedAt() })
+            }).then(learnClock).then(function(resp) {
                 return resp.json().catch(function() { return {}; }).then(function(data) { return { ok: resp.ok, data: data, status: resp.status }; });
             }).then(function(r) {
                 if (r.ok && r.data.success) {
                     if (done) done();
                     load();
+                } else if (r.data.reason === 'expired') {
+                    VCLU.showToast(T.expired, 'warning');
                 } else {
                     VCLU.showToast((r.data && r.data.error) || ('HTTP ' + r.status), 'danger');
                 }
@@ -5175,7 +5216,7 @@
     // onAnswer(answer, stale): every action's answer, {error} when it did not reach the server; stale
     // when a later action on the widget was sent meanwhile (its answer decides what is shown)
     function executeAction(widgetId, action, value, onFail, held, confirmed, onAnswer) {
-        var body = { widgetId: widgetId, action: action };
+        var body = { widgetId: widgetId, action: action, issuedAt: issuedAt() };
         if (value !== undefined) body.value = value;
         if (held) body.held = true;
         if (confirmed) body.confirmed = true;
@@ -5214,8 +5255,9 @@
             if (result && result.message) {
                 VCLU.showToast(result.message, 'success');
             }
-        }).catch(function() {
-            if (onAnswer) onAnswer({ error: T.notSent }, !latest());
+        }).catch(function(e) {
+            if (e && e.expired) VCLU.showToast(T.expired, 'warning');
+            if (onAnswer) onAnswer({ error: e && e.expired ? T.expired : T.notSent }, !latest());
             if (!latest()) return;
             revert();
         });

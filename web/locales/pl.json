@@ -835,6 +835,7 @@
     "addItem": "Dodaj",
     "deleteItem": "Usuń",
     "notSent": "Nie wysłano, spróbuj jeszcze raz",
+    "expired": "Polecenie przyszło za późno, spróbuj ponownie",
     "sceneError": "Nie da się narysować tego widżetu",
     "sceneUpdate": "Ten widżet wymaga nowszego panelu: odśwież stronę lub zaktualizuj aplikację",
     "sceneConfirm": "Na pewno? {label}"

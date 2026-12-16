@@ -151,6 +151,19 @@ type SandboxResult struct {
 	Logs            []string `json:"logs"`
 	Errors          []string `json:"errors"`
 	DurationMs      int64    `json:"duration_ms"`
+	// Timing splits DurationMs: the start (sum of every environment build) and the draft
+	Timing *SandboxTiming `json:"timing,omitempty"`
+}
+
+// SandboxTiming is where a draft test spent its time, in ms; start_ms is the sum
+// of gc, objects (incl. waiting for production), runtime and om.
+type SandboxTiming struct {
+	StartMs   int64 `json:"start_ms"`
+	GCMs      int64 `json:"gc_ms"`
+	ObjectsMs int64 `json:"objects_ms"`
+	RuntimeMs int64 `json:"runtime_ms"`
+	OMMs      int64 `json:"om_ms"`
+	DraftMs   int64 `json:"draft_ms"`
 }
 
 // StateChange records a device state change in the sandbox.

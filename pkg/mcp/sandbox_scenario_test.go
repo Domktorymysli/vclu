@@ -362,7 +362,8 @@ func TestScenario_TimeoutAbortsLua(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d := time.Since(start); d > 1500*time.Millisecond {
+		// the start has its own limit and is not part of the draft's time
+		if d := time.Since(start) - time.Duration(res.Timing.StartMs)*time.Millisecond; d > 1500*time.Millisecond {
 			t.Errorf("%s: returned after %v", name, d)
 		}
 		if res.Success {

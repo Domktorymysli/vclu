@@ -866,7 +866,7 @@ func (c *Client) connect(ctx context.Context, cfg config.VCLUCloudConfig) error 
 func (c *Client) caps() []string {
 	caps := []string{proto.CapNotify, proto.CapPresence}
 	if c.opts.Tunnel != nil {
-		caps = append(caps, proto.CapHTTP)
+		caps = append(caps, proto.CapHTTP, proto.CapIssuedAt)
 	}
 	if c.opts.Dashboards != nil {
 		caps = append(caps, proto.CapDashboards)

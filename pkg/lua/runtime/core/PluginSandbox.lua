@@ -12,8 +12,9 @@ PluginSandbox.ioHandles = {}  -- Go handle id -> {call} of a plugin's socket, po
 -- Data for plugins' sockets, ports and transfers (pkg/lua/plugin_io.go): udp (bytes, ip,
 -- port), serial (bytes), either (nil, err) once when it fails; tftp (bytes, err) once;
 -- tcp ("connect" | "data" | "close", bytes | reason); ws ("open" | "message" | "close",
--- protocol | message | reason, binary | code).
-function __vclu_plugin_io(id, kind, data, second, port)
+-- protocol | message | reason, binary | code); mqtt ("connect" | "message" | "close",
+-- payload | reason, topic, retain).
+function __vclu_plugin_io(id, kind, data, second, port, retain)
     local h = PluginSandbox.ioHandles[id]
     if not h then return end
     if kind == "tcp" or kind == "ws" or kind == "mqtt" then
@@ -21,7 +22,7 @@ function __vclu_plugin_io(id, kind, data, second, port)
             PluginSandbox.ioHandles[id] = nil
             h.sandbox.ioHandles[id] = nil
         end
-        if h.call then h.call(second, data, port) end
+        if h.call then h.call(second, data, port, retain) end
         return
     end
     if kind == "tftp" or data == nil then -- a transfer's answer, or a socket or port that failed
@@ -1630,13 +1631,13 @@ function PluginSandbox:buildAPI(sandbox)
         local entry = mqttEntry(topic)
         if not entry then
             entry = { topic = topic, listeners = {} }
-            entry.callback = function(t, payload)
+            entry.callback = function(t, payload, qos, retain)
                 -- a copy: a callback may unsubscribe itself or another one
                 local list = {}
                 for i, l in ipairs(entry.listeners) do list[i] = l end
                 for _, l in ipairs(list) do
                     if l.active then
-                        local ok, err = pcall(l.fn, t, payload)
+                        local ok, err = pcall(l.fn, t, payload, qos, retain)
                         if not ok then
                             log:error("[" .. pluginId .. "] MQTT '" .. topic .. "' error: " .. tostring(err))
                         end
@@ -1877,7 +1878,7 @@ function PluginSandbox:buildAPI(sandbox)
             str(opts.password), tonumber(opts.keepAlive) or 0, tonumber(opts.timeout) or 0)
         if not id then return nil, err end
         local on, state = {}, "connecting"
-        track(id).call = function(what, data, topic)
+        track(id).call = function(what, data, topic, retain)
             if what == "connect" then
                 state = "open"
                 if on.connect then on.connect() end
@@ -1885,7 +1886,7 @@ function PluginSandbox:buildAPI(sandbox)
                 state = "closed"
                 if on.close then on.close(data) end
             elseif on.message then
-                on.message(topic, data)
+                on.message(topic, data, retain == true)
             end
         end
         local client = {}
