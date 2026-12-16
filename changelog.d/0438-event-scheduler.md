@@ -1,0 +1,4 @@
+### Grenton
+
+- **Event schedulers from myGrenton** - a CLU's event scheduler (EventScheduler, class 43) is imported from Object Manager as `RemoteEventScheduler`: `getRules()`, `getNextRule()`, `isRunning()`, and `addRule("30 6 * * 1,2,3,4,5")`, `deleteRule(id)`, `enableRule(id)`, `disableRule(id)`, `start()`, `stop()`. A rule is checked before it is sent and a bad one is refused with the reason; after every change vclu reads the list back from the CLU. `readonly()` keeps the rules visible and refuses changes ([#438](https://github.com/Domktorymysli/vclu/issues/438)).
+- **myGrenton import**: an `EVENT_SCHEDULER` widget is no longer "not supported"; the page gets the `devices` plugin's `devices.event_scheduler` widget bound to its scheduler (until the plugin has it, the tile says the widget is not available) ([#438](https://github.com/Domktorymysli/vclu/issues/438)).

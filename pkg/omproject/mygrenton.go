@@ -60,6 +60,8 @@ type gPart struct {
 	OnAction       json.RawMessage `json:"onAction"`
 	OffAction      json.RawMessage `json:"offAction"`
 	SetValueAction json.RawMessage `json:"setValueAction"`
+	// EVENT_SCHEDULER's object: its rule list names the scheduler
+	RuleList json.RawMessage `json:"ruleList"`
 }
 
 // gWidget is a widget as the interface writes it; parts by their keys.
@@ -373,6 +375,8 @@ func (t *translation) widget(g gWidget, n int) {
 		}
 	case "SCHEDULER":
 		t.leave("schedulers have no vclu widget yet")
+	case "EVENT_SCHEDULER":
+		t.eventScheduler(g, n, label)
 	case "DIMMER_V2":
 		// one object: on, off, the level to set and the value; the range is the widget's
 		o := orEmpty(g.Object)
@@ -389,6 +393,30 @@ func (t *translation) widget(g gWidget, n int) {
 	default:
 		t.leave("widget type not supported")
 	}
+}
+
+// eventScheduler binds the devices plugin's widget to the scheduler its rule list (feature 0)
+// names; the widget reads and changes the rules through that object, not through calls.
+func (t *translation) eventScheduler(g gWidget, n int, label string) {
+	r := t.read(orEmpty(g.Object).RuleList, "ruleList")
+	if r == nil {
+		if g.Object == nil || len(g.Object.RuleList) == 0 {
+			t.leave("no event scheduler object")
+		}
+		return
+	}
+	if r.Object == "" || r.Feature == nil || *r.Feature != 0 {
+		t.leave("ruleList: not an event scheduler's rule list (feature 0)")
+		return
+	}
+	if !t.p.isClass(r.CLU, r.Object, classEventScheduler) {
+		t.leave(fmt.Sprintf("ruleList: %s.%s is not an event scheduler", r.CLU, r.Object))
+		return
+	}
+	if label == "" {
+		label = r.Object
+	}
+	t.add(dashspec.Widget{Kind: dashspec.EventScheduler, ID: t.id(g, n, ""), Label: label, Read: r})
 }
 
 // onOff is a bistable button: a toggle when it can switch both ways, else a status, with a
@@ -679,6 +707,21 @@ func asFeature(v any, input bool, typ string) (any, error) {
 		}
 	}
 	return v, nil
+}
+
+// isClass says whether the CLU's peripheral is of this om.lua class.
+func (p *Project) isClass(clu, object string, class int) bool {
+	for _, c := range p.CLUs {
+		if c.ID != clu {
+			continue
+		}
+		for _, o := range c.Peripherals {
+			if o.ID == object {
+				return o.Class == class
+			}
+		}
+	}
+	return false
 }
 
 // inProject says whether what a call names is in the project, as the proxies

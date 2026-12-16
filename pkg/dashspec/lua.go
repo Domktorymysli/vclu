@@ -89,8 +89,28 @@ func widgetLua(w Widget) string {
 			opts = fmt.Sprintf(", { min = %s, max = %s }", num(*w.Min), num(*w.Max))
 		}
 		return fmt.Sprintf("s:thermostat(%s, %s, nil, {\n    %s,\n}%s)\n", id, label, strings.Join(fns, ",\n    "), opts)
+	case EventScheduler:
+		return eventSchedulerLua(id, label, path(w.Read.CLU, w.Read.Object))
 	}
 	return ""
+}
+
+// eventSchedulerLua places the devices plugin's widget; its actions change the rules
+// through the object, which checks them and reads the list again.
+func eventSchedulerLua(id, label, obj string) string {
+	return "do\n" +
+		"    local sch = _:get(" + obj + ")\n" +
+		"    -- a refused change is the tap's error, its reason without a position\n" +
+		"    local function done(ok, why) if not ok then error(why, 0) end end\n" +
+		"    s:widget(\"devices.event_scheduler\", " + id + ", " + label + ", { scheduler = sch }, { actions = {\n" +
+		"        add = function(rule) done(sch:addRule(rule)) end,\n" +
+		"        delete = function(id) done(sch:deleteRule(id)) end,\n" +
+		"        enable = function(id) done(sch:enableRule(id)) end,\n" +
+		"        disable = function(id) done(sch:disableRule(id)) end,\n" +
+		"        start = function() done(sch:start()) end,\n" +
+		"        stop = function() done(sch:stop()) end,\n" +
+		"    } })\n" +
+		"end\n"
 }
 
 func num(f float64) string { return strconv.FormatFloat(f, 'g', -1, 64) }
@@ -218,6 +238,9 @@ func Describe(w Widget) (reads, does []string) {
 		}
 	}
 	addR(w.Read)
+	if w.Kind == EventScheduler && w.Read != nil {
+		does = append(does, w.Read.CLU+"."+w.Read.Object+": add, delete, enable and disable rules, start, stop")
+	}
 	addR(w.Current)
 	addR(w.Target)
 	addR(w.State)
