@@ -521,13 +521,14 @@ end
 -- Variables one scene sends in a poll; more are left out
 Draw.MAX_VARIABLES = 500
 
--- The widget's entry in a poll: its variables (numbers, true/false, text), nil without any
-function Draw._values(dashId, w)
+-- The widget's entry in a poll: its variables (numbers, true/false, text), nil without any.
+-- ctx is what the viewer may do: { readonly = true } when it may not act on the widget.
+function Draw._values(dashId, w, ctx)
     local b = Draw._builtOf(w)
     local fn = b.values or w.opts.values
     if b.error or type(fn) ~= 'function' then return nil end
     local key = tostring(dashId) .. '/' .. w.id
-    local ok, vals = pcall(fn)
+    local ok, vals = pcall(fn, { readonly = ctx ~= nil and ctx.readonly == true })
     if not ok then
         local okS, msg = pcall(tostring, vals)
         Draw._log(key .. '/' .. (okS and msg or '?'), '[DASHBOARD] %s: values failed: %s', key, okS and msg or '?')
@@ -792,7 +793,8 @@ end
 --- Defines a widget type in a module, placed with section:widget("<set>.<name>", ...). The
 -- spec is plugin:widget's: options checked at the user's line, draw(s, o, given) builds the scene
 -- once per definition (given: { name = true } for each option the user gave, also a value option
--- that reads nil for now), values(o) gives its variables on every poll, actions = { name =
+-- that reads nil for now), values(o, ctx) gives its variables on every poll (ctx.readonly: this
+-- viewer may not act on the widget: through the cloud with remote = "readonly"), actions = { name =
 -- function(o, value) } run on its taps and drags, strings = { en = {...} } translates its Polish
 -- strings. A module's type goes before a plugin's of the same name.
 -- @param name string "<set>.<name>", lower-case letters, digits and _
@@ -919,7 +921,7 @@ local function buildPlaced(w, entry)
     local built = Draw._build(function(s) entry.draw(s, o, set) end, entry.line, actions, entry.strings)
     built.actions = actions
     if entry.values then
-        built.values = function() return entry.values(optionsFor(entry, given, logKey)) end
+        built.values = function(ctx) return entry.values(optionsFor(entry, given, logKey), ctx) end
     end
     return built
 end

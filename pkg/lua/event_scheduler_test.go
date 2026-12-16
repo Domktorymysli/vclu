@@ -22,6 +22,8 @@ function SCH0001:get(i)
 			if self.rules[id] then parts[#parts + 1] = one(id, self.rules[id]) end
 		end
 		return "{" .. table.concat(parts, ",") .. "}"
+	elseif i == 1 then
+		return self.current or "N\\A"
 	elseif i == 2 then
 		for id = 1, 16 do
 			local r = self.rules[id]
@@ -209,6 +211,40 @@ func TestEventSchedulerReads(t *testing.T) {
 		if strings.Contains(s, "return") {
 			t.Errorf("sent %q", s)
 		}
+	}
+}
+
+// The rule that has just fired (CurrentRule, feature 1) is read with the others; N\A is none.
+func TestEventSchedulerCurrentRule(t *testing.T) {
+	engine, clu, _ := newSchedulerEngine(t)
+	if err := clu.L.DoString(`SCH0001.rules = { [4] = { on = 1, rule = "15 7 * * 0,6" } }
+		SCH0001.current = '{4,1,"15 7 * * 0,6"}'`); err != nil {
+		t.Fatal(err)
+	}
+	current := `(function() local c = SCH:getCurrentRule()
+		return c and (c.id .. " " .. c.hour .. ":" .. c.minute .. " " .. table.concat(c.days, ",") .. " " .. tostring(c.enabled)) or "nil" end)()`
+	mustExec(t, engine, `RemoteEventScheduler.timer = { after = function(ms, fn) LATER = fn end }`)
+	if got := mustExec(t, engine, `return `+current); got != "nil" {
+		t.Errorf("before the first read: %s", got)
+	}
+	mustExec(t, engine, `LATER()`)
+	settled(t, engine)
+	if got := mustExec(t, engine, `return `+current); got != "4 7:15 0,6 true" {
+		t.Errorf("current rule: %s", got)
+	}
+	// a copy: changing it changes nothing kept
+	mustExec(t, engine, `SCH:getCurrentRule().id = 9`)
+	if got := mustExec(t, engine, `return SCH:getCurrentRule().id`); got != "4" {
+		t.Errorf("the kept rule changed: %s", got)
+	}
+	// a minute later the CLU says N\A: none
+	if err := clu.L.DoString(`SCH0001.current = nil`); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, engine, `SCH:refresh() LATER()`)
+	settled(t, engine)
+	if got := mustExec(t, engine, `return `+current); got != "nil" {
+		t.Errorf("after N\\A: %s", got)
 	}
 }
 

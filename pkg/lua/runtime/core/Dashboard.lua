@@ -5036,8 +5036,8 @@ function DashboardAPI.getValues(id, role)
             if hidden[w] then
                 -- left out
             elseif w.type == 'scene' then
-                -- only its variables: readonly is in the definition
-                result[w.id] = Draw._values(id, w)
+                -- only its variables: readonly is in the definition, and told to values
+                result[w.id] = Draw._values(id, w, { readonly = role ~= nil and dash._readonly[w] == true })
             elseif w.type == 'covers' then
                 local entry = coversState(id, w, covers).entry
                 entry.disabled = safeDisabled(w.opts)

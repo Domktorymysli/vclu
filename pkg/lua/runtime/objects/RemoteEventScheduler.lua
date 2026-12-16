@@ -43,7 +43,7 @@ RemoteEventScheduler.timer = {
 function RemoteEventScheduler:new(clu, objId, name)
     local obj = RemoteObject.new(self, clu, objId, name)
     obj._type = "EVENT_SCHEDULER"
-    obj._allowedMethods = {"getRules", "getNextRule", "getState", "isRunning", "isReadOnly",
+    obj._allowedMethods = {"getRules", "getNextRule", "getCurrentRule", "getState", "isRunning", "isReadOnly",
         "addRule", "deleteRule", "enableRule", "disableRule", "start", "stop", "refresh"}
     -- a read-only scheduler sends no command, also not through set or execute
     RemoteObject._setGuard(obj, function(o, kind)
@@ -171,7 +171,7 @@ local function ask(self, index, done)
     end)
 end
 
--- Reads the list, then the next rule, then the state, one after another
+-- Reads the list, the next rule, the current rule and the state, one after another
 local function read(self)
     self._reading = true
     self._again = false
@@ -185,11 +185,14 @@ local function read(self)
         end
         ask(self, RemoteEventScheduler.FEATURE_NEXT, function(next)
             if next then self._next = parseOne(next) end
-            ask(self, RemoteEventScheduler.FEATURE_STATE, function(state)
-                state = tonumber(state)
-                if state then self:updateState(state) end
-                self._reading = false
-                if self._again then read(self) end
+            ask(self, RemoteEventScheduler.FEATURE_CURRENT, function(current)
+                if current then self._current = parseOne(current) end
+                ask(self, RemoteEventScheduler.FEATURE_STATE, function(state)
+                    state = tonumber(state)
+                    if state then self:updateState(state) end
+                    self._reading = false
+                    if self._again then read(self) end
+                end)
             end)
         end)
     end)
@@ -234,6 +237,15 @@ end
 function RemoteEventScheduler:getNextRule()
     fresh(self)
     return copy(self._next)
+end
+
+--- The rule that has just fired (the CLU keeps it for a minute), as an entry of getRules();
+-- nil when none (N\A) or not read yet. Read with the list, so up to REFRESH_SECONDS late.
+-- @return table|nil
+-- @api public
+function RemoteEventScheduler:getCurrentRule()
+    fresh(self)
+    return copy(self._current)
 end
 
 --- The scheduler's state: 1 running, 0 stopped, nil until read.
