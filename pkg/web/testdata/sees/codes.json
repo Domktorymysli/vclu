@@ -104,6 +104,14 @@
       "en": "Only for roles this person does not have.",
       "pl": "Tylko dla ról, których ta osoba nie ma."
     },
+    "roles_unknown": {
+      "severity": "info",
+      "field": "roles",
+      "where": "module",
+      "hint": "members_list",
+      "en": "Only for some roles, and vclu does not know this person's roles yet.",
+      "pl": "Tylko dla niektórych ról, a vclu nie zna jeszcze ról tej osoby."
+    },
     "state_unreadable": {
       "severity": "warning",
       "field": "state",
@@ -129,6 +137,10 @@
     "check_device": {
       "en": "Check that the device works and is connected.",
       "pl": "Sprawdź, czy urządzenie działa i jest połączone."
+    },
+    "members_list": {
+      "en": "vclu learns each person's roles from the cloud with the app on the LAN; turn it on on the Cloud page.",
+      "pl": "vclu poznaje role osób z chmury razem z aplikacją w sieci domowej; włącz ją na stronie Chmura."
     },
     "name_people_say": {
       "en": "Give it a name people say, with the room.",

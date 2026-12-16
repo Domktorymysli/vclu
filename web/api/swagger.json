@@ -446,11 +446,6 @@
         },
         "/api/access/sees": {
             "get": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "description": "The report the vclu app gets for a member with the given home role (none or \"everyone\": a member without roles), with the module's file and line in each fix. Needs the panel's session, not an API key.",
                 "produces": [
                     "application/json"
@@ -5176,8 +5171,6 @@
                 1000,
                 1000000,
                 1000000000,
-                60000000000,
-                3600000000000,
                 1,
                 1000,
                 1000000,
@@ -5190,8 +5183,6 @@
                 "Microsecond",
                 "Millisecond",
                 "Second",
-                "Minute",
-                "Hour",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

@@ -29,6 +29,9 @@ const PathSees = "/api/sees"
 // SeesVersion is the report's format version.
 const SeesVersion = 1
 
+// seesRolesMax bounds the roles a report names (the cloud's limit is 30).
+const seesRolesMax = 64
+
 // seesBytesMax bounds the answer: lists are cut, with their counts kept, to fit.
 const seesBytesMax = 512 << 10
 
@@ -100,6 +103,8 @@ var seesCodes = map[string]seesCode{
 		sevWarning, "name", whereModule, "name_unique_in_area"},
 	"no_area": {seesText{"It has no area.", "Nie ma pomieszczenia."},
 		sevWarning, "area", whereModule, "set_area"},
+	"roles_unknown": {seesText{"Only for some roles, and vclu does not know this person's roles yet.", "Tylko dla niektórych ról, a vclu nie zna jeszcze ról tej osoby."},
+		sevInfo, "roles", whereModule, "members_list"},
 	"dashboard_roles": {seesText{"This dashboard is only for roles this person does not have.", "Ten pulpit jest tylko dla ról, których ta osoba nie ma."},
 		sevInfo, "roles", whereModule, "add_role_dashboard"},
 	"automations_hidden": {seesText{"Hidden in the Automations column on the Access page.", "Ukryte w kolumnie Automatyzacje na stronie Access."},
@@ -136,6 +141,8 @@ var seesHints = map[string]seesText{
 		"Przypisz mu pomieszczenie, w którym jest."},
 	"add_role_dashboard": {"Give the person one of these roles in the cloud, or add their role to the dashboard's :roles().",
 		"Daj tej osobie jedną z tych ról w chmurze albo dodaj jej rolę do :roles() pulpitu."},
+	"members_list": {"vclu learns each person's roles from the cloud with the app on the LAN; turn it on on the Cloud page.",
+		"vclu poznaje role osób z chmury razem z aplikacją w sieci domowej; włącz ją na stronie Chmura."},
 	"set_automations_column": {"Set Full or Readonly in the Automations column on the Access page.",
 		"Ustaw Full albo Readonly w kolumnie Automatyzacje na stronie Access."},
 	"change_automations_module": {"Change :automations(false) in its module.",
@@ -355,6 +362,9 @@ func decodeLuaList(out string, v any) error {
 
 // seesBuild makes the report for v from in.
 func seesBuild(in seesInput, v seesViewer, now time.Time) SeesReport {
+	if len(v.roles) > seesRolesMax {
+		v.roles = v.roles[:seesRolesMax]
+	}
 	r := SeesReport{
 		Version: SeesVersion, GeneratedAt: now.UTC().Format(time.RFC3339), Roles: nonNil(v.roles), RolesKnown: v.rolesKnown,
 		Devices: []SeesDevice{}, NotSeen: []SeesFinding{}, Actions: []SeesAction{}, Warnings: []SeesFinding{},
@@ -362,10 +372,13 @@ func seesBuild(in seesInput, v seesViewer, now time.Time) SeesReport {
 	}
 	var seen []seesFact
 	for _, f := range in.facts {
-		if code := seesReason(f, v.roles); code != "" {
+		if f.Closed && !v.panel {
+			continue // never exposed: the panel's to show, not the apps'
+		}
+		if code := seesReason(f, v.roles, v.rolesKnown); code != "" {
 			fd := v.finding(code, f.Path, f)
 			switch code {
-			case "roles":
+			case "roles", "roles_unknown":
 				fd.Roles, fd.Fix.Current = f.Roles, f.Roles
 			case "pin_missing", "kept_home":
 				fd.Fix.Current = false
@@ -385,7 +398,11 @@ func seesBuild(in seesInput, v seesViewer, now time.Time) SeesReport {
 			r.Dashboards.Seen = append(r.Dashboards.Seen, SeesDashboard{ID: d.ID, Name: d.Name, Icon: d.Icon, Pin: d.Pin})
 			continue
 		}
-		fd := v.finding("dashboard_roles", d.ID, seesFact{})
+		code := "dashboard_roles"
+		if !v.rolesKnown {
+			code = "roles_unknown"
+		}
+		fd := v.finding(code, d.ID, seesFact{})
 		fd.Dashboard = &SeesRef{ID: d.ID, Name: d.Name}
 		fd.Roles, fd.Fix.Current = nonNil(d.Roles), nonNil(d.Roles)
 		r.Dashboards.NotSeen = append(r.Dashboards.NotSeen, fd)
@@ -404,7 +421,7 @@ func seesBuild(in seesInput, v seesViewer, now time.Time) SeesReport {
 
 // seesReason is why the person does not get f, "" when they do: the rule of
 // ExposedObjects:remoteList() and rolesAllow.
-func seesReason(f seesFact, roles []string) string {
+func seesReason(f seesFact, roles []string, known bool) string {
 	switch {
 	case f.Closed:
 		return "hidden_access_page"
@@ -416,6 +433,8 @@ func seesReason(f seesFact, roles []string) string {
 		return "hidden_access_page"
 	case !f.Offered:
 		return "not_exposed"
+	case !rolesAllow(f.Roles, roles) && !known:
+		return "roles_unknown"
 	case !rolesAllow(f.Roles, roles):
 		return "roles"
 	}
@@ -681,6 +700,10 @@ func (l *seesLimits) allow(person string) bool {
 		l.person = &rateLimiter{buckets: map[string]*bucket{}, rate: 10.0 / 60, burst: 10, now: l.now}
 		l.home = &rateLimiter{buckets: map[string]*bucket{}, rate: 1, burst: 60, now: l.now}
 	})
+	// a refused request takes nothing: neither bucket is touched unless both have a token
+	if l.person.empty(person) || l.home.empty("home") {
+		return false
+	}
 	return l.person.allow(person) && l.home.allow("home")
 }
 
@@ -753,7 +776,6 @@ var seesRoleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 //	@Failure		400		{object}	web.APIError
 //	@Failure		403		{object}	web.APIError
 //	@Failure		503		{object}	web.APIError
-//	@Security		ApiKeyAuth
 //	@Router			/api/access/sees [get]
 func (s *Server) handleAPIAccessSees(c *gin.Context) {
 	seesNoStore(c)
@@ -803,5 +825,8 @@ func (s *Server) seesRoles(in seesInput) []string {
 		}
 	}
 	slices.Sort(out)
+	if len(out) > seesRolesMax {
+		out = out[:seesRolesMax]
+	}
 	return out
 }

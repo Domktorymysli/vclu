@@ -514,8 +514,14 @@ func TestSeesRateLimits(t *testing.T) {
 			}
 		}
 	}
-	if w := e.viaTunnel("cloud:18", PathSees); w.Code != http.StatusTooManyRequests {
-		t.Errorf("61st request of the home: %d", w.Code)
+	for i := 0; i < 3; i++ {
+		if w := e.viaTunnel("cloud:18", PathSees); w.Code != http.StatusTooManyRequests {
+			t.Errorf("61st request of the home: %d", w.Code)
+		}
+	}
+	// refused by the home, the person keeps their own 10
+	if e.s.seesLimit.person.empty("cloud:18") || e.s.seesLimit.person.buckets["cloud:18"] != nil {
+		t.Errorf("a refused request took the person's token")
 	}
 	e.clock = e.clock.Add(time.Minute)
 	if w := e.viaTunnel("cloud:12", PathSees); w.Code != http.StatusOK {
@@ -639,8 +645,65 @@ func TestSeesRegistry(t *testing.T) {
 	if f, ok := findingsByID(r.Warnings)["name_id_only:CLU212345678.DOU0001"]; !ok || f.Fix.Where != whereObjectManager {
 		t.Errorf("an OM name = %+v", r.Warnings)
 	}
-	if f, ok := findingsByID(r.NotSeen)["hidden_access_page:CLU212345678.DOU0003"]; !ok || f.Fix.Where != whereAccessPage ||
+	// closed on every column it was never exposed: the panel lists it, the apps never hear of it
+	for _, w := range []*httptest.ResponseRecorder{e.viaTunnel("cloud:13", PathSees), e.viaLAN(e.token2, PathSees)} {
+		if strings.Contains(w.Body.String(), "DOU0003") || strings.Contains(w.Body.String(), "Schowek") {
+			t.Errorf("a closed object in the apps' report: %s", w.Body.String())
+		}
+	}
+	panel := decodeSees(t, e.do(t, "GET", "/api/access/sees?role=everyone", "", "session"))
+	if f, ok := findingsByID(panel.NotSeen)["hidden_access_page:CLU212345678.DOU0003"]; !ok || f.Fix.Where != whereAccessPage ||
 		f.Device.Name != "Schowek" {
-		t.Errorf("closed on every column = %+v", r.NotSeen)
+		t.Errorf("closed on every column = %+v", panel.NotSeen)
+	}
+
+	// a module exposing an OM object without a name of its own: the OM name, as the app shows it
+	if _, err := e.engine.Execute(`
+		_registry['CLU212345678.DOU0004'] = { _clu = 'CLU212345678', _objId = 'DOU0004', _type = 'DOUT', _name = 'Lampa salon',
+			get = function() return 0 end, onChange = function() return function() end end }
+		expose(_registry['CLU212345678.DOU0004'], 'light', { area = 'Salon' }):remote()
+	`); err != nil {
+		t.Fatal(err)
+	}
+	r = decodeSees(t, e.viaTunnel("cloud:12", PathSees))
+	if d := seenIDs(r)["CLU212345678.DOU0004"]; d.Name != "Lampa salon" {
+		t.Errorf("OM name = %+v", d)
+	}
+	if _, ok := findingsByID(r.Warnings)["name_id_only:CLU212345678.DOU0004"]; ok {
+		t.Errorf("an OM name taken for an id")
+	}
+}
+
+// Only devices the cloud gets are read: a device kept home is never asked for its state.
+func TestSeesReadsOnlyOffered(t *testing.T) {
+	e := newSeesEnv(t, `
+reads = { n = 0 }
+expose({ getValue = function() reads.n = reads.n + 1 return 1 end }, 'switch', { id = 'dom', name = 'Dom', area = 'A' }):remote(false)
+expose({ getValue = function() reads.n = reads.n + 1 return 1 end }, 'switch', { id = 'nie', name = 'Nie', area = 'A' })
+`)
+	decodeSees(t, e.viaTunnel("cloud:12", PathSees))
+	if n, err := e.engine.Execute(`return tostring(reads.n)`); err != nil || n != "0" {
+		t.Errorf("reads = %s %v", n, err)
+	}
+}
+
+// Without the members list the house does not know the roles, and says so.
+func TestSeesRolesUnknown(t *testing.T) {
+	e := newSeesEnv(t, seesModule)
+	e.s.local = nil
+	r := decodeSees(t, e.viaTunnel("cloud:12", PathSees))
+	if r.RolesKnown {
+		t.Errorf("roles known without a members list")
+	}
+	if f, ok := findingsByID(r.NotSeen)["roles_unknown:vclu:biurko"]; !ok || !reflect.DeepEqual(f.Roles, []string{"gosia"}) {
+		t.Errorf("not seen = %+v", r.NotSeen)
+	}
+	if _, ok := findingsByID(r.Dashboards.NotSeen)["roles_unknown:alarm"]; !ok {
+		t.Errorf("dashboards = %+v", r.Dashboards.NotSeen)
+	}
+	for _, f := range append(r.NotSeen, r.Dashboards.NotSeen...) {
+		if f.Code == "roles" || f.Code == "dashboard_roles" {
+			t.Errorf("%s claims the person lacks the roles", f.ID)
+		}
 	}
 }

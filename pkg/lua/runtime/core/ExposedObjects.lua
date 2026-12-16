@@ -1645,18 +1645,8 @@ function ExposedObjects:defaults(path, opts)
     self._defaults[path] = merged
 end
 
---- Auto-expose all objects from _registry, respecting AccessControl.
--- Objects already exposed via manual expose() are skipped (user overrides win).
--- AccessControl determines per-integration visibility for remaining objects:
---   "hidden" from both mqtt+homekit → skipped entirely
---   "hidden" from one → that integration disabled (mqtt=false or homekit=false)
---   "readonly" → exposed as readonly
--- Temperature, humidity and illuminance sensors get REGISTRY_FILTERS; ExposedObjects:defaults()
--- sets an object's own options.
--- @param options table Optional default options for all objects
--- @param newOnly boolean Only expose objects without a handle (accessChanged)
--- @return number Count of newly exposed objects
-function ExposedObjects:exposeRegistry(options, newOnly)
+-- The body of exposeRegistry()
+function ExposedObjects:_exposeRegistry(options, newOnly)
     if not _registry then
         if Logger then
             Logger:getShared():warn("[ExposedObjects] _registry not available")
@@ -1669,8 +1659,6 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     self._registryOptions = options
     local count = 0
     local skipped = 0
-    self._inRegistry = true -- no module line for what it exposes
-
     for path, obj in pairs(_registry) do
         -- Skip plugins (they manage their own exposure)
         if obj._isPlugin then
@@ -1765,7 +1753,6 @@ function ExposedObjects:exposeRegistry(options, newOnly)
         end
     end
 
-    self._inRegistry = nil
     if Logger then
         local msg = string.format("[ExposedObjects] Auto-exposed %d objects from registry", count)
         if skipped > 0 then
@@ -1777,6 +1764,26 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     if PluginBindings then PluginBindings:refresh() end
 
     return count
+end
+
+--- Auto-expose all objects from _registry, respecting AccessControl.
+-- Objects already exposed via manual expose() are skipped (user overrides win).
+-- AccessControl determines per-integration visibility for remaining objects:
+--   "hidden" from both mqtt+homekit → skipped entirely
+--   "hidden" from one → that integration disabled (mqtt=false or homekit=false)
+--   "readonly" → exposed as readonly
+-- Temperature, humidity and illuminance sensors get REGISTRY_FILTERS; ExposedObjects:defaults()
+-- sets an object's own options.
+-- @param options table Optional default options for all objects
+-- @param newOnly boolean Only expose objects without a handle (accessChanged)
+-- @return number Count of newly exposed objects
+function ExposedObjects:exposeRegistry(options, newOnly)
+    local was = self._inRegistry
+    self._inRegistry = true -- no module line for what it exposes, even when it fails half-way
+    local ok, res = pcall(self._exposeRegistry, self, options, newOnly)
+    self._inRegistry = was
+    if not ok then error(res, 0) end
+    return res
 end
 
 --- Objects imported from Object Manager that nothing exposes (a thermostat, or all when
@@ -1827,15 +1834,17 @@ function ExposedObjects:_seesFacts(integrationsJSON)
             local pin, confirm = ExposedObjects._guards(h)
             local remote = 'page'
             if h._remote == false then remote = 'off' elseif h._remote then remote = 'lua' end
-            local e = { path = tostring(path), type = tostring(h.type), name = plainString(o.name),
-                omName = type(obj) == 'table' and plainString(obj._name) or nil, area = plainString(o.area),
+            local omName = type(obj) == 'table' and plainString(obj._name) or nil
+            local e = { path = tostring(path), type = tostring(h.type), name = plainString(o.name) or omName,
+                omName = omName, area = plainString(o.area),
                 registry = (_registry ~= nil and _registry[path] == obj and not h._addedToRegistry),
                 remote = remote, offered = self:_remoteHandle(path) ~= nil,
                 pinMissing = (h._remote and h._remote.pin and not h._pin) and true or false,
                 cloud = panelCloud(path), cloudNamed = AccessControl ~= nil and AccessControl.named('cloud', path),
                 access = ExposedObjects._remoteAccess(h), pin = pin, confirm = confirm,
                 automations = h._automations, levels = {}, from = h._from }
-            if Cloud and Cloud._readable then e.readable = Cloud._readable(path, h) end
+            -- only what the cloud reads too: no reads of devices it never gets
+            if e.offered and Cloud and Cloud._readable then e.readable = Cloud._readable(path, h) end
             local roles = ExposedObjects._remoteRoles(h)
             if #roles > 0 then
                 e.roles = {}

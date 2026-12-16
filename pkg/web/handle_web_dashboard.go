@@ -254,7 +254,11 @@ func (rl *rateLimiter) empty(key string) bool {
 	if !ok {
 		return false
 	}
-	return b.tokens+time.Since(b.lastCheck).Seconds()*rl.rate < 1
+	now := time.Now()
+	if rl.now != nil {
+		now = rl.now()
+	}
+	return b.tokens+now.Sub(b.lastCheck).Seconds()*rl.rate < 1
 }
 
 // --------------------------------------------------------------------------
