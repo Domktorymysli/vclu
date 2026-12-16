@@ -18,7 +18,7 @@ import (
 )
 
 var sidebarPages = []string{"/stats", "/history", "/settings", "/debug", "/backup", "/plugins", "/tools", "/grenton",
-	"/mqtt", "/satel", "/homekit", "/access", "/access/profiles", "/mcp-dashboard", "/clients", "/cloud", "/editor", "/dashboards"}
+	"/mqtt", "/satel", "/homekit", "/matter", "/access", "/access/profiles", "/mcp-dashboard", "/clients", "/cloud", "/editor", "/dashboards"}
 
 func TestNotifyBell_EveryPage(t *testing.T) {
 	e := newHistoryEnv(t)

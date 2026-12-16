@@ -9,7 +9,7 @@
             <i class="bi bi-graph-up"></i>
             <span class="nav-label">Stats</span>
         </a>
-        <div class="nav-group {{if or (eq .currentPage "grenton") (eq .currentPage "satel") (eq .currentPage "mqtt") (eq .currentPage "homekit") (eq .currentPage "mcp") (eq .currentPage "clients") (eq .currentPage "cloud")}}open{{end}}" id="navGroupIntegrations">
+        <div class="nav-group {{if or (eq .currentPage "grenton") (eq .currentPage "satel") (eq .currentPage "mqtt") (eq .currentPage "homekit") (eq .currentPage "matter") (eq .currentPage "mcp") (eq .currentPage "clients") (eq .currentPage "cloud")}}open{{end}}" id="navGroupIntegrations">
             <div class="nav-group-header" data-tooltip="Integracje">
                 <i class="bi bi-stack"></i>
                 <span class="nav-label">Integracje</span>
@@ -31,6 +31,10 @@
                 <a href="/homekit" class="nav-item nav-sub-item {{if eq .currentPage "homekit"}}active{{end}}" data-tooltip="HomeKit">
                     <i class="bi bi-apple"></i>
                     <span class="nav-label">HomeKit</span>
+                </a>
+                <a href="/matter" class="nav-item nav-sub-item {{if eq .currentPage "matter"}}active{{end}}" data-tooltip="Matter">
+                    <i class="bi bi-diagram-3"></i>
+                    <span class="nav-label">Matter</span>
                 </a>
                 <a href="/mcp-dashboard" class="nav-item nav-sub-item {{if eq .currentPage "mcp"}}active{{end}}" data-tooltip="MCP">
                     <i class="bi bi-robot"></i>

@@ -180,6 +180,7 @@ type Server struct {
 	pluginController PluginController
 	accessManager    *accesscontrol.Manager
 	homekitServer    *homekit.Server
+	matter           MatterBridge
 	onAccessChange   func()
 	automations      *automation.Engine
 	automationViewer func(actor, path string) bool // see SetAutomationViewer
@@ -823,6 +824,9 @@ func (s *Server) setupRoutes() {
 	s.router.GET("/homekit", s.handleHomeKit)
 	s.router.POST("/homekit", s.handleHomeKitPost)
 
+	// Matter page
+	s.router.GET("/matter", s.handleMatter)
+
 	// Access Control pages
 	s.router.GET("/access", s.handleAccess)
 	s.router.GET("/access/profiles", s.handleAccessProfiles)
@@ -946,6 +950,13 @@ func (s *Server) setupRoutes() {
 		api.GET("/homekit/status", s.handleAPIHomeKitStatus)
 		api.POST("/homekit/save", s.handleAPIHomeKitSave)
 		api.POST("/homekit/restart", s.handleAPIHomeKitRestart)
+
+		// Matter bridge
+		api.GET("/matter/status", s.handleAPIMatterStatus)
+		api.POST("/matter/save", s.handleAPIMatterSave)
+		api.POST("/matter/window", s.handleAPIMatterWindow)
+		api.POST("/matter/fabrics/:index/remove", s.handleAPIMatterRemoveFabric)
+		api.POST("/matter/exclude", s.handleAPIMatterExclude)
 
 		// MCP endpoints
 		api.GET("/cloud/status", s.handleAPICloudStatus)

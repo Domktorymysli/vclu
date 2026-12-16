@@ -23,6 +23,8 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/history"
 	"github.com/Domktorymysli/vclu/pkg/homekit"
 	"github.com/Domktorymysli/vclu/pkg/logstream"
+	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/matter"
 	"github.com/Domktorymysli/vclu/pkg/mcp"
 	"github.com/Domktorymysli/vclu/pkg/media"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
@@ -298,6 +300,24 @@ func main() {
 	// Wire up HomeKit server to web interface
 	webSrv.SetHomeKitServer(homekitSrv)
 
+	// The Matter bridge: always made, started when turned on (panel or Matter.bridge():name)
+	matterSrv := matter.New(matter.Options{Dir: cluDir, Lua: luaEngine, Version: version})
+	luaEngine.PluginIO().ReserveUDPPorts(matterSrv.Config().Port)
+	luaEngine.SetMatter(lua.MatterBridge{
+		Notify: matterSrv.NotifyStateChange,
+		Enable: func(name string) {
+			go func() { // not on the Lua loop: the start reads the exposed objects
+				if err := matterSrv.Enable(name); err != nil {
+					log.Printf("[Matter] bridge not started: %v", err)
+				}
+			}()
+		},
+		Status:  matterSrv.LuaStatus,
+		Pairing: matterSrv.LuaPairing,
+		Fabrics: matterSrv.LuaFabrics,
+	})
+	webSrv.SetMatterServer(matterSrv)
+
 	// Start MCP server (always created, enabled flag gates requests at runtime)
 	mcpDevices := mcp.NewDeviceProvider(luaEngine)
 	mcpConfig := mcp.NewConfigProvider(cluDir)
@@ -323,6 +343,7 @@ func main() {
 	if masterConfig != nil && masterConfig.MCP != nil && masterConfig.MCP.Enabled {
 		mcpSrv.SetEnabled(true)
 	}
+	mcpSrv.SetMatter(matterSrv)
 	webSrv.SetMCPServer(mcpSrv)
 
 	// Register pre-reset callback to block HomeKit callbacks BEFORE Lua reload
@@ -382,6 +403,11 @@ func main() {
 				homekitSrv.ResumeGen(gen, 3*time.Second)
 			}()
 		}
+		go func() {
+			if err := matterSrv.Sync(); err != nil {
+				log.Printf("[Matter] bridge not updated after Lua reload: %v", err)
+			}
+		}()
 		if cloudClient != nil {
 			go cloudClient.DashboardsChanged()
 			go cloudClient.AppActionsChanged()
@@ -448,6 +474,10 @@ func main() {
 		}
 	}
 
+	if err := matterSrv.Start(); err != nil {
+		log.Printf("Warning: Matter bridge not started: %v", err)
+	}
+
 	// New-version check; the setting is read before every check, so the switch needs no restart
 	updateChecker := updatecheck.New(updatecheck.Options{
 		Dir:      cluDir,
@@ -500,6 +530,7 @@ func main() {
 			log.Printf("Error stopping HomeKit server: %v", err)
 		}
 	}
+	matterSrv.Stop()
 	if err := webSrv.Stop(); err != nil {
 		log.Printf("Error stopping web server: %v", err)
 	}
