@@ -194,6 +194,13 @@ local function resolveContext(obj, context)
     return ctx
 end
 
+--- Who is changing obj now, as publish would record it: {origin, actor, correlationId}.
+-- @param obj table
+-- @return table
+function StateChange.contextOf(obj)
+    return resolveContext(obj, nil)
+end
+
 --- Publish one state change on StateBus.
 -- @param path string Object path (an exposed obj is published under its expose path)
 -- @param obj table|nil The object (nil for raw sources like GPIO pins)

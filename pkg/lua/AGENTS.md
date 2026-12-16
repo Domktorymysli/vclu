@@ -242,6 +242,9 @@ Before a Lua state goes away (reload, `RunLoop` stop, `Close` before the loop ra
 the internal `__vclu_release_thermostats()` (`releaseOutputs` in `history.go`), before MQTT and the other
 managers close; a Grenton command opens its own UDP socket, so `Server.Stop` closing
 `commandConn` first does not stop it. Contract: `virtual_thermostat_release_test.go`.
+`expose():maxOn` (`core/OutputGuard.lua`) is not released there on purpose: a reload must not
+stop a running pump. Its start is in `persist("outputguard")`; the new state goes on from it.
+Contract: `expose_maxon_test.go`.
 A timed `RemoteSwitch:switchOn(ms)` leaves an expected switch-off (`StateChange.expectLater`);
 `VirtualThermostat`'s `lease` renews with it and forgets that right after, or a change from Grenton
 near the lease's end would be recorded as vCLU's. Contract: `virtual_thermostat_lease_test.go`.

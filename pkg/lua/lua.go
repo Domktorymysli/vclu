@@ -416,6 +416,12 @@ func registerTimerFunctions(L *lua.LState, tm *TimerManager) {
 		L.Push(lua.LNumber(ms))
 		return 1
 	}))
+
+	// __go_mono_ms() -> ms on a clock that NTP does not move (the virtual clock when one is set)
+	L.SetGlobal("__go_mono_ms", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(monoMs(L)))
+		return 1
+	}))
 }
 
 // doFile executes a Lua file via the work queue (or mutex fallback in stateInit).
@@ -647,6 +653,20 @@ func (le *LuaEngine) SetModuleLoadHandler(fn func([]ModuleLoadResult)) {
 // Returns one result per attempted file. The result is also retained and readable
 // via LastModuleLoad() so a reload can report failures to its caller.
 func (le *LuaEngine) LoadUserModules(serverDir string) []ModuleLoadResult {
+	results := le.loadUserModules(serverDir)
+	for _, r := range results {
+		if !r.OK {
+			return results // a failed module's maxOn guards are missing, not removed
+		}
+	}
+	// the maxOn starts of paths no module guards any more, after a delay (#417)
+	if _, err := le.Execute("OutputGuard.prune()"); err != nil {
+		log.Printf("[LUA] OutputGuard.prune: %v", err)
+	}
+	return results
+}
+
+func (le *LuaEngine) loadUserModules(serverDir string) []ModuleLoadResult {
 	modulesDir := filepath.Join(serverDir, "modules")
 
 	// Check if modules directory exists

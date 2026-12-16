@@ -35,3 +35,16 @@ func clockNow(L *lua.LState) time.Time {
 	}
 	return time.Now()
 }
+
+// monoBase anchors monoMs; time.Since uses the monotonic reading, which wall clock jumps do not move.
+var monoBase = time.Now()
+
+// monoMs returns ms since the process started, or the set clock's time (tests, the sandbox).
+func monoMs(L *lua.LState) int64 {
+	if ud, ok := L.G.Registry.RawGetString(clockKey).(*lua.LUserData); ok {
+		if c, ok := ud.Value.(Clock); ok {
+			return c.Now().UnixMilli()
+		}
+	}
+	return time.Since(monoBase).Milliseconds()
+}
