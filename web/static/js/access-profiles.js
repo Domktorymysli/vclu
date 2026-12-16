@@ -58,7 +58,8 @@
             if (p.usedByIntegrations && p.usedByIntegrations.length > 0) {
                 p.usedByIntegrations.forEach(function(intg) {
                     var icon = intg === 'mqtt' ? 'bi-house-heart' : intg === 'homekit' ? 'bi-apple' :
-                        intg === 'cloud' ? 'bi-cloud' : intg === 'automations' ? 'bi-lightning-charge' : 'bi-robot';
+                        intg === 'cloud' ? 'bi-cloud' : intg === 'automations' ? 'bi-lightning-charge' :
+                        intg === 'matter' ? 'bi-diagram-3' : 'bi-robot';
                     usedParts.push('<span class="badge bg-outline-secondary border me-1"><i class="bi ' + icon + '"></i> ' + VCLU.esc(intg) + '</span>');
                 });
             }

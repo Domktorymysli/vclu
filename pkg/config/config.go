@@ -160,6 +160,7 @@ type VCLUHomeKitConfig struct {
 // <data>/matter, never here.
 type VCLUMatterConfig struct {
 	Enabled   bool     `json:"enabled"`
+	PanelOff  bool     `json:"panelOff,omitempty"`  // switched off on the Matter page: Matter.bridge() in code does not turn it on
 	Name      string   `json:"name,omitempty"`      // NodeLabel shown in the ecosystems; default "vclu"
 	Port      int      `json:"port,omitempty"`      // UDP; default 5540
 	Interface string   `json:"interface,omitempty"` // mDNS only on this interface; empty: every LAN one

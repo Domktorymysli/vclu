@@ -13,6 +13,7 @@ import (
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
 
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
 )
 
@@ -330,5 +331,146 @@ func TestStartDrivesNothing(t *testing.T) {
 	s.Stop()
 	if got := lua.took(); len(got) != 0 {
 		t.Fatalf("a start sent %q", got)
+	}
+}
+
+// The Matter access profile: a hidden object stays off the bridge, a read-only one is on it
+// and refuses commands before Lua; a change applies at the next Sync, endpoints stay reserved.
+func TestAccessProfile(t *testing.T) {
+	lamp := ExposedObject{Path: "CLU212345678.DOU0001", Type: "light", Value: 0.0}
+	plug := ExposedObject{Path: "CLU212345678.DOU0002", Type: "switch", Value: 0.0}
+	other := ExposedObject{Path: "CLU212345678.DOU0003", Type: "switch", Value: 0.0}
+	acc := &fakeAccess{}
+	acc.set(lamp.Path, accesscontrol.AccessHidden)
+	acc.set(plug.Path, accesscontrol.AccessReadonly)
+	lua := &fakeLua{objs: []ExposedObject{lamp, plug}}
+	s := startServer(t, Options{Dir: enabledDir(t), Lua: lua, Access: acc})
+
+	if s.endpointOf(lamp.Path) != 0 {
+		t.Fatal("a hidden object is on the bridge")
+	}
+	if d := s.device(plug.Path); d == nil || !d.obj.readonly() {
+		t.Fatal("a read-only object is not on the bridge as read-only")
+	}
+	if err := s.command(plug.Path, "mt.set(h, 1)"); !errors.Is(err, errReadOnly) {
+		t.Fatalf("command to a read-only object: %v", err)
+	}
+	list, err := s.Devices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range list {
+		if d.Path == lamp.Path && (!d.Hidden || d.Endpoint != 0) {
+			t.Errorf("hidden in the list: %+v", d)
+		}
+		if d.Path == plug.Path && (!d.Readonly || d.ReadonlyBy != "profile" || d.Hidden) {
+			t.Errorf("read-only in the list: %+v", d)
+		}
+	}
+
+	// opened in the profile: on the bridge after the access change's Sync
+	acc.set(lamp.Path, accesscontrol.AccessFull)
+	acc.set(plug.Path, accesscontrol.AccessFull)
+	epPlug := s.endpointOf(plug.Path)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	epLamp := s.endpointOf(lamp.Path)
+	if epLamp == 0 || s.endpointOf(plug.Path) != epPlug || s.device(plug.Path).obj.readonly() {
+		t.Fatalf("after opening: lamp %d, plug %d (was %d)", epLamp, s.endpointOf(plug.Path), epPlug)
+	}
+	if err := s.command(plug.Path, "mt.set(h, 1)"); err != nil {
+		t.Fatal(err)
+	}
+
+	// made read-only again: refused at once, before any Sync, without Lua
+	acc.set(plug.Path, accesscontrol.AccessReadonly)
+	before := len(lua.took())
+	if err := s.command(plug.Path, "mt.set(h, 0)"); !errors.Is(err, errReadOnly) || len(lua.took()) != before {
+		t.Fatalf("live read-only: %v, %d calls", err, len(lua.took())-before)
+	}
+	acc.set(plug.Path, accesscontrol.AccessHidden)
+	if err := s.command(plug.Path, "mt.set(h, 0)"); !errors.Is(err, errHidden) || len(lua.took()) != before {
+		t.Fatalf("live hidden: %v", err)
+	}
+	acc.set(plug.Path, accesscontrol.AccessFull)
+
+	// hidden again: it leaves, a new object does not take its number, and it comes back on it
+	acc.set(lamp.Path, accesscontrol.AccessHidden)
+	lua.set(lamp, plug, other)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(lamp.Path) != 0 {
+		t.Fatal("hidden but still on the bridge")
+	}
+	if ep := s.endpointOf(other.Path); ep == 0 || ep == epLamp {
+		t.Fatalf("a new object got %d (the hidden one had %d)", ep, epLamp)
+	}
+	acc.set(lamp.Path, accesscontrol.AccessFull)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(lamp.Path) != epLamp {
+		t.Fatalf("back on %d, was %d", s.endpointOf(lamp.Path), epLamp)
+	}
+}
+
+// Switched off on the panel, the bridge stays off whatever Matter.bridge() in code asks,
+// across restarts, until it is switched on on the panel; the panel shows that code asks.
+func TestPanelOffWinsOverCode(t *testing.T) {
+	dir := t.TempDir()
+	lua := &fakeLua{objs: []ExposedObject{{Path: "CLU212345678.DOU0001", Type: "switch"}}}
+	s := New(Options{Dir: dir, Lua: lua, Listen: mustAddr("[::1]:0"), NoMDNS: true})
+	t.Cleanup(s.Stop)
+	s.LuaEnable("Dom") // never touched on the panel: code turns it on
+	s.enabling.Wait()
+	if st := s.Status(); !st.Running || st.Name != "Dom" || st.KeptOff {
+		t.Fatalf("code on an untouched panel: %+v", st)
+	}
+
+	if err := s.Configure(false, "Dom", 0); err != nil {
+		t.Fatal(err)
+	}
+	s.LuaReset() // a reload: the module asks again
+	s.LuaEnable("Dom")
+	s.enabling.Wait()
+	if st := s.Status(); st.Running || st.Enabled || !st.KeptOff {
+		t.Fatalf("off on the panel, code asks: %+v", st)
+	}
+	if mc, _ := config.ReadMasterConfig(dir); mc.Matter == nil || !mc.Matter.PanelOff || mc.Matter.Enabled {
+		t.Fatalf("saved %+v", mc.Matter)
+	}
+	s.LuaReset() // the call removed from code: no hint
+	if s.Status().KeptOff {
+		t.Fatal("hint without code asking")
+	}
+	s.Stop()
+
+	// a restart: still off
+	s = New(Options{Dir: dir, Lua: lua, Listen: mustAddr("[::1]:0"), NoMDNS: true})
+	t.Cleanup(s.Stop)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enable("Dom"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Status().Running {
+		t.Fatal("code turned on what the panel switched off, after a restart")
+	}
+
+	// on on the panel: code works again (its name too)
+	if err := s.Configure(true, "Dom", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enable("Biuro"); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); !st.Running || st.Name != "Biuro" {
+		t.Fatalf("on on the panel: %+v", st)
+	}
+	if mc, _ := config.ReadMasterConfig(dir); mc.Matter.PanelOff {
+		t.Fatal("still off on the panel")
 	}
 }

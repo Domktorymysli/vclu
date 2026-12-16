@@ -2,13 +2,15 @@
 -- Alexa and Home Assistant, served by vclu itself.
 --
 --   Matter.bridge():name("vclu")           -- turns the bridge on (or the Matter page does)
---   local s = Matter.bridge():status()      -- { enabled, running, name, port, devices, fabrics, windowOpen }
+--   local s = Matter.bridge():status()      -- { enabled, running, name, port, devices, fabrics, windowOpen, keptOff }
 --   local p = Matter.bridge():pairing()     -- { qr = "MT:...", manual = "...", windowOpen = true }
 --   for _, f in ipairs(Matter.bridge():fabrics()) do print(f.name, f.added) end
 --
 -- The bridge is off until turned on. :name() turns it on at every load of the script that calls
--- it; to turn it off, remove the call and switch it off on the Matter page. Which objects go in is
--- decided by expose() (and the page's switch to leave one out). Pairing (open the window for
+-- it, unless it was switched off on the Matter page: off there stays off (across reloads and
+-- restarts) until switched on there, and status().keptOff says so. Which objects go in is decided
+-- by expose(), the page's switch to leave one out and the Matter column of the access page
+-- (hidden: not in Matter; readonly: in Matter, commands refused). Pairing (open the window for
 -- another ecosystem, remove one) is done on the Matter page. Keys and the passcode verifier never
 -- reach Lua.
 -- @module core.Matter
@@ -27,7 +29,8 @@ function Matter.bridge()
     return bridge
 end
 
---- Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes).
+--- Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes); nothing when
+-- it was switched off on the Matter page.
 -- @param n string
 -- @return Bridge self
 -- @api public
@@ -39,7 +42,8 @@ function Bridge:name(n)
     return self
 end
 
---- The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error.
+--- The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error, and
+-- keptOff (code asks for the bridge, the Matter page keeps it off).
 -- @return table
 -- @api public
 function Bridge:status()

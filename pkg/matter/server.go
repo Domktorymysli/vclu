@@ -1,7 +1,7 @@
 // Package matter is vclu's Matter bridge: objects exposed with expose() become bridged
 // devices of one Matter node (github.com/Domktorymysli/vclu-loom), so Apple Home, Google
 // Home, Alexa and Home Assistant see them. It is off until turned on from the panel or
-// with Matter.bridge():name(...).
+// with Matter.bridge():name(...); switched off on the panel, it stays off whatever code asks.
 package matter
 
 import (
@@ -27,6 +27,7 @@ import (
 	"github.com/Domktorymysli/vclu-loom/storage"
 	"github.com/Domktorymysli/vclu-loom/transport"
 
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/lanif"
 	"github.com/Domktorymysli/vclu/pkg/matter/devcreds"
@@ -56,10 +57,16 @@ type Lua interface {
 	ExecuteAs(origin, actor, correlationID, script string) (string, error)
 }
 
+// Access is the panel's access profiles (pkg/accesscontrol's Manager).
+type Access interface {
+	GetAccess(integration accesscontrol.Integration, path string) accesscontrol.AccessLevel
+}
+
 // Options configure a Server.
 type Options struct {
 	Dir     string // cluDir: .vclu.json; the bridge's state goes to Dir/matter
 	Lua     Lua
+	Access  Access // nil: every object full
 	Version string // software version shown in Basic Information
 	// Tests: Listen replaces [::]:port, NoMDNS skips advertising.
 	Listen netip.AddrPort
@@ -83,6 +90,8 @@ type Server struct {
 	pending  map[string]float64
 	clicks   []click
 	wake     chan struct{}
+	code     string // the name Matter.bridge():name() asked for since the last Lua reset
+	enabling sync.WaitGroup
 }
 
 type click struct {
@@ -165,6 +174,7 @@ func (s *Server) Configure(enabled bool, name string, port int) error {
 			c = *mc.Matter
 		}
 		c.Enabled, c.Name, c.Port = enabled, strings.TrimSpace(name), port
+		c.PanelOff = !enabled // off on the panel wins over Matter.bridge() in code
 		mc.Matter = &c
 		return nil
 	}); err != nil {
@@ -173,11 +183,16 @@ func (s *Server) Configure(enabled bool, name string, port int) error {
 	return s.applyLocked()
 }
 
-// Enable is Matter.bridge():name(name): on with that name; nothing when already so.
+// Enable is Matter.bridge():name(name): on with that name; nothing when already so, or when
+// the bridge was switched off on the panel.
 func (s *Server) Enable(name string) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 	cfg := s.Config()
+	if cfg.PanelOff {
+		logf("Matter.bridge() in code: the bridge stays off (switched off on the Matter page)")
+		return nil
+	}
 	name = cmp.Or(cut(strings.TrimSpace(name), 32), DefaultName)
 	s.use.RLock()
 	running := s.run != nil
@@ -197,6 +212,36 @@ func (s *Server) Enable(name string) error {
 		return err
 	}
 	return s.applyLocked()
+}
+
+// LuaEnable is Enable for the Lua loop: it notes the request and starts on another goroutine
+// (the start reads the exposed objects from Lua).
+func (s *Server) LuaEnable(name string) {
+	s.mu.Lock()
+	s.code = name
+	s.mu.Unlock()
+	s.enabling.Add(1)
+	go func() {
+		defer s.enabling.Done()
+		if err := s.Enable(name); err != nil {
+			logf("bridge not started: %v", err)
+		}
+	}()
+}
+
+// LuaReset forgets code's request: a new Lua state asks again if its code still calls it.
+func (s *Server) LuaReset() {
+	s.mu.Lock()
+	s.code = ""
+	s.mu.Unlock()
+}
+
+// access is the object's level for Matter in the panel's access profiles.
+func (s *Server) access(path string) accesscontrol.AccessLevel {
+	if s.opts.Access == nil {
+		return accesscontrol.AccessFull
+	}
+	return s.opts.Access.GetAccess(accesscontrol.IntegrationMatter, path)
 }
 
 // SetExcluded leaves an exposed object out of Matter (or lets it back) and updates the bridge.
@@ -431,11 +476,14 @@ func (s *Server) fetchExposed() ([]ExposedObject, error) {
 		return nil, fmt.Errorf("exposed objects: %w", err)
 	}
 	sort.Slice(objs, func(i, j int) bool { return objs[i].Path < objs[j].Path })
+	for i := range objs {
+		objs[i].access = s.access(objs[i].Path)
+	}
 	return objs, nil
 }
 
-// Sync brings a running bridge in line with the exposed objects after a Lua reload or a
-// change of the leave-out list. An object missing now (a module that failed to load) stays,
+// Sync brings a running bridge in line with the exposed objects after a Lua reload, a change
+// of the leave-out list or of the access profiles. An object missing now (a module that failed to load) stays,
 // as in HomeKit: the ecosystems would drop its room and automations; it goes when left out
 // on the Matter page or at the next start.
 func (s *Server) Sync() error {
@@ -474,7 +522,7 @@ func (s *Server) syncDevices(r *running, objs []ExposedObject, start bool) {
 		r.mu.Lock()
 		cur := r.devices[o.Path]
 		r.mu.Unlock()
-		if k == kindNone || excluded[o.Path] {
+		if k == kindNone || excluded[o.Path] || o.hidden() {
 			if cur != nil {
 				s.remove(r, cur)
 			}
@@ -566,6 +614,16 @@ func (s *Server) show(r *running, d *device, v float64) {
 // command runs a command from a controller on the object; the library answers the
 // controller with its result (FAILURE and the old value back on an error).
 func (s *Server) command(path, call string) error {
+	// read again: the profile may have changed since the device was built
+	switch s.access(path) {
+	case accesscontrol.AccessFull:
+	case accesscontrol.AccessReadonly:
+		logf("command to %s refused: read-only for Matter", path)
+		return errReadOnly
+	default:
+		logf("command to %s refused: hidden from Matter", path)
+		return errHidden
+	}
 	script := commandLua + "\n" + fmt.Sprintf("return command(ExposedObjects:get(%s), function(h) %s end)", luaString(path), call)
 	res, err := s.opts.Lua.ExecuteAs("matter", "service:matter", "", script)
 	if err == nil && res == "missing" {

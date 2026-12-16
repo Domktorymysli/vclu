@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
 )
 
@@ -94,10 +95,44 @@ func enabledDir(t *testing.T, excluded ...string) string {
 	return dir
 }
 
+// fakeAccess is the panel's access profiles: a Matter level per path, full otherwise.
+type fakeAccess struct {
+	mu     sync.Mutex
+	levels map[string]accesscontrol.AccessLevel
+}
+
+func (f *fakeAccess) GetAccess(intg accesscontrol.Integration, path string) accesscontrol.AccessLevel {
+	if intg != accesscontrol.IntegrationMatter {
+		return accesscontrol.AccessHidden // asked for the wrong integration: nothing goes in
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if l, ok := f.levels[path]; ok {
+		return l
+	}
+	return accesscontrol.AccessFull
+}
+
+func (f *fakeAccess) set(path string, l accesscontrol.AccessLevel) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.levels == nil {
+		f.levels = map[string]accesscontrol.AccessLevel{}
+	}
+	f.levels[path] = l
+}
+
 // newTestServer starts a bridge on loopback without mDNS.
 func newTestServer(t *testing.T, dir string, lua *fakeLua) *Server {
 	t.Helper()
-	s := New(Options{Dir: dir, Lua: lua, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	return startServer(t, Options{Dir: dir, Lua: lua})
+}
+
+// startServer starts a bridge with these options on loopback without mDNS.
+func startServer(t *testing.T, opts Options) *Server {
+	t.Helper()
+	opts.Listen, opts.NoMDNS = netip.MustParseAddrPort("[::1]:0"), true
+	s := New(opts)
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +163,18 @@ func (s *Server) endpointOf(path string) uint16 {
 		return d.ep
 	}
 	return 0
+}
+
+// device is the bridge's device of path, nil when it is not on the bridge.
+func (s *Server) device(path string) *device {
+	s.use.RLock()
+	defer s.use.RUnlock()
+	if s.run == nil {
+		return nil
+	}
+	s.run.mu.Lock()
+	defer s.run.mu.Unlock()
+	return s.run.devices[path]
 }
 
 func mustAddr(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }

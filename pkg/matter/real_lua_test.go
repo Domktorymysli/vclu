@@ -100,3 +100,70 @@ func TestBridgeOnRealLua(t *testing.T) {
 		t.Fatalf("Matter.bridge():fabrics() = %+v %v", fabrics, err)
 	}
 }
+
+// Switched off on the Matter page, the bridge stays off after a Lua reload and a restart
+// although a module calls Matter.bridge():name(); the page is told that code asks for it.
+func TestPanelOffSurvivesReload(t *testing.T) {
+	const module = `
+		lampa = VirtualSwitch:new("lampa")
+		expose(lampa, "light", { name = "Sufit", path = "CLU212345678.DOU0001" })
+		Matter.bridge():name("Dom")
+	`
+	dir := t.TempDir()
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	connect := func(s *Server) {
+		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, Enable: s.LuaEnable, Reset: s.LuaReset,
+			Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+	}
+	s := New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	t.Cleanup(s.Stop)
+	connect(s)
+	luaRun(t, e, module)
+	s.enabling.Wait()
+	if st := s.Status(); !st.Running || st.Name != "Dom" || st.Devices != 1 {
+		t.Fatalf("code on an untouched panel: %+v", st)
+	}
+
+	if err := s.Configure(false, "Dom", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Reinitialize("VCLU"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Status().KeptOff {
+		t.Fatal("a reload forgets what the old code asked")
+	}
+	luaRun(t, e, module)
+	s.enabling.Wait()
+	var st Status
+	if err := json.Unmarshal([]byte(luaRun(t, e, `return JSON:encode(Matter.bridge():status())`)), &st); err != nil ||
+		st.Running || st.Enabled || !st.KeptOff {
+		t.Fatalf("after a reload: %+v %v", st, err)
+	}
+
+	// a restart of vclu: the same
+	s.Stop()
+	if err := e.Reinitialize("VCLU"); err != nil {
+		t.Fatal(err)
+	}
+	s = New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	t.Cleanup(s.Stop)
+	connect(s)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	luaRun(t, e, module)
+	s.enabling.Wait()
+	if st := s.Status(); st.Running || !st.KeptOff {
+		t.Fatalf("after a restart: %+v", st)
+	}
+
+	// on on the page: running, the hint gone
+	if err := s.Configure(true, "Dom", 0); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); !st.Running || st.KeptOff {
+		t.Fatalf("on on the page: %+v", st)
+	}
+}

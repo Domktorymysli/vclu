@@ -75,6 +75,11 @@
                                 <label class="form-check-label" for="matterEnabled">{{index .t "matter.enable"}}</label>
                             </div>
                             <div class="form-text mb-3">{{index .t "matter.enable_hint"}}</div>
+                            {{if .status.KeptOff}}
+                            <div class="alert alert-info py-2 mb-3" id="matterKeptOff">
+                                <i class="bi bi-info-circle"></i> {{index .t "matter.kept_off"}}
+                            </div>
+                            {{end}}
                             <div class="row">
                                 <div class="col-md-6 mb-3">
                                     <label for="matterName" class="form-label">{{index .t "matter.name"}}</label>
@@ -175,11 +180,12 @@
                                     <td>{{if .MatterType}}<div class="form-check form-switch mb-0">
                                         <input class="form-check-input matter-include" type="checkbox" data-path="{{.Path}}" {{if not .Excluded}}checked{{end}}>
                                     </div>{{end}}</td>
-                                    <td>{{.Name}}{{if .Readonly}} <small class="text-muted">({{index $.t "matter.readonly"}})</small>{{end}}</td>
+                                    <td>{{.Name}}{{if and .Readonly (not .Hidden)}} <small class="text-muted">({{index $.t (printf "matter.readonly_%s" .ReadonlyBy)}})</small>{{end}}</td>
                                     <td><code>{{.Path}}</code></td>
                                     <td>{{if .MatterType}}{{index $.t (printf "matter.type_%s" .MatterType)}}{{else}}<small class="text-muted">{{index $.t "matter.no_type"}}</small>{{end}}</td>
                                     <td>{{if .Endpoint}}{{.Endpoint}}{{else}}—{{end}}</td>
                                     <td>{{if .Excluded}}<small class="text-muted">{{index $.t "matter.excluded"}}</small>
+                                        {{- else if .Hidden}}<small class="text-muted"><a href="/access">{{index $.t "matter.hidden_profile"}}</a></small>
                                         {{- else if .StateKey}}{{index $.t (printf "matter.state_%s" .StateKey)}}{{if .StateText}} · {{.StateText}}{{end}}
                                         {{- else if .StateText}}{{.StateText}}{{else}}—{{end}}</td>
                                     <td>{{if .Endpoint}}{{if .Reachable}}{{index $.t "matter.yes"}}{{else}}<span class="text-warning">{{index $.t "matter.no"}}</span>{{end}}{{else}}—{{end}}</td>

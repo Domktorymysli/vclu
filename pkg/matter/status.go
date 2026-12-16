@@ -25,6 +25,8 @@ type Status struct {
 	WindowOpen bool      `json:"windowOpen"`
 	WindowEnds time.Time `json:"windowEnds,omitzero"`
 	Error      string    `json:"error,omitempty"`
+	// KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.
+	KeptOff bool `json:"keptOff,omitempty"`
 }
 
 // Pairing holds the codes of the bridge's commissioning window.
@@ -53,7 +55,9 @@ type Device struct {
 	Value      *float64 `json:"value,omitempty"`
 	Reachable  bool     `json:"reachable"`
 	Excluded   bool     `json:"excluded"`
+	Hidden     bool     `json:"hidden,omitempty"` // hidden by the Matter access profile
 	Readonly   bool     `json:"readonly,omitempty"`
+	ReadonlyBy string   `json:"readonlyBy,omitempty"` // "code" (expose), "satel" or "profile"
 }
 
 // with runs f on the running bridge, holding it against Stop.
@@ -81,6 +85,9 @@ func (s *Server) withTry(f func(r *running) error) error {
 func (s *Server) status(with func(func(*running) error) error) Status {
 	cfg := s.Config()
 	st := Status{Enabled: cfg.Enabled, Name: cfg.Name, Port: cfg.Port}
+	s.mu.Lock()
+	st.KeptOff = cfg.PanelOff && s.code != ""
+	s.mu.Unlock()
 	_ = with(func(r *running) error {
 		st.Running = true
 		st.Name, st.Port = r.cfg.Name, r.cfg.Port
@@ -257,7 +264,7 @@ func (s *Server) Devices() ([]Device, error) {
 	out := make([]Device, 0, len(objs))
 	for _, o := range objs {
 		d := Device{Path: o.Path, Name: o.displayName(), Type: o.Type, MatterType: string(kindOf(o)),
-			Excluded: excluded[o.Path], Readonly: o.readonly()}
+			Excluded: excluded[o.Path], Hidden: o.hidden(), Readonly: o.readonly(), ReadonlyBy: o.readonlyBy()}
 		if b, ok := on[o.Path]; ok {
 			d.Endpoint, d.Reachable = b.ep, true
 			if b.known {

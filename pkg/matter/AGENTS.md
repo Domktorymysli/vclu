@@ -22,6 +22,16 @@ Three loops: the node's (`running.loop`), Lua's, and the Driver goroutines of th
 - `node.Do` waits forever when its post is dropped: every call that reaches the node holds
   `use` (read), so `Stop` closes the loop only after them.
 
+## Panel off wins over code
+`Configure(false)` stores `matter.panelOff`; `Enable` (`Matter.bridge():name()`) then does
+nothing until the page switches it on. `LuaEnable` notes the request for the page's hint and
+`LuaReset` (a new Lua state) forgets it (`TestPanelOffSurvivesReload`).
+
+## Access profiles
+`fetchExposed` stamps each object with its `matter` level; hidden ones are removed like left-out
+ones, readonly ones are built read-only. `command` reads the level again before Lua, since the
+profile may change between Syncs (`TestAccessProfile`). The access page calls `Sync`.
+
 ## A command is answered after vclu ran it
 `command` runs `lua/command.lua` through `ExecuteAs("matter", ...)`; the library answers the
 controller when it returns (FAILURE and the old value back on an error, TIMEOUT after

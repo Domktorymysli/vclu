@@ -26,6 +26,7 @@ type MatterBridge interface {
 	Devices() ([]matter.Device, error)
 	Configure(enabled bool, name string, port int) error
 	SetExcluded(path string, excluded bool) error
+	Sync() error // after an access change: hidden devices leave, read-only ones refuse commands
 }
 
 // SetMatterServer connects the Matter page to the bridge.

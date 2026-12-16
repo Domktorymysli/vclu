@@ -4,9 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/matter"
 )
@@ -18,11 +20,14 @@ type fakeMatter struct {
 	windows  int
 	removed  []uint8
 	excluded map[string]bool
+	keptOff  bool
+	syncs    atomic.Int32
 }
 
 func (f *fakeMatter) Config() config.VCLUMatterConfig { return f.cfg }
 func (f *fakeMatter) Status() matter.Status {
-	return matter.Status{Enabled: f.cfg.Enabled, Running: f.running, Name: f.cfg.Name, Port: f.cfg.Port, Devices: 2, Fabrics: 1, WindowOpen: true}
+	return matter.Status{Enabled: f.cfg.Enabled, Running: f.running, Name: f.cfg.Name, Port: f.cfg.Port, Devices: 2, Fabrics: 1, WindowOpen: true,
+		KeptOff: f.keptOff}
 }
 func (f *fakeMatter) Pairing() (matter.Pairing, error) {
 	if !f.running {
@@ -55,6 +60,9 @@ func (f *fakeMatter) Devices() ([]matter.Device, error) {
 		{Path: "CLU212345678.ANA0002", Name: "Sypialnia", Type: "temperature", MatterType: "temperature", Endpoint: 6, Value: &t, Reachable: true},
 		{Path: "CLU212345678.DOU0007", Name: "Taras", Type: "switch", MatterType: "plug", Excluded: true},
 		{Path: "CLU212345678.ROL0001", Name: "Roleta", Type: "cover"},
+		{Path: "CLU212345678.DOU0008", Name: "Brama", Type: "switch", MatterType: "plug", Hidden: true},
+		{Path: "CLU212345678.DOU0009", Name: "Furtka", Type: "switch", MatterType: "plug", Endpoint: 9, Reachable: true,
+			Readonly: true, ReadonlyBy: "profile"},
 	}, nil
 }
 func (f *fakeMatter) Configure(enabled bool, name string, port int) error {
@@ -62,6 +70,7 @@ func (f *fakeMatter) Configure(enabled bool, name string, port int) error {
 	f.running = enabled
 	return nil
 }
+func (f *fakeMatter) Sync() error { f.syncs.Add(1); return nil }
 func (f *fakeMatter) SetExcluded(path string, excluded bool) error {
 	if f.excluded == nil {
 		f.excluded = map[string]bool{}
@@ -77,7 +86,8 @@ func TestMatterPage(t *testing.T) {
 	body := e.do(t, "GET", "/matter?lang=pl", "", "session").Body.String()
 	for _, want := range []string{"Mostek Matter", `id="matterQR"`, "data:image/png;base64,", "34970112332", "Home Assistant",
 		"14.12.2026 21:05", "0x134B", `data-path="CLU212345678.DOU0007"`, "wykluczone z Matter", "Światło ściemniane",
-		"włączone · 60%", "21.4 °C", "brak urządzenia Matter", `src="/static/js/matter.js`, `href="/matter"`} {
+		"włączone · 60%", "21.4 °C", "brak urządzenia Matter", `src="/static/js/matter.js`, `href="/matter"`,
+		"ukryte przez profil dostępu Matter", "Furtka <small class=\"text-muted\">(tylko odczyt: profil dostępu Matter)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -131,6 +141,38 @@ func TestMatterPage(t *testing.T) {
 	body = e.do(t, "GET", "/matter?lang=en", "", "session").Body.String()
 	if strings.Contains(body, "matterQR") || !strings.Contains(body, "Turn the bridge on to pair it.") {
 		t.Error("the page while off shows a code or no hint")
+	}
+	if strings.Contains(body, "matterKeptOff") {
+		t.Error("the code hint without code asking")
+	}
+	f.keptOff = true
+	if body = e.do(t, "GET", "/matter?lang=en", "", "session").Body.String(); !strings.Contains(body, `id="matterKeptOff"`) ||
+		!strings.Contains(body, "stays off because it was switched off here") {
+		t.Error("no hint that code asks for the bridge the panel keeps off")
+	}
+}
+
+// An access change on the access page reaches the Matter bridge, and the page has its column.
+func TestAccessChangeSyncsMatter(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatter{cfg: config.VCLUMatterConfig{Enabled: true}, running: true}
+	e.s.SetMatterServer(f)
+	w := e.do(t, "POST", "/api/access", `{"path":"CLU212345678.DOU0001","integration":"matter","access":"readonly"}`, "session")
+	if w.Code != http.StatusOK {
+		t.Fatalf("set: %d %s", w.Code, w.Body)
+	}
+	if got := e.s.GetAccessManager().GetAccess(accesscontrol.IntegrationMatter, "CLU212345678.DOU0001"); got != accesscontrol.AccessReadonly {
+		t.Fatalf("stored %q", got)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for f.syncs.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the bridge was not synced after the access change")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if body := e.do(t, "GET", "/access?lang=en", "", "session").Body.String(); !strings.Contains(body, "bulkSetAccess('matter', 'hidden')") {
+		t.Error("the access page has no Matter column")
 	}
 }
 

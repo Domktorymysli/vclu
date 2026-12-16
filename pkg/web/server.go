@@ -327,7 +327,7 @@ func (s *Server) syncAccessControlToLua() {
 }
 
 // applyAccessChange applies an access change made in the panel: Lua, HA and
-// the HomeKit bridge (a hidden object leaves it, a visible one joins).
+// the HomeKit and Matter bridges (a hidden object leaves them, a visible one joins).
 func (s *Server) applyAccessChange() {
 	s.syncAccessControlToLua()
 	if s.onAccessChange != nil {
@@ -337,6 +337,13 @@ func (s *Server) applyAccessChange() {
 		go func() {
 			if err := s.homekitServer.Sync(); err != nil {
 				log.Printf("[HomeKit] bridge not updated after access change: %v", err)
+			}
+		}()
+	}
+	if s.matter != nil {
+		go func() {
+			if err := s.matter.Sync(); err != nil {
+				log.Printf("[Matter] bridge not updated after access change: %v", err)
 			}
 		}()
 	}

@@ -57,7 +57,7 @@ the library persists in `data/`, with 0600 and never logged, exported or exposed
 ```lua
 expose(CLU212345678.DOU0001, "light")        -- in HA, HomeKit and, when the bridge is on, Matter
 
-Matter.bridge():name("vclu")                  -- turns the bridge on from code (or the panel)
+Matter.bridge():name("vclu")                  -- turns the bridge on from code (or the panel), unless switched off on the panel
 Matter.bridge():pairing()                     -- QR and manual code for the panel or an agent
 Matter.bridge():fabrics()                     -- who is paired (Apple, Google...), remove one
 ```
@@ -80,11 +80,16 @@ read-only, as in HomeKit.
    IDs are the test ones (0xFFF1) until certification is decided.
 4. **Coexistence with HomeKit.** Both bridges can run at once; mDNS for both without conflicts.
 5. **Matter page in the panel** (like `pkg/web/handle_web_homekit.go` and the Satel page):
-   - bridge on/off, name, port, status (running, device count, paired ecosystems);
+   - bridge on/off, name, port, status (running, device count, paired ecosystems); off on the
+     page wins over `Matter.bridge()` in code across reloads and restarts, with a hint while
+     code asks for the bridge the page keeps off;
    - QR and manual pairing code; "open pairing window for 15 min" to add another ecosystem;
    - paired ecosystems (fabrics) with the date added and a remove button;
    - devices in the bridge: name, type, endpoint number, state, reachable; a switch to leave one
-     out of Matter without editing code (stored like other panel settings, not in `expose()`).
+     out of Matter without editing code (stored like other panel settings, not in `expose()`);
+     why a device is hidden or read-only (access profile, Satel, `expose()`).
+   - access profiles: integration `matter` as HomeKit has (a column on the access page); hidden
+     objects are not bridged, readonly ones refuse commands; changes apply without a restart.
 6. **MCP**: the same status and the pairing code as a tool; never keys or the passcode verifier.
 7. **Controller.** `Matter.device(...)` objects for commissioned devices, in the
    registry like any other, so `expose`, history, dashboards and MCP work; plugin permission
@@ -105,6 +110,8 @@ one bridge (one bridge only; several bridges with different device sets may come
 - [ ] chip-tool commissions vclu, reads and writes a bridged light (script in `dev/`, run by hand).
 - [ ] Home Assistant (from an iPhone or the HA UI) adds the bridge; lights, a plug and sensors work and survive a vclu restart; a second ecosystem added through the pairing window; removing it on the Matter page leaves the first working.
 - [ ] Matter page: on/off, QR code, fabrics list with remove, device list with the leave-out switch; the panel pages' existing tests pattern.
+- [ ] Off on the Matter page stays off after a Lua reload and a restart with `Matter.bridge():name()` in code (test).
+- [ ] The Matter access profile: a hidden object is not in the Aggregator's PartsList, a readonly one answers FAILURE without a Lua call, a change applies without a restart (test).
 - [ ] Apple Home, when a hub is available: the same as Home Assistant.
 - [ ] Pairing secrets absent from logs, Lua and MCP (test).
 - [ ] HomeKit and Matter run together without breaking each other's discovery.

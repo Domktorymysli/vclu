@@ -245,6 +245,9 @@ AccessControl.prototype._createRow = function(obj) {
         '<td class="text-center">' +
             this._createSelect(obj.path, 'homekit', obj.access.homekit) +
         '</td>' +
+        '<td class="text-center">' +
+            this._createSelect(obj.path, 'matter', obj.access.matter || 'full') +
+        '</td>' +
         '<td class="text-center">' + this._createCloudCell(obj) + '</td>' +
         '<td class="text-center">' + this._createAutomationsCell(obj) + '</td>';
 

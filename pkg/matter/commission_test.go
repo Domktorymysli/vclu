@@ -11,10 +11,13 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/client"
+	"github.com/Domktorymysli/vclu-loom/clusters/descriptor"
 	tm "github.com/Domktorymysli/vclu-loom/clusters/temperaturemeasurement"
 	"github.com/Domktorymysli/vclu-loom/controller"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/storage"
+
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 )
 
 // A controller (the library's, as Home Assistant or Apple Home would) on loopback.
@@ -72,7 +75,8 @@ func eventually(t *testing.T, what string, cond func() bool) {
 
 // The strongest test: a controller commissions the vclu bridge, switches an exposed light
 // on (vclu runs it before Matter hears SUCCESS), sees a failed command reverted, sees a
-// change made in vclu, and keeps working after vclu restarts with the same endpoint.
+// change made in vclu, sees the Matter access profile (hidden, read-only, changed live), and
+// keeps working after vclu restarts with the same endpoint.
 func TestCommissionAndToggleExposedLight(t *testing.T) {
 	if testing.Short() {
 		t.Skip("commissions over loopback")
@@ -83,9 +87,17 @@ func TestCommissionAndToggleExposedLight(t *testing.T) {
 		{Path: "CLU212345678.DIM0001", Type: "light", Name: "Kinkiet", Dimmable: true, Value: 0.5},
 		{Path: "CLU212345678.ANA0001", Type: "temperature", Name: "Temperatura", Value: 21.4},
 		{Path: "satel.output.1", Type: "switch", Name: "Syrena", Satel: true, Value: 0.0},
+		{Path: "CLU212345678.DOU0003", Type: "switch", Name: "Brama", Value: 0.0},
+		{Path: "CLU212345678.DOU0004", Type: "light", Name: "Garaż", Value: 0.0},
 	}}
 	dir := enabledDir(t)
-	s := newTestServer(t, dir, lua)
+	acc := accesscontrol.NewManager(t.TempDir())
+	if err := acc.Load(); err != nil {
+		t.Fatal(err)
+	}
+	acc.SetAccess(accesscontrol.IntegrationMatter, "CLU212345678.DOU0003", accesscontrol.AccessReadonly)
+	acc.SetAccess(accesscontrol.IntegrationMatter, "CLU212345678.DOU0004", accesscontrol.AccessHidden)
+	s := startServer(t, Options{Dir: dir, Lua: lua, Access: acc})
 	ctrlStore := storage.NewMemory()
 	c := newController(t, ctrlStore)
 	n := commission(t, s, c)
@@ -157,6 +169,60 @@ func TestCommissionAndToggleExposedLight(t *testing.T) {
 		t.Fatal("a command to a read-only object reached vclu")
 	}
 
+	// read-only in the Matter access profile: refused without reaching vclu
+	gate := s.endpointOf("CLU212345678.DOU0003")
+	before = len(lua.took())
+	if gate == 0 {
+		t.Fatal("a read-only object is not on the bridge")
+	}
+	if err := n.On(ctx, gate); err == nil {
+		t.Fatal("an object read-only for Matter was switched")
+	}
+	if len(lua.took()) != before {
+		t.Fatal("a command to an object read-only for Matter reached vclu")
+	}
+
+	// hidden in the profile: not in the Aggregator's PartsList; opened and hidden again on
+	// the access page (applyAccessChange runs Sync), it comes and goes on the same endpoint
+	parts := func() []uint16 {
+		s.use.RLock()
+		agg := s.run.br.AggregatorEndpoint()
+		s.use.RUnlock()
+		p, err := client.ReadAttribute(ctx, n, agg, descriptor.ID, uint32(descriptor.AttributePartsList), client.List(client.DecodeUint16))
+		if err != nil {
+			t.Fatalf("PartsList: %v", err)
+		}
+		return p
+	}
+	if p := parts(); !slices.Contains(p, ep) || !slices.Contains(p, gate) || len(p) != s.Status().Devices {
+		t.Fatalf("PartsList %v: the light %d, the gate %d, %d devices", p, ep, gate, s.Status().Devices)
+	}
+	acc.SetAccess(accesscontrol.IntegrationMatter, "CLU212345678.DOU0004", accesscontrol.AccessFull)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	garage := s.endpointOf("CLU212345678.DOU0004")
+	if garage == 0 || !slices.Contains(parts(), garage) {
+		t.Fatalf("opened but not in PartsList %v (%d)", parts(), garage)
+	}
+	if err := n.On(ctx, garage); err != nil {
+		t.Fatalf("On an opened light: %v", err)
+	}
+	acc.SetAccess(accesscontrol.IntegrationMatter, "CLU212345678.DOU0004", accesscontrol.AccessHidden)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(parts(), garage) || s.endpointOf("CLU212345678.DOU0004") != 0 {
+		t.Fatalf("hidden but still in PartsList %v", parts())
+	}
+	acc.SetAccess(accesscontrol.IntegrationMatter, "CLU212345678.DOU0004", accesscontrol.AccessFull)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.endpointOf("CLU212345678.DOU0004"); got != garage {
+		t.Fatalf("back on endpoint %d, was %d", got, garage)
+	}
+
 	f, err := s.Fabrics()
 	if err != nil || len(f) != 1 || f[0].Added.IsZero() {
 		t.Fatalf("fabrics %+v %v", f, err)
@@ -164,7 +230,7 @@ func TestCommissionAndToggleExposedLight(t *testing.T) {
 
 	// restart: the same endpoint, the controller reaches it again
 	s.Stop()
-	s2 := New(Options{Dir: dir, Lua: lua, Listen: s.addrAfter(t), NoMDNS: true})
+	s2 := New(Options{Dir: dir, Lua: lua, Access: acc, Listen: s.addrAfter(t), NoMDNS: true})
 	if err := s2.Start(); err != nil {
 		t.Fatal(err)
 	}

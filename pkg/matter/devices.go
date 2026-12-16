@@ -14,6 +14,8 @@ import (
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
+
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 )
 
 // ExposedObject is what ExposedObjects:toJSON gives for one object (the fields Matter uses).
@@ -27,6 +29,8 @@ type ExposedObject struct {
 	Satel    bool     `json:"satel,omitempty"`
 	Dimmable bool     `json:"dimmable,omitempty"`
 	Kinds    []string `json:"kinds,omitempty"`
+
+	access accesscontrol.AccessLevel // the Matter access profile's level, set by fetchExposed
 }
 
 // kind is the Matter device type an object becomes.
@@ -69,8 +73,24 @@ func kindOf(o ExposedObject) kind {
 	return kindNone
 }
 
-// readonly: Satel stays read-only here, as in HomeKit.
-func (o ExposedObject) readonly() bool { return o.Readonly || o.Satel }
+// readonly: Satel stays read-only here, as in HomeKit; so does what the access profile makes so.
+func (o ExposedObject) readonly() bool { return o.readonlyBy() != "" }
+
+// readonlyBy says why an object is read-only: "code" (expose), "satel", "profile" or "".
+func (o ExposedObject) readonlyBy() string {
+	switch {
+	case o.Readonly:
+		return "code"
+	case o.Satel:
+		return "satel"
+	case o.access == accesscontrol.AccessReadonly:
+		return "profile"
+	}
+	return ""
+}
+
+// hidden: the access profile keeps the object out of Matter.
+func (o ExposedObject) hidden() bool { return o.access == accesscontrol.AccessHidden }
 
 // displayName is the room and the name, as in HomeKit, cut to NodeLabel's 32 bytes.
 func (o ExposedObject) displayName() string {
@@ -132,8 +152,11 @@ type device struct {
 	armed  atomic.Bool // outputs reach vclu (see buildDevice)
 }
 
-// errReadOnly answers a command to a read-only object; the library reverts the attribute.
-var errReadOnly = errors.New("read-only in vclu")
+// errReadOnly and errHidden answer a command vclu refuses; the library reverts the attribute.
+var (
+	errReadOnly = errors.New("read-only in vclu")
+	errHidden   = errors.New("hidden from Matter in vclu")
+)
 
 // toLevel and toPercent convert between vclu's brightness (0..1, percent in commands) and
 // Matter's level 1..254.

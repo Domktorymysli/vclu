@@ -301,17 +301,12 @@ func main() {
 	webSrv.SetHomeKitServer(homekitSrv)
 
 	// The Matter bridge: always made, started when turned on (panel or Matter.bridge():name)
-	matterSrv := matter.New(matter.Options{Dir: cluDir, Lua: luaEngine, Version: version})
+	matterSrv := matter.New(matter.Options{Dir: cluDir, Lua: luaEngine, Access: webSrv.GetAccessManager(), Version: version})
 	luaEngine.PluginIO().ReserveUDPPorts(matterSrv.Config().Port)
 	luaEngine.SetMatter(lua.MatterBridge{
-		Notify: matterSrv.NotifyStateChange,
-		Enable: func(name string) {
-			go func() { // not on the Lua loop: the start reads the exposed objects
-				if err := matterSrv.Enable(name); err != nil {
-					log.Printf("[Matter] bridge not started: %v", err)
-				}
-			}()
-		},
+		Notify:  matterSrv.NotifyStateChange,
+		Enable:  matterSrv.LuaEnable,
+		Reset:   matterSrv.LuaReset,
 		Status:  matterSrv.LuaStatus,
 		Pairing: matterSrv.LuaPairing,
 		Fabrics: matterSrv.LuaFabrics,

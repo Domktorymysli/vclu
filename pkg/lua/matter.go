@@ -14,6 +14,8 @@ type MatterBridge struct {
 	Notify func(path string, value float64, objType string)
 	// Enable turns the bridge on with a name; it returns at once, the start follows.
 	Enable func(name string)
+	// Reset: a new Lua state is made (a reload); what code asked for before is forgotten.
+	Reset func()
 	// Status, Pairing and Fabrics return JSON (pkg/matter's Status, Pairing, []Fabric).
 	Status  func() string
 	Pairing func() (string, error)
@@ -39,6 +41,9 @@ func (le *LuaEngine) SetMatter(b MatterBridge) {
 func registerMatterFunctions(L *lua.LState, b *MatterBridge) {
 	if b == nil {
 		return
+	}
+	if b.Reset != nil {
+		b.Reset()
 	}
 	pushResult := func(L *lua.LState, s string, err error) int {
 		if err != nil {

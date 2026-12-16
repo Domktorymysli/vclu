@@ -117,6 +117,11 @@
                                         <li><a class="dropdown-item" href="#" onclick="accessControl.bulkSetAccess('homekit', 'readonly'); return false;"><span class="badge bg-warning">R</span> {{index .t "access.level_readonly"}}</a></li>
                                         <li><a class="dropdown-item" href="#" onclick="accessControl.bulkSetAccess('homekit', 'hidden'); return false;"><span class="badge bg-secondary">H</span> {{index .t "access.level_hidden"}}</a></li>
                                         <li><hr class="dropdown-divider"></li>
+                                        <li><h6 class="dropdown-header"><i class="bi bi-diagram-3"></i> Matter</h6></li>
+                                        <li><a class="dropdown-item" href="#" onclick="accessControl.bulkSetAccess('matter', 'full'); return false;"><span class="badge bg-success">F</span> {{index .t "access.level_full"}}</a></li>
+                                        <li><a class="dropdown-item" href="#" onclick="accessControl.bulkSetAccess('matter', 'readonly'); return false;"><span class="badge bg-warning">R</span> {{index .t "access.level_readonly"}}</a></li>
+                                        <li><a class="dropdown-item" href="#" onclick="accessControl.bulkSetAccess('matter', 'hidden'); return false;"><span class="badge bg-secondary">H</span> {{index .t "access.level_hidden"}}</a></li>
+                                        <li><hr class="dropdown-divider"></li>
                                         <li><h6 class="dropdown-header"><i class="bi bi-cloud"></i> {{index .t "access.cloud"}}</h6></li>
                                         <li><a class="dropdown-item" href="#" onclick="accessControl.bulkSetAccess('cloud', 'full'); return false;"><span class="badge bg-success">F</span> {{index .t "access.level_full"}}</a></li>
                                         <li><a class="dropdown-item" href="#" onclick="accessControl.bulkSetAccess('cloud', 'readonly'); return false;"><span class="badge bg-warning">R</span> {{index .t "access.level_readonly"}}</a></li>
@@ -164,6 +169,9 @@
                                                 </th>
                                                 <th class="text-center">
                                                     <i class="bi bi-apple"></i> HomeKit
+                                                </th>
+                                                <th class="text-center">
+                                                    <i class="bi bi-diagram-3"></i> Matter
                                                 </th>
                                                 <th class="text-center" id="cloudHeader" title="{{index .t "access.cloud_hint"}}"
                                                     data-everyone="{{index .t "access.cloud_everyone"}}" data-confirm="{{index .t "access.cloud_confirm"}}"

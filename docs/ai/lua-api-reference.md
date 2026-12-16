@@ -3117,7 +3117,7 @@ The bridge (there is one).
 
 ### `Bridge:name(n) → Bridge self`
 
-Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes).
+Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes); nothing when it was switched off on the Matter page.
 
 - `n` (string)
 
@@ -3125,7 +3125,7 @@ Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes).
 
 ### `Bridge:status() → table`
 
-The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error.
+The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error, and keptOff (code asks for the bridge, the Matter page keeps it off).
 
 **Returns:** table
 
