@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -485,10 +486,9 @@ func TestMediaLimiter_AtOnceConcurrent(t *testing.T) {
 	}
 }
 
-// A 4 MB PNG goes to the apps as its largest copy within 2.5 MB, with and without ?w=; the panel
-// keeps the original.
-func TestRemoteMedia_WithinMaxServed(t *testing.T) {
-	rig := newRemoteMediaRig(t)
+// noisePNG is a 1000×1000 PNG of about 4 MB that PNG cannot make smaller.
+func noisePNG(t *testing.T) []byte {
+	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, 1000, 1000))
 	x := uint32(12345)
 	for i := range img.Pix {
@@ -501,7 +501,109 @@ func TestRemoteMedia_WithinMaxServed(t *testing.T) {
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatal(err)
 	}
-	it, err := rig.store.Put("duza", "", "test", buf.Bytes(), false)
+	return buf.Bytes()
+}
+
+// reopenWith edits the library's index as an earlier vclu or a hand would leave it and serves
+// the library opened again.
+func (rig *remoteMediaRig) reopenWith(t *testing.T, edit func(items map[string]map[string]any)) {
+	t.Helper()
+	path := filepath.Join(rig.store.Dir(), "index.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var idx struct {
+		Items map[string]map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		t.Fatal(err)
+	}
+	edit(idx.Items)
+	if raw, err = json.Marshal(idx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := media.Open(rig.store.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.store = store
+	rig.s.SetMediaStore(store)
+}
+
+// A picture above 2.5 MB with no copy within it gets the unknown picture's 404, at any width.
+func TestRemoteMedia_NothingWithinMaxServed(t *testing.T) {
+	rig := newRemoteMediaRig(t)
+	it, err := rig.store.Put("duza", "", "test", noisePNG(t), false)
+	if err != nil || it.Size <= media.MaxServed {
+		t.Fatalf("test picture: %d B, %v", it.Size, err)
+	}
+	rig.reopenWith(t, func(items map[string]map[string]any) {
+		items["duza"]["scaled"] = []map[string]any{{"w": 320, "over": true}, {"w": 640, "over": true}, {"w": 1080, "over": true}}
+	})
+	missing := rig.via("GET", "cloud:12", "/media/"+strings.Repeat("a", 64)+".png")
+	rig.both(func(where string, get func(string, string) *httptest.ResponseRecorder) {
+		for _, q := range []string{"", "?w=320", "?w=640", "?w=1080", "?w=2048"} {
+			r := get("GET", it.URL()+q)
+			if r.Code != http.StatusNotFound || r.Code != missing.Code || r.Body.String() != missing.Body.String() ||
+				r.Header().Get("Content-Type") != missing.Header().Get("Content-Type") {
+				t.Errorf("%s %q: %d %q, want the unknown picture's %d %q", where, q, r.Code, r.Body.String(), missing.Code, missing.Body.String())
+			}
+		}
+	})
+}
+
+// While a copy is not made yet, ?w= gets the original for a short while only within 2.5 MB.
+func TestRemoteMedia_CopyNotMadeYet(t *testing.T) {
+	rig := newRemoteMediaRig(t)
+	big, err := rig.store.Put("duza", "", "test", noisePNG(t), false)
+	if err != nil || big.Size <= media.MaxServed {
+		t.Fatalf("test picture: %d B, %v", big.Size, err)
+	}
+	rig.reopenWith(t, func(items map[string]map[string]any) {
+		delete(items["duza"], "scaled")
+		delete(items["salon"], "scaled")
+	})
+	stored, err := os.ReadFile(filepath.Join(rig.store.Dir(), strings.TrimPrefix(rig.urls["salon"], "/media/")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := rig.via("GET", "cloud:12", "/media/"+strings.Repeat("a", 64)+".png")
+	rig.both(func(where string, get func(string, string) *httptest.ResponseRecorder) {
+		for _, q := range []string{"?w=320", "?w=640", "", "?w=2048"} {
+			r := get("GET", big.URL()+q)
+			if r.Code != http.StatusNotFound || r.Body.String() != missing.Body.String() {
+				t.Errorf("%s above 2.5 MB %q: %d %q", where, q, r.Code, r.Body.String())
+			}
+		}
+		r := get("GET", rig.urls["salon"]+"?w=320")
+		if r.Code != http.StatusOK || !bytes.Equal(r.Body.Bytes(), stored) || r.Header().Get("Cache-Control") != "private, max-age=300" {
+			t.Errorf("%s within 2.5 MB: %d, %d B, cache %q; want the original (%d B) for 300 s",
+				where, r.Code, r.Body.Len(), r.Header().Get("Cache-Control"), len(stored))
+		}
+	})
+	// the copies made in the background: then the copy, kept a year
+	rig.store.ScaleMissing()
+	rig.both(func(where string, get func(string, string) *httptest.ResponseRecorder) {
+		r := get("GET", rig.urls["salon"]+"?w=320")
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(r.Body.Bytes()))
+		if r.Code != http.StatusOK || err != nil || cfg.Width != 320 || r.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
+			t.Errorf("%s after the copies: %d %dpx %q", where, r.Code, cfg.Width, r.Header().Get("Cache-Control"))
+		}
+		if r := get("GET", big.URL()+"?w=2048"); r.Code != http.StatusOK || r.Body.Len() > media.MaxServed {
+			t.Errorf("%s above 2.5 MB after the copies: %d, %d B", where, r.Code, r.Body.Len())
+		}
+	})
+}
+
+// A 4 MB PNG goes to the apps as its largest copy within 2.5 MB, with and without ?w=; the panel
+// keeps the original.
+func TestRemoteMedia_WithinMaxServed(t *testing.T) {
+	rig := newRemoteMediaRig(t)
+	it, err := rig.store.Put("duza", "", "test", noisePNG(t), false)
 	if err != nil || it.Size <= media.MaxServed {
 		t.Fatalf("test picture: %d B, %v", it.Size, err)
 	}
