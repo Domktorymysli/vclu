@@ -696,6 +696,43 @@ func TestDashboardsWatched(t *testing.T) {
 	}
 }
 
+// The largest picture the house stores (a PNG up to 4 MB) and a wallpaper come through the
+// tunnel whole: the house bounds requests, not answers (#441).
+func TestTunnelLargeAnswers(t *testing.T) {
+	f := newFakeCloud(t)
+	c, _ := newTestClient(t, f)
+	bodies := map[string][]byte{"/media/png": make([]byte, 4<<20), "/media/wallpaper": make([]byte, 1<<20)}
+	for _, b := range bodies {
+		for i := range b {
+			b[i] = byte(i * 7)
+		}
+	}
+	c.opts.Tunnel = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(len(bodies[r.URL.Path])))
+		_, _ = w.Write(bodies[r.URL.Path])
+	})
+	if _, err := c.Pair(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.decide("approve")
+	conn := f.nextConn(t)
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext:       func(context.Context, string, string) (net.Conn, error) { return conn.sess.Open() },
+		DisableKeepAlives: true,
+	}}
+	for path, want := range bodies {
+		resp, err := hc.Get("http://vclu" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %d of %d B (%v)", path, len(got), len(want), err)
+		}
+	}
+}
+
 // Pairing and unpairing end what rested on the old pairing (Forgotten: the app's local
 // tokens) and keep the LAN listener's port, also when it is off (-1).
 func TestPairingKeepsLocalPortAndForgets(t *testing.T) {

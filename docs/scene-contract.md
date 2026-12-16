@@ -128,8 +128,9 @@ sun, thermo, unlock, walk. A new icon is a vocabulary addition (a new version).
 - a picture of the media library: `/media/<sha256>.jpg` or `.png`. Lua writes `"media:plan"`; vclu
   puts the stored file's address in the definition. The file at an address never changes, so a
   client keeps it by its name for as long as it likes, fetches it once, and may ask for a smaller
-  one with `?w=<pixels>` (the widths the media library offers). It is served to the people who see
-  the dashboards, on the LAN and (once the media library's stage 3 is in) through the cloud.
+  one with `?w=320`, `640`, `1080` or `2048` (a picture narrower than the width comes as it is; any
+  other query is refused). It is served to the people who see the dashboards, on the LAN and
+  through the cloud, within hourly limits per member and per home (429 above them).
 - a small PNG or JPEG as a `data:` URI in base64, within the limit of section 13.
 
 No SVG: drawings are `path` nodes, which scale and take the theme's colours. A client that cannot

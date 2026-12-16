@@ -44,14 +44,21 @@
 ## Media (`handle_web_media.go`, `pkg/media`)
 `/media/<hash>.<ext>` is a public path for the login middleware and checks access itself: the
 panel's session or API key, or a dashboard naming the picture that the viewer may open
-(`dashboardAccess`, so public and PIN dashboards work). It is not on the tunnel or the LAN app
-listener yet (#372 stage 3). `Dashboard.API.media()` is the one source of "used in"; `/media/`
+(`dashboardAccess`, so public and PIN dashboards work). `Dashboard.API.media()` is the one source of "used in"; `/media/`
 without a session reads it through `cachedMediaUses` (one Lua call per `dashCache.Invalidate` or
 10 s), never per request; a viewer the answer does not let in asks again at most once a second (a
 function may have just switched pictures), and a failed answer is not kept. A picture a
 function-built dashboard showed once stays reachable by its viewers until the next Lua reload
 (`Dashboard._mediaSeen`), at most 100 different names per dashboard; a hidden widget counts as use.
 `csrfMiddleware` never reads a multipart body: the panel's uploads send `X-CSRF-Token`.
+
+Remote `/media/` (`media_remote.go`, #441) is in `remoteRoutes`: the tunnel and the LAN listener.
+It asks `Dashboard.API.media("member")` (remote dashboards, no `remote = false` widgets) through
+`cachedRemoteMediaUses`, and `mediaUsedFor` checks the viewer's roles with `viewerRecheck` before
+`dashboardAccess`. Order: query (none or `w=` of `media.Widths`, else 400), name pattern (else 404,
+nothing counted), `mediaLimiter.begin`, lookup and access (one 404 for both), bytes. The limits
+are constants; tests replace `s.mediaLimits` for a fake clock. Copies at the widths are made in
+`Store.Put` and by `ScaleMissing` in the background (start, restore); a request only reads a file.
 
 ## Scene widgets (`web/static/js/scene.js`, #228)
 - docs/scene-contract.md is the format and `pkg/scene` the reference of every rule; scene.js

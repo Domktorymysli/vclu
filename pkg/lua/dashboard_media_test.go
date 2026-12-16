@@ -164,6 +164,43 @@ func TestDashboardMedia_Uses(t *testing.T) {
 	}
 }
 
+// For a remote viewer only remote dashboards count, without their widgets marked remote = false.
+func TestDashboardMedia_RemoteUses(t *testing.T) {
+	engine := newMediaEngine(t, `
+		Dashboard.new('r'):remote():theme({ wallpaper = 'media:tlo' })
+			:section('A'):image('i1', 'S', 'media:salon'):image('i2', 'P', 'media:plan', { remote = false })
+			:image('i3', 'F', function() return 'media:ogrod' end)
+			:image('i4', 'G', function() return 'media:garaz' end, { remote = false })
+			:build()
+		Dashboard.new('h'):section('B'):image('x', 'K', 'media:kuchnia'):build()`)
+	mediaDef(t, engine, "r")
+	read := func(call string) map[string][]map[string]string {
+		out := mustExec(t, engine, "return "+call)
+		var m map[string][]map[string]string
+		if err := json.Unmarshal([]byte(out), &m); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return m
+	}
+	house := read(`Dashboard.API.media()`)
+	for _, n := range []string{"tlo", "salon", "plan", "ogrod", "garaz", "kuchnia"} {
+		if len(house[n]) != 1 {
+			t.Errorf("house: %s %v", n, house[n])
+		}
+	}
+	remote := read(`Dashboard.API.media("member")`)
+	for _, n := range []string{"tlo", "salon", "ogrod"} {
+		if len(remote[n]) != 1 || remote[n][0]["dashboard"] != "r" {
+			t.Errorf("remote: %s %v", n, remote[n])
+		}
+	}
+	for _, n := range []string{"plan", "garaz", "kuchnia"} {
+		if _, ok := remote[n]; ok {
+			t.Errorf("remote viewer gets %s: %v", n, remote[n])
+		}
+	}
+}
+
 // Missing names a function keeps changing log at most 200 lines, then one more, until a reload.
 func TestDashboardMedia_LoggedNamesCapped(t *testing.T) {
 	engine := newMediaEngine(t, `

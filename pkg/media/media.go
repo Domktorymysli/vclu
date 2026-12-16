@@ -60,6 +60,7 @@ type Item struct {
 	Description string    `json:"description,omitempty"`
 	UploadedBy  string    `json:"uploadedBy,omitempty"`
 	UploadedAt  time.Time `json:"uploadedAt"`
+	Scaled      []Scaled  `json:"scaled,omitempty"` // copies at the fixed widths, counted in the total
 }
 
 // File is the stored file's name, <hash>.<ext>.
@@ -75,6 +76,7 @@ type Store struct {
 	items    map[string]Item
 	onChange func()
 	process  sync.Mutex // one picture decoded at a time: each may take MaxDecoded
+	fill     sync.Mutex // one ScaleMissing at a time
 }
 
 type indexFile struct {
@@ -117,9 +119,17 @@ func (s *Store) dropOrphansLocked() {
 	if err != nil {
 		return
 	}
+	kept := map[string]bool{}
+	for _, it := range s.items {
+		kept[it.File()] = true
+		for _, sc := range it.Scaled {
+			kept[it.ScaledFile(sc.Width)] = true
+		}
+	}
 	for _, e := range entries {
-		if e.Type().IsRegular() && fileRe.MatchString(e.Name()) && !s.storedLocked(e.Name()) {
-			_ = os.Remove(filepath.Join(s.dir, e.Name()))
+		n := e.Name()
+		if e.Type().IsRegular() && (fileRe.MatchString(n) || scaledRe.MatchString(n)) && !kept[n] {
+			_ = os.Remove(filepath.Join(s.dir, n))
 		}
 	}
 }
@@ -141,6 +151,7 @@ func readIndex(dir string) (map[string]Item, error) {
 		// an entry edited by hand must not point outside the directory
 		if ValidName(name) && fileRe.MatchString(it.File()) {
 			it.Name = name
+			it.Scaled = cleanScaled(it)
 			items[name] = it
 		}
 	}
@@ -234,7 +245,7 @@ func (s *Store) totalLocked() int64 {
 	for _, it := range s.items {
 		if !seen[it.File()] {
 			seen[it.File()] = true
-			n += it.Size
+			n += it.bytes()
 		}
 	}
 	return n
@@ -265,6 +276,10 @@ func (s *Store) put(name, description, by string, data []byte, replace bool) (It
 	}
 	s.process.Lock()
 	pic, err := Process(data)
+	var copies map[int][]byte
+	if err == nil {
+		copies, err = scaleCopies(pic)
+	}
 	s.process.Unlock()
 	if err != nil {
 		return Item{}, err
@@ -280,20 +295,35 @@ func (s *Store) put(name, description, by string, data []byte, replace bool) (It
 	if had && !replace {
 		return Item{}, ErrExists
 	}
-	if !s.storedLocked(it.File()) {
+	stored, isStored := s.itemOfFileLocked(it.File())
+	if isStored && stored.scaledDone() {
+		it.Scaled = stored.Scaled
+	} else {
 		total := s.totalLocked()
-		if had && s.usersLocked(old.File()) == 1 {
-			total -= old.Size // replaced: its file goes
+		if had && s.usersLocked(old.File()) == 1 && old.File() != it.File() {
+			total -= old.bytes() // replaced: its files go
 		}
-		if total+it.Size > MaxTotal {
+		if isStored {
+			total -= stored.bytes() // the same picture, stored before its copies were made
+		}
+		if total+it.Size+copiesSize(copies) > MaxTotal {
 			return Item{}, ErrLibraryFull
 		}
 		if err := os.MkdirAll(s.dir, 0o755); err != nil {
 			return Item{}, err
 		}
-		if err := writeAtomic(filepath.Join(s.dir, it.File()), pic.Data); err != nil {
+		sc, err := s.writeCopiesLocked(it, copies)
+		if err != nil {
 			return Item{}, err
 		}
+		if !isStored {
+			if err := writeAtomic(filepath.Join(s.dir, it.File()), pic.Data); err != nil {
+				s.removeCopies(it)
+				return Item{}, err
+			}
+		}
+		it.Scaled = sc
+		s.setScaledLocked(it.File(), sc)
 	}
 	s.items[name] = it
 	if err := s.saveLocked(); err != nil {
@@ -302,11 +332,11 @@ func (s *Store) put(name, description, by string, data []byte, replace bool) (It
 		} else {
 			delete(s.items, name)
 		}
-		s.dropUnusedLocked(it.File())
+		s.dropUnusedLocked(it)
 		return Item{}, err
 	}
 	if had {
-		s.dropUnusedLocked(old.File())
+		s.dropUnusedLocked(old)
 	}
 	return it, nil
 }
@@ -379,7 +409,7 @@ func (s *Store) delete(name string) error {
 		s.items[name] = it
 		return err
 	}
-	s.dropUnusedLocked(it.File())
+	s.dropUnusedLocked(it)
 	return nil
 }
 
@@ -397,9 +427,10 @@ func (s *Store) usersLocked(file string) int {
 	return n
 }
 
-func (s *Store) dropUnusedLocked(file string) {
-	if !s.storedLocked(file) {
-		_ = os.Remove(filepath.Join(s.dir, file))
+func (s *Store) dropUnusedLocked(it Item) {
+	if !s.storedLocked(it.File()) {
+		_ = os.Remove(filepath.Join(s.dir, it.File()))
+		s.removeCopies(it)
 	}
 }
 
