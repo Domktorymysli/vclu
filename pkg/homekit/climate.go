@@ -20,6 +20,8 @@ type ExposedClimate struct {
 	Mode    string   `json:"mode"`    // off, heat or cool; empty until reported
 	Current *float64 `json:"current"` // temperature at its sensor
 	Target  *float64 `json:"target"`
+	// false while its CLU does not answer
+	Available *bool `json:"available,omitempty"`
 }
 
 // The target range given to the Home app: HAP's 10-38 °C may be widened by the accessory;

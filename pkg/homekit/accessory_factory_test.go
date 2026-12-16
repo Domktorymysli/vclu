@@ -217,6 +217,19 @@ func TestNilValueNoResponse(t *testing.T) {
 	if _, code := cur.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
 		t.Errorf("climate: unknown again answers %d", code)
 	}
+	// its target alone is known; its CLU not answering makes all of it unknown
+	target, mode := findChar(w.Accessory, characteristic.TypeTargetTemperature), findChar(w.Accessory, characteristic.TypeTargetHeatingCoolingState)
+	point := 22.0
+	w.ClimateFunc(ExposedClimate{Min: 5, Max: 30, Active: "heat", Mode: "heat", Target: &point})
+	if v, code := target.ValueRequest(req); code != 0 || v != 22.0 {
+		t.Errorf("climate target: %v, code %d", v, code)
+	}
+	w.ClimateFunc(ExposedClimate{Min: 5, Max: 30, Active: "heat", Mode: "heat", Target: &point, Available: &off})
+	for _, c := range []*characteristic.C{target, mode} {
+		if _, code := c.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+			t.Errorf("climate, CLU down: %s answers %d", c.Type, code)
+		}
+	}
 
 	// a roller without a position is known by its movement
 	w = s.createExposedAccessory(ExposedObject{Path: "r", Name: "R", Type: "cover", HasPos: true, Value: float64(0)}, false)

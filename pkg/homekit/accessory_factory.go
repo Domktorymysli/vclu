@@ -160,7 +160,7 @@ func (o ExposedObject) unknown() bool {
 		return true
 	}
 	if o.Climate != nil {
-		return o.Climate.Current == nil
+		return false // its characteristics are known one by one (climateUnknown)
 	}
 	if o.Type == "cover" && o.HasPos && o.Position != nil {
 		return false
@@ -171,10 +171,19 @@ func (o ExposedObject) unknown() bool {
 
 // answerUnknown makes the accessory's characteristics answer "not responding" while its
 // value is unknown (hap has no unknown, its defaults would show off, 0 or closed): from the
-// start until the first value, and whenever update gets NaN or a climate no temperature.
+// start until the first value, and whenever update gets NaN. A thermostat's temperature and
+// target are unknown each on its own: a target is shown before the first reading.
 func answerUnknown(acc *accessory.A, obj ExposedObject, update func(float64), climate func(ExposedClimate)) (func(float64), func(ExposedClimate)) {
 	unknown := &atomic.Bool{}
 	unknown.Store(obj.unknown())
+	var noTemp, noTarget atomic.Bool
+	own := map[string]*atomic.Bool{}
+	if climate != nil {
+		own[characteristic.TypeCurrentTemperature] = &noTemp
+		own[characteristic.TypeTargetTemperature] = &noTarget
+		noTemp.Store(obj.Climate.Current == nil)
+		noTarget.Store(obj.Climate.Target == nil)
+	}
 	for _, svc := range acc.Ss {
 		if svc.Type == service.TypeAccessoryInformation {
 			continue
@@ -183,27 +192,34 @@ func answerUnknown(acc *accessory.A, obj ExposedObject, update func(float64), cl
 			if c.Type == characteristic.TypeName {
 				continue
 			}
+			alone := own[c.Type]
 			c.ValueRequestFunc = func(*http.Request) (interface{}, int) {
-				if unknown.Load() {
+				if unknown.Load() || (alone != nil && alone.Load()) {
 					return nil, hap.JsonStatusServiceCommunicationFailure
 				}
 				return c.Value(), 0
 			}
 		}
 	}
-	wrapped := func(v float64) {
+	if climate != nil {
+		return func(v float64) {
+				noTemp.Store(math.IsNaN(v))
+				if !noTemp.Load() {
+					update(v)
+				}
+			}, func(st ExposedClimate) {
+				unknown.Store(st.Available != nil && !*st.Available)
+				noTemp.Store(st.Current == nil)
+				noTarget.Store(st.Target == nil)
+				climate(st)
+			}
+	}
+	return func(v float64) {
 		unknown.Store(unknownValue(obj.Type, v))
 		if !unknown.Load() {
 			update(v)
 		}
-	}
-	if climate == nil {
-		return wrapped, nil
-	}
-	return wrapped, func(st ExposedClimate) {
-		unknown.Store(st.Current == nil)
-		climate(st)
-	}
+	}, nil
 }
 
 // createExposedSwitch creates a Switch for an ExposedObject

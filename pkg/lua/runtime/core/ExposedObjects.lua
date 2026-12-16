@@ -1415,8 +1415,7 @@ function ExposedObjects.climateMode(obj)
 end
 
 -- A thermostat for HomeKit (JSON): the target's range and step, the mode, the current
--- temperature and the target, null while unknown (the temperature also while its CLU does not
--- answer). In set point mode (getMode() 0) the target is the set point, known right after a
+-- temperature and the target, null while unknown; available false while its CLU does not answer. In set point mode (getMode() 0) the target is the set point, known right after a
 -- write; in holiday or auto mode it is getTarget().
 function ExposedObjects._climateJSON(handle)
     local o = handle.object
@@ -1426,10 +1425,11 @@ function ExposedObjects._climateJSON(handle)
     if tonumber(callOpt(o, "getMode")) == 0 and tonumber(callOpt(o, "getSetpoint")) then
         target = callOpt(o, "getSetpoint")
     end
-    return string.format('{"min":%s,"max":%s,"step":%s,"active":"%s","mode":%s,"current":%s,"target":%s}',
+    local available = handle:isAvailable()
+    return string.format('{"min":%s,"max":%s,"step":%s,"active":"%s","mode":%s,"current":%s,"target":%s%s}',
         JSON.encode(min), JSON.encode(max), JSON.encode(tonumber(handle.options.step) or 0.5), active,
-        JSON.encode(mode), JSON.encode(handle:isAvailable() and tonumber(handle:getValue()) or nil),
-        JSON.encode(tonumber(target)))
+        JSON.encode(mode), JSON.encode(available and tonumber(handle:getValue()) or nil),
+        JSON.encode(tonumber(target)), available and "" or ',"available":false')
 end
 
 --- Capabilities of one exposed object (the type's, with brightness from the object)
