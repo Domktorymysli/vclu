@@ -125,7 +125,7 @@ const (
 
 // viewerPath is a path whose answer depends on the dashboards the viewer sees.
 func viewerPath(p string) bool {
-	return dashboardOfPath(p) != "" || strings.HasPrefix(p, "/api/camera/")
+	return dashboardOfPath(p) != "" || strings.HasPrefix(p, "/api/camera/") || strings.HasPrefix(p, "/media/")
 }
 
 // mayView is the status a remote viewer with roles gets for path: 0 to pass, 404 for a

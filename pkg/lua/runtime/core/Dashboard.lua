@@ -5896,6 +5896,7 @@ function Dashboard._mediaUrl(v, dashId, where)
     local name = v:sub(7)
     local seen = Dashboard._mediaSeen[dashId] or { ['#'] = 0 }
     Dashboard._mediaSeen[dashId] = seen
+    where = where == nil and '?' or tostring(where)
     local places = seen[name]
     if not (places and places[where]) and seen['#'] < 100 then
         places = places or {}

@@ -226,6 +226,9 @@ func (s *Store) scaleOne(it Item) error {
 		s.setScaledLocked(cur.File(), prev)
 		return err
 	}
+	if after, _ := s.itemOfFileLocked(cur.File()); !after.scaledDone() {
+		return errors.New("names of one file disagree on its width") // an index edited by hand
+	}
 	return nil
 }
 

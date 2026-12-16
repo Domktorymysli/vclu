@@ -22,6 +22,9 @@ const (
 	mediaHomeRequests   = 300
 	mediaHomeBytes      = 150 << 20
 	mediaHomeAtOnce     = 4
+	mediaMemberAtOnce   = 2
+	mediaSlotWait       = 2 * time.Second  // a request waits this long for a free slot
+	mediaWriteFor       = 30 * time.Second // to send one picture
 	mediaWindow         = time.Hour
 	mediaMembersMax     = 4096 // members counted at once
 )
@@ -40,14 +43,22 @@ func (s *Server) handleRemoteMediaFile(c *gin.Context) {
 		return
 	}
 	lim, member := s.remoteMediaLimits(), limitKey(c)
-	if !lim.begin(member) {
-		lim.refused(member)
+	ok, busy := lim.begin(member)
+	for wait := time.Now().Add(mediaSlotWait); !ok && busy && time.Now().Before(wait) && c.Request.Context().Err() == nil; {
+		time.Sleep(50 * time.Millisecond)
+		ok, busy = lim.begin(member)
+	}
+	if !ok {
+		if !busy {
+			lim.refused(member)
+		}
 		c.AbortWithStatus(http.StatusTooManyRequests)
 		return
 	}
-	defer lim.done()
+	defer lim.done(member)
 	got, found := s.media.LookupWidth(file, w)
-	if !found || !s.remoteMayViewMedia(c, got.Names) {
+	// a picture not stored is checked like one not allowed: the same answer after the same work
+	if !s.remoteMayViewMedia(c, got.Names) || !found {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
@@ -72,6 +83,8 @@ func (s *Server) handleRemoteMediaFile(c *gin.Context) {
 	} else {
 		h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	}
+	// a reader that stops does not keep the slot
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(mediaWriteFor))
 	c.Status(http.StatusOK)
 	if c.Request.Method == http.MethodGet {
 		_, _ = io.Copy(c.Writer, f)
@@ -111,7 +124,8 @@ func (s *Server) remoteMediaLimits() *mediaLimiter {
 }
 
 // mediaLimiter counts remote /media/ requests and bytes per member and per home in windows of
-// an hour from each one's first request, and the requests served at once.
+// an hour from each one's first request (fixed windows: up to twice a limit across a boundary),
+// and the requests served at once.
 type mediaLimiter struct {
 	mu      sync.Mutex
 	now     func() time.Time
@@ -125,6 +139,7 @@ type mediaCount struct {
 	start time.Time
 	reqs  int
 	bytes int64
+	busy  int // served now (members only)
 }
 
 func newMediaLimiter(now func() time.Time) *mediaLimiter {
@@ -133,30 +148,38 @@ func newMediaLimiter(now func() time.Time) *mediaLimiter {
 
 func (m *mediaCount) roll(now time.Time) {
 	if now.Sub(m.start) >= mediaWindow {
-		*m = mediaCount{start: now}
+		*m = mediaCount{start: now, busy: m.busy}
 	}
 }
 
-// begin counts a request of member; false when a limit is reached. done follows a true.
-func (l *mediaLimiter) begin(member string) bool {
+// begin counts a request of member; ok false when a limit is reached, busy when only the
+// requests at once are (a slot may free soon). done follows an ok.
+func (l *mediaLimiter) begin(member string) (ok, busy bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	l.home.roll(now)
 	m := l.memberLocked(member, now)
 	if m == nil || m.reqs >= mediaMemberRequests || m.bytes >= mediaMemberBytes ||
-		l.home.reqs >= mediaHomeRequests || l.home.bytes >= mediaHomeBytes || l.atOnce >= mediaHomeAtOnce {
-		return false
+		l.home.reqs >= mediaHomeRequests || l.home.bytes >= mediaHomeBytes {
+		return false, false
+	}
+	if l.atOnce >= mediaHomeAtOnce || m.busy >= mediaMemberAtOnce {
+		return false, true
 	}
 	m.reqs++
+	m.busy++
 	l.home.reqs++
 	l.atOnce++
-	return true
+	return true, false
 }
 
-func (l *mediaLimiter) done() {
+func (l *mediaLimiter) done(member string) {
 	l.mu.Lock()
 	l.atOnce--
+	if m, ok := l.members[member]; ok {
+		m.busy--
+	}
 	l.mu.Unlock()
 }
 
@@ -181,7 +204,7 @@ func (l *mediaLimiter) memberLocked(member string, now time.Time) *mediaCount {
 	if !ok {
 		if len(l.members) >= mediaMembersMax {
 			for k, v := range l.members {
-				if now.Sub(v.start) >= mediaWindow {
+				if now.Sub(v.start) >= mediaWindow && v.busy == 0 {
 					delete(l.members, k)
 				}
 			}

@@ -366,7 +366,7 @@ func TestRemoteMedia_MemberLimits(t *testing.T) {
 // tunnel count together.
 func TestRemoteMedia_HomeLimits(t *testing.T) {
 	rig := newRemoteMediaRig(t)
-	captureLog(t)
+	logs := captureLog(t)
 	url := rig.urls["salon"]
 	// requests: 5 members × 60 = 300
 	for m := 1; m <= 5; m++ {
@@ -405,19 +405,52 @@ func TestRemoteMedia_HomeLimits(t *testing.T) {
 		t.Errorf("home bytes after the hour: %d", r.Code)
 	}
 
-	// at once: four held, the fifth refused, one done lets the next in
+	// at once: four held, the fifth waits and is refused; a slot freed while it waits lets it in
 	lim := rig.s.remoteMediaLimits()
 	for i := 0; i < mediaHomeAtOnce; i++ {
-		if !lim.begin(fmt.Sprintf("held%d", i)) {
+		if ok, _ := lim.begin(fmt.Sprintf("held%d", i)); !ok {
 			t.Fatal("could not hold")
 		}
 	}
-	if r := rig.via("HEAD", "cloud:7", url); r.Code != http.StatusTooManyRequests {
-		t.Errorf("a fifth at once: %d", r.Code)
+	start := time.Now()
+	if r := rig.via("HEAD", "cloud:7", url); r.Code != http.StatusTooManyRequests || time.Since(start) < mediaSlotWait {
+		t.Errorf("a fifth at once: %d after %v", r.Code, time.Since(start))
 	}
-	lim.done()
+	if strings.Contains(logs.String(), "cloud:7") {
+		t.Error("a full moment logged as over the hourly limit")
+	}
+	time.AfterFunc(100*time.Millisecond, func() { lim.done("held0") })
 	if r := rig.via("HEAD", "cloud:7", url); r.Code != http.StatusOK {
-		t.Errorf("after one ended: %d", r.Code)
+		t.Errorf("a slot freed while waiting: %d", r.Code)
+	}
+	for i := 1; i < mediaHomeAtOnce; i++ {
+		lim.done(fmt.Sprintf("held%d", i))
+	}
+
+	// one member holds at most two of the home's slots
+	for i := 0; i < mediaMemberAtOnce; i++ {
+		if ok, _ := lim.begin("cloud:8"); !ok {
+			t.Fatal("could not hold")
+		}
+	}
+	if r := rig.via("HEAD", "cloud:8", url); r.Code != http.StatusTooManyRequests {
+		t.Errorf("a member's third at once: %d", r.Code)
+	}
+	if r := rig.via("HEAD", "cloud:7", url); r.Code != http.StatusOK {
+		t.Errorf("another member meanwhile: %d", r.Code)
+	}
+}
+
+// Someone the members list does not name takes nothing of the home's limits.
+func TestRemoteMedia_NonMemberNotCounted(t *testing.T) {
+	rig := newRemoteMediaRig(t)
+	for i := 0; i < 2*mediaHomeRequests; i++ {
+		if r := rig.via("HEAD", "cloud:99", rig.urls["salon"]); r.Code != http.StatusNotFound {
+			t.Fatalf("not a member: %d", r.Code)
+		}
+	}
+	if r := rig.via("HEAD", "cloud:1", rig.urls["salon"]); r.Code != http.StatusOK {
+		t.Errorf("a member after: %d", r.Code)
 	}
 }
 
@@ -431,7 +464,7 @@ func TestMediaLimiter_AtOnceConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			if !lim.begin(fmt.Sprintf("m%d", i)) {
+			if ok, _ := lim.begin(fmt.Sprintf("m%d", i)); !ok {
 				return
 			}
 			mu.Lock()
@@ -442,7 +475,7 @@ func TestMediaLimiter_AtOnceConcurrent(t *testing.T) {
 			mu.Lock()
 			in--
 			mu.Unlock()
-			lim.done()
+			lim.done(fmt.Sprintf("m%d", i))
 		}(i)
 	}
 	wg.Wait()

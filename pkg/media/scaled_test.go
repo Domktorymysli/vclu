@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The copies at the fixed widths (#441): made at upload, counted in the total, gone with the
@@ -203,5 +204,27 @@ func TestStore_OpenRefusesLinks(t *testing.T) {
 	}
 	if _, _, err := s.Open(filepath.Join(dir, "index.json")); err == nil {
 		t.Error("opened the index")
+	}
+}
+
+// Names of one file that an edited index gives different widths do not keep ScaleMissing going.
+func TestStore_ScaleMissingEnds(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	it, _ := s.Put("a", "", "test", jpegBytes(t, testImage(700, 500, 255)), false)
+	s.mu.Lock()
+	b := it
+	b.Name, b.Width, b.Scaled = "b", 1200, nil
+	s.items["b"] = b
+	a := s.items["a"]
+	a.Scaled = nil
+	s.items["a"] = a
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() { s.ScaleMissing(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("ScaleMissing did not end")
 	}
 }

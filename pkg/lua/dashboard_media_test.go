@@ -201,6 +201,25 @@ func TestDashboardMedia_RemoteUses(t *testing.T) {
 	}
 }
 
+// Remote uses tell widgets by id: a hidden widget cannot share its id with a shown one. A
+// widget without an id does not stop the definition.
+func TestDashboardMedia_RemoteSharedIDs(t *testing.T) {
+	engine := newMediaEngine(t, `
+		OK, ERR = pcall(function()
+			Dashboard.new('r'):remote()
+				:section('A'):image('w', 'Tajne', function() return 'media:tajne' end, { remote = false })
+				:section('B'):status('w', 'Stan', 'key', function() return 1 end)
+				:build()
+		end)`)
+	if out := mustExec(t, engine, `return tostring(OK) .. ' ' .. tostring(ERR)`); !strings.Contains(out, "Duplicate widget ID") {
+		t.Errorf("a shared id was taken: %s", out)
+	}
+	mustExec(t, engine, `Dashboard._mediaUrl('media:a', 'r', nil)`)
+	if out := mustExec(t, engine, `return Dashboard.API.media()`); !strings.Contains(out, `"a"`) {
+		t.Errorf("a place without an id: %s", out)
+	}
+}
+
 // Missing names a function keeps changing log at most 200 lines, then one more, until a reload.
 func TestDashboardMedia_LoggedNamesCapped(t *testing.T) {
 	engine := newMediaEngine(t, `

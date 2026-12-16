@@ -59,6 +59,9 @@ It asks `Dashboard.API.media("member")` (remote dashboards, no `remote = false` 
 nothing counted), `mediaLimiter.begin`, lookup and access (one 404 for both), bytes. The limits
 are constants; tests replace `s.mediaLimits` for a fake clock. Copies at the widths are made in
 `Store.Put` and by `ScaleMissing` in the background (start, restore); a request only reads a file.
+A request waits up to 2 s for a slot (4 a home, 2 a member) and has 30 s to be sent; a full moment
+is not logged. The hourly windows are fixed, so a member may get up to twice a limit across a
+boundary. Like the panel's, a picture a function showed once stays allowed until a Lua reload.
 
 ## Scene widgets (`web/static/js/scene.js`, #228)
 - docs/scene-contract.md is the format and `pkg/scene` the reference of every rule; scene.js
