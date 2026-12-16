@@ -1,6 +1,7 @@
 package homekit
 
 import (
+	"context"
 	"errors"
 	"math"
 	"strings"
@@ -354,7 +355,7 @@ func TestCluOfflineNotResponding(t *testing.T) {
 	if _, st := s.readState("hk:sw"); st != stateUnknown {
 		t.Errorf("CLU down: read %d, want unknown", st)
 	}
-	s.refreshAllStates(nil)
+	s.refreshAllStates(context.TODO())
 	if _, code := on.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
 		t.Errorf("CLU down after a refresh: On answers %d", code)
 	}
