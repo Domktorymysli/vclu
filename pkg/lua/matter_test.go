@@ -1,0 +1,69 @@
+package lua
+
+import (
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// matterSeen records what the StateBus hooks hand to the Matter bridge.
+type matterSeen struct {
+	mu   sync.Mutex
+	got  []string
+	name []string
+}
+
+func (m *matterSeen) notify(path string, v float64, typ string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.got = append(m.got, path+"="+strconv.FormatFloat(v, 'g', -1, 64)+":"+typ)
+}
+
+// State changes and clicks of exposed objects reach the Matter bridge; a value that is no
+// number does not arrive as 0, and Matter.bridge() works without the bridge connected.
+func TestMatterHooks(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	if out := luaOut(t, engine, `local s = Matter.bridge():status(); return tostring(s.enabled) .. tostring(s.running)`); out != "falsefalse" {
+		t.Fatalf("status without the bridge: %q", out)
+	}
+	if out := luaOut(t, engine, `local p, err = Matter.bridge():pairing(); return tostring(p) .. " " .. err`); out != "nil Matter is not available" {
+		t.Fatalf("pairing without the bridge: %q", out)
+	}
+	luaOK(t, engine, `assert(#Matter.bridge():fabrics() == 0); assert(Matter.bridge():name("vclu") == Matter.bridge())`)
+
+	var seen matterSeen
+	engine.SetMatter(MatterBridge{Notify: seen.notify, Enable: func(n string) {
+		seen.mu.Lock()
+		seen.name = append(seen.name, n)
+		seen.mu.Unlock()
+	}})
+	luaOK(t, engine, `
+		local sw = VirtualSwitch:new("lampa")
+		expose(sw, "light", { path = "CLU212345678.DOU0001" })
+		sw:setValue(1)
+		local t = VirtualText:new("napis")
+		expose(t, "text", { path = "CLU212345678.TXT0001" })
+		t:setValue("abc")
+		local b = VirtualClick:new("dzwonek")
+		expose(b, "click", { path = "CLU212345678.DIN0001" })
+		b:click("double")
+		Matter.bridge():name("Dom")
+	`)
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	got := strings.Join(seen.got, " ")
+	if !strings.Contains(got, "CLU212345678.DOU0001=1:light") || !strings.Contains(got, "CLU212345678.DIN0001=1:click") {
+		t.Errorf("Matter got %q", got)
+	}
+	if strings.Contains(got, "TXT0001") {
+		t.Errorf("a text reached Matter as a number: %q", got)
+	}
+	if len(seen.name) != 1 || seen.name[0] != "Dom" {
+		t.Errorf("name %v", seen.name)
+	}
+	if _, err := engine.Execute(`Matter.bridge():name("")`); err == nil {
+		t.Error("an empty name accepted")
+	}
+}

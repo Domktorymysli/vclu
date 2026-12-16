@@ -1,0 +1,102 @@
+package matter
+
+import (
+	"encoding/json"
+	"net/netip"
+	"testing"
+
+	"github.com/Domktorymysli/vclu-loom/dm"
+	"github.com/Domktorymysli/vclu-loom/storage"
+
+	"github.com/Domktorymysli/vclu/pkg/lua"
+)
+
+func luaRun(t *testing.T, e *lua.LuaEngine, code string) string {
+	t.Helper()
+	out, err := e.Execute(code)
+	if err != nil {
+		t.Fatalf("%s: %v", code, err)
+	}
+	return out
+}
+
+// The bridge on vclu's real Lua runtime: expose() feeds it, a controller's command runs
+// lua/command.lua on the object, a change in vclu reaches Matter through the StateBus hook,
+// and Matter.bridge() reports it to scripts.
+func TestBridgeOnRealLua(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		lampa = VirtualSwitch:new("lampa")
+		expose(lampa, "light", { name = "Sufit", area = "Salon", path = "CLU212345678.DOU0001" })
+		kinkiet = VirtualDimmer:new("kinkiet")
+		expose(kinkiet, "dimmer", { name = "Kinkiet", path = "CLU212345678.DIM0001" })
+		syrena = VirtualSwitch:new("syrena")
+		expose(syrena, "switch", { name = "Syrena", path = "CLU212345678.DOU0002", readonly = true })
+	`)
+	s := New(Options{Dir: enabledDir(t), Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+
+	var st Status
+	if err := json.Unmarshal([]byte(luaRun(t, e, `return JSON:encode(Matter.bridge():status())`)), &st); err != nil ||
+		!st.Running || st.Devices != 3 {
+		t.Fatalf("Matter.bridge():status() = %+v %v", st, err)
+	}
+	if got := luaRun(t, e, `local p = Matter.bridge():pairing(); return p.qr:sub(1, 3) .. tostring(p.windowOpen)`); got != "MT:true" {
+		t.Fatalf("Matter.bridge():pairing() = %q", got)
+	}
+
+	c := newController(t, storage.NewMemory())
+	n := commission(t, s, c)
+	ctx := ctx10(t)
+	lamp, dim, siren := s.endpointOf("CLU212345678.DOU0001"), s.endpointOf("CLU212345678.DIM0001"), s.endpointOf("CLU212345678.DOU0002")
+
+	if err := n.On(ctx, lamp); err != nil {
+		t.Fatal(err)
+	}
+	if v := luaRun(t, e, `return tostring(lampa:getValue())`); v != "1" {
+		t.Fatalf("lampa = %s after On", v)
+	}
+	luaRun(t, e, `lampa:setValue(0)`) // at the wall
+	eventually(t, "off from vclu", func() bool { on, err := n.OnOff(ctx, lamp); return err == nil && !on })
+
+	// a dimmer: MoveToLevelWithOnOff from off lights it at that level
+	if err := n.MoveToLevel(ctx, dim, 127, dm.NonNull[uint16](0), true); err != nil {
+		t.Fatal(err)
+	}
+	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "50" {
+		t.Fatalf("brightness %s, want 50", v)
+	}
+	if err := n.MoveToLevel(ctx, dim, 254, dm.NonNull[uint16](0), false); err != nil {
+		t.Fatal(err)
+	}
+	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "100" {
+		t.Fatalf("brightness %s, want 100", v)
+	}
+	if err := n.Off(ctx, dim); err != nil {
+		t.Fatal(err)
+	}
+	if v := luaRun(t, e, `return tostring(kinkiet:getValue())`); v != "0" {
+		t.Fatalf("dimmer %s after Off", v)
+	}
+
+	// read-only in vclu: refused, the object untouched
+	if err := n.On(ctx, siren); err == nil {
+		t.Fatal("a read-only object was switched")
+	}
+	if v := luaRun(t, e, `return tostring(syrena:getValue())`); v != "0" {
+		t.Fatalf("syrena = %s", v)
+	}
+
+	var fabrics []Fabric
+	if err := json.Unmarshal([]byte(luaRun(t, e, `return JSON:encode(Matter.bridge():fabrics())`)), &fabrics); err != nil || len(fabrics) != 1 {
+		t.Fatalf("Matter.bridge():fabrics() = %+v %v", fabrics, err)
+	}
+}

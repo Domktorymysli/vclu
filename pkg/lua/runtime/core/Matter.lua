@@ -1,0 +1,70 @@
+--- Matter - the Matter bridge: objects exposed with expose() appear in Apple Home, Google Home,
+-- Alexa and Home Assistant, served by vclu itself.
+--
+--   Matter.bridge():name("vclu")           -- turns the bridge on (or the Matter page does)
+--   local s = Matter.bridge():status()      -- { enabled, running, name, port, devices, fabrics, windowOpen }
+--   local p = Matter.bridge():pairing()     -- { qr = "MT:...", manual = "...", windowOpen = true }
+--   for _, f in ipairs(Matter.bridge():fabrics()) do print(f.name, f.added) end
+--
+-- The bridge is off until turned on. :name() turns it on at every load of the script that calls
+-- it; to turn it off, remove the call and switch it off on the Matter page. Which objects go in is
+-- decided by expose() (and the page's switch to leave one out). Pairing (open the window for
+-- another ecosystem, remove one) is done on the Matter page. Keys and the passcode verifier never
+-- reach Lua.
+-- @module core.Matter
+
+local Matter = {}
+
+local Bridge = {}
+Bridge.__index = Bridge
+
+local bridge = setmetatable({}, Bridge)
+
+--- The bridge (there is one).
+-- @return Bridge
+-- @api public
+function Matter.bridge()
+    return bridge
+end
+
+--- Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes).
+-- @param n string
+-- @return Bridge self
+-- @api public
+function Bridge:name(n)
+    if type(n) ~= "string" or n == "" then
+        error("Matter.bridge():name: a name, got " .. tostring(n), 2)
+    end
+    if __go_matter_enable then __go_matter_enable(n) end
+    return self
+end
+
+--- The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error.
+-- @return table
+-- @api public
+function Bridge:status()
+    if not __go_matter_status then return { enabled = false, running = false } end
+    return JSON:decode(__go_matter_status())
+end
+
+--- The pairing codes (QR and manual); they pair only while the window is open.
+-- @return table|nil, string error
+-- @api public
+function Bridge:pairing()
+    if not __go_matter_pairing then return nil, "Matter is not available" end
+    local s, err = __go_matter_pairing()
+    if not s then return nil, err end
+    return JSON:decode(s)
+end
+
+--- The paired ecosystems: { index, name, vendorId, added } each.
+-- @return table
+-- @api public
+function Bridge:fabrics()
+    if not __go_matter_fabrics then return {} end
+    local s = __go_matter_fabrics()
+    if not s then return {} end
+    return JSON:decode(s)
+end
+
+return Matter

@@ -32,6 +32,7 @@ Only public API is listed — internal/private functions are omitted.
 - [Wire](#wire) (13 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
+- [core.Matter](#corematter) (5 functions)
 - [core.Notifications](#corenotifications) (1 functions)
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
@@ -3103,6 +3104,42 @@ Calls fn(e) when someone comes home or leaves: e = { user, name, home, since, an
 - `fn` (function) — The handler
 
 **Returns:** function Call it to stop
+
+---
+
+## core.Matter
+
+### `Matter.bridge() → Bridge`
+
+The bridge (there is one).
+
+**Returns:** Bridge
+
+### `Bridge:name(n) → Bridge self`
+
+Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes).
+
+- `n` (string)
+
+**Returns:** Bridge self
+
+### `Bridge:status() → table`
+
+The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error.
+
+**Returns:** table
+
+### `Bridge:pairing() → table|nil, string error`
+
+The pairing codes (QR and manual); they pair only while the window is open.
+
+**Returns:** table|nil, string error
+
+### `Bridge:fabrics() → table`
+
+The paired ecosystems: { index, name, vendorId, added } each.
+
+**Returns:** table
 
 ---
 

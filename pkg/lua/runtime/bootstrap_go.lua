@@ -101,6 +101,9 @@ Camera = require("Camera")
 -- LAYER 7e: vclu cloud (notifications to the members' phones)
 Cloud = require("Cloud")
 
+-- LAYER 7e2: the Matter bridge (pkg/matter)
+Matter = require("Matter")
+
 -- LAYER 7f: the panel's notifications, for handlers that pass them on
 Notifications = require("Notifications")
 
@@ -239,6 +242,32 @@ StateBus:getShared():on("clicked", function(data)
     if not __go_homekit_notify or not h or h.options.homekit == false then return end
     for i, kind in ipairs(require("TypeMap").clickKinds) do
         if kind == data.kind then __go_homekit_notify(data.path, i - 1, "click") end
+    end
+end)
+
+-- ============================================
+-- Matter Integration Hook
+-- ============================================
+-- State changes and clicks reach the Matter bridge (pkg/matter), queued there
+StateBus:getShared():on("state_changed", function(data)
+    if __go_matter_notify and data.type ~= "click" then
+        local value = data.value
+        if type(value) == "boolean" then
+            value = value and 1 or 0
+        elseif type(value) ~= "number" then
+            value = tonumber(value)
+        end
+        -- no reading is not a reading of 0 (a sensor would show 0 °C)
+        if value == nil or value ~= value then return end
+        __go_matter_notify(data.path, value, data.type or "")
+    end
+end)
+
+-- A click: 0 single, 1 double, 2 long, as for HomeKit
+StateBus:getShared():on("clicked", function(data)
+    if not __go_matter_notify or not ExposedObjects:get(data.path) then return end
+    for i, kind in ipairs(require("TypeMap").clickKinds) do
+        if kind == data.kind then __go_matter_notify(data.path, i - 1, "click") end
     end
 end)
 
