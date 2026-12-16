@@ -50,6 +50,9 @@ type VCLUConfig struct {
 	// HomeKit integration configuration
 	HomeKit *VCLUHomeKitConfig `json:"homeKit,omitempty"`
 
+	// Matter bridge (off by default)
+	Matter *VCLUMatterConfig `json:"matter,omitempty"`
+
 	// Grenton integration toggle (nil = auto: enabled for CLU/Gate, disabled for standalone)
 	GrentonEnabled *bool `json:"grentonEnabled,omitempty"`
 
@@ -151,6 +154,16 @@ type VCLUHomeKitConfig struct {
 	BridgeName      string `json:"bridgeName,omitempty"`      // Display name in Home app
 	SerialNumber    string `json:"serialNumber,omitempty"`    // Bridge serial number
 	RefreshInterval int    `json:"refreshInterval,omitempty"` // Periodic state refresh interval in seconds (0 = disabled, default: 300)
+}
+
+// VCLUMatterConfig: the Matter bridge. Its pairing state (fabrics, keys) lives in
+// <data>/matter, never here.
+type VCLUMatterConfig struct {
+	Enabled   bool     `json:"enabled"`
+	Name      string   `json:"name,omitempty"`      // NodeLabel shown in the ecosystems; default "vclu"
+	Port      int      `json:"port,omitempty"`      // UDP; default 5540
+	Interface string   `json:"interface,omitempty"` // mDNS only on this interface; empty: every LAN one
+	Excluded  []string `json:"excluded,omitempty"`  // exposed paths left out of Matter (the panel's switch)
 }
 
 // VCLUMCPConfig contains MCP (Model Context Protocol) server settings

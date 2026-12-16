@@ -21,3 +21,6 @@ func Virtual(ifc net.Interface) bool {
 	}
 	return false
 }
+
+// VirtualPrefixes returns the name prefixes Virtual tells by, for libraries that skip by prefix.
+func VirtualPrefixes() []string { return append([]string(nil), virtualPrefixes...) }

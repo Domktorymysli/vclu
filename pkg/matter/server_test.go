@@ -1,0 +1,334 @@
+package matter
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/Domktorymysli/vclu-loom/bridge"
+	"github.com/Domktorymysli/vclu-loom/devices"
+	"github.com/Domktorymysli/vclu-loom/endpoint"
+
+	"github.com/Domktorymysli/vclu/pkg/config"
+)
+
+// Each exposed type HomeKit knows gets the Matter device type the library has, or none.
+func TestKindOf(t *testing.T) {
+	cases := map[string]kind{
+		"switch": kindPlug, "light": kindOnOffLight, "dimmer": kindOnOffLight, "temperature": kindTemperature,
+		"humidity": kindHumidity, "binary_sensor": kindContact, "sensor": kindOccupancy, "motion": kindOccupancy,
+		"occupancy": kindOccupancy, "click": kindButton,
+		"cover": kindNone, "climate": kindNone, "fan": kindNone, "scene": kindNone, "lock": kindNone, "number": kindNone,
+	}
+	for typ, want := range cases {
+		if got := kindOf(ExposedObject{Type: typ}); got != want {
+			t.Errorf("%s: %q, want %q", typ, got, want)
+		}
+	}
+	if kindOf(ExposedObject{Type: "light", Dimmable: true}) != kindDimmable {
+		t.Error("a light with brightness is not dimmable")
+	}
+}
+
+func TestNamesAndKeys(t *testing.T) {
+	if got := (ExposedObject{Path: "CLU212345678.DOU0001", Name: "Sufit", Area: "Salon"}).displayName(); got != "Salon Sufit" {
+		t.Errorf("name %q", got)
+	}
+	long := (ExposedObject{Name: strings.Repeat("ż", 20)}).displayName() // 40 bytes
+	if len(long) > 32 || !strings.HasPrefix(strings.Repeat("ż", 20), long) {
+		t.Errorf("not cut at a rune: %q", long)
+	}
+	if uniqueID("CLU212345678.DOU0001") != "CLU212345678.DOU0001" {
+		t.Error("a short path is its own key")
+	}
+	k := uniqueID(strings.Repeat("a", 100))
+	if len(k) > bridge.MaxUniqueID || k != uniqueID(strings.Repeat("a", 100)) {
+		t.Errorf("long path key %q", k)
+	}
+	if toLevel(1) != 254 || toLevel(0.001) != 1 || toPercent(254) != 100 || toPercent(1) != 1 || toPercent(127) != 50 {
+		t.Error("level conversion")
+	}
+}
+
+// Each mapped object becomes its device type on the library's node and takes a state.
+func TestEveryKindOnTheNode(t *testing.T) {
+	lua := &fakeLua{objs: []ExposedObject{
+		{Path: "CLU212345678.DOU0001", Type: "switch", Value: 1.0},
+		{Path: "CLU212345678.DOU0002", Type: "light", Value: 0.0},
+		{Path: "CLU212345678.DIM0001", Type: "dimmer", Dimmable: true, Value: 0.4},
+		{Path: "CLU212345678.ANA0001", Type: "temperature", Value: 21.5},
+		{Path: "CLU212345678.ANA0002", Type: "humidity", Value: 45.0},
+		{Path: "CLU212345678.DIN0001", Type: "binary_sensor", Value: 1.0},
+		{Path: "CLU212345678.DIN0002", Type: "motion", Value: 0.0},
+		{Path: "CLU212345678.DIN0003", Type: "click"},
+		{Path: "CLU212345678.ROL0001", Type: "cover", Value: 50.0},
+	}}
+	s := newTestServer(t, enabledDir(t), lua)
+	want := map[string]uint32{
+		"CLU212345678.DOU0001": devices.TypeOnOffPlugInUnit.ID, "CLU212345678.DOU0002": endpoint.OnOffLight.ID,
+		"CLU212345678.DIM0001": endpoint.DimmableLight.ID, "CLU212345678.ANA0001": devices.TypeTemperatureSensor.ID,
+		"CLU212345678.ANA0002": devices.TypeHumiditySensor.ID, "CLU212345678.DIN0001": devices.TypeContactSensor.ID,
+		"CLU212345678.DIN0002": devices.TypeOccupancySensor.ID, "CLU212345678.DIN0003": devices.TypeGenericSwitch.ID,
+	}
+	s.use.RLock()
+	r := s.run
+	s.use.RUnlock()
+	r.mu.Lock()
+	n := len(r.devices)
+	for path, dt := range want {
+		d := r.devices[path]
+		if d == nil || !d.e.HasDeviceType(dt) || !d.e.HasDeviceType(bridge.BridgedNode.ID) {
+			t.Errorf("%s: not a 0x%04X bridged device", path, dt)
+		}
+	}
+	r.mu.Unlock()
+	if n != len(want) {
+		t.Errorf("%d devices, want %d (a cover has no Matter device)", n, len(want))
+	}
+	for path := range want {
+		s.NotifyStateChange(path, 1, "")
+	}
+	s.NotifyStateChange("CLU212345678.DIN0003", 1, "click")
+	if st := s.Status(); !st.Running || st.Devices != len(want) || st.Fabrics != 0 || !st.WindowOpen {
+		t.Errorf("status %+v", st)
+	}
+}
+
+// Endpoint numbers stay with the path across restarts and removals, and are never reused.
+func TestEndpointsForever(t *testing.T) {
+	a := ExposedObject{Path: "CLU212345678.DOU0001", Type: "switch"}
+	b := ExposedObject{Path: "CLU212345678.DOU0002", Type: "switch"}
+	c := ExposedObject{Path: "CLU212345678.DOU0003", Type: "switch"}
+	dir := enabledDir(t)
+	lua := &fakeLua{objs: []ExposedObject{a, b}}
+	s := newTestServer(t, dir, lua)
+	epA, epB := s.endpointOf(a.Path), s.endpointOf(b.Path)
+	if epA == 0 || epB == 0 || epA == epB {
+		t.Fatalf("endpoints %d %d", epA, epB)
+	}
+	s.Stop()
+
+	lua.set(b, c) // a is gone at this start
+	s = newTestServer(t, dir, lua)
+	if s.endpointOf(b.Path) != epB {
+		t.Fatalf("b moved to %d", s.endpointOf(b.Path))
+	}
+	epC := s.endpointOf(c.Path)
+	if epC == epA || epC <= max(epA, epB) {
+		t.Fatalf("c got %d (a had %d, b %d)", epC, epA, epB)
+	}
+	s.Stop()
+
+	lua.set(a, b, c)
+	s = newTestServer(t, dir, lua)
+	if s.endpointOf(a.Path) != epA || s.endpointOf(c.Path) != epC {
+		t.Fatalf("a back on %d (was %d), c %d (was %d)", s.endpointOf(a.Path), epA, s.endpointOf(c.Path), epC)
+	}
+}
+
+// After a reload an object that is missing stays (a module that failed to load must not
+// drop its room in the apps); one left out on the Matter page goes, and comes back.
+func TestSyncKeepsMissingAndLeavesOut(t *testing.T) {
+	a := ExposedObject{Path: "CLU212345678.DOU0001", Type: "light", Name: "Sufit"}
+	b := ExposedObject{Path: "CLU212345678.DOU0002", Type: "light"}
+	dir := enabledDir(t)
+	lua := &fakeLua{objs: []ExposedObject{a, b}}
+	s := newTestServer(t, dir, lua)
+	epB := s.endpointOf(b.Path)
+
+	lua.set(b)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(a.Path) == 0 {
+		t.Fatal("a missing object left the bridge")
+	}
+
+	lua.set(a, b)
+	if err := s.SetExcluded(b.Path, true); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(b.Path) != 0 {
+		t.Fatal("left out but still on the bridge")
+	}
+	if got := s.Config().Excluded; len(got) != 1 || got[0] != b.Path {
+		t.Fatalf("not stored: %v", got)
+	}
+	list, err := s.Devices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range list {
+		if d.Path == b.Path && (!d.Excluded || d.Endpoint != 0) {
+			t.Errorf("device list: %+v", d)
+		}
+		if d.Path == a.Path && (d.Excluded || d.Endpoint == 0 || d.MatterType != string(kindOnOffLight)) {
+			t.Errorf("device list: %+v", d)
+		}
+	}
+	if err := s.SetExcluded(b.Path, false); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(b.Path) != epB {
+		t.Fatalf("back on %d, was %d", s.endpointOf(b.Path), epB)
+	}
+
+	// a rename reaches the device without moving it
+	a.Name = "Kinkiet"
+	lua.set(a, b)
+	epA := s.endpointOf(a.Path)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(a.Path) != epA {
+		t.Fatal("a rename moved the device")
+	}
+}
+
+// A bridge whose objects cannot be read does not start empty.
+func TestStartWaitsForLua(t *testing.T) {
+	lua := &fakeLua{busy: errors.New("lua busy")}
+	s := New(Options{Dir: enabledDir(t), Lua: lua, NoMDNS: true})
+	if err := s.Start(); err == nil {
+		t.Fatal("started without the exposed objects")
+	}
+	t.Cleanup(s.Stop)
+	if st := s.Status(); st.Running || !st.Enabled || st.Error == "" {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+// Off by default: nothing starts and nothing is written.
+func TestOffByDefault(t *testing.T) {
+	dir := t.TempDir()
+	s := New(Options{Dir: dir, Lua: &fakeLua{}, NoMDNS: true})
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.Running || st.Enabled || st.Name != DefaultName || st.Port != DefaultPort {
+		t.Fatalf("status %+v", st)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "matter")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("state written while off")
+	}
+	if _, err := s.Pairing(); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("pairing while off: %v", err)
+	}
+}
+
+// Configure and Enable save the section and start or stop the bridge; pairing state stays.
+func TestConfigureAndEnable(t *testing.T) {
+	dir := t.TempDir()
+	lua := &fakeLua{objs: []ExposedObject{{Path: "CLU212345678.DOU0001", Type: "switch"}}}
+	s := New(Options{Dir: dir, Lua: lua, Listen: mustAddr("[::1]:0"), NoMDNS: true})
+	t.Cleanup(s.Stop)
+	if err := s.Enable("Dom"); err != nil {
+		t.Fatal(err)
+	}
+	st := s.Status()
+	if !st.Running || st.Name != "Dom" {
+		t.Fatalf("after Enable: %+v", st)
+	}
+	p1, _ := s.Pairing()
+	if err := s.Enable("Dom"); err != nil { // the same: nothing restarts
+		t.Fatal(err)
+	}
+	if err := s.Configure(false, "Dom", 0); err != nil {
+		t.Fatal(err)
+	}
+	if s.Status().Running {
+		t.Fatal("still running after off")
+	}
+	mc, _ := config.ReadMasterConfig(dir)
+	if mc.Matter == nil || mc.Matter.Enabled || mc.Matter.Name != "Dom" {
+		t.Fatalf("saved %+v", mc.Matter)
+	}
+	if err := s.Configure(true, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	p2, _ := s.Pairing()
+	if p1.Manual == "" || p1.Manual != p2.Manual || s.Status().Name != DefaultName {
+		t.Fatalf("pairing code changed or name not defaulted: %q %q %+v", p1.Manual, p2.Manual, s.Status())
+	}
+	if err := s.Configure(true, "x", 80); err == nil {
+		t.Fatal("port 80 accepted")
+	}
+	if p, err := s.Pairing(); err != nil || !strings.HasPrefix(p.QR, "MT:") {
+		t.Fatalf("pairing %+v %v", p, err)
+	}
+	if err := s.OpenWindow(); err != nil { // already open: no error
+		t.Fatal(err)
+	}
+}
+
+// The bridge's state is the owner's only: 0700 directory, 0600 files.
+func TestStatePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix permissions")
+	}
+	dir := enabledDir(t)
+	s := newTestServer(t, dir, &fakeLua{objs: []ExposedObject{{Path: "CLU212345678.DOU0001", Type: "switch"}}})
+	s.Stop()
+	root := filepath.Join(dir, "matter")
+	n := 0
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		want := fs.FileMode(0o600)
+		if d.IsDir() {
+			want = 0o700
+		}
+		if info.Mode().Perm() != want {
+			t.Errorf("%s: %v, want %v", p, info.Mode().Perm(), want)
+		}
+		n++
+		return nil
+	})
+	if err != nil || n < 3 {
+		t.Fatalf("walk: %v (%d entries)", err, n)
+	}
+}
+
+// A start never drives the CLU: the library would send each output its stored value (a
+// lamp at power-up), but on a bridge the object's own state stands.
+func TestStartDrivesNothing(t *testing.T) {
+	lamp := ExposedObject{Path: "CLU212345678.DOU0001", Type: "light", Value: 0.0}
+	dim := ExposedObject{Path: "CLU212345678.DIM0001", Type: "light", Dimmable: true, Value: 0.0}
+	dir := enabledDir(t)
+	lua := &fakeLua{objs: []ExposedObject{lamp, dim}}
+	s := newTestServer(t, dir, lua)
+	s.NotifyStateChange(lamp.Path, 1, "light") // stored: on
+	s.NotifyStateChange(dim.Path, 0.8, "light")
+	eventually(t, "stored", func() bool {
+		var on bool
+		_ = s.with(func(r *running) error {
+			r.mu.Lock()
+			d := r.devices[lamp.Path]
+			r.mu.Unlock()
+			return r.n.Do(func() error {
+				for _, c := range d.e.Clusters() {
+					if o, ok := c.(interface{ OnOff() bool }); ok {
+						on = o.OnOff()
+					}
+				}
+				return nil
+			})
+		})
+		return on
+	})
+	s.Stop()
+	s = newTestServer(t, dir, lua) // switched off at the wall meanwhile (Value 0)
+	s.Stop()
+	if got := lua.took(); len(got) != 0 {
+		t.Fatalf("a start sent %q", got)
+	}
+}
