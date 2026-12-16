@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The native event scheduler widget (#438): section:eventScheduler on a RemoteEventScheduler,
@@ -77,7 +78,8 @@ func TestEventSchedulerWidgetDefinition(t *testing.T) {
 	var def dashDef
 	dashJSON(t, engine, `Dashboard.API.getDefinition("plan")`, &def)
 	w := def.widget("h")
-	if w["type"] != "event_scheduler" || w["label"] != "Harmonogram" || w["icon"] != "clock" || w["count"] != 1.0 || w["readonly"] != false {
+	if w["type"] != "event_scheduler" || w["label"] != "Harmonogram" || w["icon"] != "clock" || w["count"] != 1.0 || w["readonly"] != false ||
+		w["zone"] == nil {
 		t.Errorf("definition %v", w)
 	}
 	dashJSON(t, engine, `Dashboard.API.getDefinition("plan", "member")`, &def)
@@ -278,6 +280,44 @@ func TestEventSchedulerWidgetNotInPluginDashboards(t *testing.T) {
 	} {
 		if _, e := runPlugin(t, engine, "@jan/a", code); !strings.Contains(e, "dashboard:eventScheduler is not available in a plugin's dashboard") {
 			t.Errorf("%s: %s", code, e)
+		}
+	}
+}
+
+// nextIn: whole days from the house's today to the next rule's run, in the house's zone, not
+// the viewer's; a time passed today is the next matching day.
+func TestEventSchedulerWidgetNextIn(t *testing.T) {
+	engine, _, _ := newSchedulerEngine(t)
+	mustExec(t, engine, `datetime.setTimezone('Europe/Warsaw')
+		SCH._readAt, SCH._lastState = os.time() + 86400 * 365, 1
+		function SCH:refresh() return self end
+		function setNext(hour, minute, days)
+			SCH._rules = { { id = 1, enabled = true, hour = hour, minute = minute, days = days, rule = "x" } }
+			SCH._next = hour and SCH._rules[1] or nil
+		end`)
+	mustExec(t, engine, schedulerDash)
+	// Saturday 19 December 2026, 12:00 in Warsaw
+	sat := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		at   time.Time
+		rule string
+		want any
+	}{
+		{"later today", sat, `13, 0, { 5 }`, 0.0},
+		{"passed today, next matching day", sat, `10, 0, { 0, 5 }`, 2.0},
+		{"passed today, only today", sat, `10, 0, { 5 }`, 7.0},
+		{"every day after its time", sat, `10, 0, nil`, 1.0},
+		{"every day before its time", sat, `12, 1, nil`, 0.0},
+		{"a Sunday rule on Saturday", sat, `8, 0, { 6 }`, 1.0},
+		{"Sunday already in Warsaw, Saturday in UTC", time.Date(2026, 12, 19, 23, 30, 0, 0, time.UTC), `8, 0, { 6 }`, 0.0},
+		{"no next", sat, `nil`, nil},
+	} {
+		SetClock(engine.state, fixedClock{c.at})
+		mustExec(t, engine, `setNext(`+c.rule+`)`)
+		v := schedulerValues(t, engine, "h", "")
+		if v["nextIn"] != c.want {
+			t.Errorf("%s: nextIn %v, want %v (%v)", c.name, v["nextIn"], c.want, v)
 		}
 	}
 }

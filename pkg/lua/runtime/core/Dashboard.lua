@@ -1603,8 +1603,24 @@ function TextW.schedulerState(w, readonly)
     entry.rules, entry.count = list, #list
     local n, c = o:getNextRule(), o:getCurrentRule()
     entry.next = n and n.id or nil
+    entry.nextIn = n and TextW.daysUntil(n) or nil
     entry.current = c and c.id or nil
     return entry
+end
+
+-- Whole days from the house's today to the rule's next run (0 today .. 7 the same day next week);
+-- nil for a rule without a time
+function TextW.daysUntil(r)
+    if not r.hour or not r.minute then return nil end
+    local now = datetime.now()
+    local today = (now.weekday + 6) % 7 -- 0 Monday, as the rule's days
+    local later = r.hour * 60 + r.minute > now.hour * 60 + now.minute
+    local on = {}
+    for _, d in ipairs(r.days or { 0, 1, 2, 3, 4, 5, 6 }) do on[d] = true end
+    for k = 0, 7 do
+        if (k > 0 or later) and on[(today + k) % 7] then return k end
+    end
+    return nil
 end
 
 -- A whole number lo..hi, or nil
@@ -4813,9 +4829,12 @@ function DashboardAPI.getDefinition(id, role)
                 widget.step = w.opts.step or 30
             end
 
-            -- Event scheduler: its rules as a poll gives them
-            if w.type == 'event_scheduler' and live then
-                for k, v in pairs(TextW.schedulerState(w, role ~= nil and dash._readonly[w] == true)) do widget[k] = v end
+            -- Event scheduler: its rules as a poll gives them; the zone names the weekday nextIn days on
+            if w.type == 'event_scheduler' then
+                if live then
+                    for k, v in pairs(TextW.schedulerState(w, role ~= nil and dash._readonly[w] == true)) do widget[k] = v end
+                end
+                widget.zone = __go_calendar_zone()
             end
 
             if w.type == 'calendar' then

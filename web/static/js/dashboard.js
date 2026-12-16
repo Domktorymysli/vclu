@@ -3723,17 +3723,24 @@
     function eschDay(i) { return T.weekdays[(i + 1) % 7]; }
     function eschTime(r) { return r.hour == null ? r.rule : pad2(r.hour) + ':' + pad2(r.minute); }
 
-    // "dziś 05:30", "jutro 06:45", "sb 07:00": when the rule fires next, by this device's clock
-    function eschWhen(r) {
+    // "dziś 05:30", "jutro 06:45", "sb 07:00": nextIn is counted by vclu from the house's today
+    function eschWhen(r, nextIn, zone) {
         if (r.hour == null) return r.rule;
-        var now = new Date(), mins = r.hour * 60 + r.minute;
-        for (var k = 0; k < 8; k++) {
-            var day = (now.getDay() + 6 + k) % 7;
-            if ((!r.days || r.days.indexOf(day) >= 0) && (k > 0 || mins > now.getHours() * 60 + now.getMinutes())) {
-                return (k === 0 ? T.today : k === 1 ? T.eschTomorrow : eschDay(day)) + ' ' + eschTime(r);
-            }
-        }
-        return eschTime(r);
+        if (nextIn == null) return eschTime(r);
+        if (nextIn === 0) return T.today + ' ' + eschTime(r);
+        if (nextIn === 1) return T.eschTomorrow + ' ' + eschTime(r);
+        return eschDay((eschHouseDay(zone) + nextIn) % 7) + ' ' + eschTime(r);
+    }
+
+    // Today's weekday in the house's zone, 0 Monday; the device's own without a zone
+    function eschHouseDay(zone) {
+        try {
+            // en-CA writes the date as YYYY-MM-DD
+            var p = new Date().toLocaleDateString('en-CA', { timeZone: zone || undefined }).split('-');
+            var day = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+            if (day >= 0) return (day + 6) % 7;
+        } catch (e) { /* an unknown zone: the device's */ }
+        return (new Date().getDay() + 6) % 7;
     }
 
     function eschSwitch(cls, label, on, onChange) {
@@ -3769,10 +3776,11 @@
         el._esch = { run: run, editor: ed, open: false, sel: ESCH_WORKDAYS.slice(), time: '06:30' };
     }
 
-    // Any action's answer: a refusal is a toast (the add form shows its own)
+    // Any action's answer: a refusal is a toast; the add form shows its own input's (a 400)
     function eschAction(el, w, action, value, done) {
         executeAction(w.id, action, value, null, false, false, function(res) {
-            if (done) return done(res.error || null);
+            if (done && (!res.error || res.status === 400)) return done(res.error || null);
+            if (done) done(null, true);
             if (res.error) {
                 VCLU.showToast(res.error === 'readonly' ? T.eschReadOnly : res.error, 'danger');
                 el._eschKey = null;
@@ -3842,8 +3850,9 @@
             save.disabled = true;
             var value = { hour: +m[1], minute: +m[2] };
             if (st.sel.length < 7) value.days = st.sel.slice();
-            eschAction(el, w, 'add', value, function(error) {
+            eschAction(el, w, 'add', value, function(error, toasted) {
                 save.disabled = false;
+                if (toasted) return;
                 if (error) { st.err = error; return eschEditor(el, w); }
                 st.open = false;
                 st.err = '';
@@ -3943,8 +3952,8 @@
             line.appendChild(calEl('span', 'dash-esch-pill warn', T.eschStopped));
         } else if (next) {
             line.appendChild(document.createTextNode(T.eschNext + ' '));
-            line.appendChild(calEl('b', null, eschWhen(next)));
-        } else if (Array.isArray(d.rules) && !rules.some(function(r) { return r.enabled; })) {
+            line.appendChild(calEl('b', null, eschWhen(next, d.nextIn, w.zone)));
+        } else if (rules.length && !rules.some(function(r) { return r.enabled; })) {
             line.textContent = T.eschNone;
         }
         var key = JSON.stringify([d.rules, d.current, d.running, d.readonly, d.max, d.error]);
@@ -5121,7 +5130,7 @@
     // Widgets read with getValue: no value in a poll means the function gave nil
     var valueTypes = { toggle: true, slider: true, status: true, select: true };
     var pollKeys = { cover: ['position', 'tilt'], dimmer: ['value', 'on'], color: ['rgb', 'brightness', 'white', 'on'],
-        event_scheduler: ['rules', 'next', 'current', 'running', 'loading', 'count', 'readonly', 'error'] };
+        event_scheduler: ['rules', 'next', 'nextIn', 'current', 'running', 'loading', 'count', 'readonly', 'error'] };
 
     function updateWidget(wid, data, force) {
         var el = widgetEls[wid];
