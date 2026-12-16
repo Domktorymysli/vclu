@@ -20,7 +20,7 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
-- [Dashboard](#dashboard) (98 functions)
+- [Dashboard](#dashboard) (100 functions)
 - [core.Draw](#coredraw) (15 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
@@ -36,7 +36,7 @@ Only public API is listed — internal/private functions are omitted.
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
 - [lib.tasmota](#libtasmota) (5 functions)
-- [objects.RemoteEventScheduler](#objectsremoteeventscheduler) (15 functions)
+- [objects.RemoteEventScheduler](#objectsremoteeventscheduler) (16 functions)
 - [objects.RemoteFeature](#objectsremotefeature) (2 functions)
 - [objects.RemoteGateAlarm](#objectsremotegatealarm) (23 functions)
 - [objects.RemoteGateModbus](#objectsremotegatemodbus) (8 functions)
@@ -1384,6 +1384,19 @@ Add a schedule widget to this section: the week of an editable calendar schedule
 - `scheduleId` (string) — An editable schedule of the calendar (:schedule(...):editable())
 - `opts` (table) — Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}
 
+### `SectionHandle:eventScheduler(id, label, obj, opts)`
+
+Add an event scheduler widget: the rules of a CLU's event scheduler (EventScheduler), each switched on and off and deleted, new ones added (time and days), the scheduler started and stopped. The CLU keeps the rules: every change goes to it and the list is read back.
+
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label
+- `obj` (table) — The scheduler, a RemoteEventScheduler: _:get("CLU212345678.SCH0001")
+- `opts` (table) — Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}; a scheduler made readonly() is shown without controls
+
+```lua
+dash:section("Ogród"):eventScheduler("podlewanie", "Podlewanie", _:get("CLU212345678.SCH0001"))
+```
+
 ### `SectionHandle:select(id, label, icon, options, getValue, onSelect, opts)`
 
 Add a select widget to this section.
@@ -1854,6 +1867,19 @@ Add a schedule widget to the current section: the week of an editable calendar s
 - `cal` (table) — Calendar from Calendar.new(...):build(), or its id
 - `scheduleId` (string) — An editable schedule of the calendar (:schedule(...):editable())
 - `opts` (table) — Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}
+
+### `DashboardBuilder:eventScheduler(id, label, obj, opts)`
+
+Add an event scheduler widget: the rules of a CLU's event scheduler (EventScheduler), each switched on and off and deleted, new ones added (time and days), the scheduler started and stopped. The CLU keeps the rules: every change goes to it and the list is read back.
+
+- `id` (string) — Unique widget identifier
+- `label` (string) — Display label
+- `obj` (table) — The scheduler, a RemoteEventScheduler: _:get("CLU212345678.SCH0001")
+- `opts` (table) — Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}; a scheduler made readonly() is shown without controls
+
+```lua
+dash:section("Ogród"):eventScheduler("podlewanie", "Podlewanie", _:get("CLU212345678.SCH0001"))
+```
 
 ### `DashboardBuilder:select(id, label, icon, options, getValue, onSelect, opts)`
 
@@ -3223,6 +3249,12 @@ The rules as last read, sorted by id: { id, enabled, rule, minute, hour, days } 
 ### `RemoteEventScheduler:getNextRule() → table|nil`
 
 The rule that fires next, as an entry of getRules(); nil when none or not read yet.
+
+**Returns:** table|nil
+
+### `RemoteEventScheduler:getCurrentRule() → table|nil`
+
+The rule that has just fired (the CLU keeps it for a minute), as an entry of getRules(); nil when none (N\A) or not read yet. Read with the list, so up to REFRESH_SECONDS late.
 
 **Returns:** table|nil
 

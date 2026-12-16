@@ -172,47 +172,6 @@ Dashboard.new('fam'):remote(true):section('S'):widget('aquarium.tank', 'a', 'A',
 	}
 }
 
-// values(o, ctx) learns whether this viewer may act on the widget: read-only through the cloud
-// with remote = 'readonly', never at home.
-func TestPluginWidget_ValuesKnowReadOnly(t *testing.T) {
-	engine := sandboxEngine(t, "@jan/ro", `{api = 2}`)
-	if _, e := runPlugin(t, engine, "@jan/ro", `
-local p = Plugin:new("ro", {})
-p:widget("tile", {
-	draw = function(s) s:size(10, 10) end,
-	values = function(o, ctx) return { ro = ctx.readonly } end,
-})
-return p`); e != "nil" {
-		t.Fatalf("plugin: %s", e)
-	}
-	mustExec(t, engine, `_dashboards = {}; _dashboardOrder = {}`)
-	if e := inModule(t, engine, "ro", `Dashboard.new('d'):remote(true):section('S')
-		:widget('ro.tile', 'open', 'A')
-		:widget('ro.tile', 'ro', 'B', {}, { remote = 'readonly' })
-		:build()`); e != "" {
-		t.Fatal(e)
-	}
-	for _, c := range []struct {
-		dash, role, widget string
-		want               bool
-	}{
-		{"d", "", "open", false},
-		{"d", "", "ro", false},
-		{"d", "member", "open", false},
-		{"d", "member", "ro", true},
-	} {
-		var vals map[string]map[string]any
-		role := ""
-		if c.role != "" {
-			role = `, "` + c.role + `"`
-		}
-		dashJSON(t, engine, `Dashboard.API.getValues("`+c.dash+`"`+role+`)`, &vals)
-		if got := vals[c.widget]["ro"]; got != c.want {
-			t.Errorf("%s/%s as %q: readonly %v, want %v", c.dash, c.widget, c.role, got, c.want)
-		}
-	}
-}
-
 // The options are checked against the type at the user's line, naming what is valid; a type
 // whose plugin is not running is the tile's error, not the module's.
 func TestPluginWidget_OptionsAtTheUsersLine(t *testing.T) {

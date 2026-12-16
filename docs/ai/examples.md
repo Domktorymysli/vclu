@@ -1420,6 +1420,31 @@ local st = persist('zakupy', { items = {}, next = 1 })
 - Like a toggle, they act for whoever opens the dashboard: use `:auth('pin')` or `'session'` for
   anything that matters; `remote = 'readonly'` shows them without controls through vclu cloud.
 
+### A CLU's event scheduler (EventScheduler)
+
+`:eventScheduler(id, label, scheduler, opts)` shows the rules of a CLU's event scheduler (Object
+Manager's EventScheduler, imported as `RemoteEventScheduler`): each rule with its time and days, a
+switch and a delete; adding a rule (time and days); a switch for the whole scheduler. The CLU keeps
+the rules and fires its OnEvent at their times; vclu sends every change and reads the list back.
+
+```lua
+-- File: modules/dashboards/ogrod.lua
+Dashboard.new('ogrod'):auth('session'):remote()
+    :section('Ogród', 'flower1')
+    :eventScheduler('podlewanie', 'Podlewanie ogrodu', _:get('CLU212345678.SCH0001'))
+    :build()
+```
+
+- At most 16 rules; a rule has a time and days of the week, no date. A rule the scheduler refuses
+  (a bad hour, no day) shows its reason and nothing is sent.
+- The rule that has just fired is marked for a minute; a stopped scheduler keeps its rules.
+- `remote = 'readonly'` shows the rules without controls through vclu cloud;
+  `_:get('CLU212345678.SCH0001'):readonly()` does that for everyone, also for code.
+- opts: `span`, `visible`, `disabled`, `remote`. Two columns wide by default, as tall as its rules.
+  Unknown options and anything but an event scheduler fail at the module's line. Not in the header,
+  not in a plugin's dashboard.
+- The myGrenton import places this widget for an `EVENT_SCHEDULER` tile.
+
 ### Gauge (arc or bar)
 
 `:gauge(id, label, getValue, opts)` shows a number between `min` and `max` on a 240° arc with the

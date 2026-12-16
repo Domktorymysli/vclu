@@ -395,7 +395,7 @@ func (t *translation) widget(g gWidget, n int) {
 	}
 }
 
-// eventScheduler binds the devices plugin's widget to the scheduler its rule list (feature 0)
+// eventScheduler binds the event scheduler widget to the scheduler its rule list (feature 0)
 // names; the widget reads and changes the rules through that object, not through calls.
 func (t *translation) eventScheduler(g gWidget, n int, label string) {
 	r := t.read(orEmpty(g.Object).RuleList, "ruleList")

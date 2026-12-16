@@ -74,16 +74,13 @@ func TestReadInterfaceEventScheduler(t *testing.T) {
 	if strings.Contains(left, "not supported") {
 		t.Errorf("not supported:\n%s", left)
 	}
-	// the page places the devices plugin's widget on the scheduler, its actions on the object
+	// the page places the native widget on the scheduler
 	lua := dashspec.PageLua(p.Interfaces[0], *page)
-	for _, want := range []string{
-		`local sch = _:get("CLU221000002.SCH0001")`,
-		`s:widget("devices.event_scheduler", "w50", "Harmonogram", { scheduler = sch }`,
-		`add = function(rule) done(sch:addRule(rule)) end`,
-	} {
-		if !strings.Contains(lua, want) {
-			t.Errorf("page has no %s:\n%s", want, lua)
-		}
+	if want := `s:eventScheduler("w50", "Harmonogram", _:get("CLU221000002.SCH0001"))`; !strings.Contains(lua, want) {
+		t.Errorf("page has no %s:\n%s", want, lua)
+	}
+	if strings.Contains(lua, "devices.") {
+		t.Errorf("page names the devices plugin:\n%s", lua)
 	}
 	// om.lua declares the scheduler for the proxies
 	for _, c := range p.CLUs {

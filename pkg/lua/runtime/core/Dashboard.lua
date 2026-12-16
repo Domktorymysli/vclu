@@ -1548,7 +1548,8 @@ local function tableWidget(id, label, rows, opts)
 end
 
 -- ==========================================================================
--- Text input and an editable list (small apps: a shopping list)
+-- Widgets with their own state: a text input, an editable list (small apps: a shopping list),
+-- a CLU's event scheduler
 -- ==========================================================================
 
 local TextW = {}
@@ -1558,6 +1559,111 @@ TextW.LIST_KEYS = { onToggle = true, onDelete = true, onAdd = true, placeholder 
     maxItems = true, maxLength = true, disabled = true, visible = true, span = true, remote = true }
 TextW.TEXT_MAX = 1000
 TextW.LIST_MAX_ITEMS = 1000
+
+-- The event scheduler widget: the rules of a CLU's EventScheduler (RemoteEventScheduler). In a
+-- function of its own: the chunk is at Lua's limit of constants and registers.
+;(function()
+TextW.SCHEDULER_KEYS = { span = true, visible = true, disabled = true, remote = true }
+
+function TextW.schedulerWidget(id, label, obj, opts)
+    local where = 'section:eventScheduler("' .. tostring(id) .. '")'
+    if type(id) ~= 'string' or id == '' then error('section:eventScheduler: id must be a non-empty string', 3) end
+    if obj == nil then
+        error(where .. ': no event scheduler (nil): check the path in _:get(...), the object may not be imported', 3)
+    end
+    if type(obj) ~= 'table' or getmetatable(obj) ~= RemoteEventScheduler then
+        error(where .. ': expected an event scheduler (RemoteEventScheduler), got ' .. type(obj), 3)
+    end
+    opts = opts or {}
+    if type(opts) ~= 'table' then error(where .. ': opts must be a table', 3) end
+    for k in pairs(opts) do
+        if not TextW.SCHEDULER_KEYS[k] then
+            error(where .. ': unknown option "' .. tostring(k) .. '" (' .. quoted(TextW.SCHEDULER_KEYS) .. ')', 3)
+        end
+    end
+    if opts.disabled ~= nil and type(opts.disabled) ~= 'function' then error(where .. ': opts.disabled must be a function', 3) end
+    return { id = id, type = 'event_scheduler', label = label, icon = 'clock', obj = obj, opts = opts }
+end
+
+-- What the widget shows of its scheduler: the rules as read (none yet: loading), the next and the
+-- just-fired rule by id, whether it runs, and whether this viewer may change it.
+function TextW.schedulerState(w, readonly)
+    local o = w.obj
+    local entry = { max = RemoteEventScheduler.MAX_RULES, readonly = readonly or o:isReadOnly() }
+    entry.running = o:isRunning()
+    local rules = o:getRules()
+    if not rules then
+        entry.loading = true
+        return entry
+    end
+    local list = {}
+    for i, r in ipairs(rules) do
+        list[i] = { id = r.id, enabled = r.enabled, hour = r.hour, minute = r.minute, days = r.days, rule = r.rule }
+    end
+    entry.rules, entry.count = list, #list
+    local n, c = o:getNextRule(), o:getCurrentRule()
+    entry.next = n and n.id or nil
+    entry.current = c and c.id or nil
+    return entry
+end
+
+-- A whole number lo..hi, or nil
+function TextW.whole(v, lo, hi)
+    v = tonumber(v)
+    if not v or v ~= math.floor(v) or v < lo or v > hi then return nil end
+    return v
+end
+
+-- add's value { hour, minute, days } as the rule's text; days nil or all seven: every day
+function TextW.schedulerRule(v)
+    if type(v) ~= 'table' then return nil, 'value expected as { hour, minute, days }' end
+    local hour, minute = TextW.whole(v.hour, 0, 23), TextW.whole(v.minute, 0, 59)
+    if not hour then return nil, 'hour is 0-23, got ' .. tostring(v.hour) end
+    if not minute then return nil, 'minute is 0-59, got ' .. tostring(v.minute) end
+    local days = '*'
+    if v.days ~= nil then
+        if type(v.days) ~= 'table' then return nil, 'days expected as a list of 0-6' end
+        local seen, list = {}, {}
+        for _, d in ipairs(v.days) do
+            local n = TextW.whole(d, 0, 6)
+            if not n then return nil, 'a day of the week is 0-6, got ' .. tostring(d) end
+            if not seen[n] then seen[n] = true; list[#list + 1] = n end
+        end
+        if #list == 0 then return nil, 'choose at least one day' end
+        table.sort(list)
+        if #list < 7 then days = table.concat(list, ',') end
+    end
+    return minute .. ' ' .. hour .. ' * * ' .. days
+end
+
+-- An event scheduler widget's add, delete, enable, disable, start and stop: the dashboard's
+-- checks are done; a refusal has its HTTP status and the scheduler's reason.
+function TextW.schedulerAction(w, action, value, ctx)
+    local function fail(status, msg) return JSON.encode({ error = msg, status = status }) end
+    local o = w.obj
+    if o:isReadOnly() then return fail(403, 'readonly') end
+    if type(ctx.valueJSON) == 'string' then
+        local ok, v = pcall(JSON.decode, ctx.valueJSON)
+        if ok then value = v end
+    end
+    local ok, why
+    if action == 'add' then
+        local text, bad = TextW.schedulerRule(value)
+        if not text then return fail(400, bad) end
+        ok, why = o:addRule(text)
+    elseif action == 'delete' or action == 'enable' or action == 'disable' then
+        local id = type(value) == 'table' and TextW.whole(value.id, 1, RemoteEventScheduler.MAX_RULES)
+        if not id then return fail(400, 'value expected as { id } with a rule id 1-' .. RemoteEventScheduler.MAX_RULES) end
+        ok, why = o[action .. 'Rule'](o, id)
+    elseif action == 'start' or action == 'stop' then
+        ok, why = o[action](o)
+    else
+        return fail(400, 'Invalid action for event_scheduler (add, delete, enable, disable, start, stop)')
+    end
+    if not ok then return fail(400, tostring(why)) end
+    return JSON.encode({ success = true })
+end
+end)()
 
 -- The options both share: a whitelist, placeholder, maxLength (1-1000, default 200), disabled
 function TextW.textOpts(where, opts, keys)
@@ -2081,6 +2187,23 @@ end
 -- @api public
 function SectionHandle:schedule(id, label, cal, scheduleId, opts)
     self._builder:_addWidget(self._sectionIndex, scheduleWidget(id, label, cal, scheduleId, opts))
+    return self
+end
+
+--- Add an event scheduler widget: the rules of a CLU's event scheduler (EventScheduler), each
+-- switched on and off and deleted, new ones added (time and days), the scheduler started and
+-- stopped. The CLU keeps the rules: every change goes to it and the list is read back.
+-- @param id string Unique widget identifier
+-- @param label string Display label
+-- @param obj table The scheduler, a RemoteEventScheduler: _:get("CLU212345678.SCH0001")
+-- @param opts table Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}; a scheduler made readonly() is shown without controls
+-- @usage dash:section("Ogród"):eventScheduler("podlewanie", "Podlewanie", _:get("CLU212345678.SCH0001"))
+-- @api public
+function SectionHandle:eventScheduler(id, label, obj, opts)
+    if self._builder._sections[self._sectionIndex]._isHeader then
+        error('section:eventScheduler("' .. tostring(id) .. '"): an event scheduler goes in a section, not the header', 2)
+    end
+    self._builder:_addWidget(self._sectionIndex, TextW.schedulerWidget(id, label, obj, opts))
     return self
 end
 
@@ -3113,6 +3236,26 @@ function DashboardBuilder:schedule(id, label, cal, scheduleId, opts)
         error('Call :section() before adding widgets (dash:floor() ends the current section)', 2)
     end
     self:_addWidget(self._currentSection, scheduleWidget(id, label, cal, scheduleId, opts))
+    return self
+end
+
+--- Add an event scheduler widget: the rules of a CLU's event scheduler (EventScheduler), each
+-- switched on and off and deleted, new ones added (time and days), the scheduler started and
+-- stopped. The CLU keeps the rules: every change goes to it and the list is read back.
+-- @param id string Unique widget identifier
+-- @param label string Display label
+-- @param obj table The scheduler, a RemoteEventScheduler: _:get("CLU212345678.SCH0001")
+-- @param opts table Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}; a scheduler made readonly() is shown without controls
+-- @usage dash:section("Ogród"):eventScheduler("podlewanie", "Podlewanie", _:get("CLU212345678.SCH0001"))
+-- @api public
+function DashboardBuilder:eventScheduler(id, label, obj, opts)
+    if not self._currentSection then
+        error('Call :section() before adding widgets (dash:floor() ends the current section)', 2)
+    end
+    if self._sections[self._currentSection]._isHeader then
+        error('section:eventScheduler("' .. tostring(id) .. '"): an event scheduler goes in a section, not the header', 2)
+    end
+    self:_addWidget(self._currentSection, TextW.schedulerWidget(id, label, obj, opts))
     return self
 end
 
@@ -4670,6 +4813,11 @@ function DashboardAPI.getDefinition(id, role)
                 widget.step = w.opts.step or 30
             end
 
+            -- Event scheduler: its rules as a poll gives them
+            if w.type == 'event_scheduler' and live then
+                for k, v in pairs(TextW.schedulerState(w, role ~= nil and dash._readonly[w] == true)) do widget[k] = v end
+            end
+
             if w.type == 'calendar' then
                 widget.calendar = w.calendar
                 widget.view = w.opts.view or 'month'
@@ -4926,7 +5074,9 @@ function DashboardAPI.getDefinition(id, role)
             -- button asks first (and executeAction wants confirmed)
             if role ~= nil then
                 if dash._readonly[w] then
-                    widget.disabled, widget.readonly = true, true
+                    -- an event scheduler hides its controls, the tile is not greyed
+                    widget.readonly = true
+                    if w.type ~= 'event_scheduler' then widget.disabled = true end
                 end
                 local r = widgetRemote(w)
                 if type(r) == 'table' and r.confirm then
@@ -5036,8 +5186,8 @@ function DashboardAPI.getValues(id, role)
             if hidden[w] then
                 -- left out
             elseif w.type == 'scene' then
-                -- only its variables: readonly is in the definition, and told to values
-                result[w.id] = Draw._values(id, w, { readonly = role ~= nil and dash._readonly[w] == true })
+                -- only its variables: readonly is in the definition
+                result[w.id] = Draw._values(id, w)
             elseif w.type == 'covers' then
                 local entry = coversState(id, w, covers).entry
                 entry.disabled = safeDisabled(w.opts)
@@ -5052,6 +5202,10 @@ function DashboardAPI.getValues(id, role)
                 result[w.id] = entry
             elseif w.type == 'schedule' then
                 local entry = scheduleState(w)
+                entry.disabled = safeDisabled(w.opts)
+                result[w.id] = entry
+            elseif w.type == 'event_scheduler' then
+                local entry = TextW.schedulerState(w, role ~= nil and dash._readonly[w] == true)
                 entry.disabled = safeDisabled(w.opts)
                 result[w.id] = entry
             elseif w.type == 'player' or w.type == 'forecast' then
@@ -5147,7 +5301,8 @@ function DashboardAPI.getValues(id, role)
                 -- Button with disabled callback
                 result[w.id] = { disabled = safeDisabled(w.opts) }
             end
-            if role ~= nil and dash._readonly[w] and type(result[w.id]) == 'table' and w.type ~= 'scene' then
+            if role ~= nil and dash._readonly[w] and type(result[w.id]) == 'table' and w.type ~= 'scene'
+                and w.type ~= 'event_scheduler' then
                 result[w.id].disabled = true
             end
         end
@@ -5224,6 +5379,10 @@ function DashboardAPI.executeAction(id, widgetId, action, value, ctx)
     -- held is what the page says: it stops a stray tap or a naive script, not someone sending it on purpose
     if holdAction(widget, action) and not held then
         return JSON.encode({ error = 'Press and hold to confirm' })
+    end
+
+    if widget.type == 'event_scheduler' then
+        return TextW.schedulerAction(widget, action, value, type(ctx) == 'table' and ctx or {})
     end
 
     -- Validate action matches widget type

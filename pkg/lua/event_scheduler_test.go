@@ -370,7 +370,7 @@ func TestEventSchedulerNotExposed(t *testing.T) {
 	}
 }
 
-// What the devices plugin gets: the scheduler read-only, its rules, next rule and state
+// What a plugin's widget gets: the scheduler read-only, its rules, next rule and state
 // readable without the clu permission (the CLU is asked later, off the plugin's call), every
 // change refused.
 func TestEventSchedulerInPluginWidget(t *testing.T) {
@@ -381,9 +381,9 @@ func TestEventSchedulerInPluginWidget(t *testing.T) {
 	mustExec(t, engine, `_dashboards = {}; _dashboardOrder = {}
 		PENDING = {}
 		RemoteEventScheduler.timer = { after = function(ms, fn) PENDING[#PENDING + 1] = fn end }
-		PluginSandbox:create("@vclu/devices", { api = 2 })`)
-	if _, e := runPlugin(t, engine, "@vclu/devices", `
-local p = Plugin:new("devices", {})
+		PluginSandbox:create("@jan/plan", { api = 2 })`)
+	if _, e := runPlugin(t, engine, "@jan/plan", `
+local p = Plugin:new("plan", {})
 p:widget("event_scheduler", {
 	options = { scheduler = { type = "object" } },
 	draw = function(s) s:size(10, 10) end,
@@ -399,7 +399,7 @@ return p`); e != "nil" {
 		t.Fatalf("plugin: %s", e)
 	}
 	if e := inModule(t, engine, "plan", `Dashboard.new('plan'):section('S')
-		:widget('devices.event_scheduler', 'h', 'Harmonogram', { scheduler = _:get('CLU212345678.SCH0001') })
+		:widget('plan.event_scheduler', 'h', 'Harmonogram', { scheduler = _:get('CLU212345678.SCH0001') })
 		:build()`); e != "" {
 		t.Fatal(e)
 	}

@@ -1,7 +1,7 @@
 --- Remote event scheduler: a CLU's EventScheduler object (class 43, newer firmware only).
 -- The CLU keeps up to 16 rules and fires its OnEvent (event 2) at their times; vclu only reads
 -- and edits them. A rule is cron-like text "minute hour * * days": no date, days of the week
--- 0-6 or *. Indices from Object Manager's device-interfaces (EventScheduler v1): features
+-- 0-6 or *. vclu takes 0 as Monday and 6 as Sunday: not yet checked on a real CLU. Indices from Object Manager's device-interfaces (EventScheduler v1): features
 -- 0 RuleList, 1 CurrentRule, 2 NextRule, 3 RuleCount, 4 RuleAvailableCount, 5 State (settable);
 -- execute 0 Start, 1 Stop, 2 AddRule, 3 DeleteRule, 4 GetRule, 5 EnableRule, 6 DisableRule.
 -- After a change the list is read again: a return value of CLU:execute is not reliable.

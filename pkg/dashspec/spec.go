@@ -35,7 +35,7 @@ const (
 	Slider     = "slider"
 	Button     = "button"
 	Thermostat = "thermostat"
-	// EventScheduler is a CLU's event scheduler, drawn by the devices plugin's widget
+	// EventScheduler is a CLU's event scheduler, section:eventScheduler on its object
 	EventScheduler = "eventScheduler"
 )
 
