@@ -595,6 +595,10 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 				"methods": []string{"getValue()", "getTarget()", "getSetpoint()", "setSetpoint(v)", "getState()", "getMode()", "onChange(cb)"},
 				"note":    "A CLU's Thermostat (class 18, THE…): value = temperature at its sensor, getTarget() = target in effect (with auto/holiday mode), setSetpoint writes PointValue; mode 0 set point, 1 holiday, 2 auto, 3 heat-up. In the registry (add it to Grenton → Sync for values); the OM import and exposeRegistry() do not expose it (vclu_registry lists it under not_exposed): expose(_:get(\"CLU….THE…\"), \"climate\", {name=..., area=...}) shows it in Home Assistant and Apple Home",
 			},
+			"RemoteEventScheduler (EVENT_SCHEDULER)": map[string]any{
+				"methods": []string{"getRules()", "getNextRule()", "getState()", "isRunning()", "addRule(rule)", "deleteRule(id)", "enableRule(id)", "disableRule(id)", "start()", "stop()", "readonly()", "refresh()"},
+				"note":    "A CLU's EventScheduler (class 43): up to 16 rules, ids 1-16, that the CLU fires itself (its OnEvent); a rule is \"minute hour * * days\" (days * or 0-6 comma list, no ranges, no date). getRules() = {id, enabled, rule, minute, hour, days (nil: every day)} as last read (nil until the first read, read again after 30 s); changes return true or nil, reason (nothing sent when refused) and read the list again; readonly() refuses every change. Not exposed; the myGrenton import places the devices plugin's widget devices.event_scheduler on it",
+			},
 			"VirtualSwitch (DOUT)": map[string]any{
 				"constructor": "VirtualSwitch:new(name, {initial=0, persist=true|'key'})",
 				"methods":     []string{"switchOn()", "switchOff()", "toggle()", "getValue()", "setValue(v)", "onChange(cb)"},

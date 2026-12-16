@@ -37,9 +37,9 @@ var (
 	reIOObject = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*OBJECT:new\s*\(\s*(\d+)\s*,\s*(mm_\d+)\s*,\s*(\d+)(?:\s*,\s*"[^"]*")?\s*\)`)
 
 	// Peripheral object: THE0855 = OBJECT:new(18, "THE0855")
-	// Thermostats attached directly to the CLU (no module, no index). Captured here,
-	// but not auto-exposed — a thermostat is a climate, exposed only by expose().
-	rePeripheryObject = regexp.MustCompile(`^\s*(THE\w*)\s*=\s*OBJECT:new\s*\(\s*(\d+)\s*,\s*"[^"]*"\s*\)`)
+	// The CLU's own objects (no module, no index). Thermostats (THE…) and event schedulers
+	// are kept, neither auto-exposed: a thermostat is a climate, exposed only by expose().
+	rePeripheryObject = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*OBJECT:new\s*\(\s*(\d+)\s*,\s*"[^"]*"\s*\)`)
 
 	// GATE object: SAT0001 = GATE:new(100, "SAT0001"). A GATE's own objects, without a
 	// module; which ones vCLU reads depends on the GATE (gateAlarmClasses on a GATE Alarm).
@@ -186,6 +186,9 @@ func Parse(content string) (*ParsedOM, error) {
 				return nil, fmt.Errorf("line %d: invalid class: %s", i+1, matches[2])
 			}
 
+			if !strings.HasPrefix(matches[1], "THE") && ObjectClass(classInt) != ClassEventScheduler {
+				continue
+			}
 			obj := GrentonObject{
 				ID:    matches[1],
 				Class: ObjectClass(classInt),

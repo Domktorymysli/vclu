@@ -36,6 +36,7 @@ Only public API is listed — internal/private functions are omitted.
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
 - [lib.tasmota](#libtasmota) (5 functions)
+- [objects.RemoteEventScheduler](#objectsremoteeventscheduler) (15 functions)
 - [objects.RemoteFeature](#objectsremotefeature) (2 functions)
 - [objects.RemoteGateAlarm](#objectsremotegatealarm) (23 functions)
 - [objects.RemoteGateModbus](#objectsremotegatemodbus) (8 functions)
@@ -3182,6 +3183,120 @@ Whether the device is online (its LWT is Online).
 Tasmota devices seen on MQTT discovery (tasmota/discovery/<mac>/config), sorted by topic. Nothing is created from them; add a device with a line in a module.
 
 **Returns:** table list of { topic, name, device, relays, lights, ip, mac }
+
+---
+
+## objects.RemoteEventScheduler
+
+### `RemoteEventScheduler.checkRule(rule) → string|nil, string|nil The rule as it is sent (days sorted, each once), or nil and why it is refused`
+
+Checks a rule before it is sent: "minute hour * * days", minutes 0-59, hours 0-23, days * or a comma list of 0-6; day of month and month are always *.
+
+- `rule` (string) — The rule
+
+**Returns:** string|nil, string|nil The rule as it is sent (days sorted, each once), or nil and why it is refused
+
+```lua
+local rule, why = RemoteEventScheduler.checkRule("30 6 * * 1,2,3,4,5")
+```
+
+### `RemoteEventScheduler.parseRules(text) → table|nil`
+
+Reads the CLU's rule list {{id, state, "rule"}, ...} into a list sorted by id. An entry is { id, enabled, rule, minute, hour, days } (days nil: every day; minute, hour and days nil when the rule does not read as one). Empty for an empty list or N\A, nil for no text.
+
+- `text` (string) — RuleList as the CLU gives it
+
+**Returns:** table|nil
+
+### `RemoteEventScheduler:refresh() → RemoteEventScheduler self`
+
+Reads the rules, the next rule and the state from the CLU again, in the background. A read already on its way is followed by one more.
+
+**Returns:** RemoteEventScheduler self
+
+### `RemoteEventScheduler:getRules() → table|nil`
+
+The rules as last read, sorted by id: { id, enabled, rule, minute, hour, days } each, days nil for every day. nil until the first read, which this starts.
+
+**Returns:** table|nil
+
+### `RemoteEventScheduler:getNextRule() → table|nil`
+
+The rule that fires next, as an entry of getRules(); nil when none or not read yet.
+
+**Returns:** table|nil
+
+### `RemoteEventScheduler:getState() → number|nil`
+
+The scheduler's state: 1 running, 0 stopped, nil until read.
+
+**Returns:** number|nil
+
+### `RemoteEventScheduler:isRunning() → boolean|nil`
+
+Whether the scheduler runs its rules (nil until read).
+
+**Returns:** boolean|nil
+
+### `RemoteEventScheduler:readonly() → RemoteEventScheduler self`
+
+Makes the scheduler read-only: its rules are shown, every change is refused.
+
+**Returns:** RemoteEventScheduler self
+
+### `RemoteEventScheduler:isReadOnly() → boolean`
+
+Whether changes are refused (readonly()).
+
+**Returns:** boolean
+
+### `RemoteEventScheduler:addRule(rule) → boolean|nil, string|nil true when sent (the list is read again), or nil and why it is refused (nothing sent)`
+
+Adds a rule (AddRule). The rule is checked first (checkRule); a full list is refused.
+
+- `rule` (string) — "minute hour * * days", e.g. "30 6 * * 1,2,3,4,5"
+
+**Returns:** boolean|nil, string|nil true when sent (the list is read again), or nil and why it is refused (nothing sent)
+
+```lua
+_:get("CLU212345678.SCH0001"):addRule("30 6 * * 1,2,3,4,5")
+```
+
+### `RemoteEventScheduler:deleteRule(id) → boolean|nil, string|nil As addRule`
+
+Deletes the rule with this id (DeleteRule).
+
+- `id` (number) — Rule id, 1-16
+
+**Returns:** boolean|nil, string|nil As addRule
+
+### `RemoteEventScheduler:enableRule(id) → boolean|nil, string|nil As addRule`
+
+Switches the rule with this id on (EnableRule).
+
+- `id` (number) — Rule id, 1-16
+
+**Returns:** boolean|nil, string|nil As addRule
+
+### `RemoteEventScheduler:disableRule(id) → boolean|nil, string|nil As addRule`
+
+Switches the rule with this id off (DisableRule); it stays on the list.
+
+- `id` (number) — Rule id, 1-16
+
+**Returns:** boolean|nil, string|nil As addRule
+
+### `RemoteEventScheduler:start() → boolean|nil, string|nil As addRule`
+
+Starts the scheduler: its enabled rules fire again (Start).
+
+**Returns:** boolean|nil, string|nil As addRule
+
+### `RemoteEventScheduler:stop() → boolean|nil, string|nil As addRule`
+
+Stops the scheduler: no rule fires until start (Stop).
+
+**Returns:** boolean|nil, string|nil As addRule
 
 ---
 
