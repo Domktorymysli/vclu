@@ -1102,11 +1102,11 @@ end
 local function pack(...) return { n = select("#", ...), ... } end
 
 -- Widget methods that reach the house by name (areas, covers by path, the house calendar and
--- its schedules, metrics): a plugin's dashboard shows only what the plugin gives it; bars only
+-- its schedules, a CLU's event scheduler, metrics): a plugin's dashboard shows only what the plugin gives it; bars only
 -- from the plugin's own function (barsOwn). A plugin's scene is a widget type (plugin:widget, #228)
 -- the user places on a dashboard of theirs.
 local DASH_DENY = { new = true, area = true, floor = true, room = true, covers = true, calendar = true,
-    schedule = true, chart = true, scene = true, widget = true }
+    schedule = true, eventScheduler = true, chart = true, scene = true, widget = true }
 
 -- bars(id, label, source, opts) with a metric path reads the house's metrics: a plugin gives a function
 local function barsOwn(args)

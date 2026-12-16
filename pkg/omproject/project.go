@@ -130,6 +130,9 @@ type Script struct {
 // classROLLER is the class of a roller shutter with position in om.lua.
 const classROLLER = 24
 
+// classEventScheduler is the class of a CLU's event scheduler in om.lua.
+const classEventScheduler = 43
+
 // peripheralClasses are the om.lua classes of OM's peripheral types, from
 // Object Manager's device interfaces (object_*.xml).
 var peripheralClasses = map[string]int{
