@@ -119,3 +119,17 @@ func TestReadZWaveTypeOnlyOnCLUZWave(t *testing.T) {
 		t.Errorf("modules %+v objects %+v warnings %q", c.Modules, c.Objects, p.Warnings)
 	}
 }
+
+// A module listed twice, once in a form om.lua cannot carry, keeps its objects.
+func TestReadModuleListedTwiceKeepsObjects(t *testing.T) {
+	sys := zwaveProject(zwaveObjects[:2])
+	sys = strings.Replace(sys, "</modulesList>",
+		`<InputOutputDefinition id="990"><moduleID>430000001</moduleID><innerName>not-hex</innerName><moduleClass>1e</moduleClass><active>true</active></InputOutputDefinition></modulesList>`, 1)
+	p, err := Read(projectZip(t, map[string]string{"system.xml": sys, "properties.xml": properties}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := p.CLUs[0]; len(c.Objects) != 2 || strings.Contains(strings.Join(p.Warnings, "\n"), "430000001") {
+		t.Errorf("objects %+v warnings %q", c.Objects, p.Warnings)
+	}
+}

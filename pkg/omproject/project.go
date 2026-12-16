@@ -464,7 +464,7 @@ func (p *Project) readCLU(s *stream, n *node) CLU {
 			Type:      class,
 		})
 	}
-	c.Objects = p.dropUnwritten(c.Objects, unwritten, label)
+	c.Objects = p.dropUnwritten(c.Objects, c.Modules, unwritten, label)
 	p.noteZWave(&c, label)
 	for _, pn := range s.items(n, "peripheryList") {
 		if s.text(pn, "isRemoved") == "true" {

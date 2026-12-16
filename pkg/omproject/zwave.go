@@ -10,7 +10,11 @@ import (
 
 // dropUnwritten leaves out the objects of modules om.lua cannot define, so no object
 // refers to an undefined mm_ (#430).
-func (p *Project) dropUnwritten(objects []Object, unwritten map[uint64]bool, label string) []Object {
+func (p *Project) dropUnwritten(objects []Object, modules []Module, unwritten map[uint64]bool, label string) []Object {
+	// a module listed again in a form om.lua carries is written
+	for _, m := range modules {
+		delete(unwritten, m.Serial)
+	}
 	if len(unwritten) == 0 {
 		return objects
 	}
