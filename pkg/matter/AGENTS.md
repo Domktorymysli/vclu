@@ -1,18 +1,15 @@
 # pkg/matter: Matter bridge
 
 The Matter stack is the library `github.com/Domktorymysli/vclu-loom`; vclu uses its public API
-only. A Matter bug is fixed in the library, not worked around here (the start-up gate below is
-the exception, until the library has a bridge mode for outputs).
+only. A Matter bug is fixed in the library, not worked around here.
 
 ## A start must not drive the CLU
-The library's On/Off and Level Control servers send their stored value to the output when they
-are made (a lamp at power-up). On a bridge that would switch every exposed light to what Matter
-last saw, at every start. `buildDevice` gives each device its own `endpoint.Driver` that runs
-callbacks inline and does nothing until `armed`, set before `bridge.Add`, so no command can
-come earlier (`TestStartDrivesNothing`).
+A device built on `bridge.Env()` is bridged (`endpoint.Env.Bridged`): creating it sends no
+stored value to the output, so a start does not switch the lights to what Matter last saw.
+vclu reports the CLU's state after Add (`TestStartDrivesNothing`).
 
 ## Who may wait for whom
-Three loops: the node's (`running.loop`), Lua's, and the Driver goroutines of the outputs.
+Three loops: the node's (`running.loop`), Lua's, and the library's Driver goroutines of the outputs.
 - The node loop never waits for Lua; output callbacks (Driver goroutines) do.
 - Code called on the Lua loop (`LuaStatus`, `LuaPairing`, `LuaFabrics`, `NotifyStateChange`)
   never waits for `syncMu` and only `TryRLock`s `use`: `Stop` holds `use` while the node loop

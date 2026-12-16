@@ -256,8 +256,18 @@ func TestCommissionAndToggleExposedLight(t *testing.T) {
 	if err := s2.RemoveFabric(f[0].Index); err != nil {
 		t.Fatal(err)
 	}
-	if st := s2.Status(); st.Fabrics != 0 {
-		t.Fatalf("fabric not removed: %+v", st)
+	if st := s2.Status(); st.Fabrics != 0 || st.WindowOpen {
+		t.Fatalf("after removing the last ecosystem: %+v", st)
+	}
+	// the window stays closed; the panel's button opens it and a new ecosystem pairs
+	if err := s2.OpenWindow(); err != nil {
+		t.Fatal(err)
+	}
+	if n2 := commission(t, s2, newController(t, storage.NewMemory())); n2 == nil {
+		t.Fatal("no node")
+	}
+	if st := s2.Status(); st.Fabrics != 1 {
+		t.Fatalf("paired again: %+v", st)
 	}
 }
 

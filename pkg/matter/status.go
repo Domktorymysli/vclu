@@ -225,8 +225,7 @@ func (s *Server) RemoveFabric(index uint8) error {
 			if r.n.Fabrics().Get(index) == nil || r.n.Fabrics().Get(index) == r.n.Fabrics().Pending() {
 				return fmt.Errorf("no paired ecosystem %d", index)
 			}
-			err := r.n.Fabrics().Remove(index) // its hooks drop ACL entries and resumption records
-			r.n.Sessions().CloseFabric(index)
+			err := r.n.RemoveFabric(index) // on the loop: runs here
 			if err == nil {
 				logf("ecosystem %d removed from the panel", index)
 			}

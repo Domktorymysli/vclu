@@ -21,17 +21,25 @@ type fakeMatter struct {
 	removed  []uint8
 	excluded map[string]bool
 	keptOff  bool
+	unpaired bool // no ecosystem left, the window closed
 	syncs    atomic.Int32
 }
 
 func (f *fakeMatter) Config() config.VCLUMatterConfig { return f.cfg }
 func (f *fakeMatter) Status() matter.Status {
-	return matter.Status{Enabled: f.cfg.Enabled, Running: f.running, Name: f.cfg.Name, Port: f.cfg.Port, Devices: 2, Fabrics: 1, WindowOpen: true,
+	st := matter.Status{Enabled: f.cfg.Enabled, Running: f.running, Name: f.cfg.Name, Port: f.cfg.Port, Devices: 2, Fabrics: 1, WindowOpen: true,
 		KeptOff: f.keptOff}
+	if f.unpaired {
+		st.Fabrics, st.WindowOpen = 0, false
+	}
+	return st
 }
 func (f *fakeMatter) Pairing() (matter.Pairing, error) {
 	if !f.running {
 		return matter.Pairing{}, matter.ErrNotRunning
+	}
+	if f.unpaired {
+		return matter.Pairing{QR: "MT:Y.K90AFN00KA0648G00", Manual: "34970112332"}, nil
 	}
 	return matter.Pairing{QR: "MT:Y.K90AFN00KA0648G00", Manual: "34970112332", WindowOpen: true,
 		WindowEnds: time.Now().Add(10 * time.Minute)}, nil
@@ -44,6 +52,9 @@ func (f *fakeMatter) OpenWindow() error {
 	return nil
 }
 func (f *fakeMatter) Fabrics() ([]matter.Fabric, error) {
+	if f.unpaired {
+		return nil, nil
+	}
 	return []matter.Fabric{{Index: 1, Name: "Home Assistant", VendorID: 0x134B, Added: time.Date(2026, 12, 14, 21, 5, 0, 0, time.Local)}}, nil
 }
 func (f *fakeMatter) RemoveFabric(i uint8) error {
@@ -149,6 +160,22 @@ func TestMatterPage(t *testing.T) {
 	if body = e.do(t, "GET", "/matter?lang=en", "", "session").Body.String(); !strings.Contains(body, `id="matterKeptOff"`) ||
 		!strings.Contains(body, "stays off because it was switched off here") {
 		t.Error("no hint that code asks for the bridge the panel keeps off")
+	}
+}
+
+// After the last ecosystem is removed the window stays closed: the page offers to open it.
+func TestMatterPageAfterLastEcosystem(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatter{cfg: config.VCLUMatterConfig{Enabled: true, Name: "vclu", Port: 5540}, running: true, unpaired: true}
+	e.s.SetMatterServer(f)
+	body := e.do(t, "GET", "/matter?lang=en", "", "session").Body.String()
+	for _, want := range []string{`id="matterWindow"`, "window closed", "Nothing paired yet.", `id="matterQR"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if w := e.do(t, "POST", "/api/matter/window", "", "session"); w.Code != http.StatusOK || f.windows != 1 {
+		t.Errorf("window: %d %s", w.Code, w.Body)
 	}
 }
 

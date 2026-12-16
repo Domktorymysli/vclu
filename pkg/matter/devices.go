@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/Domktorymysli/vclu-loom/bridge"
@@ -149,7 +148,6 @@ type device struct {
 	click  func(code int) error  // a click: 0 single, 1 double, 2 long
 	last   float64
 	known  bool
-	armed  atomic.Bool // outputs reach vclu (see buildDevice)
 }
 
 // errReadOnly and errHidden answer a command vclu refuses; the library reverts the attribute.
@@ -171,30 +169,9 @@ func toPercent(level uint8) int {
 // build makes the device's endpoint on env; cmd runs a command on the object (call is Lua
 // using h and mt, lua/command.lua) and returns when vclu executed it.
 func build(env *endpoint.Env, o ExposedObject, k kind, cmd func(call string) error) (*device, *endpoint.Endpoint, error) {
-	d, e, err := buildDevice(env, o, k, cmd)
-	if err == nil {
-		d.armed.Store(true) // before the endpoint is added: no command can come earlier
-	}
-	return d, e, err
-}
-
-func buildDevice(env *endpoint.Env, o ExposedObject, k kind, cmd func(call string) error) (*device, *endpoint.Endpoint, error) {
 	d := &device{obj: o, kind: k}
-	// The library drives each output with its stored value when the servers are made (a lamp
-	// at power-up); a bridge must not: the CLU's state stands and is reported after Add. Until
-	// armed, outputs run here, inline, and do nothing; then on their own goroutine.
-	env.Driver = endpoint.NewDriver(func(f func()) {
-		if d.armed.Load() {
-			go f()
-		} else {
-			f()
-		}
-	})
 	ro := o.readonly()
 	run := func(call string) error {
-		if !d.armed.Load() {
-			return nil
-		}
 		if ro {
 			return errReadOnly
 		}

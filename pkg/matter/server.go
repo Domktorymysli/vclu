@@ -22,6 +22,7 @@ import (
 	"github.com/Domktorymysli/vclu-loom/behaviors/root"
 	"github.com/Domktorymysli/vclu-loom/bridge"
 	"github.com/Domktorymysli/vclu-loom/clock"
+	"github.com/Domktorymysli/vclu-loom/devcreds"
 	"github.com/Domktorymysli/vclu-loom/mdns"
 	"github.com/Domktorymysli/vclu-loom/node"
 	"github.com/Domktorymysli/vclu-loom/storage"
@@ -30,7 +31,6 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/lanif"
-	"github.com/Domktorymysli/vclu/pkg/matter/devcreds"
 )
 
 // Defaults of the config section.
@@ -307,10 +307,6 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 	if r.setup, err = loadSetup(r.store); err != nil {
 		return err
 	}
-	att, err := devcreds.Attestation()
-	if err != nil {
-		return err
-	}
 	post := func(f func()) {
 		select {
 		case r.loop <- f:
@@ -345,7 +341,7 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 		Info: root.BasicInfo{VendorName: "vclu", VendorID: devcreds.VendorID, ProductName: cfg.Name, ProductID: devcreds.ProductID,
 			HardwareVersionString: "1", SoftwareVersion: 1, SoftwareVersionString: cut(cmp.Or(s.opts.Version, "dev"), 64),
 			UniqueID: r.setup.UniqueID},
-		Att: att, Interface: cmp.Or(cfg.Interface, "eth0"), BuildTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		Att: devcreds.Attestation(), Interface: cmp.Or(cfg.Interface, "eth0"), BuildTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 		InvokeTimeout: InvokeTimeout, Logf: logf})
 	if err != nil {
 		return fail(err)

@@ -9,10 +9,9 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Domktorymysli/vclu-loom/devcreds"
 	"github.com/Domktorymysli/vclu-loom/onboarding"
 	"github.com/Domktorymysli/vclu-loom/storage"
-
-	"github.com/Domktorymysli/vclu/pkg/matter/devcreds"
 )
 
 // keySetup holds the bridge's own identity next to the library's state; never logged.
