@@ -321,11 +321,10 @@
                                 </div>
                             </div>
 
+                            {{with $.accessTable}}{{template "access_table" .}}{{end}}
                         </div>
 
                     </div>
-
-                    {{with .accessTable}}{{template "access_table" .}}{{end}}
                 </div>
             </div>
 

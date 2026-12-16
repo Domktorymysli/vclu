@@ -180,13 +180,7 @@ AccessControl.prototype._column = function(key) {
 AccessControl.prototype.loadObjects = function() {
     var self = this;
     this._showLoading();
-    fetch('/api/access')
-        .then(function(response) {
-            if (!response.ok) {
-                return response.json().then(function(d) { throw new Error(d.error || response.statusText); });
-            }
-            return response.json();
-        })
+    VCLU.fetchJSON('/api/access')
         .then(function(data) {
             var wanted = self.integrations;
             self.columns = (data.columns || []).filter(function(col) { return wanted.indexOf(col.key) !== -1; });
@@ -493,8 +487,10 @@ AccessControl.prototype._visibleRows = function() {
 
 AccessControl.prototype._getSelectedRows = function() {
     var rows = [];
+    // Rows hidden by a filter are left out: a change applies only to what the user sees
     this.elements.tbody.querySelectorAll('.row-checkbox:checked').forEach(function(cb) {
-        rows.push(cb.closest('tr'));
+        var row = cb.closest('tr');
+        if (row.style.display !== 'none') rows.push(row);
     });
     return rows;
 };
@@ -529,11 +525,11 @@ AccessControl.prototype._saved = function(path, integration, access) {
 };
 
 AccessControl.prototype._post = function(url, body) {
-    return fetch(url, {
+    return VCLU.fetchJSON(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
-    }).then(function(response) { return response.json(); });
+    });
 };
 
 AccessControl.prototype.setAccess = function(path, integration, access, control) {
