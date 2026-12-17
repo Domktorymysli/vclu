@@ -281,7 +281,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, budget *sandboxBudget,
 	}
 	run.history = history.New(history.DefaultConfig(), run.clock.Now)
 	run.clocks.enter(phaseObjects)
-	if err := run.resolveObjects(sc.Fixtures); err != nil {
+	if err := run.resolveObjects(sc.Fixtures, sc.CanRead); err != nil {
 		return err
 	}
 	if sc.Timezone != "" {

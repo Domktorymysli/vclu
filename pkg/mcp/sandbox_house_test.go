@@ -193,3 +193,48 @@ func TestScenario_ExpectDashboard(t *testing.T) {
 		t.Fatalf("a tile's error must fail the step: %v", res.Errors)
 	}
 }
+
+// Live objects and plugin objects the bot may not read stay out of the sandbox: their state
+// and their paths would reach the bot through the draft's output.
+func TestSandboxHouse_HiddenFromTheBot(t *testing.T) {
+	se, ws, _ := newTestSandbox(t)
+	se.SetObjectSource(func() (string, error) {
+		return `{"version": 1, "timezone": "", "objects": [
+			{"path": "satel.zone.1", "kind": "satel_zone", "state": 1, "config": {"number": 1, "name": "Salon"}},
+			{"path": "satel.zone.2", "kind": "satel_zone", "state": 1, "config": {"number": 2, "name": "Sypialnia"}}],
+			"house": {"plugins": [{"id": "@x/cam", "shortId": "cam", "objects": ["cam.garden", "cam.bedroom"]}]}}`, nil
+	})
+	writeDraft(t, ws, "modules/probe.lua", `
+		if not _:get("satel.zone.1") then error("a visible zone is missing") end
+		if _:get("satel.zone.2") ~= nil then error("a hidden zone reached the sandbox") end
+		if __sandbox_plugin_object("cam.garden") ~= "@x/cam" then error("a visible plugin object is missing") end
+		if __sandbox_plugin_object("cam.bedroom") ~= nil then error("a hidden plugin object reached the sandbox") end
+	`)
+	res, err := se.RunScenario([]string{"modules/probe.lua"}, SandboxScenario{
+		CanRead: func(p string) bool { return p != "satel.zone.2" && p != "cam.bedroom" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSuccess(t, res)
+	if out := jsonText(res); strings.Contains(out, "Sypialnia") || strings.Contains(out, "cam.bedroom") {
+		t.Errorf("hidden objects in the result: %s", out)
+	}
+}
+
+// A plugin's own fields go out only as strings: a table it stores there stays in the house.
+func TestSandboxPlugins_ExportOnlyText(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	out, err := engine.Execute(`
+		Plugin.instances["@x/lamp"] = { _isPlugin = true, id = "@x/lamp", shortId = "lamp",
+			name = { token = "secret" }, version = { "secret" }, namespace = 7,
+			_sandbox = { apiVersion = { "secret" } } }
+		return SandboxObjects.export()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "secret") || !strings.Contains(out, `"shortId":"lamp"`) {
+		t.Fatalf("export = %s", out)
+	}
+}

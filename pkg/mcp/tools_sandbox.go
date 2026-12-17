@@ -465,7 +465,8 @@ func (s *MCPServer) handleDraftTest(ctx context.Context, req mcplib.CallToolRequ
 		}
 	}
 
-	sc := SandboxScenario{Events: events}
+	// the bot's access as in vclu_registry: hidden objects stay out of the sandbox
+	sc := SandboxScenario{Events: events, CanRead: func(path string) bool { return s.botCanRead(ctx, path) }}
 	if at, ok := args["at"].(string); ok && at != "" {
 		t, err := time.Parse(time.RFC3339, at)
 		if err != nil {

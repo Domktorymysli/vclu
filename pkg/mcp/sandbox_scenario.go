@@ -32,6 +32,9 @@ type SandboxScenario struct {
 	Timezone string
 	// Verbose keeps what the runtime prints before the drafts load.
 	Verbose bool
+	// CanRead is the bot's read access: live objects it may not see stay out of the
+	// sandbox. Nil takes every object (tests).
+	CanRead func(path string) bool
 }
 
 // ObjectDescriptor rebuilds one integration object in the sandbox.
@@ -180,7 +183,7 @@ func (se *SandboxEngine) SetObjectSource(fn func() (string, error)) {
 
 // resolveObjects picks fixtures or the live snapshot once per scenario; the
 // live timezone is used either way.
-func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor) error {
+func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor, canRead func(string) bool) error {
 	if fixtures != nil {
 		data, err := json.Marshal(fixtures)
 		if err != nil {
@@ -209,6 +212,7 @@ func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor) error {
 	run.timezone = snap.Timezone
 	if snap.House != nil {
 		run.house = *snap.House // plugins, features and offline CLUs, also with fixtures
+		run.house.hideObjects(canRead)
 	}
 	if fixtures != nil {
 		return nil
@@ -217,9 +221,26 @@ func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor) error {
 		run.warn("live object snapshot version %d, expected %d; integration objects skipped", snap.Version, sandboxObjectsVersion)
 		return nil
 	}
-	data, _ := json.Marshal(snap.Objects)
+	data, _ := json.Marshal(visibleObjects(snap.Objects, canRead))
 	run.objects = string(data)
 	return nil
+}
+
+// visibleObjects drops the live objects the bot may not read.
+func visibleObjects(list []json.RawMessage, canRead func(string) bool) []json.RawMessage {
+	if canRead == nil {
+		return list
+	}
+	out := list[:0:0]
+	for _, raw := range list {
+		var d struct {
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(raw, &d) == nil && d.Path != "" && canRead(d.Path) {
+			out = append(out, raw)
+		}
+	}
+	return out
 }
 
 func (run *sandboxRun) warn(format string, args ...any) {

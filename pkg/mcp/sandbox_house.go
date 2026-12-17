@@ -46,6 +46,23 @@ func (h *sandboxHouse) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// hideObjects drops the plugin objects the bot may not read: their paths would name them.
+func (h *sandboxHouse) hideObjects(canRead func(string) bool) {
+	if canRead == nil {
+		return
+	}
+	for _, p := range h.Plugins {
+		list, _ := p["objects"].([]any)
+		var keep []any
+		for _, path := range list {
+			if s, ok := path.(string); ok && canRead(s) {
+				keep = append(keep, s)
+			}
+		}
+		p["objects"] = keep
+	}
+}
+
 // applyHouseBeforeOM does what production does before LoadCLUData: the firmware string
 // (CLU:get(17)), the access profiles (accessSyncFunc) and the user features of the Grenton
 // page (syncConfigFunc).

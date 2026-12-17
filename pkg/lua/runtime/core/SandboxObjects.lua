@@ -49,6 +49,11 @@ local function sortedKeys(t)
     return list
 end
 
+-- a plugin sets its own fields: only a string goes out
+local function text(v)
+    if type(v) == "string" then return v end
+end
+
 --- What the sandbox needs of the house besides objects: user features, CLUs that do not
 -- answer, the firmware string, the access profiles and the plugins (their public methods, declared dashboards
 -- and actions, the paths of their objects; never their config or state).
@@ -86,8 +91,8 @@ function SandboxObjects._house()
         local paths = objects[id] or {}
         table.sort(paths)
         house.plugins[#house.plugins + 1] = {
-            id = id, shortId = inner.shortId, namespace = inner.namespace, name = inner.name,
-            version = inner.version, api = sb.apiVersion, methods = methods,
+            id = id, shortId = text(inner.shortId), namespace = text(inner.namespace), name = text(inner.name),
+            version = text(inner.version), api = tonumber(sb.apiVersion), methods = methods,
             dashboards = sortedKeys(sb.declaredDashboards), declaredActions = sortedKeys(sb.declaredActions),
             actions = sortedKeys(sb.actions), objects = paths,
         }
