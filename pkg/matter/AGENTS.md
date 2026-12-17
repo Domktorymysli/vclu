@@ -14,15 +14,26 @@ Three loops: the node's (`running.loop`), Lua's, and the library's Driver gorout
 - Code called on the Lua loop (`LuaStatus`, `LuaPairing`, `LuaFabrics`, `NotifyStateChange`)
   never waits for `syncMu` and only `TryRLock`s `use`: `Stop` holds `use` while the node loop
   ends and `Sync` holds `syncMu` while it reads Lua.
-- `Matter.bridge():name()` starts the bridge on another goroutine: the start reads the exposed
-  objects from Lua.
+- `Matter.bridge():name()` (`LuaEnable`) only notes the name. `Loaded`, called off the Lua loop
+  once a load is complete (main after `LoadInitialData`, the reload hook), starts or restarts the
+  bridge then: a start mid-load would `Prune` every object exposed later in the same load
+  (`TestNameMidLoadPrunesNothing`).
 - `node.Do` waits forever when its post is dropped: every call that reaches the node holds
   `use` (read), so `Stop` closes the loop only after them.
+
+## Unknown is not off
+A value vclu does not know (nil from Lua, NaN in Go) or `available: false` (its CLU does not
+answer) makes the bridged device unreachable (`Bridged.SetReachable`, `bridge.Device.Unreachable`
+at Add): the ecosystems show no response and commands fail before vclu. A device is never shown
+as Off, clear, open or Heat from nil. bootstrap_go.lua's `availability_changed` hook reports a CLU
+going offline and back (`TestUnknownIsUnreachable`, `TestCluOfflineOnRealLua`).
 
 ## Panel off wins over code
 `Configure(false)` stores `matter.panelOff`; `Enable` (`Matter.bridge():name()`) then does
 nothing until the page switches it on. `LuaEnable` notes the request for the page's hint and
-`LuaReset` (a new Lua state) forgets it (`TestPanelOffSurvivesReload`).
+`LuaReset` (a new Lua state) forgets it (`TestPanelOffSurvivesReload`). Removing the call from
+code does not turn the bridge off: off is the page's switch. A save that changes nothing (on, name,
+port, interface) does not restart the node (`TestSaveWithoutChangeKeepsNode`).
 
 ## Access profiles
 `fetchExposed` stamps each object with its `matter` level; hidden ones are removed like left-out
@@ -47,7 +58,8 @@ means vclu accepted and sent it, not that the CLU acknowledged it.
   reports it moving (a command's own motion stays until then).
 - A thermostat only heats (a cooling one stays out); Off and Heat are the object's stop and
   start, one without stop refuses Off. A fan's value is its speed 0..4, as in HomeKit.
-- A scene is a plug that runs it on On and reports Off at once.
+- A scene is a plug that runs it on On and reports Off after a run, queued on the device's
+  Driver: after the library took the outcome, so a failed run reverts to Off (`TestSceneOffAfterFailure`).
 
 ## Shutdown
 `running.close` closes the node on its loop before the UDP socket: `Node.Close` sends
@@ -57,7 +69,13 @@ timing out (`TestCommissionAndToggleExposedLight`). `main.go` stops Matter befor
 ## Level while off
 Matter sends a level with Off (the level to restore) and a CLU dimmer lights at any brightness
 it is given: `mt.level` keeps a level asked while the light is off for the next `mt.on`
-(`TestBridgeOnRealLua`).
+(`TestBridgeOnRealLua`). It reads the cached value (never a get from the CLU on the Lua loop),
+and the level is forgotten when the light goes on some other way (`TestLevelWhileOffOnRealLua`).
+
+## Changes while devices are added
+The start queues changes from before it reads the objects; a Sync keeps the values of paths not
+on the bridge yet (`running.late`) for the device it adds (`TestChangeWhileAddingIsKept`). A
+device's path, kind and funcs never change; `obj` is `syncDevices`' only (`TestSyncWhileNotifying`).
 
 ## Endpoints are forever
 The library keeps the endpoint number per UniqueID (the path, or its hash past 64 bytes) and
@@ -66,6 +84,9 @@ bridge after a reload, as in HomeKit; it goes when left out on the Matter page o
 start (`Prune`), and keeps its number for when it comes back (`TestEndpointsForever`).
 
 ## Secrets
-`data/matter/` (0700, files 0600) holds the library's state and `vclu.setup` (the passcode).
-The QR and manual codes are shown on the Matter page, to Lua and to MCP bots with Dev Mode;
+`data/matter/` (0700, files 0600) holds the library's state and `vclu.setup` (the passcode);
+backups leave it out (restored elsewhere, the bridge is paired again).
+The QR and manual codes are shown on the Matter page in a web session (never to the API key,
+which also cannot save, open the window, remove an ecosystem or leave a device out), to Lua and to
+MCP bots with Dev Mode;
 keys, the verifier and the passcode alone are never logged or returned (`TestStatusHasNoSecrets`).

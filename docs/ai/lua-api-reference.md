@@ -3117,7 +3117,7 @@ The bridge (there is one).
 
 ### `Bridge:name(n) → Bridge self`
 
-Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes); nothing when it was switched off on the Matter page.
+Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes) once the load is complete; nothing when it was switched off on the Matter page. Removing the call does not turn the bridge off: that is the Matter page's switch.
 
 - `n` (string)
 

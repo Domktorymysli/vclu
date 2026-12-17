@@ -8,8 +8,10 @@
 --   for _, f in ipairs(Matter.bridge():fabrics()) do print(f.name, f.added) end
 --
 -- The bridge is off until turned on. :name() turns it on at every load of the script that calls
--- it, unless it was switched off on the Matter page: off there stays off (across reloads and
--- restarts) until switched on there, and status().keptOff says so. Which objects go in is decided
+-- it, once the load is complete (every module and auto-expose done), unless it was switched off
+-- on the Matter page: off there stays off (across reloads and restarts) until switched on there,
+-- and status().keptOff says so. Removing :name() from code does not turn the bridge off: it stays
+-- on with its pairings until switched off on the Matter page. Which objects go in is decided
 -- by expose(), the page's switch to leave one out and the Matter column of the access page
 -- (hidden: not in Matter; readonly: in Matter, commands refused). Pairing (open the window for
 -- another ecosystem, remove one) is done on the Matter page. Keys and the passcode verifier never
@@ -30,8 +32,9 @@ function Matter.bridge()
     return bridge
 end
 
---- Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes); nothing when
--- it was switched off on the Matter page.
+--- Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes) once the load
+-- is complete; nothing when it was switched off on the Matter page. Removing the call does not
+-- turn the bridge off: that is the Matter page's switch.
 -- @param n string
 -- @return Bridge self
 -- @api public
