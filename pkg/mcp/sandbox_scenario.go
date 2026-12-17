@@ -245,6 +245,7 @@ func (run *sandboxRun) runSteps(L *lua.LState, steps []SandboxStep, cluMark int)
 			return L, err
 		}
 		op := s.op()
+		run.callbacks++
 		run.loggedErrors = run.loggedErrors[:0]
 		switch op {
 		case "set":

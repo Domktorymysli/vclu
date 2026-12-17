@@ -129,6 +129,7 @@ type SandboxEngine struct {
 	ws          *workspace.Workspace // workspace for reading drafts
 	// objectSource returns SandboxObjects.export() of the live runtime
 	objectSource func() (string, error)
+	media        vclulua.MediaResolver // the media library, for "media:<name>"
 }
 
 // NewSandboxEngine creates a new sandbox engine.
@@ -246,6 +247,8 @@ type sandboxRun struct {
 	objects  string // JSON array of object descriptors
 	timezone string // datetime.setTimezone of the live runtime or the scenario
 	budget   int    // timer callbacks left for the scenario
+	// callbacks counts top-level calls into Lua (__go_callback_seq): loads, events, steps, timers
+	callbacks uint64
 	// loggedErrors are Logger:error messages; new ones during a step fail it
 	loggedErrors []string
 	timers       *sandboxTimers
@@ -294,6 +297,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, budget *sandboxBudget,
 	// Inject events on EventBus
 	cluMark := len(result.CluCalls)
 	for _, evt := range sc.Events {
+		run.callbacks++
 		run.loggedErrors = run.loggedErrors[:0]
 		if err := se.injectEvent(L, evt); err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("event injection failed: %v", err))
@@ -353,7 +357,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 
 	// 3. Virtual clock and timers: time stands still, timers fire only on advance
 	run.timers = newSandboxTimers(run.clock)
-	run.timers.ctx, run.timers.budget = run.ctx, &run.budget
+	run.timers.ctx, run.timers.budget, run.timers.seq = run.ctx, &run.budget, &run.callbacks
 	if err := run.timers.install(L); err != nil {
 		return L, fmt.Errorf("sandbox clock: %w", err)
 	}
@@ -365,6 +369,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 
 	// 4. Register blocked stubs for side-effect systems
 	se.registerBlockedStubs(L, result, run.memLimit)
+	run.registerRuntime(L)
 
 	// 5. In-memory KV, shared by every load of this scenario
 	run.kv.install(L)
@@ -482,6 +487,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	}
 	before := vclulua.LoadedModules(L)
 	run.startup = false
+	run.callbacks++
 	run.clocks.enter(phaseDraft)
 	for _, dp := range run.drafts {
 		// as in LuaEngine.LoadUserModules: a module acts as itself
@@ -599,6 +605,67 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 	L.SetGlobal("__go_http_server_get_callback", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LNil)
 		return 1
+	}))
+
+	// Modbus: the request is refused as a dead device would be, its error arrives on the next poll
+	var modbusRefused []string
+	modbusRequest := blocked("modbus.request")
+	L.SetGlobal("__go_modbus_request", L.NewFunction(func(L *lua.LState) int {
+		modbusRequest.GFunction(L)
+		modbusRefused = append(modbusRefused, L.CheckString(1))
+		L.Push(lua.LTrue)
+		L.Push(lua.LNil)
+		return 2
+	}))
+	L.SetGlobal("__go_modbus_poll_async", L.NewFunction(func(L *lua.LState) int {
+		id := ""
+		if len(modbusRefused) > 0 {
+			id, modbusRefused = modbusRefused[0], modbusRefused[1:]
+		}
+		L.Push(lua.LString(id))
+		return 1
+	}))
+	L.SetGlobal("__go_modbus_get_response", L.NewFunction(func(L *lua.LState) int {
+		L.CheckString(1)
+		L.Push(lua.LNil)
+		L.Push(lua.LString("blocked: sandbox mode"))
+		return 2
+	}))
+	L.SetGlobal("__go_modbus_stats", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LString(`{"requests":0,"errors":0,"targets":[],"open":0,"uncollected":0}`))
+		return 1
+	}))
+
+	// MQTT lifecycle events: nothing connects, so there are none
+	L.SetGlobal("__go_mqtt_poll_event", L.NewFunction(func(L *lua.LState) int { return 0 }))
+
+	// vclu cloud: notifications and the on/off switch are refused; no presence, not paired
+	L.SetGlobal("__go_cloud_notify", blocked("cloud.notify"))
+	L.SetGlobal("__go_cloud_set_enabled", blocked("cloud.set_enabled"))
+	L.SetGlobal("__go_cloud_enabled", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LFalse)
+		return 1
+	}))
+	L.SetGlobal("__go_cloud_presence", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNil)
+		return 1
+	}))
+	L.SetGlobal("__go_cloud_objectsChanged", L.NewFunction(func(L *lua.LState) int { return 0 }))
+	L.SetGlobal("__go_cloud_pin_locked", L.NewFunction(func(L *lua.LState) int { return 0 }))
+
+	// Satel panel commands; the satel.* objects come from the live snapshot
+	for _, name := range []string{"arm", "force_arm", "disarm", "clear_alarm", "set_output"} {
+		L.SetGlobal("__go_satel_"+name, blocked("satel."+name))
+	}
+
+	// Metrics: arguments checked as in production, no series is kept
+	L.SetGlobal("__go_metric_register", L.NewFunction(func(L *lua.LState) int {
+		L.CheckString(1)
+		L.OptString(2, "")
+		L.OptInt(3, 60)
+		L.OptBool(4, false)
+		L.OptString(5, "")
+		return 0
 	}))
 
 	// HomeKit stub

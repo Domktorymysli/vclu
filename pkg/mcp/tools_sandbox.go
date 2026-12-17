@@ -1039,6 +1039,12 @@ func (s *MCPServer) InitWorkspace(cluDir, runtimePath string, reloader LuaReload
 		}
 		return s.executor.ExecuteWithTimeout("SandboxObjects.export()", time.Second)
 	})
+	s.sandbox.SetMediaResolver(func(name string) (string, bool) {
+		if s.media == nil {
+			return "", false
+		}
+		return s.media.URL(name)
+	})
 	s.reloader = reloader
 	s.incidents = NewIncidentStore(cluDir)
 	s.agentCtx = NewAgentContext(cluDir)
