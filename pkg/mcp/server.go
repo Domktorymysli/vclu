@@ -21,7 +21,24 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 )
 
-const mcpInstructionsBase = `vCLU Smart Home Controller.
+// reservedNames are the globals vCLU's runtime defines that modules must not reuse; the MCP
+// instructions list them (TestReservedNamesAreGlobals keeps the list true).
+var reservedNames = []string{
+	"_", "_registry", "expose", "exposeRegistry", "scene", "getScene", "getAllScenes", "runScene", "scenes",
+	"metric", "on", "emit", "every", "after", "cancel", "setTimeout", "setInterval", "clearTimeout", "clearInterval",
+	"sequence", "cascade", "bind", "click", "persist", "registerObject", "removeByPrefix", "checkAlive", "optional",
+	"map", "clamp", "lerp", "round", "color", "datetime", "dump", "inspect", "log", "json", "xml", "bit", "gpio",
+	"system", "shared", "JSON", "Logger", "EventBus", "StateBus", "Timer", "Dashboard", "Draw", "Calendar", "Metrics",
+	"Cloud", "Notifications", "Camera", "Automations", "Plugin", "MQTT", "HTTP", "Modbus", "Persist", "Bind", "Wire",
+	"SYSTEM", "CLU", "OBJECT", "GATE", "Satel", "Crypto", "ExposedObjects", "AccessControl",
+	"VirtualSwitch", "VirtualDimmer", "VirtualCover", "VirtualSensor", "VirtualNumber", "VirtualText",
+	"VirtualThermostat", "VirtualPresence", "VirtualClick", "VirtualObject",
+	"RemoteObject", "RemoteSwitch", "RemoteLight", "RemoteCover", "RemoteSensor", "RemoteThermostat",
+}
+
+var reservedNamesText = strings.Join(reservedNames, ", ") + ", and the other Remote* and Virtual* classes"
+
+var mcpInstructionsBase = `vCLU Smart Home Controller.
 
 Control layer: Use vclu_devices to list available devices, then vclu_device_set or vclu_device_execute to control them. Use vclu_scenes to list scenes and vclu_scene_execute to run them. Installed apps (plugins such as a shopping list) offer actions: vclu_app_actions lists them, vclu_app_action runs one ("add milk to the list" → the list's add action).
 
@@ -40,6 +57,8 @@ Reload: Use vclu_reload to reload the Lua runtime after manual file changes (dra
 Live execution: Use vclu_exec to run Lua snippets on the live runtime (requires ExecMode on bot). Use vclu_dashboards to list registered dashboards; vclu_dashboards(id) gives one dashboard's widgets. Use vclu_calendar for the house calendar (what is today or tomorrow, schedules and their next change) instead of vclu_exec. Use vclu_plugin_config to read plugin configuration (secrets redacted). Use vclu_device_history to see recent state changes. Use vclu_metrics to list registered metrics or query time-series data for charts (temperature, humidity, fan speed, etc.).
 
 MQTT discovery: Use vclu_mqtt_discover to scan MQTT brokers for smart home devices (Zigbee2MQTT, Tasmota, ESPHome, Shelly, HA Discovery). Returns discovered devices with suggested Lua integration snippets. Use the sandbox pipeline (draft_write → draft_test → draft_promote) to deploy the generated code.
+
+Reserved names: modules share one global table with vCLU, so never assign, redefine or shadow its names, also not as a local or a loop variable in a function that uses them. Above all _ (the registry helper behind _:value(...) and _:get(...)): write "for i, x in ipairs(t)", not "for _, x", wherever the loop body or a function made in it uses _, or _ there is the loop's number and _:value fails. vCLU's names: ` + reservedNamesText + `; every CLU's object (CLU212345678 and its CLU212345678.DOU0001 ...) and every Object Manager name from om.lua; any name starting with _ or __. A module keeps its own state in local variables or in a table it returns.
 
 The "description" field on devices contains rules and constraints — always read it.
 
