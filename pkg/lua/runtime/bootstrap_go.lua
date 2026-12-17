@@ -89,6 +89,15 @@ Plugin = require("PluginAPI")
 
 -- LAYER 7b: Dashboards (Draw first: section:scene builds with it)
 Draw = require("Draw")
+-- A Lua error for a tile (core/Dashboard.lua): what happened first, then the module's file from
+-- modules/ and the line ("/opt/vclu/data/clu/modules/x.lua:42: boom" -> "boom (modules/x.lua:42)").
+-- Here and not in Dashboard.lua: its chunk is at gopher-lua's register limit.
+function __dash_error_text(e)
+    local s = tostring(e)
+    local file, line, msg = s:match("^(.-%.lua):(%d+): (.*)$")
+    if not file then return s end
+    return msg .. " (" .. (file:match("(modules/.*)$") or file:match("([^/]+)$")) .. ":" .. line .. ")"
+end
 Dashboard = require("Dashboard")
 Calendar = require("Calendar")
 
