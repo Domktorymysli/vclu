@@ -49,6 +49,7 @@ type ExposedObject struct {
 	Value     any             `json:"value"`
 	Readonly  bool            `json:"readonly"`
 	Satel     bool            `json:"satel,omitempty"`       // alarm objects: read-only in HomeKit
+	DIN       bool            `json:"din,omitempty"`         // a Grenton DIN exposed as sensor: a contact sensor
 	Dimmable  bool            `json:"dimmable,omitempty"`    // has brightness (value 0..1)
 	Position  *float64        `json:"position,omitempty"`    // covers: 0 = closed, 100 = open
 	HasPos    bool            `json:"hasPosition,omitempty"` // cover with getPosition (value is not a position)
@@ -661,6 +662,9 @@ func (s *Server) signatureOf(objs []ExposedObject) string {
 	for _, o := range objs {
 		hidden, ro := s.effectiveAccess(o)
 		line := fmt.Sprintf("%s\x00%s\x00%s\x00%t\x00%t", o.Path, o.Type, o.displayName(), hidden, ro)
+		if o.DIN {
+			line += "\x00din" // a contact sensor, not a motion sensor
+		}
 		if o.HasColor {
 			line += "\x00color" // Hue and Saturation are characteristics of their own
 		}

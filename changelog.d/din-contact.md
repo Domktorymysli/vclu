@@ -1,0 +1,3 @@
+### HomeKit
+
+- **A Grenton digital input is a contact sensor** - a CLU's DIN (a gate, a window, a float switch), auto-exposed or by `expose(obj, "sensor")`, shows in the Home app as a contact sensor (open/closed), no longer as a motion sensor. It keeps its accessory, room and name. Visible change: an Apple Home automation triggered by "motion detected" on such an input has to be set again as "opens" or "closes". Value 1 (input active) is open and 0 closed, as for `binary_sensor`. `expose(obj, "motion")` or `"occupancy"` keeps a motion or occupancy sensor; GATE Satel and Jablotron inputs, Modbus binary sensors, `VirtualSensor` and plugins' sensors stay motion sensors. Home Assistant is unchanged (same entity, topics and unique_id).

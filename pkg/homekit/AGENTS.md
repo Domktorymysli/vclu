@@ -46,3 +46,8 @@ climate JSON makes all of it unknown. Read state with `readState`:
 `GetCurrentState`'s false mixes unknown with nothing to show (a roller without a position).
 Contract: `TestNilValueNoResponse`, `TestCluOfflineNotResponding`,
 `TestVirtualThermostatTargetBeforeReading`.
+
+## A Grenton DIN is a contact
+A "sensor" is a MotionSensor, but a CLU's digital input (`"din":true` from `grentonDin` in
+`ExposedObjects.lua`) is a ContactSensor: 1 is open, as for `binary_sensor`. The exposed type stays
+"sensor", so Home Assistant's topics and ids do not move (`TestDinIsContactSensor`, `TestDinHADiscoveryUnchanged`).

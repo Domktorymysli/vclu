@@ -94,6 +94,10 @@ func (s *Server) createExposedAccessory(obj ExposedObject, readonly bool) *Acces
 	case "cover":
 		acc, updateFunc = s.createExposedCover(info, obj, readonly)
 	case "sensor", "motion":
+		if obj.DIN && obj.Type == "sensor" {
+			acc, updateFunc = s.createExposedContactSensor(info, obj) // a gate, window or float switch
+			break
+		}
 		acc, updateFunc = s.createExposedMotionSensor(info, obj)
 	case "occupancy":
 		acc, updateFunc = s.createExposedOccupancySensor(info, obj)
