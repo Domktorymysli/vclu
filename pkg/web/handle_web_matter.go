@@ -51,7 +51,10 @@ func (s *Server) handleMatter(c *gin.Context) {
 	st := s.matter.Status()
 	data["config"], data["status"] = s.matter.Config(), st
 	if st.Running {
-		if p, err := s.matter.Pairing(); err == nil {
+		// the code only to a person in the panel, never the API key (as matterAdmin)
+		if !s.matterSession(c) {
+			data["pairingHidden"] = true
+		} else if p, err := s.matter.Pairing(); err == nil {
 			data["pairing"] = gin.H{"manual": p.Manual, "windowOpen": p.WindowOpen,
 				"windowEnds": p.WindowEnds.UnixMilli(), "qr": qrDataURI(p.QR)}
 		}
@@ -80,7 +83,7 @@ type matterRow struct {
 
 func rowOf(d matter.Device) matterRow {
 	r := matterRow{Device: d}
-	if d.Value == nil || d.Endpoint == 0 {
+	if d.Value == nil || d.Endpoint == 0 || !d.Reachable { // unknown is not off
 		return r
 	}
 	v := *d.Value
@@ -134,13 +137,19 @@ func (s *Server) matterReady(c *gin.Context) bool {
 	return true
 }
 
-// matterAdmin: pairing (the code, the window, removing an ecosystem) is for a person in the
-// panel, never the API key: the code lets a controller drive every device on the bridge.
+// matterSession: the request comes from a person in the panel (or auth is off).
+func (s *Server) matterSession(c *gin.Context) bool {
+	return c.GetString("auth_method") == "session" || !config.IsAuthEnabled(s.serverDir)
+}
+
+// matterAdmin: pairing (the code, the window, removing an ecosystem) and the bridge's
+// settings (on/off opens the window, the devices on it) are for a person in the panel,
+// never the API key: the code lets a controller drive every device on the bridge.
 func (s *Server) matterAdmin(c *gin.Context) bool {
 	if !s.matterReady(c) {
 		return false
 	}
-	if c.GetString("auth_method") == "session" || !config.IsAuthEnabled(s.serverDir) {
+	if s.matterSession(c) {
 		return true
 	}
 	c.JSON(http.StatusForbidden, gin.H{"error": "Matter pairing needs a web session"})
@@ -167,18 +176,19 @@ func (s *Server) handleAPIMatterStatus(c *gin.Context) {
 // handleAPIMatterSave turns the bridge on or off and sets its name and port.
 //
 //	@Summary		Save the Matter bridge
-//	@Description	Stores the Matter section of .vclu.json and applies it: off stops the bridge, on starts or restarts it. Port 0 means 5540; others must be 1024-65535. Pairings are kept.
+//	@Description	Stores the Matter section of .vclu.json and applies it: off stops the bridge, on starts it (and opens the pairing window when nothing is paired); a restart only when on/off, name or port changed. Port 0 means 5540; others must be 1024-65535. Pairings are kept. Needs a web session.
 //	@Tags			matter
 //	@Accept			json
 //	@Produce		json
 //	@Param			config	body		object	true	"{enabled, name, port}"
 //	@Success		200		{object}	matter.Status
 //	@Failure		400		{object}	web.APIError
+//	@Failure		403		{object}	web.APIError
 //	@Failure		500		{object}	web.APIError
 //	@Security		ApiKeyAuth
 //	@Router			/api/matter/save [post]
 func (s *Server) handleAPIMatterSave(c *gin.Context) {
-	if !s.matterReady(c) {
+	if !s.matterAdmin(c) {
 		return
 	}
 	var req struct {
@@ -258,17 +268,18 @@ func (s *Server) handleAPIMatterRemoveFabric(c *gin.Context) {
 // handleAPIMatterExclude leaves an exposed object out of Matter, or lets it back.
 //
 //	@Summary		Leave a device out of Matter
-//	@Description	Stores the switch of the Matter page's device list in .vclu.json (not in expose()) and updates the running bridge.
+//	@Description	Stores the switch of the Matter page's device list in .vclu.json (not in expose()) and updates the running bridge. Needs a web session.
 //	@Tags			matter
 //	@Accept			json
 //	@Produce		json
 //	@Param			body	body		object	true	"{path, excluded}"
 //	@Success		200		{object}	web.APIOK
 //	@Failure		400		{object}	web.APIError
+//	@Failure		403		{object}	web.APIError
 //	@Security		ApiKeyAuth
 //	@Router			/api/matter/exclude [post]
 func (s *Server) handleAPIMatterExclude(c *gin.Context) {
-	if !s.matterReady(c) {
+	if !s.matterAdmin(c) {
 		return
 	}
 	var req struct {

@@ -602,6 +602,10 @@ func createBackupZip(zipPath string, dataDir string) error {
 		if base := filepath.Base(path); base == localKeyFile || base == localCertFile {
 			return nil
 		}
+		// nor the Matter bridge's keys and passcode (pkg/matter): restored elsewhere, it pairs again
+		if info.IsDir() && path == filepath.Join(dataDir, "matter") {
+			return filepath.SkipDir
+		}
 		// the bell's entries say what happened here, not how to set it up again
 		if path == notify.Path(dataDir) {
 			return nil

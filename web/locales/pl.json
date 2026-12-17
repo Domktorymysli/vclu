@@ -1414,6 +1414,7 @@
     "manual_code": "Kod ręczny",
     "pairing_hint": "Włącz parowanie i zeskanuj kod w Home Assistant, Apple Home lub Google Home. Każdy kolejny ekosystem dodasz tak samo.",
     "open_window": "Włącz parowanie na 15 min",
+    "pairing_session": "Kod parowania widzi tylko osoba zalogowana w panelu.",
     "not_running": "Włącz mostek, żeby go sparować.",
     "fabrics_title": "Sparowane ekosystemy",
     "fabric": "Ekosystem",

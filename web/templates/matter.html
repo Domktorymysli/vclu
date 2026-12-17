@@ -127,6 +127,8 @@
                                     </button>
                                 </div>
                             </div>
+                            {{else if .pairingHidden}}
+                            <p class="text-muted mb-0">{{index .t "matter.pairing_session"}}</p>
                             {{else}}
                             <p class="text-muted mb-0">{{index .t "matter.not_running"}}</p>
                             {{end}}

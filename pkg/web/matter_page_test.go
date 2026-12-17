@@ -260,3 +260,32 @@ func TestMatterInStats(t *testing.T) {
 		}
 	}
 }
+
+// The API key gets neither the pairing code on the page nor the switches that open the window
+// or change what is on the bridge: those need a person in the panel.
+func TestMatterAPIKeyNoPairing(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatter{cfg: config.VCLUMatterConfig{Enabled: false, Name: "vclu", Port: 5540}, running: true}
+	e.s.SetMatterServer(f)
+	w := e.do(t, "GET", "/matter?lang=en", "", "apikey")
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "34970112332") || strings.Contains(w.Body.String(), "matterQR") {
+		t.Errorf("GET /matter with the API key (%d) carries the pairing code", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "shown only to a person logged in") {
+		t.Error("the page with the API key does not say why there is no code")
+	}
+	if body := e.do(t, "GET", "/matter?lang=en", "", "session").Body.String(); !strings.Contains(body, "34970112332") {
+		t.Error("the page in a session lacks the code")
+	}
+	if w := e.do(t, "POST", "/api/matter/save", `{"enabled":true,"name":"Dom","port":5540}`, "apikey"); w.Code != http.StatusForbidden ||
+		f.cfg.Enabled || f.cfg.Name != "vclu" {
+		t.Errorf("save with the API key: %d %+v", w.Code, f.cfg)
+	}
+	if w := e.do(t, "POST", "/api/matter/exclude", `{"path":"CLU212345678.DIM0001","excluded":true}`, "apikey"); w.Code != http.StatusForbidden ||
+		f.excluded["CLU212345678.DIM0001"] {
+		t.Errorf("exclude with the API key: %d", w.Code)
+	}
+	if w := e.do(t, "GET", "/api/matter/status", "", "apikey"); w.Code != http.StatusOK {
+		t.Errorf("status with the API key: %d", w.Code)
+	}
+}

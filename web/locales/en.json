@@ -1414,6 +1414,7 @@
     "manual_code": "Manual code",
     "pairing_hint": "Turn pairing on and scan the code in Home Assistant, Apple Home or Google Home. Add each further ecosystem the same way.",
     "open_window": "Allow pairing for 15 min",
+    "pairing_session": "The pairing code is shown only to a person logged in to the panel.",
     "not_running": "Turn the bridge on to pair it.",
     "fabrics_title": "Paired ecosystems",
     "fabric": "Ecosystem",
