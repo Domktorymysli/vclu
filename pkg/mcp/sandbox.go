@@ -360,6 +360,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 
 	// Pure libraries (json, xml, datetime, color) as in production; no side effects
 	vclulua.RegisterParserFunctions(L)
+	vclulua.RegisterSceneFunctions(L) // :scene() on a dashboard checks its drawing in Go
 	vclulua.RegisterHistoryFunctions(L, run.history)
 
 	// 4. Register blocked stubs for side-effect systems

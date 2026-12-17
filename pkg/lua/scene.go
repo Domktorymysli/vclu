@@ -14,6 +14,9 @@ import (
 //     problems as {path, msg, code}; draw is nil when the JSON is too big or not an object.
 //   - __go_scene_max_nodes: scene.MaxNodes, so a runaway loop in a drawing stops early.
 //   - __go_scene_color(s) -> nil or why s is no colour (an unknown theme token included).
+// RegisterSceneFunctions is registerSceneFunctions for other Lua states (the MCP sandbox).
+func RegisterSceneFunctions(L *lua.LState) { registerSceneFunctions(L) }
+
 func registerSceneFunctions(L *lua.LState) {
 	L.SetGlobal("__go_scene_max_nodes", lua.LNumber(scene.MaxNodes))
 	L.SetGlobal("__go_scene_color", L.NewFunction(func(L *lua.LState) int {
