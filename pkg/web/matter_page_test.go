@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/matter"
+	"github.com/Domktorymysli/vclu/pkg/stats"
 )
 
 // fakeMatter stands in for pkg/matter's Server on the Matter page.
@@ -28,7 +30,7 @@ type fakeMatter struct {
 func (f *fakeMatter) Config() config.VCLUMatterConfig { return f.cfg }
 func (f *fakeMatter) Status() matter.Status {
 	st := matter.Status{Enabled: f.cfg.Enabled, Running: f.running, Name: f.cfg.Name, Port: f.cfg.Port, Devices: 2, Fabrics: 1, WindowOpen: true,
-		KeptOff: f.keptOff}
+		KeptOff: f.keptOff, Sessions: 2, Commands: 17, Failures: 3}
 	if f.unpaired {
 		st.Fabrics, st.WindowOpen = 0, false
 	}
@@ -211,5 +213,50 @@ func TestMatterPageWithoutBridge(t *testing.T) {
 	}
 	if w := e.do(t, "GET", "/api/matter/status", "", "session"); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status: %d", w.Code)
+	}
+}
+
+// /api/stats has the Matter section and /metrics its gauges and counters; the stats page has the card.
+func TestMatterInStats(t *testing.T) {
+	e := newHistoryEnv(t)
+	e.s.SetMetrics(stats.NewAppMetrics())
+	w := e.do(t, "GET", "/api/stats", "", "apikey")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"matter":{"running":false,"devices":0,"fabrics":0,"sessions":0,"commands":0,"failures":0}`) {
+		t.Fatalf("without the bridge: %d %s", w.Code, w.Body)
+	}
+	if e.s.matterPrometheus() != "" {
+		t.Error("Prometheus without the bridge")
+	}
+
+	f := &fakeMatter{cfg: config.VCLUMatterConfig{Enabled: true, Name: "vclu", Port: 5540}, running: true}
+	e.s.SetMatterServer(f)
+	var got struct {
+		Matter stats.MatterSnapshot `json:"matter"`
+	}
+	w = e.do(t, "GET", "/api/stats", "", "apikey")
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("stats: %d %v", w.Code, err)
+	}
+	if want := (stats.MatterSnapshot{Running: true, Devices: 2, Fabrics: 1, Sessions: 2, Commands: 17, Failures: 3}); got.Matter != want {
+		t.Errorf("matter section %+v, want %+v", got.Matter, want)
+	}
+	if strings.Contains(w.Body.String(), "34970112332") || strings.Contains(w.Body.String(), "MT:") {
+		t.Error("the stats carry a pairing code")
+	}
+
+	body := e.do(t, "GET", "/metrics", "", "apikey").Body.String()
+	for _, want := range []string{"vclu_matter_running 1\n", "vclu_matter_devices 2\n", "vclu_matter_fabrics 1\n",
+		"vclu_matter_sessions 2\n", "# TYPE vclu_matter_commands_total counter\nvclu_matter_commands_total 17\n",
+		"vclu_matter_failures_total 3\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics lacks %q", want)
+		}
+	}
+
+	page := e.do(t, "GET", "/stats", "", "session").Body.String()
+	for _, want := range []string{`id="matter"`, `href="/matter"`, "bi-diagram-3", `id="mtStatus"`, `id="mtSessions"`, `id="mtFailures"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("stats page lacks %q", want)
+		}
 	}
 }

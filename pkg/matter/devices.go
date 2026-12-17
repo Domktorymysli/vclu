@@ -166,17 +166,10 @@ func toPercent(level uint8) int {
 	return int(math.Max(1, math.Round(float64(level)*100/254)))
 }
 
-// build makes the device's endpoint on env; cmd runs a command on the object (call is Lua
-// using h and mt, lua/command.lua) and returns when vclu executed it.
-func build(env *endpoint.Env, o ExposedObject, k kind, cmd func(call string) error) (*device, *endpoint.Endpoint, error) {
+// build makes the device's endpoint on env; run runs a command on the object (call is Lua
+// using h and mt, lua/command.lua), refuses it when read-only, and returns when vclu executed it.
+func build(env *endpoint.Env, o ExposedObject, k kind, run func(call string) error) (*device, *endpoint.Endpoint, error) {
 	d := &device{obj: o, kind: k}
-	ro := o.readonly()
-	run := func(call string) error {
-		if ro {
-			return errReadOnly
-		}
-		return cmd(call)
-	}
 	start, ok := value(o.Value)
 	switch k {
 	case kindPlug, kindOnOffLight:

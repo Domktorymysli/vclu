@@ -2164,7 +2164,7 @@ end
 --- Add a chart widget to this section.
 -- @param id string Unique widget identifier
 -- @param label string Display label (e.g., "Temperatura 24h")
--- @param metricPath string Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
+-- @param metricPath string Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "matter:devices", "matter:fabrics", "matter:sessions", "matter:commands", "matter:failures" (every minute while the Matter bridge runs; commands and failures in that minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
 -- @param opts table Optional: {range=string (any duration such as "30m", "2h", "24h", "7d"; default "2h", or the first of ranges; 30m/2h/24h/7d have tuned refresh, others refresh every 60 s), ranges={durations up to "366d"} (the viewer switches between them on the chart, e.g. {"24h", "7d", "30d", "90d", "365d"}; beyond what vCLU keeps the chart comes from the cloud for metrics with cloud = true), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), min=n, max=n (Y axis), fill=bool (default true), refresh=seconds, span=n, color=string, visible=function()->bool}
 -- @api public
 function SectionHandle:chart(id, label, metricPath, opts)
@@ -3201,7 +3201,7 @@ end
 --- Add a chart widget to the current section.
 -- @param id string Unique widget identifier
 -- @param label string Display label (e.g., "Temperatura 24h")
--- @param metricPath string Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
+-- @param metricPath string Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "matter:devices", "matter:fabrics", "matter:sessions", "matter:commands", "matter:failures" (every minute while the Matter bridge runs; commands and failures in that minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
 -- @param opts table Optional: {range=string (any duration such as "30m", "2h", "24h", "7d"; default "2h", or the first of ranges; 30m/2h/24h/7d have tuned refresh, others refresh every 60 s), ranges={durations up to "366d"} (the viewer switches between them on the chart, e.g. {"24h", "7d", "30d", "90d", "365d"}; beyond what vCLU keeps the chart comes from the cloud for metrics with cloud = true), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), min=n, max=n (Y axis), fill=bool (default true), refresh=seconds, span=n, color=string, visible=function()->bool}
 -- @api public
 function DashboardBuilder:chart(id, label, metricPath, opts)

@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/node"
+	"github.com/Domktorymysli/vclu-loom/session"
+
+	"github.com/Domktorymysli/vclu/pkg/stats"
 )
 
 // ErrNotRunning: the bridge is off (or stopping).
@@ -27,6 +30,18 @@ type Status struct {
 	Error      string    `json:"error,omitempty"`
 	// KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.
 	KeptOff bool `json:"keptOff,omitempty"`
+	// Sessions: established CASE sessions of the ecosystems' controllers.
+	Sessions int `json:"sessions"`
+	// Commands from the ecosystems since vclu started; Failures: refused, failed or timed out.
+	Commands    int64 `json:"commands"`
+	Failures    int64 `json:"failures"`
+	LastCommand int64 `json:"lastCommand,omitempty"` // unix seconds
+}
+
+// Snapshot is the status as /api/stats, /metrics and the dashboard metrics show it.
+func (st Status) Snapshot() stats.MatterSnapshot {
+	return stats.MatterSnapshot{Running: st.Running, Devices: st.Devices, Fabrics: st.Fabrics, Sessions: st.Sessions,
+		Commands: st.Commands, Failures: st.Failures}
 }
 
 // Pairing holds the codes of the bridge's commissioning window.
@@ -96,6 +111,7 @@ func (s *Server) status(with func(func(*running) error) error) Status {
 		r.mu.Unlock()
 		_ = r.n.Do(func() error {
 			st.Fabrics = r.n.Fabrics().Len()
+			st.Sessions = caseSessions(r.n.Sessions())
 			return nil
 		})
 		st.WindowOpen, st.WindowEnds = r.window()
@@ -104,7 +120,20 @@ func (s *Server) status(with func(func(*running) error) error) Status {
 	s.mu.Lock()
 	st.Error = s.lastErr
 	s.mu.Unlock()
+	st.Commands, st.Failures, st.LastCommand = s.commands.Load(), s.failures.Load(), s.lastCommand.Load()
 	return st
+}
+
+// caseSessions counts the established CASE sessions; on the node loop. The manager lists none,
+// so every session ID is looked up (65535 map reads).
+func caseSessions(m *session.Manager) int {
+	n := 0
+	for id := 1; id <= 0xFFFF; id++ {
+		if sc := m.Find(uint16(id)); sc != nil && sc.Kind() == session.CASE && sc.Active() {
+			n++
+		}
+	}
+	return n
 }
 
 // Status reports the bridge.

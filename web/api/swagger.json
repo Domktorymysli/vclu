@@ -3672,7 +3672,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Current application metrics snapshot (uptime, HTTP, Lua, MQTT, HomeKit, protocol sections), enriched with live MQTT broker counters, HomeKit status and Lua runtime busy/lag gauges when available.",
+                "description": "Current application metrics snapshot (uptime, HTTP, Lua, MQTT, HomeKit, Matter, protocol sections), enriched with live MQTT broker counters, HomeKit status, the Matter bridge (running, devices, paired ecosystems, sessions, commands and failed commands) and Lua runtime busy/lag gauges when available.",
                 "produces": [
                     "application/json"
                 ],
@@ -4198,7 +4198,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Application metrics in Prometheus text exposition format (version 0.0.4), for scraping. Returns a comment line with status 503 when metrics are not available.",
+                "description": "Application metrics in Prometheus text exposition format (version 0.0.4), for scraping, including the Matter bridge (vclu_matter_*). Returns a comment line with status 503 when metrics are not available.",
                 "produces": [
                     "text/plain"
                 ],
@@ -4568,6 +4568,10 @@
         "matter.Status": {
             "type": "object",
             "properties": {
+                "commands": {
+                    "description": "Commands from the ecosystems since vclu started; Failures: refused, failed or timed out.",
+                    "type": "integer"
+                },
                 "devices": {
                     "type": "integer"
                 },
@@ -4580,9 +4584,16 @@
                 "fabrics": {
                     "type": "integer"
                 },
+                "failures": {
+                    "type": "integer"
+                },
                 "keptOff": {
                     "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.",
                     "type": "boolean"
+                },
+                "lastCommand": {
+                    "description": "unix seconds",
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"
@@ -4592,6 +4603,10 @@
                 },
                 "running": {
                     "type": "boolean"
+                },
+                "sessions": {
+                    "description": "Sessions: established CASE sessions of the ecosystems' controllers.",
+                    "type": "integer"
                 },
                 "windowEnds": {
                     "type": "string"
@@ -4961,6 +4976,9 @@
                 "lua": {
                     "$ref": "#/definitions/stats.LuaSnapshot"
                 },
+                "matter": {
+                    "$ref": "#/definitions/stats.MatterSnapshot"
+                },
                 "mcp": {
                     "$ref": "#/definitions/stats.MCPSnapshot"
                 },
@@ -5139,6 +5157,29 @@
                     "type": "integer"
                 },
                 "reconnects": {
+                    "type": "integer"
+                }
+            }
+        },
+        "stats.MatterSnapshot": {
+            "type": "object",
+            "properties": {
+                "commands": {
+                    "type": "integer"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "fabrics": {
+                    "type": "integer"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "running": {
+                    "type": "boolean"
+                },
+                "sessions": {
                     "type": "integer"
                 }
             }

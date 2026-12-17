@@ -67,3 +67,16 @@ func TestMatterHooks(t *testing.T) {
 		t.Error("an empty name accepted")
 	}
 }
+
+// status() hands Lua the bridge's monitoring fields as the bridge reports them.
+func TestMatterStatusCounters(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	engine.SetMatter(MatterBridge{Status: func() string {
+		return `{"enabled":true,"running":true,"devices":4,"fabrics":2,"sessions":3,"commands":17,"failures":2,"lastCommand":1797500000}`
+	}})
+	if out := luaOut(t, engine, `local s = Matter.bridge():status()
+		return string.format("%d %d %d %d %d", s.devices, s.sessions, s.commands, s.failures, s.lastCommand)`); out != "4 3 17 2 1797500000" {
+		t.Fatalf("status() = %q", out)
+	}
+}

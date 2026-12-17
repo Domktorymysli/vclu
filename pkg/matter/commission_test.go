@@ -223,6 +223,11 @@ func TestCommissionAndToggleExposedLight(t *testing.T) {
 		t.Fatalf("back on endpoint %d, was %d", got, garage)
 	}
 
+	// monitoring: the controller's CASE session, the commands and the three refused or failed
+	if st := s.Status(); st.Sessions < 1 || st.Commands < 6 || st.Failures != 3 || st.LastCommand == 0 {
+		t.Fatalf("status counts %+v", st)
+	}
+
 	f, err := s.Fabrics()
 	if err != nil || len(f) != 1 || f[0].Added.IsZero() {
 		t.Fatalf("fabrics %+v %v", f, err)

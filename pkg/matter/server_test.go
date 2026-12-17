@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Domktorymysli/vclu-loom/bridge"
 	"github.com/Domktorymysli/vclu-loom/devices"
@@ -472,5 +473,43 @@ func TestPanelOffWinsOverCode(t *testing.T) {
 	}
 	if mc, _ := config.ReadMasterConfig(dir); mc.Matter.PanelOff {
 		t.Fatal("still off on the panel")
+	}
+}
+
+// A command and a failing or refused one change the counters Status, Lua and the metrics show.
+func TestCommandCounters(t *testing.T) {
+	plug := ExposedObject{Path: "CLU212345678.DOU0001", Type: "switch", Name: "Gniazdko", Value: 0.0}
+	acc := &fakeAccess{}
+	lua := &fakeLua{objs: []ExposedObject{plug}}
+	s := startServer(t, Options{Dir: enabledDir(t), Lua: lua, Access: acc})
+	if st := s.Status(); st.Commands != 0 || st.Failures != 0 || st.LastCommand != 0 || st.Sessions != 0 {
+		t.Fatalf("before any command: %+v", st)
+	}
+	if err := s.command(plug.Path, "mt.set(h, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	lua.setFail(errors.New("CLU busy"))
+	if err := s.command(plug.Path, "mt.set(h, 0)"); err == nil {
+		t.Fatal("a failed command succeeded")
+	}
+	lua.setFail(nil)
+	acc.set(plug.Path, accesscontrol.AccessReadonly)
+	if err := s.command(plug.Path, "mt.set(h, 0)"); !errors.Is(err, errReadOnly) {
+		t.Fatal(err)
+	}
+	st := s.Status()
+	if st.Commands != 3 || st.Failures != 2 || st.LastCommand < time.Now().Add(-time.Minute).Unix() {
+		t.Fatalf("after 3 commands, 2 failing: %+v", st)
+	}
+	out := s.LuaStatus()
+	for _, want := range []string{`"sessions":0`, `"commands":3`, `"failures":2`, `"lastCommand":`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("LuaStatus lacks %s: %s", want, out)
+		}
+	}
+
+	// one vclu ran past InvokeTimeout was answered TIMEOUT
+	if err := s.counted(time.Now().Add(-InvokeTimeout), nil); err != nil || s.Status().Failures != 3 {
+		t.Fatalf("a timed-out command: %v %+v", err, s.Status())
 	}
 }

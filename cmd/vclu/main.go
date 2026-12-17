@@ -31,6 +31,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
 	"github.com/Domktorymysli/vclu/pkg/server"
+	"github.com/Domktorymysli/vclu/pkg/stats"
 	"github.com/Domktorymysli/vclu/pkg/storage"
 	"github.com/Domktorymysli/vclu/pkg/updatecheck"
 	"github.com/Domktorymysli/vclu/pkg/web"
@@ -495,6 +496,7 @@ func main() {
 	webSrv.SetStorageMonitor(storageMonitor)
 	go storageMonitor.Run(context.Background())
 	go metricsCollector.RunRuntime(context.Background())
+	go metricsCollector.RunMatter(context.Background(), func() stats.MatterSnapshot { return matterSrv.Status().Snapshot() })
 
 	if err := webSrv.Start(); err != nil {
 		log.Fatalf("Failed to start web server: %v", err)

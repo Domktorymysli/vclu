@@ -271,6 +271,16 @@
             updateStat('hkRequests', formatNumber(stats.homekit?.requests || 0));
             updateStat('hkEvents', formatNumber(stats.homekit?.events || 0));
 
+            // Matter
+            updateStat('mtStatus', stats.matter?.running ? 'ON' : 'OFF');
+            document.getElementById('mtStatus')?.classList.toggle('text-success', !!stats.matter?.running);
+            document.getElementById('mtStatus')?.classList.toggle('text-danger', !stats.matter?.running);
+            updateStat('mtDevices', stats.matter?.devices || 0);
+            updateStat('mtFabrics', stats.matter?.fabrics || 0);
+            updateStat('mtSessions', stats.matter?.sessions || 0);
+            updateStat('mtCommands', formatNumber(stats.matter?.commands || 0));
+            updateStat('mtFailures', formatNumber(stats.matter?.failures || 0));
+
         } catch (err) {
             console.error('Failed to fetch stats:', err);
         }

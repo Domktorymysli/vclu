@@ -95,6 +95,13 @@ func TestBridgeOnRealLua(t *testing.T) {
 		t.Fatalf("syrena = %s", v)
 	}
 
+	// status() counts the commands, the refused one as a failure, and the controller's session
+	if got := luaRun(t, e, `local s = Matter.bridge():status()
+		return string.format("%s %s %s %s", tostring(s.sessions >= 1), tostring(s.commands >= 5), s.failures,
+			tostring(s.lastCommand > 0))`); got != "true true 1 true" {
+		t.Fatalf("status() counters: %q", got)
+	}
+
 	var fabrics []Fabric
 	if err := json.Unmarshal([]byte(luaRun(t, e, `return JSON:encode(Matter.bridge():fabrics())`)), &fabrics); err != nil || len(fabrics) != 1 {
 		t.Fatalf("Matter.bridge():fabrics() = %+v %v", fabrics, err)

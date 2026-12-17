@@ -595,6 +595,7 @@ type AppMetricsSnapshot struct {
 	MQTT     MQTTSnapshot     `json:"mqtt"`
 	HTTP     HTTPSnapshot     `json:"http"`
 	HomeKit  HomeKitSnapshot  `json:"homekit"`
+	Matter   MatterSnapshot   `json:"matter"`
 	MCP      MCPSnapshot      `json:"mcp"`
 
 	Automations *AutomationsSnapshot `json:"automations,omitempty"`
@@ -695,6 +696,17 @@ type HomeKitSnapshot struct {
 	Get         int64 `json:"get"`
 	Set         int64 `json:"set"`
 	Events      int64 `json:"events"`
+}
+
+// MatterSnapshot is the Matter bridge; the web server fills it in. Commands and failures
+// (refused, failed or timed out) count the ecosystems' commands since vclu started.
+type MatterSnapshot struct {
+	Running  bool  `json:"running"`
+	Devices  int   `json:"devices"`
+	Fabrics  int   `json:"fabrics"`
+	Sessions int   `json:"sessions"`
+	Commands int64 `json:"commands"`
+	Failures int64 `json:"failures"`
 }
 
 type MCPSnapshot struct {

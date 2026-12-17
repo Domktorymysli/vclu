@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/root"
@@ -92,6 +93,9 @@ type Server struct {
 	wake     chan struct{}
 	code     string // the name Matter.bridge():name() asked for since the last Lua reset
 	enabling sync.WaitGroup
+
+	// commands from ecosystems since vclu started; failures: refused, failed or timed out
+	commands, failures, lastCommand atomic.Int64
 }
 
 type click struct {
@@ -566,8 +570,13 @@ func (s *Server) add(r *running, o ExposedObject, k kind) error {
 	if err != nil {
 		return err
 	}
-	path := o.Path
-	d, e, err := build(env, o, k, func(call string) error { return s.command(path, call) })
+	path, ro := o.Path, o.readonly()
+	d, e, err := build(env, o, k, func(call string) error {
+		if ro { // exposed read-only in code
+			return s.counted(time.Now(), errReadOnly)
+		}
+		return s.command(path, call)
+	})
 	if err != nil {
 		return err
 	}
@@ -609,7 +618,8 @@ func (s *Server) show(r *running, d *device, v float64) {
 
 // command runs a command from a controller on the object; the library answers the
 // controller with its result (FAILURE and the old value back on an error).
-func (s *Server) command(path, call string) error {
+func (s *Server) command(path, call string) (err error) {
+	defer func(start time.Time) { s.counted(start, err) }(time.Now())
 	// read again: the profile may have changed since the device was built
 	switch s.access(path) {
 	case accesscontrol.AccessFull:
@@ -628,6 +638,16 @@ func (s *Server) command(path, call string) error {
 	if err != nil {
 		logf("command to %s failed: %v", path, err)
 	}
+	return err
+}
+
+// counted counts a command and returns its error; one vclu ran past InvokeTimeout was answered TIMEOUT.
+func (s *Server) counted(start time.Time, err error) error {
+	s.commands.Add(1)
+	if err != nil || time.Since(start) >= InvokeTimeout {
+		s.failures.Add(1)
+	}
+	s.lastCommand.Store(time.Now().Unix())
 	return err
 }
 

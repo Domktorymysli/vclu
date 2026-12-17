@@ -16,7 +16,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
 - [objects.VirtualClick](#objectsvirtualclick) (3 functions)
-- [ExposedObjects](#exposedobjects) (28 functions)
+- [ExposedObjects](#exposedobjects) (29 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
@@ -1368,7 +1368,7 @@ Add a chart widget to this section.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label (e.g., "Temperatura 24h")
-- `metricPath` (string) — Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
+- `metricPath` (string) — Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "matter:devices", "matter:fabrics", "matter:sessions", "matter:commands", "matter:failures" (every minute while the Matter bridge runs; commands and failures in that minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
 - `opts` (table) — Optional: {range=string (any duration such as "30m", "2h", "24h", "7d"; default "2h", or the first of ranges; 30m/2h/24h/7d have tuned refresh, others refresh every 60 s), ranges={durations up to "366d"} (the viewer switches between them on the chart, e.g. {"24h", "7d", "30d", "90d", "365d"}; beyond what vCLU keeps the chart comes from the cloud for metrics with cloud = true), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), min=n, max=n (Y axis), fill=bool (default true), refresh=seconds, span=n, color=string, visible=function()->bool}
 
 ### `SectionHandle:bars(id, label, metricPath, opts)`
@@ -1852,7 +1852,7 @@ Add a chart widget to the current section.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label (e.g., "Temperatura 24h")
-- `metricPath` (string) — Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
+- `metricPath` (string) — Metric path registered via metric() (e.g., "temp:salon", "salda:outsideAir"), or one vCLU writes itself: "vclu:disk_free_bytes", "vclu:history_bytes", "vclu:log_bytes_per_hour" (every 15 min), "runtime:memory_mb", "runtime:goroutines" (every minute), "matter:devices", "matter:fabrics", "matter:sessions", "matter:commands", "matter:failures" (every minute while the Matter bridge runs; commands and failures in that minute), "runtime:busy_percent", "runtime:loop_lag_ms" (every 10 s)
 - `opts` (table) — Optional: {range=string (any duration such as "30m", "2h", "24h", "7d"; default "2h", or the first of ranges; 30m/2h/24h/7d have tuned refresh, others refresh every 60 s), ranges={durations up to "366d"} (the viewer switches between them on the chart, e.g. {"24h", "7d", "30d", "90d", "365d"}; beyond what vCLU keeps the chart comes from the cloud for metrics with cloud = true), unit=string ("B" or "B/h": bytes shown in KB, MB, GB or TB), min=n, max=n (Y axis), fill=bool (default true), refresh=seconds, span=n, color=string, visible=function()->bool}
 
 ### `DashboardBuilder:bars(id, label, metricPath, opts)`
@@ -3123,11 +3123,11 @@ Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes); 
 
 **Returns:** Bridge self
 
-### `Bridge:status() → table`
+### `Bridge:status() → table The state, with sessions, commands, failures and lastCommand`
 
-The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error, and keptOff (code asks for the bridge, the Matter page keeps it off).
+The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error, keptOff (code asks for the bridge, the Matter page keeps it off), sessions (the ecosystems' secure sessions), commands and failures (from the ecosystems since vclu started; failures are refused, failed or timed out) and lastCommand (unix seconds, nil before the first).
 
-**Returns:** table
+**Returns:** table The state, with sessions, commands, failures and lastCommand
 
 ### `Bridge:pairing() → table|nil, string error`
 
