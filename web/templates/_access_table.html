@@ -3,11 +3,17 @@
 <div class="card mb-3" id="{{.id}}" data-access-table data-integrations="{{.integrations}}"
      data-cell="{{.cell}}" data-filter="{{.filter}}" data-bots="{{.bots}}">
     <script type="application/json" data-ac="texts">{{json .texts}}</script>
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span><i class="bi bi-shield-lock"></i> {{index .t .title}}</span>
-        <div class="d-flex align-items-center gap-2">
-            <span data-ac="count" class="badge bg-secondary">...</span>
-            {{if .link}}<a href="{{.link}}" class="text-muted small text-nowrap">{{index .t .linkText}}</a>{{end}}
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="d-flex align-items-center gap-2"><span><i class="bi bi-shield-lock"></i> {{index .t .title}}</span>
+            <span data-ac="count" class="badge rounded-pill text-bg-secondary fw-normal">...</span></span>
+        <div class="d-flex align-items-center gap-3 small flex-wrap">
+            <span class="access-legend">
+                <span class="text-nowrap" title="{{index .t "access.full_desc"}}"><span class="lvl lvl-f">F</span> {{index .t "access.level_full"}}</span>
+                <span class="text-nowrap" title="{{index .t "access.readonly_desc"}}"><span class="lvl lvl-r">R</span> {{index .t "access.level_readonly"}}</span>
+                <span class="text-nowrap" title="{{index .t "access.hidden_desc"}}"><span class="lvl lvl-h">H</span> {{index .t "access.level_hidden"}}</span>
+                <span class="text-nowrap"><span class="lvl lvl-lua">LUA</span> {{index .t "access.legend_lua"}}</span>
+            </span>
+            {{if .link}}<a href="{{.link}}" class="text-muted text-nowrap">{{index .t .linkText}}</a>{{end}}
         </div>
     </div>
     <div class="card-body">
@@ -40,12 +46,13 @@
         <div class="mb-3 gap-2 align-items-center flex-wrap" data-ac="bulk" style="display: none;">
             <span class="text-muted small"><strong data-ac="selected">0</strong> {{index .t "access.selected"}}</span>
             <div class="btn-group btn-group-sm">
-                <button type="button" class="btn btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown">
+                <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" data-ac="bulk-button" disabled>
                     {{index .t "access.set_all"}}
                 </button>
                 <ul class="dropdown-menu" data-ac="bulk-menu"></ul>
             </div>
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-ac="clear"><i class="bi bi-x"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-ac="clear" title="{{index .t "access.clear_selection"}}"><i class="bi bi-x"></i></button>
+            {{if eq .cell "badge"}}<span class="access-hint small text-muted">{{index .t "access.head_hint"}}</span>{{end}}
             <span data-ac="progress" style="display: none;">
                 <span class="spinner-border spinner-border-sm text-primary me-1"></span>
                 <span class="small text-muted" data-ac="progress-text">0/0</span>

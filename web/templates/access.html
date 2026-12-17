@@ -38,30 +38,6 @@
             <div class="page-content">
                 <div class="content-wrapper wide">
 
-                    <!-- Info Card -->
-                    <div class="card mb-3">
-                        <div class="card-header">
-                            <i class="bi bi-info-circle"></i> {{index .t "access.about"}}
-                        </div>
-                        <div class="card-body">
-                            <p class="mb-2">{{index .t "access.about_desc"}}</p>
-                            <table class="table table-sm mb-0">
-                                <tr>
-                                    <td><span class="badge bg-success">{{index .t "access.level_full"}}</span></td>
-                                    <td>{{index .t "access.full_desc"}}</td>
-                                </tr>
-                                <tr>
-                                    <td><span class="badge bg-warning">{{index .t "access.level_readonly"}}</span></td>
-                                    <td>{{index .t "access.readonly_desc"}}</td>
-                                </tr>
-                                <tr>
-                                    <td><span class="badge bg-secondary">{{index .t "access.level_hidden"}}</span></td>
-                                    <td>{{index .t "access.hidden_desc"}}</td>
-                                </tr>
-                            </table>
-                        </div>
-                    </div>
-
                     {{template "access_table" .accessTable}}
 
                 </div>

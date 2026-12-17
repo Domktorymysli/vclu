@@ -33,9 +33,9 @@ function AccessControl(options) {
 // Levels in menu order, with their badge letter and colour.
 var ACCESS_LEVELS = ['full', 'readonly', 'hidden'];
 var ACCESS_BADGE = {
-    full: { letter: 'F', cls: 'bg-success' },
-    readonly: { letter: 'R', cls: 'bg-warning' },
-    hidden: { letter: 'H', cls: 'bg-secondary' }
+    full: { letter: 'F', cls: 'lvl lvl-f' },
+    readonly: { letter: 'R', cls: 'lvl lvl-r' },
+    hidden: { letter: 'H', cls: 'lvl lvl-h' }
 };
 
 /**
@@ -119,6 +119,7 @@ AccessControl.prototype.init = function() {
         refresh: q('refresh'),
         bulk: q('bulk'),
         bulkMenu: q('bulk-menu'),
+        bulkButton: q('bulk-button'),
         clear: q('clear'),
         progress: q('progress'),
         progressText: q('progress-text'),
@@ -269,7 +270,7 @@ AccessControl.prototype._li = function(html) {
 
 AccessControl.prototype._badge = function(level) {
     var b = ACCESS_BADGE[level] || ACCESS_BADGE.hidden;
-    return '<span class="badge ' + b.cls + '">' + b.letter + '</span>';
+    return '<span class="' + b.cls + '">' + b.letter + '</span>';
 };
 
 AccessControl.prototype._populateTypeFilter = function() {
@@ -374,7 +375,7 @@ AccessControl.prototype._levelControl = function(path, key, current, options) {
         ' data-level="' + VCLU.esc(current) + '" data-options="' + VCLU.esc(options.join(',')) + '"';
     if (this.cell === 'badge') {
         var b = ACCESS_BADGE[current] || ACCESS_BADGE.hidden;
-        return '<button type="button" class="badge border-0 ' + b.cls + ' access-badge"' + attrs +
+        return '<button type="button" class="' + b.cls + ' access-badge"' + attrs +
             ' title="' + VCLU.esc(this._levelLabel(current)) + '">' + b.letter + '</button>';
     }
     var html = '<select class="form-select form-select-sm access-select" style="width: auto; margin: 0 auto;"' + attrs + '>';
@@ -385,8 +386,9 @@ AccessControl.prototype._levelControl = function(path, key, current, options) {
 };
 
 // One LUA badge; what Lua says is in its tooltip. Not a control.
+// cls 'text-bg-secondary' is Lua turning access off: grey like H
 function luaBadge(title, cls) {
-    return '<span class="badge ' + cls + '" style="cursor: help" title="' + VCLU.esc(title) + '">LUA</span>';
+    return '<span class="lvl ' + (cls === 'text-bg-secondary' ? 'lvl-h' : 'lvl-lua') + '" style="cursor: help" title="' + VCLU.esc(title) + '">LUA</span>';
 }
 
 // How many roles the cloud cell shows before folding the rest into "+N".
@@ -499,7 +501,8 @@ AccessControl.prototype._updateSelectionUI = function() {
     var count = this._getSelectedRows().length;
     var el = this.elements;
     el.selected.textContent = count;
-    el.bulk.style.display = count > 0 ? 'flex' : 'none';
+    el.bulk.style.display = 'flex';
+    if (el.bulkButton) el.bulkButton.disabled = count === 0;
 
     var all = el.head ? el.head.querySelector('[data-ac="select-all"]') : null;
     if (!all) return;
@@ -647,9 +650,9 @@ AccessControl.prototype._botSummaryInner = function(botAccess) {
     var counts = this._botCounts(botAccess);
     var parts = [];
     ACCESS_LEVELS.forEach(function(level) {
-        if (counts[level] > 0) parts.push('<span class="badge ' + ACCESS_BADGE[level].cls + '">' + counts[level] + ACCESS_BADGE[level].letter + '</span>');
+        if (counts[level] > 0) parts.push('<span class="' + ACCESS_BADGE[level].cls + '">' + counts[level] + ACCESS_BADGE[level].letter + '</span>');
     });
-    return parts.length > 0 ? parts.join(' ') : '<span class="badge bg-success">' + VCLU.esc(this.t('all_full')) + '</span>';
+    return parts.length > 0 ? parts.join(' ') : '<span class="lvl lvl-f">' + VCLU.esc(this.t('all_full')) + '</span>';
 };
 
 AccessControl.prototype._createBotSummary = function(path) {

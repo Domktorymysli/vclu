@@ -288,7 +288,7 @@ func TestAccessTableClient(t *testing.T) {
 			t.Errorf("%s: plain cell = %s", mode, c)
 		}
 	}
-	if c := got.HTML["badge:plain:mqtt"]; !strings.Contains(c, "bg-success") || !strings.Contains(c, ">F<") {
+	if c := got.HTML["badge:plain:mqtt"]; !strings.Contains(c, "lvl-f") || !strings.Contains(c, ">F<") {
 		t.Errorf("full badge = %s", c)
 	}
 	if c := got.HTML["select:cloudLuaKept:cloud"]; strings.Contains(c, `value="readonly"`) {

@@ -1198,3 +1198,14 @@ html, body {
 .access-name { min-width: 12rem; overflow-wrap: anywhere; }
 /* Column headers on one line, so the icon, the name and (i) stay level with the others */
 [data-access-table] thead th { white-space: nowrap; vertical-align: bottom; }
+
+/* Access levels (F/R/H) and LUA as outlined letters, the same on every access view */
+.lvl { display: inline-block; min-width: 1.7rem; padding: .1rem .35rem; border: 1px solid; border-radius: .35rem;
+    font-size: .72rem; font-weight: 700; line-height: 1.2; text-align: center; background: transparent; }
+button.lvl { cursor: pointer; }
+.lvl-f { color: #3fb950; border-color: rgba(63, 185, 80, .6); }
+.lvl-r { color: #f0883e; border-color: rgba(240, 136, 62, .6); }
+.lvl-h { color: #8b949e; border-color: rgba(139, 148, 158, .35); background: rgba(139, 148, 158, .1); }
+.lvl-lua { color: #a371f7; border-color: rgba(163, 113, 247, .6); }
+.access-legend { display: inline-flex; gap: .9rem; flex-wrap: wrap; color: var(--bs-secondary-color); }
+.access-hint { border: 1px dashed var(--bs-border-color); border-radius: .35rem; padding: .2rem .6rem; }
