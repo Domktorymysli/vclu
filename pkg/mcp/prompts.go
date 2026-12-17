@@ -220,9 +220,9 @@ func (s *MCPServer) handleDebugDevicePrompt(ctx context.Context, req mcplib.GetP
 			if tag == "critical" {
 				msg.WriteString("- Tagged as CRITICAL — changes may affect other systems\n")
 			}
-			if tag == "noAutoOff" {
-				msg.WriteString("- Tagged noAutoOff — do not include in auto-off automations\n")
-			}
+		}
+		if !dev.Readonly && (dev.Type == "switch" || dev.Type == "light" || dev.Type == "dimmer") {
+			msg.WriteString("- To switch it off after a set time on, whoever switched it on: expose():maxOn(seconds) in its module, not an auto-off automation (tags are hints only, nothing enforces them)\n")
 		}
 		msg.WriteString("- Use vclu_logs(level=\"error\") to check for recent errors\n")
 		msg.WriteString("- Read user.lua and modules/*.lua for related automation code\n")

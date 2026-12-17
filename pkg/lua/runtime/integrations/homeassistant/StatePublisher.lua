@@ -10,6 +10,8 @@ HAStatePublisher.topicPrefix = "vclu"
 HAStatePublisher.mqttInstance = nil
 HAStatePublisher.enabled = false
 HAStatePublisher.availabilityTopic = "vclu/status"  -- LWT topic
+-- CLUs whose availability was published since setup (vclu/clu/<serial>/availability)
+HAStatePublisher._cluAnnounced = {}
 HAStatePublisher.haStatusTopic = "homeassistant/status"  -- HA's birth message
 
 -- Discovery again after a reconnect or HA's "online", after a random delay in this range (#434)
@@ -125,7 +127,9 @@ end
 -- color_mode before the first colour report (HA warns about a mode without a colour)
 local function formatColorState(handle, value, mode)
     local o = handle.object
-    local brightness = math.floor((tonumber(value) or 0) * 100 + 0.5)
+    local level = tonumber(value)
+    if not level or level < 0 then return '{"state":null}' end -- unknown
+    local brightness = math.floor(level * 100 + 0.5)
     local parts = { string.format('"state":"%s","brightness":%d', brightness > 0 and "ON" or "OFF", brightness) }
     local r, g, b = o:getColor()
     if r then
@@ -143,14 +147,21 @@ end
 -- ExposedObjects support
 -- ==========================================================================
 
+-- Types whose value is a state: below 0 it is unknown (a GATE Alarm's zone reports -1), HA's
+-- "None", never off. For readings (temperature, number...) a negative value is a value.
+local STATE_TYPES = {
+    switch = true, sensor = true, binary_sensor = true, motion = true, occupancy = true,
+    light = true, dimmer = true, fan = true, cover = true, lock = true, garage_door = true,
+}
+local function unknownState(value, exposedType)
+    return STATE_TYPES[exposedType] == true and type(value) == "number" and value < 0
+end
+
 -- Format state value for MQTT based on exposed type
 local function formatExposedState(value, exposedType)
+    if unknownState(value, exposedType) then return "None" end
     if exposedType == "switch" or exposedType == "sensor" or exposedType == "binary_sensor"
         or exposedType == "motion" or exposedType == "occupancy" then
-        -- a negative value is unknown (a GATE Alarm's zone reports -1): HA's "None"
-        if type(value) == "number" and value < 0 then
-            return "None"
-        end
         -- Binary: 0/1/true/false -> OFF/ON
         if value == 1 or value == true or value == "1" or value == "ON" or value == "on" then
             return "ON"
@@ -159,8 +170,7 @@ local function formatExposedState(value, exposedType)
         end
 
     elseif exposedType == "light" or exposedType == "dimmer" then
-        local numVal = tonumber(value) or 0
-        if numVal > 0 then
+        if value == true or (tonumber(value) and tonumber(value) > 0) then
             return "ON"
         else
             return "OFF"
@@ -172,7 +182,7 @@ local function formatExposedState(value, exposedType)
 
     elseif exposedType == "cover" then
         -- value is the position (see exposedCoverPosition)
-        return (tonumber(value) or 0) > 0 and "open" or "closed"
+        return (tonumber(value) and tonumber(value) > 0) and "open" or "closed"
 
     elseif exposedType == "lock" then
         -- Lock: 0/1 -> UNLOCKED/LOCKED
@@ -184,8 +194,8 @@ local function formatExposedState(value, exposedType)
 
     elseif exposedType == "fan" then
         -- Fan: 0 = OFF, >0 = ON
-        local numVal = tonumber(value) or 0
-        if numVal > 0 then
+        local numVal = tonumber(value)
+        if numVal and numVal > 0 then
             return "ON"
         else
             return "OFF"
@@ -464,11 +474,11 @@ local function publishExposedState(handle)
     end
 
     -- Publish brightness for dimmers/lights (a colour light has it in the JSON state)
-    if not mode and ExposedObjects.hasBrightness(handle) then
+    local level = tonumber(value)
+    if not mode and level and level >= 0 and ExposedObjects.hasBrightness(handle) then
         local brightnessTopic = buildExposedBrightnessTopic(handle.path, handle.type)
         if brightnessTopic then
-            local numVal = tonumber(value) or 0
-            local brightness = tostring(math.floor(numVal * 100 + 0.5))
+            local brightness = tostring(math.floor(level * 100 + 0.5))
             HAStatePublisher.mqttInstance:publish(brightnessTopic, brightness, 0, true)
         end
     end
@@ -504,6 +514,40 @@ local function onClicked(data)
     if MqttAccess and MqttAccess.isHidden and MqttAccess.isHidden(handle.path) then return end
     local payload = JSON.encode({ event_type = data.kind })
     HAStatePublisher.mqttInstance:publish(buildExposedTopic(handle.path, handle.type), payload, 0, false)
+end
+
+--- The retained topic of a CLU's availability: online, or offline while it does not answer
+-- @param serial string "CLU<serial>"
+-- @return string vclu/clu/<serial>/availability
+function HAStatePublisher.cluAvailabilityTopic(serial)
+    return HAStatePublisher.topicPrefix .. "/clu/" .. serial .. "/availability"
+end
+
+local function publishCluAvailability(serial, available)
+    HAStatePublisher._cluAnnounced[serial] = true
+    HAStatePublisher.mqttInstance:publish(HAStatePublisher.cluAvailabilityTopic(serial),
+        available and "online" or "offline", 0, true)
+end
+
+-- Every CLU's availability again: a broker restarted without its retained messages, or one
+-- holding an old offline, would leave all of the CLU's entities unavailable
+function HAStatePublisher.republishCluAvailability()
+    if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance or not ExposedObjects then return end
+    local seen = {}
+    for _, h in pairs(ExposedObjects:list()) do
+        local clu = h:_clu()
+        if clu and not seen[clu] and h.options.mqtt ~= false then
+            seen[clu] = true
+            publishCluAvailability(clu:_serial(), h:isAvailable())
+        end
+    end
+end
+
+local function onAvailabilityChanged(data)
+    if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance or type(data.clu) ~= "string" then
+        return
+    end
+    publishCluAvailability(data.clu, data.available == true)
 end
 
 -- Handle new ExposedObject (publish discovery)
@@ -800,6 +844,22 @@ local function onObjectExposed(data)
         discoveryPayload.state_class = options.state_class
     end
 
+    -- An object on a CLU is available while vCLU runs and the CLU answers (published
+    -- before the discovery: HA waits for every topic of the list)
+    local clu = handle and handle:_clu()
+    if clu then
+        local serial = clu:_serial()
+        if not HAStatePublisher._cluAnnounced[serial] then publishCluAvailability(serial, handle:isAvailable()) end
+        discoveryPayload.availability_topic = nil
+        discoveryPayload.payload_available = nil
+        discoveryPayload.payload_not_available = nil
+        discoveryPayload.availability = {
+            { topic = HAStatePublisher.availabilityTopic },
+            { topic = HAStatePublisher.cluAvailabilityTopic(serial) },
+        }
+        discoveryPayload.availability_mode = "all"
+    end
+
     -- Encode to JSON
     local payload = ""
     if JSON and JSON.encode then
@@ -991,6 +1051,7 @@ end
 -- objects were published.
 local function publishExposed()
     local published = 0
+    HAStatePublisher._cluAnnounced = {} -- the CLUs' availability again, with the discovery
     if ExposedObjects then
         for path, handle in pairs(ExposedObjects:list()) do
             if onObjectExposed({
@@ -1107,8 +1168,15 @@ function HAStatePublisher.setup(mqttInstance, options)
         bus:on("object_unexposed", onObjectUnexposed)
         bus:on("object_updated", onObjectUpdated)
         bus:on("clicked", onClicked)
+        bus:on("availability_changed", onAvailabilityChanged)
 
         HAStatePublisher.enabled = true
+        HAStatePublisher._cluAnnounced = {}
+        -- after a reconnect (the broker may have lost or kept stale retained messages)
+        if type(mqttInstance.onConnect) == "function" and HAStatePublisher._connectHooked ~= mqttInstance then
+            HAStatePublisher._connectHooked = mqttInstance
+            mqttInstance:onConnect(function() HAStatePublisher.republishCluAvailability() end)
+        end
 
         if Logger then
             Logger:getShared():info("[HA Publisher] State publisher enabled, listening to StateBus (with ExposedObjects support)")

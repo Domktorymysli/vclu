@@ -215,6 +215,13 @@ Feature 0 is Source (the sensor binding), so a thermostat must never be exposed 
 TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climate calls
 `setSetpoint`, never `set(0)`.
 
+`EventScheduler` (class 43, a CLU's own object, newer firmware only; `RemoteEventScheduler`): features
+0 RuleList (text `{{id, state, "rule"},...}`), 1 CurrentRule (for a minute, then `N\A`), 2 NextRule,
+3 RuleCount, 4 RuleAvailableCount, 5 State (settable); execute 0 Start, 1 Stop, 2 AddRule(text),
+3 DeleteRule(id), 4 GetRule, 5 EnableRule, 6 DisableRule. Rule ids 1-16. Method 9 (delete all) is
+off in the definition: never send it. After a change the list is read again with `get(0)` in the
+background (`refresh`), never from a plugin's call (it has no clu permission): reads start on a timer.
+
 ### A thermostat in Home Assistant (`climate`, #61)
 An object is a thermostat when it has `getValue` (temperature), `getTarget` and `setSetpoint`;
 `getState` and `CHANGE_EVENTS` are optional. Decisions, kept by HomeKit (#62) too: both take the
@@ -242,6 +249,9 @@ Before a Lua state goes away (reload, `RunLoop` stop, `Close` before the loop ra
 the internal `__vclu_release_thermostats()` (`releaseOutputs` in `history.go`), before MQTT and the other
 managers close; a Grenton command opens its own UDP socket, so `Server.Stop` closing
 `commandConn` first does not stop it. Contract: `virtual_thermostat_release_test.go`.
+`expose():maxOn` (`core/OutputGuard.lua`) is not released there on purpose: a reload must not
+stop a running pump. Its start is in `persist("outputguard")`; the new state goes on from it.
+Contract: `expose_maxon_test.go`.
 A timed `RemoteSwitch:switchOn(ms)` leaves an expected switch-off (`StateChange.expectLater`);
 `VirtualThermostat`'s `lease` renews with it and forgets that right after, or a change from Grenton
 near the lease's end would be recorded as vCLU's. Contract: `virtual_thermostat_lease_test.go`.
@@ -328,6 +338,15 @@ per-CLU queue (`_writeBound`, one message per `BIND_FLUSH_MS`), since a restart 
 feature back at once and the CLU drops bursts. A virtual object at its default (`_seeded == false` and
 never set, `_set`; a reload without persist) is not written: the CLU's value seeds it, except
 with `map`. `_set` is separate so a set to the default is no meter reading. Contract: `remote_clu_bind_test.go`.
+
+### Does the CLU answer (#418)
+`CLU_REMOTE:_answered()` (any reply, report, renewal answer, poll) and `_unreachable()` (a missed
+renewal, poll or firmware answer) keep `_available`; a change is StateBus `availability_changed`.
+One lost UDP answer must not flap HA and HomeKit: offline takes `OFFLINE_MISSES` misses in a row
+and `OFFLINE_SECONDS` since the last answer (`_unreachable(true)` only for a send that failed here).
+A renewal is fire-and-forget, so an unplugged CLU shows only as a renewal still unanswered at the
+next one with nothing else heard since (`refresh`: `sub.renewMarks` and `clu._answers`). A new
+path that reads a CLU's answer calls `_answered()`. Contract: `clu_availability_test.go`.
 
 ### Untested on hardware
 `RemoteLight` (dimmer), `RemoteLedChannel`, the colour of `RemoteRGBLight`, `RemoteCover` (roller) and

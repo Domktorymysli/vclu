@@ -47,6 +47,12 @@ local function callable(obj, method)
     return isPublic(method) and type(obj[method]) == "function"
 end
 
+-- When the object's CLU last reported its value (epoch s), nil for an object on no CLU
+local function lastSeen(h)
+    local o = h.object
+    return type(o) == "table" and rawget(o, "_lastSeen") or nil
+end
+
 -- Automations name methods the same way
 MCP._methodsOf = methodsOf
 MCP._callable = callable
@@ -125,6 +131,8 @@ function MCP.list_devices(filterJson)
                     readonly = handle.options.readonly or false,
                     methods = methods,
                     lastChanged = handle:getLastChanged(),
+                    available = handle:isAvailable(),
+                    last_seen = lastSeen(handle),
                 }
                 -- Include metadata if present
                 if handle.options.area then entry.area = handle.options.area end
@@ -187,6 +195,8 @@ function MCP.get_device(path)
         events = events,
         caps = caps,
         lastChanged = handle:getLastChanged(),
+        available = handle:isAvailable(),
+        last_seen = lastSeen(handle),
     }
     -- Include metadata if present
     if handle.options.area then result.area = handle.options.area end
