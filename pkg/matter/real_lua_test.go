@@ -308,3 +308,38 @@ func TestNewTypesOnRealLua(t *testing.T) {
 		t.Fatal("an endpoint moved at the restart")
 	}
 }
+
+// A Grenton DIN from om.lua is a contact on vclu's real Lua; a Satel input or a DIN exposed
+// as motion stays occupancy.
+func TestDinIsContactOnRealLua(t *testing.T) {
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		CLU212345678 = CLU_REMOTE:new(212345678, 0xC0A80105, system:getEventBus())
+		local _clu = CLU212345678
+		registerObject("CLU212345678.DIN0002", RemoteSensor:new(_clu, "DIN0002", "x180001305_DIN2_BRAMA_ZAMKNIETA"))
+		registerObject("CLU212345678.SAT0003", RemoteGateSatelInput:new(_clu, "SAT0003", "pir_hall"))
+		pir = RemoteSensor:new(_clu, "DIN0003", "ruch")
+		registerObject("CLU212345678.DIN0003", pir)
+		expose(pir, "motion", { name = "Ruch" })
+		exposeRegistry()
+	`)
+	s := New(Options{Dir: t.TempDir(), Lua: e})
+	objs, err := s.fetchExposed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]kind{}
+	for _, o := range objs {
+		got[o.Path] = kindOf(o)
+	}
+	for path, want := range map[string]kind{
+		"CLU212345678.DIN0002": kindContact,
+		"CLU212345678.DIN0003": kindOccupancy,
+		"CLU212345678.SAT0003": kindOccupancy,
+	} {
+		if got[path] != want {
+			t.Errorf("%s: %q, want %q", path, got[path], want)
+		}
+	}
+}
