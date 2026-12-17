@@ -884,8 +884,9 @@ function WhatSees(root) {
 WhatSees.prototype.init = function() {
     var self = this;
     if (!this.select || !this.out) return;
-    this.select.value = seesRoleGet();
-    this.select.addEventListener('change', function() { seesRoleSet(self.select.value); self.load(); });
+    // the roles come with the first report: ask for the remembered one, pick it when they are in
+    this.wanted = seesRoleGet();
+    this.select.addEventListener('change', function() { self.wanted = self.select.value; seesRoleSet(self.select.value); self.load(); });
     if (this.refresh) this.refresh.addEventListener('click', function() { self.load(); });
     // asked only once the card is shown: the report has a request limit
     var maybe = function() { if (!self.loaded && self.root.offsetParent !== null) self.load(); };
@@ -897,7 +898,7 @@ WhatSees.prototype.load = function() {
     var self = this;
     this.loaded = true;
     this.out.innerHTML = '<div class="text-center py-2"><span class="spinner-border spinner-border-sm text-primary"></span></div>';
-    fetch('/api/access/sees?role=' + encodeURIComponent(this.select.value || 'everyone'))
+    fetch('/api/access/sees?role=' + encodeURIComponent(this.wanted || this.select.value || 'everyone'))
         .then(function(r) {
             if (!r.ok) return r.json().then(function(d) { throw new Error(d.error || r.statusText); });
             return r.json();
@@ -927,7 +928,7 @@ WhatSees.prototype.load = function() {
 
 // Fills the picker with the roles the house knows, keeping the choice
 WhatSees.prototype._roles = function(roles) {
-    var current = this.select.value;
+    var current = this.wanted || this.select.value;
     var self = this;
     this.select.querySelectorAll('option.sees-role').forEach(function(o) { o.remove(); });
     roles.forEach(function(r) {

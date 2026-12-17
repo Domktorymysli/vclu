@@ -834,6 +834,8 @@ function ExposedObjects:expose(obj, objType, options)
                 end
             end
             keepOutOfHomekit(existing)
+            -- the module's expose() is where its options are changed, also for a registry object
+            if not self._inRegistry then existing._from = exposedFrom() or existing._from end
             if options.filter ~= nil then StateChange.setFilter(obj, options.filter or nil) end
             changed()
             -- new options reach Home Assistant, as handle:update() does
