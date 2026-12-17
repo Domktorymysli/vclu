@@ -100,7 +100,7 @@ func TestMatterPage(t *testing.T) {
 	for _, want := range []string{"Mostek Matter", `id="matterQR"`, "data:image/png;base64,", "34970112332", "Home Assistant",
 		"14.12.2026 21:05", "0x134B", `data-path="CLU212345678.DOU0007"`, "wykluczone z Matter", "Światło ściemniane",
 		"włączone · 60%", "21.4 °C", "brak urządzenia Matter", `src="/static/js/matter.js`, `href="/matter"`,
-		"ukryte przez profil dostępu Matter", "Furtka <small class=\"text-muted\">(tylko odczyt: profil dostępu Matter)"} {
+		"ukryte przez profil dostępu Matter", "Furtka <span class=\"lvl lvl-r\" title=\"tylko odczyt: profil dostępu Matter\">R</span>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -171,7 +171,7 @@ func TestMatterPageAfterLastEcosystem(t *testing.T) {
 	f := &fakeMatter{cfg: config.VCLUMatterConfig{Enabled: true, Name: "vclu", Port: 5540}, running: true, unpaired: true}
 	e.s.SetMatterServer(f)
 	body := e.do(t, "GET", "/matter?lang=en", "", "session").Body.String()
-	for _, want := range []string{`id="matterWindow"`, "window closed", "Nothing paired yet.", `id="matterQR"`} {
+	for _, want := range []string{`id="matterWindow"`, "pairing off", "Nothing paired yet.", `id="matterQR"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}

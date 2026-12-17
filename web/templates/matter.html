@@ -7,6 +7,11 @@
     <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
     <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
+    <style>
+        /* the cards' tables start and end where the card's text does */
+        .matter-table > :not(caption) > * > :first-child { padding-left: 1rem; }
+        .matter-table > :not(caption) > * > :last-child { padding-right: 1rem; }
+    </style>
     <meta name="csrf-token" content="{{.csrfToken}}">
 </head>
 <body>
@@ -134,7 +139,7 @@
                         <div class="card-header"><i class="bi bi-people"></i> {{index .t "matter.fabrics_title"}}</div>
                         <div class="card-body p-0">
                             {{if .fabrics}}
-                            <table class="table table-sm mb-0 align-middle">
+                            <table class="table table-sm mb-0 align-middle matter-table">
                                 <thead><tr><th>{{index .t "matter.fabric"}}</th><th>{{index .t "matter.added"}}</th><th></th></tr></thead>
                                 <tbody>
                                 {{range .fabrics}}
@@ -167,11 +172,11 @@
                             {{if .devicesError}}<div class="alert alert-warning m-3">{{.devicesError}}</div>{{end}}
                             {{if .devices}}
                             <div class="table-responsive">
-                            <table class="table table-sm mb-0 align-middle" id="matterDevices">
+                            <table class="table table-sm mb-0 align-middle matter-table" id="matterDevices">
                                 <thead><tr>
-                                    <th>{{index .t "matter.in_matter"}}</th><th>{{index .t "matter.col_name"}}</th>
-                                    <th>{{index .t "matter.col_object"}}</th><th>{{index .t "matter.col_type"}}</th>
-                                    <th>{{index .t "matter.col_endpoint"}}</th><th>{{index .t "matter.col_state"}}</th>
+                                    <th class="text-nowrap">{{index .t "matter.in_matter"}}</th><th>{{index .t "matter.col_name"}}</th>
+                                    <th>{{index .t "matter.col_type"}}</th>
+                                    <th class="text-nowrap">{{index .t "matter.col_endpoint"}}</th><th>{{index .t "matter.col_state"}}</th>
                                     <th>{{index .t "matter.col_reachable"}}</th>
                                 </tr></thead>
                                 <tbody>
@@ -180,11 +185,11 @@
                                     <td>{{if .MatterType}}<div class="form-check form-switch mb-0">
                                         <input class="form-check-input matter-include" type="checkbox" data-path="{{.Path}}" {{if not .Excluded}}checked{{end}}>
                                     </div>{{end}}</td>
-                                    <td>{{.Name}}{{if and .Readonly (not .Hidden)}} <small class="text-muted">({{index $.t (printf "matter.readonly_%s" .ReadonlyBy)}})</small>{{end}}</td>
-                                    <td><code>{{.Path}}</code></td>
+                                    <td class="access-name">{{.Name}}{{if and .Readonly (not .Hidden)}} <span class="lvl lvl-r" title="{{index $.t (printf "matter.readonly_%s" .ReadonlyBy)}}">R</span>{{end}}
+                                        <div class="font-monospace small text-muted">{{.Path}}</div></td>
                                     <td>{{if .MatterType}}{{index $.t (printf "matter.type_%s" .MatterType)}}{{else}}<small class="text-muted">{{index $.t "matter.no_type"}}</small>{{end}}</td>
                                     <td>{{if .Endpoint}}{{.Endpoint}}{{else}}—{{end}}</td>
-                                    <td>{{if .Excluded}}<small class="text-muted">{{index $.t "matter.excluded"}}</small>
+                                    <td class="text-nowrap">{{if .Excluded}}<small class="text-muted">{{index $.t "matter.excluded"}}</small>
                                         {{- else if .Hidden}}<small class="text-muted"><a href="/access">{{index $.t "matter.hidden_profile"}}</a></small>
                                         {{- else if .StateKey}}{{index $.t (printf "matter.state_%s" .StateKey)}}{{if .StateText}} · {{.StateText}}{{end}}
                                         {{- else if .StateText}}{{.StateText}}{{else}}—{{end}}</td>
