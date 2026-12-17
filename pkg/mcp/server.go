@@ -30,7 +30,7 @@ var reservedNames = []string{
 	"map", "clamp", "lerp", "round", "color", "datetime", "dump", "inspect", "log", "json", "xml", "bit", "gpio",
 	"system", "shared", "JSON", "Logger", "EventBus", "StateBus", "Timer", "Dashboard", "Draw", "Calendar", "Metrics",
 	"Cloud", "Notifications", "Camera", "Automations", "Plugin", "MQTT", "HTTP", "Modbus", "Persist", "Bind", "Wire",
-	"SYSTEM", "CLU", "OBJECT", "GATE", "Satel", "Crypto", "ExposedObjects", "AccessControl",
+	"SYSTEM", "CLU", "OBJECT", "GATE", "Satel", "Crypto", "ExposedObjects", "AccessControl", "OutputGuard",
 	"VirtualSwitch", "VirtualDimmer", "VirtualCover", "VirtualSensor", "VirtualNumber", "VirtualText",
 	"VirtualThermostat", "VirtualPresence", "VirtualClick", "VirtualObject",
 	"RemoteObject", "RemoteSwitch", "RemoteLight", "RemoteCover", "RemoteSensor", "RemoteThermostat",
