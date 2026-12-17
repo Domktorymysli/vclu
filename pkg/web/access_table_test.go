@@ -295,3 +295,40 @@ func TestAccessTableClient(t *testing.T) {
 		t.Errorf("kept select offers readonly: %s", c)
 	}
 }
+
+// What a role sees, drawn in node:
+// - findings with one reason and fix are one row, and different roles stay apart;
+// - app actions are grouped by the plugin's id, not its name (a name like "constructor" too);
+// - a dashboard icon that is not an icon name is not put in a class;
+// - a lone finding shows its module line.
+func TestWhatSeesRendering(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	out, err := exec.Command(node, "testdata/what_sees.js", "../../web/static/js/access.js").Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got struct{ Cloud, Err, One string }
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got.Err != "" {
+		t.Fatalf("render failed: %s", got.Err)
+	}
+	if n := strings.Count(got.Cloud, "only for roles"); n != 2 {
+		t.Errorf("not-seen rows = %d, want 2 (tytus grouped, biuro apart)", n)
+	}
+	for _, want := range []string{`title="@vclu/zakupy"`, `title="@x/y"`, `title="@z/c"`, "bi-grid sees-icon"} {
+		if !strings.Contains(got.Cloud, want) {
+			t.Errorf("cloud card lacks %q", want)
+		}
+	}
+	if strings.Contains(got.Cloud, "position-fixed") {
+		t.Error("a dashboard icon put classes into the page")
+	}
+	if !strings.Contains(got.One, "modules/d/s.lua:3") {
+		t.Errorf("a lone finding hides its line: %s", got.One)
+	}
+}

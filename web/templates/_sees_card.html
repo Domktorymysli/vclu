@@ -18,7 +18,7 @@
             <select class="form-select form-select-sm" id="seesRole-{{.parts}}" data-sees="role" style="width: auto;">
                 <option value="everyone">{{index .t "access.sees_everyone"}}</option>
             </select>
-            <button class="btn btn-sm btn-outline-secondary" data-sees="refresh" title="Refresh">
+            <button class="btn btn-sm btn-outline-secondary" data-sees="refresh" title="{{index .t "access.refresh"}}" aria-label="{{index .t "access.refresh"}}">
                 <i class="bi bi-arrow-clockwise"></i>
             </button>
         </div>

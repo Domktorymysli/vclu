@@ -861,7 +861,13 @@ function dataText(el) {
 
 // The role last chosen, shared by /access and /cloud; storage may be blocked
 var SEES_ROLE_KEY = 'vclu.seesRole';
-function seesRoleGet() { try { return localStorage.getItem(SEES_ROLE_KEY) || 'everyone'; } catch (e) { return 'everyone'; } }
+// a stored role is used only when it is one the server can take (a tampered one would stick)
+function seesRoleGet() {
+    try {
+        var r = localStorage.getItem(SEES_ROLE_KEY);
+        return r && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(r) ? r : 'everyone';
+    } catch (e) { return 'everyone'; }
+}
 function seesRoleSet(r) { try { localStorage.setItem(SEES_ROLE_KEY, r); } catch (e) { /* not kept */ } }
 
 /**
@@ -888,15 +894,17 @@ WhatSees.prototype.init = function() {
     this.wanted = seesRoleGet();
     this.select.addEventListener('change', function() { self.wanted = self.select.value; seesRoleSet(self.select.value); self.load(); });
     if (this.refresh) this.refresh.addEventListener('click', function() { self.load(); });
-    // asked only once the card is shown: the report has a request limit
+    // asked once the card is shown, and again after a level changed on the page
     var maybe = function() { if (!self.loaded && self.root.offsetParent !== null) self.load(); };
     document.addEventListener('shown.bs.tab', maybe);
+    document.addEventListener('access-change', function() { self.loaded = false; });
     maybe();
 };
 
 WhatSees.prototype.load = function() {
     var self = this;
     this.loaded = true;
+    var seq = this._seq = (this._seq || 0) + 1; // only the newest answer is drawn
     this.out.innerHTML = '<div class="text-center py-2"><span class="spinner-border spinner-border-sm text-primary"></span></div>';
     fetch('/api/access/sees?role=' + encodeURIComponent(this.wanted || this.select.value || 'everyone'))
         .then(function(r) {
@@ -904,6 +912,7 @@ WhatSees.prototype.load = function() {
             return r.json();
         })
         .then(function(report) {
+            if (seq !== self._seq) return;
             self._roles(report.availableRoles || []);
             self.out.innerHTML = self.parts === 'cloud' ? self._renderCloud(report) : self._renderDevices(report);
             self.out.querySelectorAll('.sees-head').forEach(function(h) {
@@ -922,6 +931,7 @@ WhatSees.prototype.load = function() {
             });
         })
         .catch(function(err) {
+            if (seq !== self._seq) return;
             self.out.innerHTML = '<div class="alert alert-danger mb-0"><i class="bi bi-exclamation-triangle"></i> ' + VCLU.esc(err.message) + '</div>';
         });
 };
@@ -939,6 +949,7 @@ WhatSees.prototype._roles = function(roles) {
         self.select.appendChild(o);
     });
     this.select.value = roles.indexOf(current) >= 0 ? current : 'everyone';
+    if (this.select.value !== current) { this.wanted = this.select.value; seesRoleSet(this.wanted); }
 };
 
 // A level as the page shows it: the F/R/H badge, the word in its tooltip
@@ -996,8 +1007,15 @@ WhatSees.prototype._findings = function(list) {
         var names = g.items.map(function(x) { return self._names(x); }).join(', ');
         var roles = f.roles && f.roles.length ? ' ' + self.page._roleBadges(f.roles) : '';
         return '<tr><td class="c-what">' + names + '</td><td><i class="bi bi-circle-fill small ' + (sev[f.severity] || '') + '"></i> ' +
-            VCLU.esc(f.text) + roles + '<div class="small text-muted mt-1">' + self._fix(f, true) + '</div></td></tr>';
+            VCLU.esc(f.text) + roles + '<div class="small text-muted mt-1">' + self._fix(f, !self._oneFile(g.items)) + '</div></td></tr>';
     }));
+};
+
+// Whether the findings of a group point at one module line (then it is shown, not only hovered)
+WhatSees.prototype._oneFile = function(items) {
+    var at = function(x) { return x.fix && x.fix.file ? x.fix.file + ':' + x.fix.line : ''; };
+    var first = at(items[0]);
+    return first !== '' && items.every(function(x) { return at(x) === first; });
 };
 
 // The names one finding is about: a dashboard (a link to it) or devices, each with its icon
@@ -1014,7 +1032,7 @@ WhatSees.prototype._names = function(f) {
 
 WhatSees.prototype._dashboard = function(d, where) {
     return '<span class="text-nowrap" title="' + VCLU.esc(['/d/' + d.id, where].filter(Boolean).join(' · ')) + '"><i class="bi bi-' +
-        VCLU.esc(d.icon || 'grid') + ' sees-icon"></i><a href="/d/' + encodeURIComponent(d.id) + '">' + VCLU.esc(d.name || d.id) + '</a></span>';
+        (/^[a-z0-9-]+$/.test(d.icon || '') ? d.icon : 'grid') + ' sees-icon"></i><a href="/d/' + encodeURIComponent(d.id) + '">' + VCLU.esc(d.name || d.id) + '</a></span>';
 };
 
 WhatSees.prototype._table = function(rows) {
@@ -1072,19 +1090,23 @@ WhatSees.prototype._renderCloud = function(r) {
             '<td class="text-end">' + (d.pin ? '<span class="badge text-bg-dark"><i class="bi bi-lock"></i> PIN</span>' : '') + '</td></tr>';
     })) : this._none();
     // the app actions by app
-    var apps = [], byApp = {};
+    // by the plugin's id: two plugins with one name stay two rows
+    var apps = [], byApp = Object.create(null);
     r.actions.forEach(function(a) {
         var n = a.pluginName;
         if (n && typeof n === 'object') n = n[document.documentElement.lang] || n.en || n.pl;
-        n = n || a.plugin;
-        if (!byApp[n]) apps.push(byApp[n] = { name: n, actions: [] });
-        byApp[n].actions.push(a.name);
+        if (!byApp[a.plugin]) apps.push(byApp[a.plugin] = { id: a.plugin, name: n || a.plugin, actions: [] });
+        byApp[a.plugin].actions.push(a.name);
     });
     var actions = apps.length ? this._table(apps.map(function(g) {
-        return '<tr><td class="c-what"><i class="bi bi-puzzle sees-icon"></i>' + VCLU.esc(g.name) + '</td><td>' +
+        return '<tr><td class="c-what" title="' + VCLU.esc(g.id) + '"><i class="bi bi-puzzle sees-icon"></i>' + VCLU.esc(g.name) +
+            (g.name !== g.id ? ' <span class="text-muted small">' + VCLU.esc(g.id) + '</span>' : '') + '</td><td>' +
             g.actions.map(function(n) { return '<span class="badge text-bg-secondary me-1">' + VCLU.esc(n) + '</span>'; }).join('') + '</td></tr>';
     })) : this._none();
-    var html = this._section(this.t('dashboards'), r.counts.dashboards, seen, true, 'bg-success');
+    var cut = r.dashboards.seen.length < r.counts.dashboards || r.dashboards.notSeen.length < r.counts.dashboardsNotSeen ||
+        r.actions.length < r.counts.actions;
+    var html = cut ? '<div class="alert alert-warning py-1 small mx-3">' + VCLU.esc(this.t('truncated')) + '</div>' : '';
+    html += this._section(this.t('dashboards'), r.counts.dashboards, seen, true, 'bg-success');
     if (r.counts.dashboardsNotSeen) {
         html += this._findingsSection(this.t('notSeen'), r.dashboards.notSeen, r.counts.dashboardsNotSeen);
     }

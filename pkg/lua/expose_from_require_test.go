@@ -31,3 +31,26 @@ func TestExposedFromRequiredModule(t *testing.T) {
 		t.Errorf("from = %s, want %s:3", got, sub)
 	}
 }
+
+// A bare expose() that only gets the handle leaves the report pointing where the options were set.
+func TestExposedFromBareExposeKeepsPlace(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.lua"), filepath.Join(dir, "b.lua")
+	if err := os.WriteFile(a, []byte("bareObj = { get = function() return 0 end }\nexpose(bareObj, 'switch', { id = 'bare', name = 'X' })\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("\n\nexpose(bareObj, 'switch')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.doFile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.doFile(b); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustExec(t, engine, `local f = ExposedObjects:get('vclu:bare')._from return f and (f.file .. ':' .. f.line) or 'none'`); got != a+":2" {
+		t.Errorf("from = %s, want %s:2", got, a)
+	}
+}
