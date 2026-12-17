@@ -15,6 +15,9 @@ Pure libraries run as in production; anything that leaves the process is a block
 fails in production's shape (HTTP: status 0 and an error). Left out on purpose: plugins' own code,
 other production modules unless required, KV, persist and history (empty at the start), metric
 collection, MQTT/HA setup, subscribing to CLUs, the per-callback limit (one limit for the run).
+The result goes to the bot, so the sandbox gives it no more than its own tools: live objects
+pass its read access (`SandboxScenario.CanRead`), and a draft reads only files `mcpAllowedPath`
+allows plus data under modules/ and the drafts (`sandboxReadable`), never the secrets.
 
 Every new production global, `__go_` function or load step needs a decision here: mirrored, a
 blocked stub, or an entry with the reason in `sandboxExcluded`, `sandboxExcludedGlobals` or
