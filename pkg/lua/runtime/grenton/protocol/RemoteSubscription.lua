@@ -175,6 +175,22 @@ local function serializeSubscriptions(subs)
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
+--- The CLU_REMOTE of a session (from its objects), or nil
+local function cluOf(sub)
+    if sub.clu == nil then
+        sub.clu = false
+        for _, o in ipairs(sub.objects or {}) do
+            local obj = _registry and _registry[tostring(sub.cluSerial) .. "." .. tostring(o.objId)]
+            local clu = type(obj) == "table" and rawget(obj, "_clu")
+            if type(clu) == "table" and clu._answered then
+                sub.clu = clu
+                break
+            end
+        end
+    end
+    return sub.clu or nil
+end
+
 --- Parse values string from clientReport
 -- Handles simple values like {1,0,0.5,23.4}, nested structures like {0,0,{0,0,0,0},5} and
 -- quoted texts ("off", "a,b}"), which stay quoted; nil stays the word nil, so every entry
@@ -350,6 +366,11 @@ function RemoteSubscription.refresh(cluIP, sessionID)
         return nil, "no command sender available"
     end
 
+    -- The last renewal got no answer and the CLU said nothing else since: it is unreachable
+    local clu = cluOf(sub)
+    if clu and sub.renewMarks and sub.renewAnswers == clu._answers then clu:_unreachable() end
+    sub.renewAnswers = clu and clu._answers
+
     -- What was published before sending; applyRenewAnswer keeps anything newer
     local marks = {}
     for i, objInfo in ipairs(sub.objects) do
@@ -497,6 +518,7 @@ local function applyValue(registryKey, objInfo, newValue, ctx)
         newValue = obj:fromFeature(objInfo.featureIndex or 0, newValue)
     end
     if newValue == nil then return end
+    obj._lastSeen = os.time()
 
     local oldValue = obj._lastState
 
@@ -542,6 +564,9 @@ function RemoteSubscription.updateRegistry(cluIP, sessionID, values, skip)
         return
     end
 
+    local clu = cluOf(sub)
+    if clu then clu:_answered() end
+
     -- A clientReport is the CLU telling us its state
     local ctx = { origin = "grenton", actor = "device:" .. tostring(sub.cluSerial) }
 
@@ -564,6 +589,8 @@ end
 -- @param values table Array of values, as in a report
 function RemoteSubscription.applyRenewAnswer(cluIP, sessionID, values)
     local sub = RemoteSubscription.activeSubscriptions[cluIP .. ":" .. sessionID]
+    local clu = sub and cluOf(sub)
+    if clu then clu:_answered() end
     local marks = sub and sub.renewMarks
     if not marks or #values ~= #sub.objects then return end
     sub.renewMarks = nil
@@ -633,6 +660,7 @@ local function subscribeBatches(cluIP, cluSerial, clu, objects)
             Logger:getShared():error("[RemoteSub] Failed to subscribe to %s: %s — skipping remaining batches",
                 cluIP, tostring(err))
             if clu and clu._forgetFirmware then clu:_forgetFirmware() end
+            if clu and clu._unreachable then clu:_unreachable() end
             return sessions, entries, false
         end
     end
@@ -927,6 +955,8 @@ function RemoteSubscription.refreshAll()
                 count = count + 1
             else
                 failed = failed + 1
+                local clu = cluOf(entry.sub)
+                if clu then clu:_unreachable(true) end -- not sent at all
                 Logger:getShared():warn("[RemoteSub] Refresh failed for %s: %s — destroying to avoid an orphan", entry.key, tostring(ok and err or result))
                 -- Freed on the CLU in finish(), spaced; dropped silently it would linger until TTL
                 RemoteSubscription.activeSubscriptions[entry.key] = nil
@@ -1126,6 +1156,7 @@ function RemoteSubscription.pollAll()
             if err then
                 run.down[st.clu] = true
                 if st.clu._forgetFirmware then st.clu:_forgetFirmware() end
+                if st.clu._unreachable then st.clu:_unreachable() end
                 Logger:getShared():warn("[RemoteSub] Poll of %s failed: %s", st.path, tostring(err))
             else
                 local value = parsePolled(result)

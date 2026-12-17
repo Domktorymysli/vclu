@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -102,7 +103,7 @@ type CommandSender func(targetIP string, script string) (string, error)
 // Used for clientRegister (re-registration) and clientDestroy where blocking is unnecessary.
 type CommandNoReplySender func(targetIP string, script string) error
 
-// HomeKitStateHandler is a callback for HomeKit state changes
+// HomeKitStateHandler is a callback for HomeKit state changes; value is NaN when unknown
 type HomeKitStateHandler func(path string, value float64, objType string)
 
 // ClientPushHandler is a callback to signal immediate client report send
@@ -1938,10 +1939,7 @@ func (le *LuaEngine) reinitializeInner(cluName string) error {
 	if le.homeKitStateHandler != nil {
 		handler := le.homeKitStateHandler
 		le.state.SetGlobal("__go_homekit_notify", le.state.NewFunction(func(L *lua.LState) int {
-			path := L.CheckString(1)
-			value := L.CheckNumber(2)
-			objType := L.OptString(3, "")
-			handler(path, float64(value), objType)
+			handler(L.CheckString(1), homeKitValue(L), L.OptString(3, ""))
 			return 0
 		}))
 	}
@@ -2114,18 +2112,22 @@ func (le *LuaEngine) SetCommandNoReplySender(sender CommandNoReplySender) {
 	})
 }
 
+// homeKitValue is the second argument of __go_homekit_notify: a number, or NaN for nil (unknown).
+func homeKitValue(L *lua.LState) float64 {
+	if L.Get(2) == lua.LNil {
+		return math.NaN()
+	}
+	return float64(L.CheckNumber(2))
+}
+
 // SetHomeKitStateHandler sets the callback for HomeKit state change notifications.
 func (le *LuaEngine) SetHomeKitStateHandler(handler HomeKitStateHandler) {
 	le.executeFast("SetHomeKitStateHandler", func(L *lua.LState) (string, error) {
 		le.homeKitStateHandler = handler
 
 		L.SetGlobal("__go_homekit_notify", L.NewFunction(func(L *lua.LState) int {
-			path := L.CheckString(1)
-			value := L.CheckNumber(2)
-			objType := L.OptString(3, "")
-
 			if le.homeKitStateHandler != nil {
-				le.homeKitStateHandler(path, float64(value), objType)
+				le.homeKitStateHandler(L.CheckString(1), homeKitValue(L), L.OptString(3, ""))
 			}
 			return 0
 		}))

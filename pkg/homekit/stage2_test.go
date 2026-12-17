@@ -1,7 +1,9 @@
 package homekit
 
 import (
+	"context"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/brutella/hap"
 	"github.com/brutella/hap/characteristic"
 )
 
@@ -305,5 +308,112 @@ func TestNameChangeRebuildsBridge(t *testing.T) {
 	lua.out = `[]` // a read mid-reload keeps the built set
 	if s.exposedChanged() {
 		t.Fatal("an empty read triggered a rebuild")
+	}
+}
+
+// On the real runtime: a CLU that stops answering makes its accessories "not responding"
+// (the hook sends nil, read as NaN), and its next answer shows the value again; nil from
+// __go_homekit_notify is never 0.
+func TestCluOfflineNotResponding(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	var mu sync.Mutex
+	got := map[string]float64{}
+	engine.SetHomeKitStateHandler(func(path string, v float64, _ string) {
+		mu.Lock()
+		got[path] = v
+		mu.Unlock()
+	})
+	if _, err := engine.Execute(`
+		CLU221000999 = CLU_REMOTE:new(221000999, "192.168.0.7", EventBus:getShared())
+		SW = RemoteSwitch:new(CLU221000999, "DOU0001", "sw")
+		expose(SW, "switch", { path = "hk:sw" })
+		SW:updateState(1)`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{luaExecutor: engine}
+	w := s.createExposedAccessory(ExposedObject{Path: "hk:sw", Type: "switch", Name: "S", Value: float64(1)}, false)
+	s.accessories = map[string]*AccessoryWrapper{"hk:sw": w}
+	on := findChar(w.Accessory, characteristic.TypeOn)
+	req := homeAppRequest()
+
+	last := func() float64 {
+		mu.Lock()
+		defer mu.Unlock()
+		return got["hk:sw"]
+	}
+	if _, err := engine.Execute(`CLU221000999:_unreachable(true)`); err != nil {
+		t.Fatal(err)
+	}
+	if v := last(); !math.IsNaN(v) {
+		t.Errorf("CLU down notified %v, want NaN", v)
+	}
+	s.deliver("hk:sw", last())
+	if _, code := on.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+		t.Errorf("CLU down: On answers %d", code)
+	}
+	if _, st := s.readState("hk:sw"); st != stateUnknown {
+		t.Errorf("CLU down: read %d, want unknown", st)
+	}
+	s.refreshAllStates(context.TODO())
+	if _, code := on.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+		t.Errorf("CLU down after a refresh: On answers %d", code)
+	}
+	// a local (optimistic) write while the CLU does not answer stays unknown
+	if _, err := engine.Execute(`SW:updateState(0)`); err != nil {
+		t.Fatal(err)
+	}
+	if v := last(); !math.IsNaN(v) {
+		t.Errorf("write with the CLU down notified %v, want NaN", v)
+	}
+
+	if _, err := engine.Execute(`SW:updateState(1) CLU221000999:_answered()`); err != nil {
+		t.Fatal(err)
+	}
+	if v := last(); v != 1 {
+		t.Errorf("CLU back notified %v, want 1", v)
+	}
+	s.deliver("hk:sw", last())
+	if v, code := on.ValueRequest(req); code != 0 || v != true {
+		t.Errorf("CLU back: %v, code %d", v, code)
+	}
+}
+
+// Reading what HomeKit shows of a cover never reported, or announcing its CLU back, asks the
+// CLU nothing: a get would block the Lua loop for its timeout against a dead CLU.
+func TestUnknownCoverAsksCLUNothing(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	var mu sync.Mutex
+	var asked []string
+	engine.SetCommandSender(func(ip, script string) (string, error) {
+		mu.Lock()
+		asked = append(asked, script)
+		mu.Unlock()
+		return "", errors.New("timeout")
+	})
+	engine.SetHomeKitStateHandler(func(string, float64, string) {})
+	if _, err := engine.Execute(`
+		CLU221000998 = CLU_REMOTE:new(221000998, "192.168.0.8", EventBus:getShared())
+		ROL = RemoteCover:new(CLU221000998, "ROL0001", "rol")
+		ROL._hasPosition = true
+		OLD = RemoteCover:new(CLU221000998, "ROL0002", "old")
+		expose(ROL, "cover", { path = "hk:rol" })
+		expose(OLD, "cover", { path = "hk:old" })`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{luaExecutor: engine}
+	for _, p := range []string{"hk:rol", "hk:old"} {
+		if _, st := s.readState(p); st != stateUnknown {
+			t.Errorf("%s: read %d, want unknown", p, st)
+		}
+	}
+	if _, err := engine.Execute(`CLU221000998:_unreachable(true) CLU221000998:_answered()`); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 0 {
+		t.Errorf("asked the CLU %v", asked)
 	}
 }

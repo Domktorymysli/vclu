@@ -937,6 +937,12 @@ Get last changed timestamp (epoch seconds)
 
 **Returns:** number|nil Epoch seconds when state last changed, or nil if never
 
+### `ExposedHandle:isAvailable() → boolean`
+
+Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals, polls or firmware checks in a row and a minute without an answer), true again on its next answer; true for an object on no CLU. StateBus "availability_changed" {clu, available} tells when it changes.
+
+**Returns:** boolean
+
 ### `ExposedHandle:getValue() → any Current value, or nil if handle is inactive`
 
 Get current value from object

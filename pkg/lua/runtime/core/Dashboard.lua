@@ -1034,7 +1034,9 @@ local function areaSpec(where, opts, keys, level)
         rooms = opts.rooms == true, visible = opts.visible }
 end
 
+-- nil stays nil: an unknown state is not off
 local function isOn(v)
+    if v == nil then return nil end
     local n = tonumber(v)
     return v == true or (n ~= nil and n > 0)
 end
@@ -4068,20 +4070,25 @@ local function roomClimate(dashId, w, kind)
     if n > 0 then return round1n(sum / n) end
 end
 
--- What a room tile shows: lights, dimmers and switches on, covers open (moving counts), its climate
+-- What a room tile shows: lights, dimmers and switches on, covers open (moving counts), how many
+-- are unknown (not reported, or their CLU does not answer), its climate
 local function roomState(dashId, w)
-    local on, readings = 0, {}
+    local on, unknown, readings = 0, 0, {}
     for _, x in ipairs(w._items) do
         local h = x._h
-        if h.type == 'cover' then
+        local counted = h.type == 'cover' or h.type == 'light' or h.type == 'dimmer' or h.type == 'switch'
+        if counted and not h:isAvailable() then
+            unknown = unknown + 1
+        elseif h.type == 'cover' then
             readings[#readings + 1] = coverReading(h.object)
-        elseif h.type == 'light' or h.type == 'dimmer' or h.type == 'switch' then
+        elseif counted then
             local ok, v = pcall(h.getValue, h)
-            if ok and isOn(v) then on = on + 1 end
+            if ok and v == nil then unknown = unknown + 1
+            elseif ok and isOn(v) then on = on + 1 end
         end
     end
     local c = coverCounts(readings)
-    return { on = on, open = c.open + c.moving, moving = c.moving,
+    return { on = on, open = c.open + c.moving, moving = c.moving, unknown = unknown + c.unknown,
         temperature = roomClimate(dashId, w, 'temperature'), humidity = roomClimate(dashId, w, 'humidity') }
 end
 
@@ -4910,6 +4917,9 @@ function DashboardAPI.getDefinition(id, role)
                 }
             end
 
+            -- an area widget of a CLU object: false while the CLU does not answer
+            if live and w._h and w._h:_clu() then widget.available = w._h:isAvailable() end
+
             -- Room tile: what is on, its climate, where a tap goes when not to the room
             if w.type == 'room' then
                 if live then
@@ -5320,6 +5330,10 @@ function DashboardAPI.getValues(id, role)
             elseif w.opts and type(w.opts.disabled) == 'function' then
                 -- Button with disabled callback
                 result[w.id] = { disabled = safeDisabled(w.opts) }
+            end
+            -- an area widget of a CLU object: false while the CLU does not answer
+            if w._h and type(result[w.id]) == 'table' and w._h:_clu() then
+                result[w.id].available = w._h:isAvailable()
             end
             if role ~= nil and dash._readonly[w] and type(result[w.id]) == 'table' and w.type ~= 'scene'
                 and w.type ~= 'event_scheduler' then

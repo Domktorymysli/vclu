@@ -184,6 +184,8 @@
     // The circle and the second line: state is on, off, moving, alarm, unknown or value
     function tileState(type, w, d) {
         var on;
+        // a device whose CLU does not answer: its last value is not its state now
+        if (d.available === false) return ['unknown', T.offline];
         switch (type) {
         case 'toggle':
             if (d.value == null) return ['unknown', T.unknown];
@@ -269,6 +271,8 @@
             var lit = d.on || 0, opened = d.open || 0, parts = [];
             if (lit) parts.push(plural(lit, T.onN));
             if (opened) parts.push(plural(opened, T.openN));
+            // nothing known to be on, some not known: not "all off"
+            if (!parts.length && d.unknown > 0) return [d.moving > 0 ? 'moving' : 'unknown', T.unknown];
             return [d.moving > 0 ? 'moving' : (lit || opened ? 'on' : 'off'), parts.length ? parts.join(' · ') : T.allOff];
         case 'gate':
             // open is filled, closed tinted, moving pulses; colours in dashboard.css by data-gate
