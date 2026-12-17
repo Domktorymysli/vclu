@@ -634,7 +634,7 @@ func (s *Server) show(r *running, d *device, v float64) {
 // controller with its result (FAILURE and the old value back on an error). A cover's or a
 // thermostat's state as vclu has it then is queued: it is reported after the callback returns.
 func (s *Server) command(path, call string) (err error) {
-	defer func(start time.Time) { s.counted(start, err) }(time.Now())
+	defer func(start time.Time) { _ = s.counted(start, err) }(time.Now())
 	// read again: the profile may have changed since the device was built
 	switch s.access(path) {
 	case accesscontrol.AccessFull:

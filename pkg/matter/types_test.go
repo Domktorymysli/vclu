@@ -196,6 +196,9 @@ func TestCoverThermostatFanScene(t *testing.T) {
 	if err := cmd(coverRO, wc.ID, uint32(wc.CommandDownOrClose), nil); err == nil {
 		t.Fatal("a read-only cover moved")
 	}
+	if len(lua.took()) != before {
+		t.Fatal("a read-only cover's command reached Lua")
+	}
 	if v := readU16(t, ctx, n, coverRO, wc.ID, uint32(wc.AttributeCurrentPositionLiftPercent100ths)); v != dm.NonNull[uint16](0) {
 		t.Fatalf("read-only cover at %v, want open", v)
 	}

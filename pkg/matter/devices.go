@@ -250,7 +250,7 @@ func centiString(c int16) string { return strconv.FormatFloat(float64(c)/100, 'f
 // heatLimits are the expose min/max (default vclu's 5..35 °C) as the thermostat's absolute limits.
 func heatLimits(c Climate) (lo, hi int16) {
 	lo, hi = toCenti(c.Min), toCenti(c.Max)
-	if !(lo < hi) {
+	if lo >= hi {
 		lo, hi = 500, 3500
 	}
 	return lo, hi
