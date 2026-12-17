@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/broker"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/gin-gonic/gin"
@@ -69,6 +70,10 @@ func (s *Server) handleMQTT(c *gin.Context) {
 	data["lang"] = trans["lang"]
 	data["t"] = trans["t"]
 	data["langs"] = trans["langs"]
+	data["accessTable"] = accessTableData(s.getLang(c), accessTable{
+		ID: "mqtt-objects", Title: "access.in_mqtt", Link: "/access", LinkText: "access.overview_link",
+		Columns: []accesscontrol.Integration{accesscontrol.IntegrationMQTT}, Cell: "select", Filter: "visible",
+	})
 
 	s.renderHTML(c, http.StatusOK, "mqtt.html", data)
 }
