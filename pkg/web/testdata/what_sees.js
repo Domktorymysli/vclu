@@ -35,4 +35,14 @@ const report = {
 let cloud = '', err = '';
 try { cloud = ws._renderCloud(report); } catch (e) { err = String(e); }
 const one = ws._findings([dash('s', 'Start', 'modules/d/s.lua')]);
-console.log(JSON.stringify({ cloud: cloud, err: err, one: one }));
+// the badges: levels, counts by severity, the PIN flag and the "+N" roles toggle
+const levels = ['full', 'readonly', 'hidden'].map((l) => ws._level(l)).join('');
+const counts = {
+    info: ws._findingsSection('t', [dash('s', 'Start', 'modules/d/s.lua')], 1),
+    warning: ws._findingsSection('t', [{ code: 'x', severity: 'warning', text: 'w' }], 1),
+    blocking: ws._findingsSection('t', [{ code: 'x', severity: 'blocking', text: 'b' }], 1)
+};
+const pinned = ws._renderCloud({ dashboards: { seen: [{ id: 'p', name: 'P', pin: true }], notSeen: [] }, actions: [],
+    counts: { dashboards: 1, dashboardsNotSeen: 0, actions: 0 } });
+const roles = ws.page._roleBadges(['a', 'b', 'c', 'd']);
+console.log(JSON.stringify({ cloud: cloud, err: err, one: one, levels: levels, counts: counts, pinned: pinned, roles: roles }));

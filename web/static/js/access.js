@@ -154,6 +154,12 @@ AccessControl.prototype.init = function() {
             if (e.target.dataset.ac === 'select-all') self.toggleSelectAll(e.target.checked);
         });
         el.head.addEventListener('click', function(e) { self._onHeadClick(e); });
+        el.head.addEventListener('keydown', function(e) {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            if (!e.target.closest || !e.target.closest('th.access-col')) return;
+            e.preventDefault();
+            self._onHeadClick(e);
+        });
     }
 
     this.loadObjects();
@@ -222,11 +228,12 @@ AccessControl.prototype._render = function() {
 
 AccessControl.prototype._renderHead = function() {
     var self = this;
-    var html = '<th style="width: 30px;"><input type="checkbox" class="form-check-input" data-ac="select-all"></th>' +
+    var html = '<th style="width: 30px;"><input type="checkbox" class="form-check-input" data-ac="select-all" aria-label="' +
+        VCLU.esc(this.t('select_all')) + '"></th>' +
         '<th>' + VCLU.esc(this.t('name')) + '</th><th>' + VCLU.esc(this.t('type')) + '</th>';
     this.columns.forEach(function(col) {
         var hint = col.hint ? ' <i class="bi bi-info-circle text-muted"></i>' : '';
-        var bulk = self.cell === 'badge' ? ' role="button"' : '';
+        var bulk = self.cell === 'badge' ? ' role="button" tabindex="0"' : '';
         html += '<th class="text-center text-nowrap access-col" data-integration="' + VCLU.esc(col.key) + '"' + bulk +
             (col.hint ? ' title="' + VCLU.esc(col.hint) + '"' : '') + '>' +
             '<i class="bi ' + VCLU.esc(col.icon) + '"></i> ' + VCLU.esc(col.label) + hint + '</th>';
@@ -304,7 +311,8 @@ AccessControl.prototype._createRow = function(obj) {
 AccessControl.prototype._rowHTML = function(obj, displayName) {
     var self = this;
     var html =
-        '<td><input type="checkbox" class="form-check-input row-checkbox"></td>' +
+        '<td><input type="checkbox" class="form-check-input row-checkbox" aria-label="' +
+            VCLU.esc(this.t('select_row', { name: displayName })) + '"></td>' +
         '<td class="access-name"><i class="bi ' + this._getTypeIcon(obj.type) + '"></i>&nbsp;' + VCLU.escWrap(displayName) +
             '<br><code class="small text-muted">' + VCLU.escWrap(obj.path) + '</code></td>' +
         '<td><small>' + VCLU.esc(obj.type) + '</small></td>';
@@ -345,11 +353,11 @@ AccessControl.prototype._rowByPath = function(path) {
 AccessControl.prototype._cellHTML = function(obj, col) {
     var st = AccessControl.cellState(obj, col);
     if (st.lua === null) {
-        return this._levelControl(obj.path, col.key, st.kept, st.settable);
+        return this._levelControl(obj.path, col, st.kept, st.settable);
     }
     var kept = st.kept === 'hidden' ? '' :
         '<div class="small text-warning mt-1" title="' + VCLU.esc(this.t(col.key + '_page_kept')) + '">' +
-        '<i class="bi bi-exclamation-triangle"></i> ' + this._levelControl(obj.path, col.key, st.kept, [st.kept].concat(st.settable)) + '</div>';
+        '<i class="bi bi-exclamation-triangle"></i> ' + this._levelControl(obj.path, col, st.kept, [st.kept].concat(st.settable)) + '</div>';
     if (st.lua === false || st.lua === 'hidden') {
         return luaBadge(this.t(col.key + '_lua_off'), 'text-bg-secondary') + kept;
     }
@@ -369,16 +377,19 @@ AccessControl.prototype._cellHTML = function(obj, col) {
  * The page's control of one level: a select, or a badge that opens a menu. options are the levels
  * it offers, current first when it is not one of them.
  */
-AccessControl.prototype._levelControl = function(path, key, current, options) {
+AccessControl.prototype._levelControl = function(path, col, current, options) {
     var self = this;
-    var attrs = ' data-path="' + VCLU.esc(path) + '" data-integration="' + VCLU.esc(key) + '"' +
+    var label = col.label || col.key;
+    var attrs = ' data-path="' + VCLU.esc(path) + '" data-integration="' + VCLU.esc(col.key) + '"' +
         ' data-level="' + VCLU.esc(current) + '" data-options="' + VCLU.esc(options.join(',')) + '"';
     if (this.cell === 'badge') {
         var b = ACCESS_BADGE[current] || ACCESS_BADGE.hidden;
-        return '<button type="button" class="' + b.cls + ' access-badge"' + attrs +
-            ' title="' + VCLU.esc(this._levelLabel(current)) + '">' + b.letter + '</button>';
+        return '<button type="button" class="' + b.cls + ' access-badge"' + attrs + ' aria-haspopup="true"' +
+            ' aria-label="' + VCLU.esc(label + ': ' + this._levelLabel(current)) + '" title="' + VCLU.esc(this._levelLabel(current)) + '">' +
+            b.letter + '</button>';
     }
-    var html = '<select class="form-select form-select-sm access-select" style="width: auto; margin: 0 auto;"' + attrs + '>';
+    var html = '<select class="form-select form-select-sm access-select" style="width: auto; margin: 0 auto;"' + attrs +
+        ' aria-label="' + VCLU.esc(label) + '">';
     options.forEach(function(opt) {
         html += '<option value="' + opt + '"' + (opt === current ? ' selected' : '') + '>' + VCLU.esc(self._levelLabel(opt)) + '</option>';
     });
@@ -403,11 +414,19 @@ AccessControl.prototype._roleBadges = function(roles) {
     var rest = roles.slice(CLOUD_ROLES_SHOWN);
     if (rest.length) {
         html += rest.map(tag(' cloud-role-extra d-none')).join('') +
-            '<button type="button" class="badge text-bg-light border-0 cloud-roles-toggle" data-more="+' + rest.length +
-            '" title="' + VCLU.esc(rest.join(', ')) + '">+' + rest.length + '</button>';
+            '<button type="button" class="badge bg-transparent border text-body-secondary cloud-roles-toggle" data-more="+' + rest.length +
+            '" aria-expanded="false" title="' + VCLU.esc(rest.join(', ')) + '">+' + rest.length + '</button>';
     }
-    return html;
+    return '<span class="cloud-roles">' + html + '</span>';
 };
+
+// The "+N" toggle shows or folds the roles past the first ones, in the table and in the report.
+function toggleRoleBadges(btn) {
+    var open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.closest('.cloud-roles').querySelectorAll('.cloud-role-extra').forEach(function(el) { el.classList.toggle('d-none', !open); });
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? '−' : btn.dataset.more;
+}
 
 AccessControl.prototype._onBodyClick = function(e) {
     var t = e.target.closest ? e.target.closest('button') : null;
@@ -421,9 +440,7 @@ AccessControl.prototype._onBodyClick = function(e) {
             if (level !== t.dataset.level) self.setAccess(path, key, level, t);
         });
     } else if (t.classList.contains('cloud-roles-toggle')) {
-        var open = t.textContent === t.dataset.more;
-        row.querySelectorAll('.cloud-role-extra').forEach(function(el) { el.classList.toggle('d-none', !open); });
-        t.textContent = open ? '−' : t.dataset.more;
+        toggleRoleBadges(t);
     } else if (t.classList.contains('bot-popover-trigger')) {
         e.stopPropagation();
         this._showBotPopover(t, row.dataset.path);
@@ -850,7 +867,6 @@ AccessControl.prototype._flashSuccess = function(element) {
 var SEES_CHANNEL_ICONS = { app: 'bi-cloud', voice: 'bi-cloud', assistant: 'bi-robot', homekit: 'bi-apple',
     mqtt: 'bi-house-heart', automations: 'bi-lightning-charge' };
 var SEES_CHANNELS = ['app', 'voice', 'assistant', 'homekit', 'mqtt'];
-var SEES_LEVEL_CLASS = { full: 'lvl lvl-f', readonly: 'lvl lvl-r', hidden: 'lvl lvl-h' };
 // Findings where Lua turns access off: their LUA badge is grey, as on the page
 var SEES_LUA_OFF = { kept_home: true, automations_module: true };
 
@@ -923,11 +939,7 @@ WhatSees.prototype.load = function() {
                 });
             });
             self.out.querySelectorAll('.cloud-roles-toggle').forEach(function(b) {
-                b.addEventListener('click', function() {
-                    var open = b.textContent === b.dataset.more;
-                    b.parentNode.querySelectorAll('.cloud-role-extra').forEach(function(el) { el.classList.toggle('d-none', !open); });
-                    b.textContent = open ? '−' : b.dataset.more;
-                });
+                b.addEventListener('click', function() { toggleRoleBadges(b); });
             });
         })
         .catch(function(err) {
@@ -954,9 +966,8 @@ WhatSees.prototype._roles = function(roles) {
 
 // A level as the page shows it: the F/R/H badge, the word in its tooltip
 WhatSees.prototype._level = function(level) {
-    var word = this.t(level) || level;
-    return '<span class="' + (SEES_LEVEL_CLASS[level] || 'lvl lvl-h') + '" title="' + VCLU.esc(word) + '">' +
-        VCLU.esc(word.charAt(0).toUpperCase()) + '</span>';
+    var b = ACCESS_BADGE[level] || ACCESS_BADGE.hidden;
+    return '<span class="' + b.cls + '" title="' + VCLU.esc(this.t(level)) + '">' + b.letter + '</span>';
 };
 
 WhatSees.prototype._channel = function(name, level) {
@@ -1036,7 +1047,7 @@ WhatSees.prototype._dashboard = function(d, where) {
 };
 
 WhatSees.prototype._table = function(rows) {
-    return '<table class="table table-sm mb-0 align-middle sees-table"><tbody>' + rows.join('') + '</tbody></table>';
+    return '<table class="table table-sm mb-0 align-middle table-card-edge sees-table"><tbody>' + rows.join('') + '</tbody></table>';
 };
 
 WhatSees.prototype._none = function() {
@@ -1047,23 +1058,29 @@ WhatSees.prototype._none = function() {
 WhatSees.prototype._findingsSection = function(title, list, count) {
     var worst = list.some(function(f) { return f.severity === 'blocking'; }) ? 'blocking' :
         list.some(function(f) { return f.severity === 'warning'; }) ? 'warning' : 'info';
-    var cls = { blocking: 'bg-danger', warning: 'bg-warning', info: 'bg-secondary' }[worst];
-    return this._section(title, count, this._findings(list), worst !== 'info', cls);
+    return this._section(title, count, this._findings(list), worst !== 'info', worst);
+};
+
+// A part's count: neutral, outlined in the warning or danger colour when the part needs a look
+var SEES_COUNT_CLASS = {
+    info: 'badge rounded-pill text-bg-secondary fw-normal',
+    warning: 'badge rounded-pill bg-transparent border border-warning text-warning fw-normal',
+    blocking: 'badge rounded-pill bg-transparent border border-danger text-danger fw-normal'
 };
 
 // One part of the report: a header in the card (click folds it) and its table
-WhatSees.prototype._section = function(title, count, body, open, cls) {
+WhatSees.prototype._section = function(title, count, body, open, severity) {
     var id = 'sees-' + (this._n = (this._n || 0) + 1);
     return '<button type="button" class="sees-head d-flex align-items-center gap-2 w-100 px-3 py-2 border-0 border-top bg-transparent text-start" ' +
         'aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="' + id + '"><i class="bi bi-chevron-right small"></i>' +
-        '<span class="fw-semibold">' + VCLU.esc(title) + '</span><span class="badge ' + (cls || 'bg-secondary') + '">' + count + '</span></button>' +
+        '<span class="fw-semibold">' + VCLU.esc(title) + '</span><span class="sees-count ' + (SEES_COUNT_CLASS[severity] || SEES_COUNT_CLASS.info) + '">' + count + '</span></button>' +
         '<div id="' + id + '"' + (open ? '' : ' hidden') + '>' + body + '</div>';
 };
 
 WhatSees.prototype._renderDevices = function(r) {
     var self = this;
     var html = r.truncated ? '<div class="alert alert-warning py-1 small">' + VCLU.esc(this.t('truncated')) + '</div>' : '';
-    var devices = r.devices.length ? '<div class="table-responsive"><table class="table table-sm mb-0 align-middle sees-table"><tbody>' +
+    var devices = r.devices.length ? '<div class="table-responsive"><table class="table table-sm mb-0 align-middle table-card-edge sees-table"><tbody>' +
         r.devices.map(function(d) {
             var flags = (d.pin ? ' <span class="badge text-bg-secondary">PIN</span>' : '') +
                 (d.confirm ? ' <span class="badge text-bg-secondary">' + VCLU.esc(self.t('confirm')) + '</span>' : '') +
@@ -1078,7 +1095,7 @@ WhatSees.prototype._renderDevices = function(r) {
     var notes = r.warnings.concat(r.automations);
     var notesCount = r.counts.warnings + r.counts.automations;
     html += this._findingsSection(this.t('notSeen'), r.notSeen, r.counts.notSeen);
-    html += this._section(this.t('seen'), r.counts.devices, devices, false, 'bg-success');
+    html += this._section(this.t('seen'), r.counts.devices, devices, false);
     html += this._findingsSection(this.t('notes'), notes, notesCount);
     return html;
 };
@@ -1087,7 +1104,7 @@ WhatSees.prototype._renderCloud = function(r) {
     var self = this;
     var seen = r.dashboards.seen.length ? this._table(r.dashboards.seen.map(function(d) {
         return '<tr><td>' + self._dashboard(d, '') + ' <span class="text-muted small">/d/' + VCLU.esc(d.id) + '</span></td>' +
-            '<td class="text-end">' + (d.pin ? '<span class="badge text-bg-dark"><i class="bi bi-lock"></i> PIN</span>' : '') + '</td></tr>';
+            '<td class="text-end">' + (d.pin ? '<span class="badge text-bg-secondary"><i class="bi bi-lock"></i> PIN</span>' : '') + '</td></tr>';
     })) : this._none();
     // the app actions by app
     // by the plugin's id: two plugins with one name stay two rows
@@ -1106,7 +1123,7 @@ WhatSees.prototype._renderCloud = function(r) {
     var cut = r.dashboards.seen.length < r.counts.dashboards || r.dashboards.notSeen.length < r.counts.dashboardsNotSeen ||
         r.actions.length < r.counts.actions;
     var html = cut ? '<div class="alert alert-warning py-1 small mx-3">' + VCLU.esc(this.t('truncated')) + '</div>' : '';
-    html += this._section(this.t('dashboards'), r.counts.dashboards, seen, true, 'bg-success');
+    html += this._section(this.t('dashboards'), r.counts.dashboards, seen, true);
     if (r.counts.dashboardsNotSeen) {
         html += this._findingsSection(this.t('notSeen'), r.dashboards.notSeen, r.counts.dashboardsNotSeen);
     }

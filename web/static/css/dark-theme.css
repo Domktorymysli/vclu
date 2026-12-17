@@ -1209,3 +1209,16 @@ button.lvl { cursor: pointer; }
 .lvl-lua { color: #a371f7; border-color: rgba(163, 113, 247, .6); }
 .access-legend { display: inline-flex; gap: .9rem; flex-wrap: wrap; color: var(--bs-secondary-color); }
 .access-hint { border: 1px dashed var(--bs-border-color); border-radius: .35rem; padding: .2rem .6rem; }
+
+/* A table in a card-body p-0: the first and last cells keep the card's edge padding */
+.table-card-edge > :not(caption) > * > :first-child { padding-left: 1rem; }
+.table-card-edge > :not(caption) > * > :last-child { padding-right: 1rem; }
+/* The role badges' wrapper only groups them for the "+N" toggle, the badges stay flex items */
+.cloud-roles { display: contents; }
+
+/* What a role sees: folding parts with a turning chevron */
+.sees-head { color: inherit; }
+.sees-head .bi-chevron-right { transition: transform .15s; display: inline-block; }
+.sees-head[aria-expanded="true"] .bi-chevron-right { transform: rotate(90deg); }
+.sees-icon { display: inline-block; width: 1.25em; text-align: center; }
+.sees-table .c-what { width: 40%; }

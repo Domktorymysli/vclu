@@ -167,6 +167,13 @@ func TestAccessTableOnPages(t *testing.T) {
 		}
 	}
 	body := e.do(t, "GET", "/access", "", "session").Body.String()
+	// a field labelled for the screen reader per filter, the tabs tied to their panes
+	for _, want := range []string{`for="access-table-search"`, `for="access-table-type"`, `for="access-table-visibility"`,
+		`aria-controls="pane-sees" aria-selected="false"`, `aria-controls="pane-objects" aria-selected="true"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/access lacks %q", want)
+		}
+	}
 	for _, gone := range []string{"bulkSetAccess(", "homekit_note", "restarting the HomeKit bridge"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("/access still has %q", gone)
@@ -174,6 +181,69 @@ func TestAccessTableOnPages(t *testing.T) {
 	}
 	if body := e.do(t, "GET", "/homekit", "", "session").Body.String(); !strings.Contains(body, `id="homekitAccessNotice"`) {
 		t.Error("/homekit lacks the access change notice")
+	}
+}
+
+// The legend shows only what the view can show: letters where cells are badges, LUA where a column
+// or the report has Lua. /homekit and /mqtt (selects, no Lua column) have none; the report's card
+// has its own (on /cloud only LUA, TestCloudPageListsSharedDashboards).
+func TestAccessLegendPerPage(t *testing.T) {
+	e := newHistoryEnv(t)
+	legend := regexp.MustCompile(`(?s)<span class="access-legend">.*?</span>\s*</span>`)
+	cases := []struct {
+		url                string
+		legends            int
+		letters, lua, hint bool
+	}{
+		{"/access", 2, true, true, true}, // the table's and the report's
+		{"/homekit", 0, false, false, false},
+		{"/mqtt", 0, false, false, false},
+	}
+	for _, c := range cases {
+		w := e.do(t, "GET", c.url+"?lang=en", "", "session")
+		if w.Code != 200 {
+			t.Fatalf("%s: %d", c.url, w.Code)
+		}
+		body := w.Body.String()
+		got := legend.FindAllString(body, -1)
+		if len(got) != c.legends {
+			t.Errorf("%s: %d legends, want %d", c.url, len(got), c.legends)
+			continue
+		}
+		all := strings.Join(got, "")
+		if strings.Contains(all, `lvl lvl-f">F<`) != c.letters || strings.Contains(all, `lvl-lua">LUA<`) != c.lua {
+			t.Errorf("%s: legend %s", c.url, all)
+		}
+		if strings.Contains(body, "access-hint") != c.hint {
+			t.Errorf("%s: header hint shown = %v", c.url, !c.hint)
+		}
+	}
+	if body := e.do(t, "GET", "/access", "", "session").Body.String(); strings.Contains(body, ".sees-head {") {
+		t.Error("the report's card still carries its own <style>")
+	}
+}
+
+// /access/profiles takes its words from the locales and draws levels as the access letters.
+func TestAccessProfilesPageTexts(t *testing.T) {
+	e := newHistoryEnv(t)
+	body := e.do(t, "GET", "/access/profiles?lang=pl", "", "session").Body.String()
+	for _, want := range []string{`id="profilesTexts"`, `"profiles_none":"Brak profili."`, `"profile_builtin":"wbudowany"`,
+		`"profile_default":"Domyślnie:"`, `"profile_used_by":"Używają:"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/access/profiles lacks %q", want)
+		}
+	}
+	src, err := os.ReadFile("../../web/static/js/access-profiles.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"No profiles configured", "built-in", "Default:", "Used by:", "bg-success", "bg-warning", "bg-info"} {
+		if strings.Contains(string(src), gone) {
+			t.Errorf("access-profiles.js still has %q", gone)
+		}
+	}
+	if !strings.Contains(string(src), "lvl lvl-f") {
+		t.Error("access-profiles.js does not draw levels as letters")
 	}
 }
 
@@ -214,7 +284,8 @@ func TestAccessTableClient(t *testing.T) {
 			Paths   []string
 			Refused int
 		}
-		HTML map[string]string
+		HTML      map[string]string
+		Head, Row string
 	}
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -294,6 +365,17 @@ func TestAccessTableClient(t *testing.T) {
 	if c := got.HTML["select:cloudLuaKept:cloud"]; strings.Contains(c, `value="readonly"`) {
 		t.Errorf("kept select offers readonly: %s", c)
 	}
+	// a badge is named "<integration>: <level>" and says it opens a menu
+	if c := got.HTML["badge:plain:mqtt"]; !strings.Contains(c, `aria-label="MQTT: level_full"`) || !strings.Contains(c, `aria-haspopup="true"`) {
+		t.Errorf("badge without an accessible name: %s", c)
+	}
+	if !strings.Contains(got.Head, `data-ac="select-all" aria-label="Select all shown"`) ||
+		strings.Count(got.Head, `role="button" tabindex="0"`) != 2 {
+		t.Errorf("head = %s", got.Head)
+	}
+	if !strings.Contains(got.Row, `row-checkbox" aria-label="Select Lampa"`) {
+		t.Errorf("row checkbox without a label: %s", got.Row)
+	}
 }
 
 // What a role sees, drawn in node:
@@ -310,7 +392,10 @@ func TestWhatSeesRendering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("node: %v", err)
 	}
-	var got struct{ Cloud, Err, One string }
+	var got struct {
+		Cloud, Err, One, Levels, Pinned, Roles string
+		Counts                                 map[string]string
+	}
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -330,5 +415,35 @@ func TestWhatSeesRendering(t *testing.T) {
 	}
 	if !strings.Contains(got.One, "modules/d/s.lua:3") {
 		t.Errorf("a lone finding hides its line: %s", got.One)
+	}
+
+	// the badges: the page's letters, counts neutral or outlined (never a green Full-like fill),
+	// a PIN that shows on the dark card, a neutral outlined "+N"
+	if want := `<span class="lvl lvl-f" title="full">F</span><span class="lvl lvl-r" title="readonly">R</span><span class="lvl lvl-h" title="hidden">H</span>`; got.Levels != want {
+		t.Errorf("levels = %s", got.Levels)
+	}
+	count := regexp.MustCompile(`class="sees-count ([^"]*)"`)
+	for sev, want := range map[string]string{"info": "text-bg-secondary", "warning": "border-warning text-warning", "blocking": "border-danger text-danger"} {
+		m := count.FindStringSubmatch(got.Counts[sev])
+		if m == nil || !strings.Contains(m[1], want) {
+			t.Errorf("%s count = %v, want %q", sev, m, want)
+		}
+	}
+	for _, html := range []string{got.Cloud, got.Pinned, got.Counts["warning"]} {
+		for _, filled := range []string{"bg-success", "bg-warning", "bg-danger", "text-bg-dark", "text-bg-light"} {
+			if strings.Contains(html, filled) {
+				t.Errorf("report uses %s", filled)
+			}
+		}
+	}
+	if !strings.Contains(got.Pinned, `<span class="badge text-bg-secondary"><i class="bi bi-lock"></i> PIN</span>`) {
+		t.Errorf("PIN badge = %s", got.Pinned)
+	}
+	if !strings.Contains(got.Roles, `class="badge bg-transparent border text-body-secondary cloud-roles-toggle" data-more="+2" aria-expanded="false"`) ||
+		!strings.HasPrefix(got.Roles, `<span class="cloud-roles">`) {
+		t.Errorf("roles = %s", got.Roles)
+	}
+	if strings.Contains(got.Cloud+got.Pinned, `sees-table"`) && !strings.Contains(got.Pinned, "table-card-edge") {
+		t.Error("the report's tables lack the card edge padding")
 	}
 }

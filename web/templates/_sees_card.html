@@ -1,26 +1,19 @@
 {{define "sees_card"}}
 <!-- What a role sees (#442): devices on /access, dashboards and app actions on /cloud -->
-<style>
-    /* the report's parts look like the page's other tables: headers in the card, rows with padding */
-    .sees-head { color: inherit; }
-    .sees-head .bi-chevron-right { transition: transform .15s; display: inline-block; }
-    .sees-head[aria-expanded="true"] .bi-chevron-right { transform: rotate(90deg); }
-    .sees-table > :not(caption) > * > :first-child { padding-left: 1rem; }
-    .sees-table > :not(caption) > * > :last-child { padding-right: 1rem; }
-    .sees-icon { display: inline-block; width: 1.25em; text-align: center; }
-    .sees-table .c-what { width: 40%; }
-</style>
 <div class="card mb-3" data-what-sees data-parts="{{.parts}}">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span><i class="bi bi-person-check"></i> {{index .t (printf "access.sees_title_%s" .parts)}}</span>
-        <div class="d-flex align-items-center gap-2">
-            <label class="small text-muted" for="seesRole-{{.parts}}">{{index .t "access.sees_role"}}</label>
-            <select class="form-select form-select-sm" id="seesRole-{{.parts}}" data-sees="role" style="width: auto;">
-                <option value="everyone">{{index .t "access.sees_everyone"}}</option>
-            </select>
-            <button class="btn btn-sm btn-outline-secondary" data-sees="refresh" title="{{index .t "access.refresh"}}" aria-label="{{index .t "access.refresh"}}">
-                <i class="bi bi-arrow-clockwise"></i>
-            </button>
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+            <span class="small">{{template "access_legend" .legend}}</span>
+            <div class="d-flex align-items-center gap-2">
+                <label class="small text-muted" for="seesRole-{{.parts}}">{{index .t "access.sees_role"}}</label>
+                <select class="form-select form-select-sm" id="seesRole-{{.parts}}" data-sees="role" style="width: auto;">
+                    <option value="everyone">{{index .t "access.sees_everyone"}}</option>
+                </select>
+                <button class="btn btn-sm btn-outline-secondary" data-sees="refresh" title="{{index .t "access.refresh"}}" aria-label="{{index .t "access.refresh"}}">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </div>
         </div>
     </div>
     <div class="card-body p-0">
@@ -28,17 +21,17 @@
         <div data-sees="texts" class="d-none"
              data-seen="{{index .t "access.sees_seen"}}" data-not-seen="{{index .t "access.sees_not_seen"}}"
              data-dashboards="{{index .t "access.sees_dashboards"}}" data-actions="{{index .t "access.sees_actions"}}"
-             data-notes="{{index .t "access.sees_notes"}}" data-warnings="{{index .t "access.sees_warnings"}}"
+             data-notes="{{index .t "access.sees_notes"}}"
              data-automations="{{index .t "access.automations"}}"
              data-cloud="{{index .t "access.cloud"}}" data-voice="{{index .t "access.sees_voice"}}"
              data-assistant="{{index .t "access.sees_assistant"}}" data-confirm="{{index .t "access.cloud_confirm"}}"
              data-unreadable="{{index .t "access.sees_unreadable"}}" data-none="{{index .t "access.sees_none"}}"
-             data-truncated="{{index .t "access.sees_truncated"}}" data-fix="{{index .t "access.sees_fix"}}"
+             data-truncated="{{index .t "access.sees_truncated"}}"
              data-where-module="{{index .t "access.sees_where_module"}}" data-where-access-page="{{index .t "access.sees_where_access_page"}}"
              data-where-object-manager="{{index .t "access.sees_where_object_manager"}}"
              data-where-automations-page="{{index .t "access.sees_where_automations_page"}}"
              data-full="{{index .t "access.level_full"}}" data-readonly="{{index .t "access.level_readonly"}}"
-             data-hidden="{{index .t "access.level_hidden"}}" data-area="{{index .t "access.sees_area"}}"></div>
+             data-hidden="{{index .t "access.level_hidden"}}"></div>
         <div data-sees="output"></div>
     </div>
 </div>

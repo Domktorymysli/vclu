@@ -137,8 +137,10 @@ HomeKitManager.prototype.saveConfig = function() {
  */
 HomeKitManager.prototype.restart = function(btn) {
     var self = this;
+    var texts = document.getElementById('homekitTexts');
+    var t = function(key, fallback) { return (texts && texts.dataset[key]) || fallback; };
 
-    if (!confirm('Restart HomeKit bridge? This will temporarily disconnect all Apple Home devices.')) {
+    if (!confirm(t('restartConfirm', 'Restart HomeKit bridge? This will temporarily disconnect all Apple Home devices.'))) {
         return;
     }
 
@@ -151,7 +153,7 @@ HomeKitManager.prototype.restart = function(btn) {
 
     var originalHtml = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Restarting...';
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> ' + VCLU.esc(t('restarting', 'Restarting...'));
 
     fetch('/api/homekit/restart', { method: 'POST' })
         .then(function(response) {
@@ -159,9 +161,9 @@ HomeKitManager.prototype.restart = function(btn) {
         })
         .then(function(result) {
             if (result.error) {
-                VCLU.showToast('Error: ' + result.error, 'danger');
+                VCLU.showToast(t('error', 'Error') + ': ' + result.error, 'danger');
             } else {
-                VCLU.showToast('HomeKit bridge restarted successfully!', 'success');
+                VCLU.showToast(t('restarted', 'HomeKit bridge restarted.'), 'success');
                 self.accessChanges = 0;
                 var notice = document.getElementById('homekitAccessNotice');
                 if (notice) notice.style.display = 'none';
@@ -172,7 +174,7 @@ HomeKitManager.prototype.restart = function(btn) {
             }
         })
         .catch(function(error) {
-            VCLU.showToast('Error: ' + error.message, 'danger');
+            VCLU.showToast(t('error', 'Error') + ': ' + error.message, 'danger');
         })
         .finally(function() {
             btn.disabled = false;

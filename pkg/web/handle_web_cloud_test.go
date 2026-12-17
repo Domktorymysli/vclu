@@ -102,10 +102,14 @@ func TestCloudPageListsSharedDashboards(t *testing.T) {
 	e.s.SetCloudClient(cc)
 	body := e.do(t, "GET", "/cloud?lang=pl", "", "session").Body.String()
 	for _, want := range []string{"Udostępnione dashboardy", "Udostępnione urządzenia", `href="/d/gosia"`, ">domownicy<", "PIN",
-		`data-parts="cloud"`, "Co widzi rola w aplikacji"} {
+		`data-parts="cloud"`, "Co widzi rola w aplikacji", `lvl-lua">LUA</span> ustawione w kodzie`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("cloud page lacks %q", want)
 		}
+	}
+	// the cloud part shows no levels, so its legend has no letters
+	if strings.Contains(body, `lvl lvl-f">F</span>`) {
+		t.Error("cloud page legend shows the level letters")
 	}
 }
 
