@@ -508,7 +508,7 @@ local INSTANCE_CORE_ONLY = { init = true, cleanup = true }
 -- Plugin.instances, for modules) stays out of its reach: methods are called on it,
 -- and its identity cannot be changed to act as another plugin.
 -- On API 2 who reaches a plugin's device from the cloud is set by the user's module; what
--- automations may use, on every API (:automations() came after API 1)
+-- automations may use and how long an output stays on, on every API (both came after API 1)
 local function userOnly(names)
     local t = {}
     for _, name in ipairs(names) do
@@ -519,8 +519,8 @@ local function userOnly(names)
     end
     return t
 end
-local HANDLE_USER_ONLY = userOnly({ "remote", "roles", "pin", "confirm", "automations" })
-local HANDLE_USER_ONLY_API1 = userOnly({ "automations" })
+local HANDLE_USER_ONLY = userOnly({ "remote", "roles", "pin", "confirm", "automations", "maxOn" })
+local HANDLE_USER_ONLY_API1 = userOnly({ "automations", "maxOn" })
 
 local function instanceProxy(inner)
     local proxy = {}

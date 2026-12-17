@@ -141,7 +141,7 @@ end
 local function gateState(w)
     if not w.opts.state then return {} end
     local ok, s = pcall(w.opts.state)
-    if not ok then return { error = tostring(s) } end
+    if not ok then return { error = __dash_error_text(s) } end
     if s == nil then return {} end
     if not GATE_STATES[s] then
         return { error = 'section:gate("' .. tostring(w.id) .. '"): state must return "open", "closed", "opening", "closing", "moving" or nil, got ' .. tostring(s) }
@@ -683,7 +683,7 @@ end
 local function thermostatRead(fn)
     if type(fn) ~= 'function' then return nil end
     local ok, v = pcall(fn)
-    if not ok then return nil, tostring(v) end
+    if not ok then return nil, __dash_error_text(v) end
     if type(v) == 'boolean' then return v and 1 or 0 end
     v = tonumber(v)
     if v ~= nil and v - v == 0 then return v end
@@ -834,7 +834,7 @@ local function gaugeState(dashId, w)
     local e = {}
     local ok, v = pcall(w.getValue)
     if not ok then
-        local okS, msg = pcall(tostring, v)
+        local okS, msg = pcall(__dash_error_text, v)
         e.error = okS and msg or 'getValue failed'
     else
         if type(v) == 'string' then v = decimalNumber(v) or v end
@@ -1367,7 +1367,7 @@ end
 -- What the tile shows: {playing, title, artist, album, artwork, volume, muted, power, online}, or {error}
 local function playerState(w, dashId)
     local ok, s = pcall(w.fns.getState)
-    if not ok then return { error = tostring(s) } end
+    if not ok then return { error = __dash_error_text(s) } end
     if type(s) ~= 'table' then
         return { error = 'section:player("' .. tostring(w.id) .. '"): getState must return a table, got ' .. type(s) }
     end
@@ -1440,7 +1440,7 @@ end
 -- What the tile shows: {days, hours, updated}, {none = true} before the first fetch, or {error}
 local function forecastState(w)
     local ok, f = pcall(w.fn)
-    if not ok then return { error = tostring(f) } end
+    if not ok then return { error = __dash_error_text(f) } end
     if f == nil then return { none = true } end
     if type(f) ~= 'table' then
         return { error = 'section:forecast("' .. tostring(w.id) .. '"): src must return a table or nil, got ' .. type(f) }
@@ -1741,7 +1741,7 @@ end
 function TextW.listRead(w)
     local where = 'section:list("' .. tostring(w.id) .. '")'
     local ok, list = pcall(w.fn)
-    if not ok then return { error = tostring(list) } end
+    if not ok then return { error = __dash_error_text(list) } end
     if list == nil then list = {} end
     if type(list) ~= 'table' then return { error = where .. ': getItems must return a list, got ' .. type(list) } end
     local n, keys = 0, 0
@@ -1790,7 +1790,7 @@ end
 -- onSubmit/onAdd: false or nil with a message refuses (the message under the field), a string is a toast
 function TextW.submitText(fn, text)
     local ok, ret, msg = pcall(fn, text)
-    if not ok then return { error = tostring(ret), field = true } end
+    if not ok then return { error = __dash_error_text(ret), field = true } end
     if ret == false or (ret == nil and msg ~= nil) then
         return { error = msg ~= nil and tostring(msg) or 'Not accepted', field = true }
     end
@@ -3723,7 +3723,7 @@ local function safeGetValue(fn)
         end
         return val, nil
     else
-        return nil, tostring(val)
+        return nil, __dash_error_text(val)
     end
 end
 
@@ -3876,7 +3876,7 @@ end
 -- A chip's state: {text, icon, color} as the page needs it, {error} when fn fails, nil hides it
 local function chipState(dashId, w)
     local ok, val = pcall(w.chipFn)
-    if not ok then return { error = tostring(val) } end
+    if not ok then return { error = __dash_error_text(val) } end
     if val == nil then return nil end
     local s = {}
     if type(val) == 'table' then
@@ -4026,7 +4026,7 @@ end
 -- or {error} when rows fails, gives something that is not a list of tables, or a row cannot be read
 local function tableState(dashId, w)
     local ok, st = pcall(tableRows, dashId, w)
-    if not ok then return { error = tostring(st) } end
+    if not ok then return { error = __dash_error_text(st) } end
     return st
 end
 

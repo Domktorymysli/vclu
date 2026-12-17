@@ -200,7 +200,7 @@ func TestAccessChangeSyncsMatter(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if body := e.do(t, "GET", "/access?lang=en", "", "session").Body.String(); !strings.Contains(body, "bulkSetAccess('matter', 'hidden')") {
+	if body := e.do(t, "GET", "/access?lang=en", "", "session").Body.String(); !strings.Contains(body, `data-integrations="mqtt,homekit,matter,cloud,automations"`) {
 		t.Error("the access page has no Matter column")
 	}
 }

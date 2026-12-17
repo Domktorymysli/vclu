@@ -294,6 +294,7 @@ end
 -- @api public
 function ExposedHandle:maxOn(s)
     if s == false then
+        if self._plugin then ExposedObjects._pluginMaxOn[self.path] = nil end
         self._maxOn = nil
         if OutputGuard then OutputGuard.unwatch(self, true) end
         return self
@@ -311,6 +312,8 @@ function ExposedHandle:maxOn(s)
         if not self._guardPath then error('expose:maxOn: a hidden object needs a registry path or an id', 2) end
     end
     self._maxOn = s
+    -- the user's limit on a plugin's path outlives the plugin's unexpose and expose again
+    if self._plugin then ExposedObjects._pluginMaxOn[self.path] = s end
     if (self._exposed or self._hidden) and OutputGuard then OutputGuard.watch(self) end
     return self
 end
@@ -361,7 +364,7 @@ function ExposedHandle:unexpose()
     end
     self._exposed = false
     self:_endPulse()
-    if OutputGuard then OutputGuard.unwatch(self, true) end
+    if OutputGuard then OutputGuard.unwatch(self, not self._plugin) end
     -- an access change runs exposeRegistry() again: it must not bring this one back
     if ExposedObjects._registryOptions then ExposedObjects._dropped[self.object] = true end
     ExposedObjects:_remove(self.path)
@@ -729,6 +732,7 @@ end
 
 ExposedObjects = {
     _objects = {},        -- path -> ExposedHandle
+    _pluginMaxOn = {},    -- a plugin's path -> the maxOn a module set on it
     _objectToPath = {},   -- weak table: object_ref -> path (stability after restart)
     _pluginContext = nil, -- current plugin ID (set by plugin sandbox)
     _noUnsubscribeWarned = {}, -- weak set: objects already warned about onChange()
@@ -927,6 +931,14 @@ function ExposedObjects:expose(obj, objType, options)
     -- Create handle
     local handle = ExposedHandle:new(path, obj, objType, options)
     handle._pathFrom = pathFrom
+    if pluginId then
+        handle._plugin = pluginId
+        local s = self._pluginMaxOn[path]
+        if s then
+            local ok, err = pcall(handle.maxOn, handle, s)
+            if not ok and Logger then Logger:getShared():error("[ExposedObjects] %s: maxOn not kept: %s", path, tostring(err)) end
+        end
+    end
 
     -- Apply defaults
     if options.mqtt == nil then handle.options.mqtt = true end
