@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -245,6 +246,7 @@ type sandboxRun struct {
 	clock    *sandboxClock
 	kv       *sandboxKV
 	objects  string // JSON array of object descriptors
+	house    sandboxHouse
 	timezone string // datetime.setTimezone of the live runtime or the scenario
 	budget   int    // timer callbacks left for the scenario
 	// callbacks counts top-level calls into Lua (__go_callback_seq): loads, events, steps, timers
@@ -271,7 +273,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, budget *sandboxBudget,
 		clocks:   budget,
 		budget:   maxCallbacksPerScenario,
 		se:       se,
-		drafts:   draftPaths,
+		drafts:   productionOrder(draftPaths),
 		result:   result,
 		clock:    &sandboxClock{now: at},
 		kv:       newSandboxKV(),
@@ -416,6 +418,13 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	if err := L.DoString(sandboxLoggerHookLua); err != nil {
 		return L, fmt.Errorf("sandbox logger: %w", err)
 	}
+	// production loads plugins before user.lua; here they are stand-ins
+	if err := run.installPlugins(L); err != nil {
+		return L, fmt.Errorf("sandbox plugins: %w", err)
+	}
+	if err := run.applyHouseBeforeOM(L); err != nil {
+		return L, fmt.Errorf("sandbox house: %w", err)
+	}
 
 	// 9. package.path, user.lua, then om.lua: the order of LoadCLUData, since
 	// om.lua event bindings may reference functions from user.lua
@@ -446,6 +455,9 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 		if err := L.DoFile(p); err != nil {
 			result.Logs = append(result.Logs, fmt.Sprintf("[WARN] %s skipped: %v", filepath.Base(p), err))
 		}
+	}
+	if err := run.applyHouseAfterProxies(L); err != nil {
+		return L, fmt.Errorf("sandbox house: %w", err)
 	}
 
 	// 11c. Integration objects (satel.zone.N...) from the live snapshot or fixtures
@@ -509,7 +521,39 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 			return L, fmt.Errorf("draft %s load failed: %w", dp, err)
 		}
 	}
+	// what production runs once every module loaded (LoadUserModules, the post-load hook)
+	if err := L.DoString(sandboxAfterModules); err != nil {
+		return L, fmt.Errorf("after the modules loaded: %w", err)
+	}
 	return L, nil
+}
+
+// sandboxAfterModules mirrors LuaEngine.LoadUserModules (OutputGuard.prune after a load
+// without failures; a failed draft has returned above) and the post-load exposeRegistry().
+const sandboxAfterModules = `OutputGuard.prune()
+exposeRegistry()`
+
+// productionOrder sorts drafts as LoadUserModules loads modules: init.lua first, then the
+// files of modules/ by name; drafts in subdirectories (loaded by require there) come last.
+func productionOrder(paths []string) []string {
+	rank := func(p string) int {
+		switch {
+		case p == "modules/init.lua":
+			return 0
+		case strings.Count(p, "/") == 1:
+			return 1
+		default:
+			return 2
+		}
+	}
+	out := slices.Clone(paths)
+	slices.SortStableFunc(out, func(a, b string) int {
+		if ra, rb := rank(a), rank(b); ra != rb {
+			return ra - rb
+		}
+		return strings.Compare(a, b)
+	})
+	return out
 }
 
 // isLoggerWarning tells a Logger:warn or Logger:error line (LoggerGo's level tag), kept
@@ -576,12 +620,39 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 		return 1
 	}))
 
-	// HTTP client stubs
-	L.SetGlobal("__go_http_request", blocked("http.request"))
-	L.SetGlobal("__go_http_async_request", blocked("http.async_request"))
+	// HTTP: refused as an unreachable host is, status 0 and the error in production's shape;
+	// an async request's error arrives on its first poll
+	httpRefused := func(L *lua.LState) int {
+		L.Push(lua.LNumber(0))
+		L.Push(lua.LString(""))
+		L.Push(lua.LString("{}"))
+		L.Push(lua.LString("blocked: sandbox mode"))
+		L.Push(lua.LString("{}"))
+		return 5
+	}
+	httpRequest, httpAsync := blocked("http.request"), blocked("http.async_request")
+	L.SetGlobal("__go_http_request", L.NewFunction(func(L *lua.LState) int {
+		httpRequest.GFunction(L)
+		L.SetTop(0)
+		return httpRefused(L)
+	}))
+	httpPending := map[string]bool{}
+	L.SetGlobal("__go_http_async_request", L.NewFunction(func(L *lua.LState) int {
+		id := L.CheckString(2)
+		httpAsync.GFunction(L)
+		if len(httpPending) < maxBlockedCalls {
+			httpPending[id] = true
+		}
+		return 0
+	}))
 	L.SetGlobal("__go_http_get_async_response", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LNil)
-		return 1
+		id := L.CheckString(1)
+		if !httpPending[id] {
+			L.Push(lua.LNil)
+			return 1
+		}
+		delete(httpPending, id)
+		return httpRefused(L)
 	}))
 
 	// HTTP server stubs
@@ -639,9 +710,32 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 	// MQTT lifecycle events: nothing connects, so there are none
 	L.SetGlobal("__go_mqtt_poll_event", L.NewFunction(func(L *lua.LState) int { return 0 }))
 
-	// vclu cloud: notifications and the on/off switch are refused; no presence, not paired
-	L.SetGlobal("__go_cloud_notify", blocked("cloud.notify"))
-	L.SetGlobal("__go_cloud_set_enabled", blocked("cloud.set_enabled"))
+	// vclu cloud: notifications and the on/off switch are refused (nil, error as in production);
+	// no presence, not paired
+	for _, name := range []string{"notify", "set_enabled"} {
+		stub := blocked("cloud." + name)
+		L.SetGlobal("__go_cloud_"+name, L.NewFunction(func(L *lua.LState) int {
+			stub.GFunction(L)
+			L.Push(lua.LNil)
+			L.Push(lua.LString("blocked: sandbox mode"))
+			return 2
+		}))
+	}
+
+	// a plugin stand-in's method (lua/plugins.lua)
+	L.SetGlobal("__sandbox_plugin_call", L.NewFunction(func(L *lua.LState) int {
+		if len(result.BlockedCalls) < maxBlockedCalls {
+			args := make(map[string]any)
+			for i := 3; i <= L.GetTop(); i++ {
+				args[fmt.Sprintf("arg%d", i-2)] = luaValueToGo(L.Get(i))
+			}
+			result.BlockedCalls = append(result.BlockedCalls, BlockedCall{
+				Type: "plugin:" + L.CheckString(1) + ":" + L.CheckString(2),
+				Args: args,
+			})
+		}
+		return 0
+	}))
 	L.SetGlobal("__go_cloud_enabled", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LFalse)
 		return 1

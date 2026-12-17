@@ -82,6 +82,9 @@ func (s *MCPServer) registerSandboxTools() {
 	s.addTool("vclu_draft_test", "Run drafts in the sandbox (isolated Lua engine, no real side effects). "+
 		"Time is virtual and stands still; timers fire only on an advance step. CLU commands are recorded in clu_calls, not sent. "+
 		"CLU objects come from imports/proxy_*.lua; integration objects (v1: Satel zones) from the live runtime or fixtures. "+
+		"Drafts load in production's order (modules/init.lua first, then by name); other production modules run only when required. "+
+		"Plugins do not run: Plugin.getPlugin gives a stand-in of one installed on the house, its calls listed in blocked_calls. "+
+		"KV, persist and history start empty. "+
 		"Failed expect_* steps are listed in errors and make success false. "+
 		fmt.Sprintf("The drafts and steps have %s; starting the test environment has its own %s (timing in the result shows where the time went).",
 			sandboxTimeout, sandboxStartTimeout), s.handleDraftTest,
@@ -127,7 +130,9 @@ func (s *MCPServer) registerSandboxTools() {
 					`{"expect_state": {path: value}}, {"expect_clu_calls": [{"script": "DOU4992:execute(1, 60000)", "target": "192.168.0.5"}]} ` +
 					"(exact list of CLU calls since the previous expect_clu_calls; target optional), " +
 					`{"expect_history": {"path": p, "changes": [{"old": 0, "value": 1}]}} (every recorded change of p in the scenario, oldest first; ` +
-					"history survives reload; a first reading is not a change). " +
+					"history survives reload; a first reading is not a change), " +
+					`{"expect_dashboard": {"id": "start", "values": {"temp": {"value": 21}}}} (the dashboard as the panel gets it: ` +
+					"fails when it is missing or a tile has an error; values by widget id, an object checks only the fields it names). " +
 					"The CLU itself is not simulated: switchOn(60000) does not switch off after a minute, set the report with a step",
 				"items": map[string]any{"type": "object"},
 			},

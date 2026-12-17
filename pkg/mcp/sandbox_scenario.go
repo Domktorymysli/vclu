@@ -57,6 +57,16 @@ type SandboxStep struct {
 	ExpectState    map[string]any   `json:"expect_state,omitempty"`
 	ExpectCluCalls *[]CluCallExpect `json:"expect_clu_calls,omitempty"`
 	ExpectHistory  *HistoryExpect   `json:"expect_history,omitempty"`
+	ExpectDash     *DashboardExpect `json:"expect_dashboard,omitempty"`
+}
+
+// DashboardExpect reads a dashboard as the panel does (Dashboard.API.getDefinition and
+// getValues, as the house sees it): the step fails when the dashboard is missing or a tile
+// has an error, and for each widget id in Values whose value differs (an object checks
+// only the fields it names).
+type DashboardExpect struct {
+	ID     string         `json:"id"`
+	Values map[string]any `json:"values,omitempty"`
 }
 
 // HistoryExpect lists every recorded change of Path in the scenario, oldest
@@ -101,6 +111,9 @@ func (s SandboxStep) op() string {
 	if s.ExpectHistory != nil {
 		ops = append(ops, "expect_history")
 	}
+	if s.ExpectDash != nil {
+		ops = append(ops, "expect_dashboard")
+	}
 	if len(ops) != 1 {
 		return ""
 	}
@@ -128,7 +141,7 @@ func ParseSteps(raw []byte) ([]SandboxStep, error) {
 		op := s.op()
 		switch {
 		case op == "":
-			return nil, fmt.Errorf("step %d: needs exactly one of set, emit, advance, click, mqtt, reload, expect_state, expect_clu_calls, expect_history", i+1)
+			return nil, fmt.Errorf("step %d: needs exactly one of set, emit, advance, click, mqtt, reload, expect_state, expect_clu_calls, expect_history, expect_dashboard", i+1)
 		case op == "set" && (*s.Set == "" || len(s.Value) == 0):
 			return nil, fmt.Errorf("step %d: set needs a path and a value", i+1)
 		case op != "set" && len(s.Value) > 0:
@@ -151,6 +164,8 @@ func ParseSteps(raw []byte) ([]SandboxStep, error) {
 			return nil, fmt.Errorf("step %d: reload must be true", i+1)
 		case op == "expect_history" && (s.ExpectHistory.Path == "" || s.ExpectHistory.Changes == nil):
 			return nil, fmt.Errorf("step %d: expect_history needs path and changes", i+1)
+		case op == "expect_dashboard" && s.ExpectDash.ID == "":
+			return nil, fmt.Errorf("step %d: expect_dashboard needs an id", i+1)
 		}
 		steps = append(steps, s)
 	}
@@ -185,12 +200,16 @@ func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor) error {
 		Version  int               `json:"version"`
 		Timezone string            `json:"timezone"`
 		Objects  []json.RawMessage `json:"objects"`
+		House    *sandboxHouse     `json:"house"`
 	}
 	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
 		run.warn("live object snapshot unreadable: %v", err)
 		return nil
 	}
 	run.timezone = snap.Timezone
+	if snap.House != nil {
+		run.house = *snap.House // plugins, features and offline CLUs, also with fixtures
+	}
 	if fixtures != nil {
 		return nil
 	}
@@ -347,6 +366,11 @@ func (run *sandboxRun) runSteps(L *lua.LState, steps []SandboxStep, cluMark int)
 			entries := run.history.Query(history.Query{Path: path, Limit: history.MaxQueryLimit})
 			if msg := matchHistory(entries, s.ExpectHistory.Changes); msg != "" {
 				fail(i, op, "%s: %s", path, msg)
+			}
+
+		case "expect_dashboard":
+			for _, msg := range run.checkDashboard(L, *s.ExpectDash) {
+				fail(i, op, "%s", msg)
 			}
 
 		case "expect_clu_calls":

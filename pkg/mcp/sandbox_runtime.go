@@ -102,3 +102,43 @@ var sandboxExcluded = map[string]string{
 
 const satelState = "Satel panel state: the sandbox rebuilds satel.* objects from the live snapshot; " +
 	"Satel.isAvailable() stays false as without a panel (its commands are blocked stubs)"
+
+// sandboxLoadSteps decides every step of production's load sequence (the Lua the engine,
+// the server and cmd/vclu's hooks run, see TestSandboxLoadStepsMatchProduction): "mirrored"
+// where load() does the same, otherwise why the sandbox leaves it out.
+var sandboxLoadSteps = map[string]string{
+	"package.path = %s .. package.path":      "mirrored: a/ for user.lua, then modules/ (drafts first, then production)",
+	"loadUserLua":                            "mirrored: lua/load_user.lua",
+	"SYSTEM.Init()":                          "mirrored",
+	"RemoteFeatures.attach()":                "mirrored after the proxy files; the features come from the live snapshot",
+	"OutputGuard.prune()":                    "mirrored after the drafts load (sandboxAfterModules)",
+	"exposeRegistry()":                       "mirrored after the drafts load (sandboxAfterModules)",
+	"global _FIRMWARE_VERSION":               "mirrored from the live snapshot",
+	"global __vclu_ip":                       "no CLU is subscribed in the sandbox, so its address is never sent",
+	"hook SetOnPreLuaLoad: accessSyncFunc()": "mirrored: the live snapshot's AccessControl rules and profiles",
+	"hook SetOnPreLuaLoad: syncConfigFunc()": "mirrored: the user features from the live snapshot; Sync's on/off and " +
+		"objects are for autoSubscribe, which the sandbox never runs",
+	"hook SetOnPreLuaLoad: pluginLoader.LoadAllEnabled()": "plugins do not run in the sandbox: Plugin.getPlugin gives " +
+		"stand-ins of the house's (lua/plugins.lua)",
+	"hook SetOnPreLuaLoad: pluginsLoaded()": "panel notice of updated plugins, no Lua",
+	"PluginBindings:start()":                "links from plugins' wizards: plugins do not run in the sandbox",
+	"hook SetOnLuaReset: webSrv.DashboardsReloaded()": "tells open browsers to fetch again, no Lua; " +
+		"the expect_dashboard step reads a draft's dashboard",
+	"hook SetOnLuaReset: homekitSrv.InitGen()":                  "HomeKit bridge, Go side; __go_homekit_notify is a blocked stub",
+	"hook SetOnLuaReset: cloudClient.ObjectsRelease()":          "cloud device list, Go side; no cloud in the sandbox",
+	"HAIntegration.setup(MQTT)":                                 "MQTT is blocked; a mqtt step delivers to the drafts' subscriptions",
+	"mqttClientScript()":                                        "MQTT is blocked",
+	"brokerConnectScript()":                                     "MQTT is blocked",
+	"brokerSetupScript()":                                       "MQTT is blocked",
+	"if AccessControl then AccessControl.DEFAULT_MQTT = %q end": "mirrored: DEFAULT_MQTT from the live snapshot",
+	"#Plugin.list()":                                            "stats for the panel, not a load step",
+	"JSON:encode(Plugin.allStats())":                            "stats for the panel, not a load step",
+}
+
+// sandboxExcludedGlobals are production globals (and fields of global tables) a draft does not get in the
+// sandbox; TestSandboxGlobalsMatchProduction fails on any other difference, either way.
+var sandboxExcludedGlobals = map[string]string{
+	"__vclu_without_limit:function": "lifts the per-callback limit for autoSubscribe; the sandbox has one limit " +
+		"for the whole scenario and never subscribes",
+	"Satel._config:table": satelState,
+}

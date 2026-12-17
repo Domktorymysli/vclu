@@ -35,7 +35,64 @@ function SandboxObjects.export()
         if not objects then error("SandboxObjects.export: " .. tostring(err)) end
     end
     local tz = datetime and datetime.timezone and datetime.timezone() or ""
-    return string.format('{"version":%d,"timezone":%s,"objects":%s}', SandboxObjects.VERSION, encode(tz), objects)
+    local house = SandboxObjects._house()
+    return string.format('{"version":%d,"timezone":%s,"objects":%s,"house":%s}', SandboxObjects.VERSION,
+        encode(tz), objects, encode(house))
+end
+
+local function sortedKeys(t)
+    local list = {}
+    for k in pairs(type(t) == "table" and t or {}) do
+        if type(k) == "string" then list[#list + 1] = k end
+    end
+    table.sort(list)
+    return list
+end
+
+--- What the sandbox needs of the house besides objects: user features, CLUs that do not
+-- answer, the firmware string, the access profiles and the plugins (their public methods, declared dashboards
+-- and actions, the paths of their objects; never their config or state).
+function SandboxObjects._house()
+    local house = { features = {}, offline = {}, plugins = {}, firmware = _FIRMWARE_VERSION }
+    if AccessControl then
+        house.access = { map = AccessControl._access, profiles = AccessControl._profiles,
+            assignments = AccessControl._assignments, mqtt = AccessControl.DEFAULT_MQTT }
+    end
+    for _, f in ipairs(RemoteFeatures and RemoteFeatures.list or {}) do
+        house.features[#house.features + 1] = { clu = f.clu, name = f.name, type = f.type }
+    end
+    for name, v in pairs(_G) do
+        if type(name) == "string" and type(v) == "table" and getmetatable(v) == CLU_REMOTE and v._available == false then
+            house.offline[#house.offline + 1] = name
+        end
+    end
+    table.sort(house.offline)
+    local objects = {}
+    for path, obj in pairs(_registry) do
+        local owner = type(path) == "string" and type(obj) == "table" and PluginSandbox and PluginSandbox.ownerOf
+            and PluginSandbox.ownerOf(obj)
+        if owner and owner.id then
+            objects[owner.id] = objects[owner.id] or {}
+            table.insert(objects[owner.id], path)
+        end
+    end
+    for _, id in ipairs(sortedKeys(Plugin and Plugin.instances)) do
+        local inner = Plugin.instances[id]
+        local methods = {}
+        for _, k in ipairs(sortedKeys(inner)) do
+            if type(rawget(inner, k)) == "function" and k:sub(1, 1) ~= "_" then methods[#methods + 1] = k end
+        end
+        local sb = type(inner._sandbox) == "table" and inner._sandbox or {}
+        local paths = objects[id] or {}
+        table.sort(paths)
+        house.plugins[#house.plugins + 1] = {
+            id = id, shortId = inner.shortId, namespace = inner.namespace, name = inner.name,
+            version = inner.version, api = sb.apiVersion, methods = methods,
+            dashboards = sortedKeys(sb.declaredDashboards), declaredActions = sortedKeys(sb.declaredActions),
+            actions = sortedKeys(sb.actions), objects = paths,
+        }
+    end
+    return house
 end
 
 --- Creates and registers objects from descriptors.
