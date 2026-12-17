@@ -89,6 +89,7 @@ type Server struct {
 	lastErr  string
 	lastAddr netip.AddrPort // where the node listened last
 	pending  map[string]float64
+	states   map[string]string // a cover's or a thermostat's whole state, JSON
 	clicks   []click
 	wake     chan struct{}
 	code     string // the name Matter.bridge():name() asked for since the last Lua reset
@@ -117,6 +118,7 @@ type running struct {
 	done    chan struct{} // closed when the loop ends
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
+	closed  atomic.Bool // the node is closed: packets still arriving are dropped
 
 	mu         sync.Mutex
 	devices    map[string]*device // path -> device on the bridge
@@ -125,7 +127,7 @@ type running struct {
 
 // New makes a stopped Server.
 func New(opts Options) *Server {
-	return &Server{opts: opts, pending: map[string]float64{}}
+	return &Server{opts: opts, pending: map[string]float64{}, states: map[string]string{}}
 }
 
 // Config reads the Matter section of .vclu.json with defaults filled in.
@@ -355,7 +357,13 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 	if !listen.IsValid() {
 		listen = netip.AddrPortFrom(netip.IPv6Unspecified(), uint16(cfg.Port))
 	}
-	r.conn, err = transport.ListenUDP(listen, func(p transport.Packet) { post(func() { n.Receive(p) }) })
+	r.conn, err = transport.ListenUDP(listen, func(p transport.Packet) {
+		post(func() {
+			if !r.closed.Load() {
+				n.Receive(p)
+			}
+		})
+	})
 	if err != nil {
 		return fail(fmt.Errorf("UDP port %d: %w", cfg.Port, err))
 	}
@@ -373,15 +381,8 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 			}
 		}
 	}()
-	stopLoop := func() {
-		_ = r.conn.Close()
-		end := make(chan struct{})
-		post(func() { n.Close(); close(end) })
-		<-end
-		close(r.done)
-	}
 	if r.br, err = bridge.New(n, bridge.Config{}); err != nil {
-		stopLoop()
+		r.close()
 		return fail(err)
 	}
 	if n.WindowOpen() {
@@ -392,7 +393,7 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 	s.use.Unlock()
 	s.mu.Lock()
 	s.wake = make(chan struct{}, 1) // queue from now on; the devices start from the objects' values
-	s.pending, s.clicks = map[string]float64{}, nil
+	s.pending, s.states, s.clicks = map[string]float64{}, map[string]string{}, nil
 	s.mu.Unlock()
 
 	s.use.RLock()
@@ -448,11 +449,7 @@ func (s *Server) stopLocked() {
 	s.use.Lock() // waits for panel and MCP calls in progress on the node
 	s.run = nil
 	s.use.Unlock()
-	_ = r.conn.Close()
-	end := make(chan struct{})
-	r.loop <- func() { r.n.Close(); close(end) }
-	<-end
-	close(r.done)
+	r.close()
 	if r.unwatch != nil {
 		r.unwatch()
 	}
@@ -460,6 +457,17 @@ func (s *Server) stopLocked() {
 		_ = r.resp.Close()
 	}
 	logf("bridge stopped")
+}
+
+// close closes the node on its loop, then the transport: Close sends CloseSession to the
+// controllers, so after a restart their next command opens a new session at once instead
+// of timing out on one this node forgot.
+func (r *running) close() {
+	end := make(chan struct{})
+	r.loop <- func() { r.n.Close(); r.closed.Store(true); close(end) }
+	<-end
+	_ = r.conn.Close()
+	close(r.done)
 }
 
 // fetchExposed reads every exposed object from Lua.
@@ -528,7 +536,7 @@ func (s *Server) syncDevices(r *running, objs []ExposedObject, start bool) {
 			}
 			continue
 		}
-		if cur != nil && cur.kind == k && cur.obj.readonly() == o.readonly() {
+		if cur != nil && cur.kind == k && cur.obj.readonly() == o.readonly() && cur.obj.variant() == o.variant() {
 			if cur.obj.displayName() != o.displayName() {
 				if err := r.br.Rename(uniqueID(o.Path), o.displayName()); err != nil {
 					logf("%s not renamed: %v", o.Path, err)
@@ -584,7 +592,13 @@ func (s *Server) add(r *running, o ExposedObject, k kind) error {
 		return err
 	}
 	d.ep, d.e = e.ID, e
-	if v, ok := value(o.Value); ok && d.report != nil {
+	if d.state != nil {
+		v, ok, err := d.state(o)
+		if err != nil {
+			logf("%s: %v", o.Path, err)
+		}
+		d.last, d.known = v, ok
+	} else if v, ok := value(o.Value); ok && d.report != nil {
 		d.last, d.known = v, true
 		s.show(r, d, v)
 	}
@@ -617,7 +631,8 @@ func (s *Server) show(r *running, d *device, v float64) {
 }
 
 // command runs a command from a controller on the object; the library answers the
-// controller with its result (FAILURE and the old value back on an error).
+// controller with its result (FAILURE and the old value back on an error). A cover's or a
+// thermostat's state as vclu has it then is queued: it is reported after the callback returns.
 func (s *Server) command(path, call string) (err error) {
 	defer func(start time.Time) { s.counted(start, err) }(time.Now())
 	// read again: the profile may have changed since the device was built
@@ -634,6 +649,9 @@ func (s *Server) command(path, call string) (err error) {
 	res, err := s.opts.Lua.ExecuteAs("matter", "service:matter", "", script)
 	if err == nil && res == "missing" {
 		err = errors.New("object no longer exposed")
+	}
+	if st, ok := strings.CutPrefix(res, "ok "); err == nil && ok {
+		s.NotifyState(path, st)
 	}
 	if err != nil {
 		logf("command to %s failed: %v", path, err)
@@ -677,6 +695,23 @@ func (s *Server) NotifyStateChange(path string, value float64, objType string) {
 	}
 }
 
+// NotifyState is called on the Lua loop (__go_matter_state): it queues a cover's or a
+// thermostat's whole state (JSON fields as ExposedObjects:toJSON gives them), the latest per object.
+func (s *Server) NotifyState(path, state string) {
+	s.mu.Lock()
+	if s.wake == nil {
+		s.mu.Unlock()
+		return
+	}
+	s.states[path] = state
+	wake := s.wake
+	s.mu.Unlock()
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
 // notifier sends queued changes to the devices until ctx ends.
 func (s *Server) notifier(ctx context.Context, r *running, wake <-chan struct{}) {
 	for {
@@ -686,9 +721,12 @@ func (s *Server) notifier(ctx context.Context, r *running, wake <-chan struct{})
 		case <-wake:
 		}
 		s.mu.Lock()
-		batch, clicks := s.pending, s.clicks
-		s.pending, s.clicks = map[string]float64{}, nil
+		batch, states, clicks := s.pending, s.states, s.clicks
+		s.pending, s.states, s.clicks = map[string]float64{}, map[string]string{}, nil
 		s.mu.Unlock()
+		for path, js := range states {
+			s.showState(r, path, js)
+		}
 		for path, v := range batch {
 			r.mu.Lock()
 			d := r.devices[path]
@@ -711,6 +749,28 @@ func (s *Server) notifier(ctx context.Context, r *running, wake <-chan struct{})
 			}
 		}
 	}
+}
+
+// showState reports a queued whole state on its device.
+func (s *Server) showState(r *running, path, js string) {
+	r.mu.Lock()
+	d := r.devices[path]
+	r.mu.Unlock()
+	if d == nil || d.state == nil {
+		return
+	}
+	var st ExposedObject
+	if err := json.Unmarshal([]byte(js), &st); err != nil {
+		logf("%s: state %v", path, err)
+		return
+	}
+	v, ok, err := d.state(st)
+	if err != nil {
+		logf("%s: %v", path, err)
+	}
+	r.mu.Lock()
+	d.last, d.known = v, ok
+	r.mu.Unlock()
 }
 
 // luaString returns s as a Lua string literal for generated scripts.

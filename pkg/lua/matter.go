@@ -12,6 +12,8 @@ import (
 type MatterBridge struct {
 	// Notify queues a state change (or a click: objType "click", value its code).
 	Notify func(path string, value float64, objType string)
+	// State queues a cover's or a thermostat's whole state: JSON fields as ExposedObjects:toJSON gives them.
+	State func(path, state string)
 	// Enable turns the bridge on with a name; it returns at once, the start follows.
 	Enable func(name string)
 	// Reset: a new Lua state is made (a reload); what code asked for before is forgotten.
@@ -35,7 +37,8 @@ func (le *LuaEngine) SetMatter(b MatterBridge) {
 	}
 }
 
-// registerMatterFunctions registers __go_matter_notify(path, value, type), __go_matter_enable(name),
+// registerMatterFunctions registers __go_matter_notify(path, value, type), __go_matter_state(path, json),
+// __go_matter_enable(name),
 // __go_matter_status() -> json, __go_matter_pairing() -> json | nil, err and
 // __go_matter_fabrics() -> json | nil, err.
 func registerMatterFunctions(L *lua.LState, b *MatterBridge) {
@@ -57,6 +60,12 @@ func registerMatterFunctions(L *lua.LState, b *MatterBridge) {
 	if b.Notify != nil {
 		L.SetGlobal("__go_matter_notify", L.NewFunction(func(L *lua.LState) int {
 			b.Notify(L.CheckString(1), float64(L.CheckNumber(2)), L.OptString(3, ""))
+			return 0
+		}))
+	}
+	if b.State != nil {
+		L.SetGlobal("__go_matter_state", L.NewFunction(func(L *lua.LState) int {
+			b.State(L.CheckString(1), L.CheckString(2))
 			return 0
 		}))
 	}

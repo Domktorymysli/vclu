@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/node"
-	"github.com/Domktorymysli/vclu-loom/session"
 
 	"github.com/Domktorymysli/vclu/pkg/stats"
 )
@@ -111,9 +110,9 @@ func (s *Server) status(with func(func(*running) error) error) Status {
 		r.mu.Unlock()
 		_ = r.n.Do(func() error {
 			st.Fabrics = r.n.Fabrics().Len()
-			st.Sessions = caseSessions(r.n.Sessions())
 			return nil
 		})
+		st.Sessions = r.n.CASESessions()
 		st.WindowOpen, st.WindowEnds = r.window()
 		return nil
 	})
@@ -122,18 +121,6 @@ func (s *Server) status(with func(func(*running) error) error) Status {
 	s.mu.Unlock()
 	st.Commands, st.Failures, st.LastCommand = s.commands.Load(), s.failures.Load(), s.lastCommand.Load()
 	return st
-}
-
-// caseSessions counts the established CASE sessions; on the node loop. The manager lists none,
-// so every session ID is looked up (65535 map reads).
-func caseSessions(m *session.Manager) int {
-	n := 0
-	for id := 1; id <= 0xFFFF; id++ {
-		if sc := m.Find(uint16(id)); sc != nil && sc.Kind() == session.CASE && sc.Active() {
-			n++
-		}
-	}
-	return n
 }
 
 // Status reports the bridge.

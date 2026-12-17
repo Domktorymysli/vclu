@@ -80,3 +80,54 @@ func TestMatterStatusCounters(t *testing.T) {
 		t.Fatalf("status() = %q", out)
 	}
 }
+
+// A cover and a thermostat reach the Matter bridge whole, also when only the movement, the
+// slats or the target change; toJSON carries the same fields for the start.
+func TestMatterStateHooks(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	var mu sync.Mutex
+	var got []string
+	engine.SetMatter(MatterBridge{Notify: func(path string, v float64, typ string) {
+		mu.Lock()
+		got = append(got, path+"="+strconv.FormatFloat(v, 'g', -1, 64))
+		mu.Unlock()
+	}, State: func(path, st string) {
+		mu.Lock()
+		got = append(got, path+" "+st)
+		mu.Unlock()
+	}})
+	luaOK(t, engine, `
+		local clu = { executeNoReply = function() end }
+		ROL = RemoteCover:new(clu, "ROL0001", "roleta")
+		ROL._hasPosition, ROL._hasTilt, ROL._lastState, ROL._movement = true, true, 40, 0
+		expose(ROL, "cover", { path = "CLU212345678.ROL0001" })
+		TH = VirtualThermostat:new("salon", { source = VirtualNumber:new("t"), output = VirtualSwitch:new("o"), setpoint = 21 })
+		expose(TH, "climate", { path = "CLU212345678.THE0001", min = 10, max = 28 })
+		ROL:_setMovement(2)
+		ROL:_setTilt(30)
+		ROL:updateState(35)
+		TH:setSetpoint(23)
+	`)
+	mu.Lock()
+	all := strings.Join(got, "\n")
+	mu.Unlock()
+	for _, want := range []string{
+		`CLU212345678.ROL0001 {"hasPosition":true,"position":40,"movement":2,"hasTilt":true}`,
+		`CLU212345678.ROL0001 {"hasPosition":true,"position":40,"movement":2,"hasTilt":true,"tilt":30}`,
+		`CLU212345678.ROL0001 {"hasPosition":true,"position":35,"movement":2,"hasTilt":true,"tilt":30}`,
+		`CLU212345678.THE0001 {"climate":{"min":10,"max":28,`,
+		`"target":23}`,
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("Matter did not get %s in\n%s", want, all)
+		}
+	}
+	if strings.Contains(all, "ROL0001=") || strings.Contains(all, "THE0001=") {
+		t.Errorf("a cover or a thermostat went as a bare value:\n%s", all)
+	}
+	js := luaOut(t, engine, `return ExposedObjects:toJSON({})`)
+	if !strings.Contains(js, `"hasPosition":true,"position":35,"movement":2,"hasTilt":true,"tilt":30`) {
+		t.Errorf("toJSON: %s", js)
+	}
+}

@@ -1432,6 +1432,45 @@ function ExposedObjects._climateJSON(handle)
         JSON.encode(tonumber(target)), available and "" or ',"available":false')
 end
 
+--- A cover's JSON fields: hasPosition and position (a Grenton roller without a position,
+-- class 11, has its movement as the value), movement (getState: 0 stopped, 1 up, 2 down) and,
+-- for a roller with slats, hasTilt and tilt in degrees (0 = open, 90 = closed).
+-- @param handle ExposedHandle
+-- @return table JSON fields ('"name":value'), empty for anything but a cover
+function ExposedObjects._coverFields(handle)
+    local o, fields = handle.object, {}
+    if handle.type ~= "cover" or type(o) ~= "table" then return fields end
+    local function num(name)
+        local v = tonumber(callOpt(o, name))
+        if v and v - v == 0 then return v end
+    end
+    if type(o.getPosition) == "function" then
+        table.insert(fields, '"hasPosition":true')
+        local pos = num("getPosition")
+        if pos then table.insert(fields, '"position":' .. JSON.encode(pos)) end
+    end
+    local movement = num("getState")
+    if movement then table.insert(fields, '"movement":' .. JSON.encode(movement)) end
+    if o._hasTilt == true and o._hasPosition == true and type(o.setTilt) == "function" then
+        table.insert(fields, '"hasTilt":true')
+        local tilt = num("getTilt")
+        if tilt then table.insert(fields, '"tilt":' .. JSON.encode(tilt)) end
+    end
+    return fields
+end
+
+--- A cover's or a thermostat's whole state for Matter: JSON fields as toJSON gives them.
+-- @param handle ExposedHandle
+-- @return string|nil JSON object, nil for other types
+function ExposedObjects._matterState(handle)
+    if handle.type == "cover" then
+        return "{" .. table.concat(ExposedObjects._coverFields(handle), ",") .. "}"
+    end
+    if handle.type == "climate" then
+        return '{"climate":' .. ExposedObjects._climateJSON(handle) .. "}"
+    end
+end
+
 --- Capabilities of one exposed object (the type's, with brightness from the object)
 -- @param handle ExposedHandle
 -- @return table Capabilities (a copy)
@@ -1508,14 +1547,7 @@ function ExposedObjects:toJSON(filter)
                         math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5)))
                 end
             end
-            if handle.type == "cover" and type(o) == "table" and type(o.getPosition) == "function" then
-                -- a Grenton roller without a position (class 11) has its movement as the value
-                table.insert(fields, '"hasPosition":true')
-                local ok, pos = pcall(o.getPosition, o)
-                if ok and type(pos) == "number" then
-                    table.insert(fields, '"position":' .. JSON.encode(pos))
-                end
-            end
+            for _, f in ipairs(ExposedObjects._coverFields(handle)) do table.insert(fields, f) end
             if handle.type == "click" then
                 -- HomeKit: the valid values of its ProgrammableSwitchEvent
                 local kinds = {}

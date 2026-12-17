@@ -1456,6 +1456,10 @@
     "type_humidity": "Humidity sensor",
     "type_contact": "Contact sensor",
     "type_occupancy": "Occupancy sensor",
-    "type_button": "Button"
+    "type_button": "Button",
+    "type_window_covering": "Window covering",
+    "type_thermostat": "Thermostat",
+    "type_fan": "Fan",
+    "type_scene": "Scene (plug)"
   }
 }

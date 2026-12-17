@@ -1456,6 +1456,10 @@
     "type_humidity": "Czujnik wilgotności",
     "type_contact": "Kontaktron",
     "type_occupancy": "Czujnik obecności",
-    "type_button": "Przycisk"
+    "type_button": "Przycisk",
+    "type_window_covering": "Roleta",
+    "type_thermostat": "Termostat",
+    "type_fan": "Wentylator",
+    "type_scene": "Scena (gniazdko)"
   }
 }

@@ -248,8 +248,18 @@ end)
 -- ============================================
 -- Matter Integration Hook
 -- ============================================
+-- A cover or a thermostat goes to Matter whole (position, slats and movement; temperature,
+-- target and mode), as JSON fields of ExposedObjects:toJSON
+local function matterState(path)
+    local h = ExposedObjects:get(path)
+    local st = __go_matter_state and h and ExposedObjects._matterState(h)
+    if st then __go_matter_state(path, st) end
+    return st ~= nil
+end
+
 -- State changes and clicks reach the Matter bridge (pkg/matter), queued there
 StateBus:getShared():on("state_changed", function(data)
+    if data.path and matterState(data.path) then return end
     if __go_matter_notify and data.type ~= "click" then
         local value = data.value
         if type(value) == "boolean" then
@@ -260,6 +270,23 @@ StateBus:getShared():on("state_changed", function(data)
         -- no reading is not a reading of 0 (a sensor would show 0 °C)
         if value == nil or value ~= value then return end
         __go_matter_notify(data.path, value, data.type or "")
+    end
+end)
+
+-- A roller's movement and slats, a thermostat's target and mode change without a value change
+StateBus:getShared():on("object_exposed", function(data)
+    local h = ExposedObjects:get(data.path)
+    local o = h and h.object
+    if not h or (h.type ~= "cover" and h.type ~= "climate") or type(o) ~= "table" or o._mtHook
+        or type(o.onEvent) ~= "function" then
+        return
+    end
+    o._mtHook = true
+    for _, event in ipairs(o.CHANGE_EVENTS or {}) do
+        o:onEvent(event, function()
+            local path = StateChange.pathOf(o)
+            if path then matterState(path) end
+        end)
     end
 end)
 

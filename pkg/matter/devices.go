@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
+	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
+	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
@@ -28,8 +32,26 @@ type ExposedObject struct {
 	Satel    bool     `json:"satel,omitempty"`
 	Dimmable bool     `json:"dimmable,omitempty"`
 	Kinds    []string `json:"kinds,omitempty"`
+	// covers: position 0 = closed .. 100 = open, movement 0 stopped, 1 up, 2 down; slats in
+	// degrees, 0 = open .. 90 = closed
+	HasPos   bool     `json:"hasPosition,omitempty"`
+	Position *float64 `json:"position,omitempty"`
+	Movement *float64 `json:"movement,omitempty"`
+	HasTilt  bool     `json:"hasTilt,omitempty"`
+	Tilt     *float64 `json:"tilt,omitempty"`
+	Climate  *Climate `json:"climate,omitempty"` // a thermostat exposed as climate
 
 	access accesscontrol.AccessLevel // the Matter access profile's level, set by fetchExposed
+}
+
+// Climate is a thermostat as ExposedObjects._climateJSON gives it (°C).
+type Climate struct {
+	Min     float64  `json:"min"`
+	Max     float64  `json:"max"`
+	Active  string   `json:"active"` // heat or cool: the mode when on
+	Mode    string   `json:"mode"`   // off, heat or cool; empty until reported
+	Current *float64 `json:"current"`
+	Target  *float64 `json:"target"`
 }
 
 // kind is the Matter device type an object becomes.
@@ -45,10 +67,14 @@ const (
 	kindContact     kind = "contact"
 	kindOccupancy   kind = "occupancy"
 	kindButton      kind = "button"
+	kindCover       kind = "window_covering"
+	kindThermostat  kind = "thermostat"
+	kindFan         kind = "fan"
+	kindScene       kind = "scene" // an on/off plug that runs the scene and goes back off
 )
 
-// kindOf maps an exposed type as pkg/homekit/accessory_factory.go does; covers, thermostats,
-// fans and scenes have no device in the library yet and stay out.
+// kindOf maps an exposed type as pkg/homekit/accessory_factory.go does. A thermostat needs
+// getTarget and setSetpoint, and only heats: a cooling one stays out.
 func kindOf(o ExposedObject) kind {
 	switch o.Type {
 	case "switch":
@@ -68,8 +94,30 @@ func kindOf(o ExposedObject) kind {
 		return kindOccupancy
 	case "click":
 		return kindButton
+	case "cover":
+		return kindCover
+	case "climate":
+		if o.Climate != nil && o.Climate.Active != "cool" {
+			return kindThermostat
+		}
+	case "fan":
+		return kindFan
+	case "scene":
+		return kindScene
 	}
 	return kindNone
+}
+
+// variant is what else fixes the device's clusters: a rebuild when it changes.
+func (o ExposedObject) variant() string {
+	switch {
+	case o.Type == "cover" && o.HasTilt:
+		return "tilt"
+	case o.Climate != nil:
+		lo, hi := heatLimits(*o.Climate)
+		return fmt.Sprintf("%d..%d", lo, hi)
+	}
+	return ""
 }
 
 // readonly: Satel stays read-only here, as in HomeKit; so does what the access profile makes so.
@@ -146,8 +194,11 @@ type device struct {
 	e      *endpoint.Endpoint
 	report func(v float64) error // a state from vclu
 	click  func(code int) error  // a click: 0 single, 1 double, 2 long
-	last   float64
-	known  bool
+	// state takes a cover's or a thermostat's whole state; it returns the value the Matter
+	// page shows (the position, the temperature). Called by one goroutine at a time.
+	state func(st ExposedObject) (shown float64, known bool, err error)
+	last  float64
+	known bool
 }
 
 // errReadOnly and errHidden answer a command vclu refuses; the library reverts the attribute.
@@ -164,6 +215,59 @@ func toLevel(v float64) uint8 {
 
 func toPercent(level uint8) int {
 	return int(math.Max(1, math.Round(float64(level)*100/254)))
+}
+
+func clampf(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
+
+// toLift and fromLift convert vclu's cover position (0 closed .. 100 open, as in Grenton) and
+// Matter's lift (percent100ths, 0 open .. 10000 closed).
+func toLift(pos float64) uint16 { return uint16(math.Round((100 - clampf(pos, 0, 100)) * 100)) }
+
+func fromLift(p uint16) int { return int(math.Round(100 - float64(min(p, 10000))/100)) }
+
+// toTilt and fromTilt convert Grenton's slat angle (0 open .. 90 closed, degrees) and Matter's
+// tilt (percent100ths, 0 open .. 10000 closed).
+func toTilt(deg float64) uint16 { return uint16(math.Round(clampf(deg, 0, 90) * 10000 / 90)) }
+
+func fromTilt(p uint16) int { return int(math.Round(float64(min(p, 10000)) * 90 / 10000)) }
+
+// motion is a roller's movement (getState: 1 up, 2 down) as a Matter motion.
+func motion(m float64) windowcovering.Motion {
+	switch m {
+	case 1:
+		return windowcovering.Opening
+	case 2:
+		return windowcovering.Closing
+	}
+	return windowcovering.Stopped
+}
+
+// toCenti is °C in Matter's 0.01 °C.
+func toCenti(c float64) int16 { return int16(math.Round(clampf(c, -273.15, 327.67) * 100)) }
+
+func centiString(c int16) string { return strconv.FormatFloat(float64(c)/100, 'f', -1, 64) }
+
+// heatLimits are the expose min/max (default vclu's 5..35 °C) as the thermostat's absolute limits.
+func heatLimits(c Climate) (lo, hi int16) {
+	lo, hi = toCenti(c.Min), toCenti(c.Max)
+	if !(lo < hi) {
+		lo, hi = 500, 3500
+	}
+	return lo, hi
+}
+
+// fanLevels: a fan's value is its speed 0..4 (off, then 25 % steps), as in HomeKit.
+const fanLevels = 4
+
+func fanPercent(v float64) uint8 { return uint8(clampf(math.Round(v), 0, fanLevels) * 100 / fanLevels) }
+
+// fanLevel is the speed a setting asks for; MultiSpeed gives it, a percent rounds to it.
+func fanLevel(set fancontrol.Setting) int {
+	if sp, ok := set.Speed.Get(); ok {
+		return int(min(sp, fanLevels))
+	}
+	p, _ := set.Percent.Get()
+	return int(math.Round(float64(p) * fanLevels / 100))
 }
 
 // build makes the device's endpoint on env; run runs a command on the object (call is Lua
@@ -249,8 +353,117 @@ func build(env *endpoint.Env, o ExposedObject, k kind, run func(call string) err
 			return nil
 		}
 		return d, x.Endpoint, nil
+	case kindCover:
+		return buildCover(d, env, o, run)
+	case kindThermostat:
+		return buildThermostat(d, env, o, run)
+	case kindFan:
+		x := devices.NewFan(env, devices.FanConfig{SpeedMax: fanLevels, SetFan: func(set fancontrol.Setting) error {
+			return run(fmt.Sprintf("mt.set(h, %d)", fanLevel(set)))
+		}})
+		d.report = func(v float64) error { return x.FanControl.Report(fanPercent(v)) }
+		return d, x.Endpoint, nil
+	case kindScene:
+		var x *devices.OnOff
+		x = devices.NewOnOffPlugInUnit(env, devices.OnOffConfig{SetOn: func(on bool) error {
+			if !on {
+				return nil
+			}
+			err := run("mt.scene(h)")
+			_ = x.OnOff.Report(false) // a scene has no state: back off, as HomeKit's tile
+			return err
+		}})
+		d.report = func(float64) error { return x.OnOff.Report(false) }
+		return d, x.Endpoint, nil
 	}
 	return nil, nil, fmt.Errorf("matter: %s (%s) has no Matter device", o.Path, o.Type)
+}
+
+// buildCover makes a Window Covering: lift always, tilt with slats. A known movement is reported
+// when it changes (a command's own motion stays until the CLU reports one); without one the
+// cover is at rest wherever it is reported.
+func buildCover(d *device, env *endpoint.Env, o ExposedObject, run func(string) error) (*device, *endpoint.Endpoint, error) {
+	cfg := devices.WindowCoveringConfig{Tilt: o.HasTilt,
+		GoToLift: func(p uint16) error { return run(fmt.Sprintf("mt.position(h, %d)", fromLift(p))) },
+		Stop:     func() error { return run("mt.stop(h)") },
+	}
+	if o.HasTilt {
+		cfg.GoToTilt = func(p uint16) error { return run(fmt.Sprintf("mt.tilt(h, %d)", fromTilt(p))) }
+	}
+	x, err := devices.NewWindowCovering(env, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	c := x.Covering
+	var lastMove, lastTilt *float64
+	d.state = func(st ExposedObject) (float64, bool, error) {
+		var errs []error
+		if st.Position != nil {
+			errs = append(errs, c.ReportLift(toLift(*st.Position)))
+		}
+		if st.Tilt != nil && o.HasTilt && (lastTilt == nil || *lastTilt != *st.Tilt) {
+			t := *st.Tilt
+			lastTilt = &t
+			// Grenton reports the angle the slats stopped at: rounding may never meet the target
+			errs = append(errs, c.ReportTilt(toTilt(t)), c.ReportTiltMotion(windowcovering.Stopped))
+		}
+		switch {
+		case st.Movement == nil:
+			errs = append(errs, c.ReportLiftMotion(windowcovering.Stopped))
+		case lastMove == nil || *lastMove != *st.Movement:
+			m := *st.Movement
+			lastMove = &m
+			errs = append(errs, c.ReportLiftMotion(motion(m)))
+		}
+		if st.Position == nil {
+			return 0, false, errors.Join(errs...)
+		}
+		return *st.Position, true, errors.Join(errs...)
+	}
+	return d, x.Endpoint, nil
+}
+
+// buildThermostat makes a heating Thermostat: limits from the expose min/max, the setpoint
+// through setSetpoint, Off and Heat through the object's stop and start (lua/command.lua).
+func buildThermostat(d *device, env *endpoint.Env, o ExposedObject, run func(string) error) (*device, *endpoint.Endpoint, error) {
+	c := *o.Climate
+	lo, hi := heatLimits(c)
+	cfg := devices.ThermostatConfig{AbsMinHeat: lo, AbsMaxHeat: hi, SystemMode: tc.SystemModeHeat,
+		SetHeatingSetpoint: func(v int16) error { return run("mt.target(h, " + centiString(v) + ")") },
+		SetSystemMode:      func(m tc.SystemModeEnum) error { return run(fmt.Sprintf("mt.heat(h, %t)", m == tc.SystemModeHeat)) },
+	}
+	if c.Target != nil { // the defaults until something is stored; the state follows at once
+		cfg.HeatingSetpoint = min(max(toCenti(*c.Target), lo), hi)
+	}
+	if c.Mode == "off" {
+		cfg.SystemMode = tc.SystemModeOff
+	}
+	x, err := devices.NewThermostat(env, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	th := x.Thermostat
+	d.state = func(st ExposedObject) (float64, bool, error) {
+		cl := st.Climate
+		if cl == nil {
+			return 0, false, nil
+		}
+		var errs []error
+		if cl.Target != nil {
+			errs = append(errs, th.ReportHeatingSetpoint(toCenti(*cl.Target)))
+		}
+		switch cl.Mode {
+		case "off":
+			errs = append(errs, th.ReportSystemMode(tc.SystemModeOff))
+		case "heat":
+			errs = append(errs, th.ReportSystemMode(tc.SystemModeHeat))
+		}
+		if cl.Current == nil { // no reading, or its CLU does not answer: not 0 °C
+			return 0, false, errors.Join(append(errs, th.ReportLocalTemperatureUnknown())...)
+		}
+		return *cl.Current, true, errors.Join(append(errs, th.ReportLocalTemperature(toCenti(*cl.Current)))...)
+	}
+	return d, x.Endpoint, nil
 }
 
 func b2i(b bool) int {

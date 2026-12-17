@@ -101,6 +101,16 @@ func rowOf(d matter.Device) matterRow {
 		r.StateKey = map[bool]string{true: "open", false: "closed"}[v > 0]
 	case "occupancy":
 		r.StateKey = map[bool]string{true: "occupied", false: "clear"}[v > 0]
+	case "window_covering": // the position, 0 = closed
+		r.StateKey = map[bool]string{true: "open", false: "closed"}[v > 0]
+		r.StateText = strconv.FormatFloat(v, 'f', 0, 64) + "%"
+	case "thermostat": // the temperature at its sensor
+		r.StateText = strconv.FormatFloat(v, 'f', 1, 64) + " °C"
+	case "fan": // speed 0..4
+		r.StateKey = map[bool]string{true: "on", false: "off"}[v > 0]
+		if v > 0 {
+			r.StateText = strconv.Itoa(int(math.Min(4, math.Round(v))*25)) + "%"
+		}
 	}
 	return r
 }

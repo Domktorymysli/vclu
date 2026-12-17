@@ -24,7 +24,8 @@ func TestKindOf(t *testing.T) {
 		"switch": kindPlug, "light": kindOnOffLight, "dimmer": kindOnOffLight, "temperature": kindTemperature,
 		"humidity": kindHumidity, "binary_sensor": kindContact, "sensor": kindOccupancy, "motion": kindOccupancy,
 		"occupancy": kindOccupancy, "click": kindButton,
-		"cover": kindNone, "climate": kindNone, "fan": kindNone, "scene": kindNone, "lock": kindNone, "number": kindNone,
+		"cover": kindCover, "fan": kindFan, "scene": kindScene,
+		"climate": kindNone, "lock": kindNone, "number": kindNone, // a climate without getTarget/setSetpoint
 	}
 	for typ, want := range cases {
 		if got := kindOf(ExposedObject{Type: typ}); got != want {
@@ -33,6 +34,12 @@ func TestKindOf(t *testing.T) {
 	}
 	if kindOf(ExposedObject{Type: "light", Dimmable: true}) != kindDimmable {
 		t.Error("a light with brightness is not dimmable")
+	}
+	if kindOf(ExposedObject{Type: "climate", Climate: &Climate{Active: "heat"}}) != kindThermostat {
+		t.Error("a heating thermostat is not a thermostat")
+	}
+	if kindOf(ExposedObject{Type: "climate", Climate: &Climate{Active: "cool"}}) != kindNone {
+		t.Error("a cooling thermostat became a heating one")
 	}
 }
 
@@ -67,7 +74,11 @@ func TestEveryKindOnTheNode(t *testing.T) {
 		{Path: "CLU212345678.DIN0001", Type: "binary_sensor", Value: 1.0},
 		{Path: "CLU212345678.DIN0002", Type: "motion", Value: 0.0},
 		{Path: "CLU212345678.DIN0003", Type: "click"},
-		{Path: "CLU212345678.ROL0001", Type: "cover", Value: 50.0},
+		{Path: "CLU212345678.ROL0001", Type: "cover", HasPos: true, Position: ptr(50.0)},
+		{Path: "CLU212345678.THE0001", Type: "climate", Climate: &Climate{Min: 5, Max: 30, Active: "heat"}},
+		{Path: "CLU212345678.DOU0010", Type: "fan", Value: 2.0},
+		{Path: "scene.wieczor", Type: "scene"},
+		{Path: "CLU212345678.DOU0011", Type: "lock", Value: 0.0},
 	}}
 	s := newTestServer(t, enabledDir(t), lua)
 	want := map[string]uint32{
@@ -75,6 +86,8 @@ func TestEveryKindOnTheNode(t *testing.T) {
 		"CLU212345678.DIM0001": endpoint.DimmableLight.ID, "CLU212345678.ANA0001": devices.TypeTemperatureSensor.ID,
 		"CLU212345678.ANA0002": devices.TypeHumiditySensor.ID, "CLU212345678.DIN0001": devices.TypeContactSensor.ID,
 		"CLU212345678.DIN0002": devices.TypeOccupancySensor.ID, "CLU212345678.DIN0003": devices.TypeGenericSwitch.ID,
+		"CLU212345678.ROL0001": devices.TypeWindowCovering.ID, "CLU212345678.THE0001": devices.TypeThermostat.ID,
+		"CLU212345678.DOU0010": devices.TypeFan.ID, "scene.wieczor": devices.TypeOnOffPlugInUnit.ID,
 	}
 	s.use.RLock()
 	r := s.run
@@ -89,7 +102,7 @@ func TestEveryKindOnTheNode(t *testing.T) {
 	}
 	r.mu.Unlock()
 	if n != len(want) {
-		t.Errorf("%d devices, want %d (a cover has no Matter device)", n, len(want))
+		t.Errorf("%d devices, want %d (a lock has no Matter device)", n, len(want))
 	}
 	for path := range want {
 		s.NotifyStateChange(path, 1, "")
@@ -513,3 +526,5 @@ func TestCommandCounters(t *testing.T) {
 		t.Fatalf("a timed-out command: %v %+v", err, s.Status())
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

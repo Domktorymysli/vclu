@@ -5,6 +5,10 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/Domktorymysli/vclu-loom/client"
+	fc "github.com/Domktorymysli/vclu-loom/clusters/fancontrol"
+	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
+	wc "github.com/Domktorymysli/vclu-loom/clusters/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/storage"
 
@@ -38,7 +42,7 @@ func TestBridgeOnRealLua(t *testing.T) {
 		expose(syrena, "switch", { name = "Syrena", path = "CLU212345678.DOU0002", readonly = true })
 	`)
 	s := New(Options{Dir: enabledDir(t), Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
-	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +124,7 @@ func TestPanelOffSurvivesReload(t *testing.T) {
 	e := lua.NewLuaEngine()
 	t.Cleanup(e.Close)
 	connect := func(s *Server) {
-		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, Enable: s.LuaEnable, Reset: s.LuaReset,
+		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Enable: s.LuaEnable, Reset: s.LuaReset,
 			Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
 	}
 	s := New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
@@ -172,5 +176,135 @@ func TestPanelOffSurvivesReload(t *testing.T) {
 	}
 	if st := s.Status(); !st.Running || st.KeptOff {
 		t.Fatalf("on on the page: %+v", st)
+	}
+}
+
+// A Grenton roller with slats, a virtual thermostat, a fan and a scene on vclu's real Lua:
+// the hooks bring position, movement, slats, temperature, target and mode to Matter, a
+// command reaches the object in Grenton's direction, and no start sends the CLU anything.
+func TestNewTypesOnRealLua(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		SENT = {}
+		local clu = { executeNoReply = function(self, n, s) SENT[#SENT + 1] = s end }
+		ROL = RemoteCover:new(clu, "ROL0001", "roleta")
+		ROL._hasPosition, ROL._hasTilt, ROL._lastState, ROL._movement, ROL._lastTilt = true, true, 40, 0, 45
+		expose(ROL, "cover", { name = "Roleta", path = "CLU212345678.ROL0001" })
+		TEMP = VirtualNumber:new("t_salon")
+		TH = VirtualThermostat:new("salon", { source = TEMP, output = VirtualSwitch:new("grzalka"), setpoint = 21 })
+		expose(TH, "climate", { name = "Salon", path = "CLU212345678.THE0001", min = 10, max = 28 })
+		FAN = VirtualNumber:new("wentylator")
+		expose(FAN, "fan", { name = "Wentylator", path = "CLU212345678.DOU0010" })
+		RAN = 0
+		expose({ execute = function() RAN = RAN + 1 end }, "scene", { name = "Wieczór", path = "scene.wieczor" })
+	`)
+	dir := enabledDir(t)
+	start := func() *Server {
+		s := New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus,
+			Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Stop)
+		return s
+	}
+	s := start()
+	if got := luaRun(t, e, `return tostring(#SENT)`); got != "0" {
+		t.Fatalf("the start sent the CLU %s commands", got)
+	}
+	c := newController(t, storage.NewMemory())
+	n := commission(t, s, c)
+	ctx := ctx10(t)
+	cover, therm := s.endpointOf("CLU212345678.ROL0001"), s.endpointOf("CLU212345678.THE0001")
+	fan, scene := s.endpointOf("CLU212345678.DOU0010"), s.endpointOf("scene.wieczor")
+	lift := func() dm.Nullable[uint16] {
+		return readU16(t, ctx, n, cover, wc.ID, uint32(wc.AttributeCurrentPositionLiftPercent100ths))
+	}
+	if v := lift(); v != dm.NonNull[uint16](6000) {
+		t.Fatalf("lift %v, want 6000 (40 %% open)", v)
+	}
+
+	// from the CLU: moving down, slats at 90°, then stopped at 20 %
+	luaRun(t, e, `ROL:_setMovement(2); ROL:_setTilt(90)`)
+	eventually(t, "closing and slats closed", func() bool {
+		st := readU8(t, ctx, n, cover, wc.ID, uint32(wc.AttributeOperationalStatus))
+		return st == dm.NonNull[uint8](0x2|0x2<<2) &&
+			readU16(t, ctx, n, cover, wc.ID, uint32(wc.AttributeCurrentPositionTiltPercent100ths)) == dm.NonNull[uint16](10000)
+	})
+	luaRun(t, e, `ROL:updateState(20); ROL:_setMovement(0)`)
+	eventually(t, "stopped at 20 %", func() bool { return lift() == dm.NonNull[uint16](8000) })
+
+	// commands in Grenton's terms: 25 % closed is SetPosition 75, slats half closed are 45°
+	if _, err := n.Invoke(ctx, client.Command{Endpoint: cover, Cluster: wc.ID, Command: uint32(wc.CommandGoToLiftPercentage),
+		Fields: &wc.GoToLiftPercentageRequest{LiftPercent100thsValue: 2500}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Invoke(ctx, client.Command{Endpoint: cover, Cluster: wc.ID, Command: uint32(wc.CommandGoToTiltPercentage),
+		Fields: &wc.GoToTiltPercentageRequest{TiltPercent100thsValue: 5000}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Invoke(ctx, client.Command{Endpoint: cover, Cluster: wc.ID, Command: uint32(wc.CommandStopMotion)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := luaRun(t, e, `return table.concat(SENT, " ")`); got != "ROL0001:execute(10, 75, 91) ROL0001:execute(9, 45) ROL0001:execute(3)" {
+		t.Fatalf("the CLU got %q", got)
+	}
+
+	// thermostat: limits, the reading from its source, a target set in vclu
+	if v := readI16(t, ctx, n, therm, tc.AttributeLocalTemperature); !v.IsNull() {
+		t.Fatalf("no reading yet, LocalTemperature %v", v)
+	}
+	luaRun(t, e, `TEMP:setValue(22.3); TH:setSetpoint(19)`)
+	eventually(t, "22.3 °C, target 19", func() bool {
+		return readI16(t, ctx, n, therm, tc.AttributeLocalTemperature) == dm.NonNull[int16](2230) &&
+			readI16(t, ctx, n, therm, tc.AttributeOccupiedHeatingSetpoint) == dm.NonNull[int16](1900)
+	})
+	if err := client.WriteAttribute(ctx, n, therm, tc.ID, uint32(tc.AttributeOccupiedHeatingSetpoint), client.IntValue(2350), 0); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "setpoint in vclu", func() bool { return luaRun(t, e, `return tostring(TH:getSetpoint())`) == "23.5" })
+	if err := client.WriteAttribute(ctx, n, therm, tc.ID, uint32(tc.AttributeSystemMode), client.UintValue(uint64(tc.SystemModeOff)), 0); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "stopped in vclu", func() bool { return luaRun(t, e, `return tostring(TH:getState())`) == "0" })
+	luaRun(t, e, `TH:start()`)
+	eventually(t, "Heat from vclu", func() bool {
+		return readU8(t, ctx, n, therm, tc.ID, uint32(tc.AttributeSystemMode)) == dm.NonNull(uint8(tc.SystemModeHeat))
+	})
+
+	// fan: speed 3 is 75 %; 25 % from Matter is speed 1
+	luaRun(t, e, `FAN:setValue(3)`)
+	eventually(t, "75 %", func() bool {
+		return readU8(t, ctx, n, fan, fc.ID, uint32(fc.AttributePercentSetting)) == dm.NonNull[uint8](75)
+	})
+	if err := client.WriteAttribute(ctx, n, fan, fc.ID, uint32(fc.AttributePercentSetting), client.UintValue(25), 0); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "speed 1 in vclu", func() bool { return luaRun(t, e, `return tostring(FAN:getValue())`) == "1" })
+
+	// scene: runs once, shows off
+	if err := n.On(ctx, scene); err != nil {
+		t.Fatal(err)
+	}
+	if got := luaRun(t, e, `return tostring(RAN)`); got != "1" {
+		t.Fatalf("scene ran %s times", got)
+	}
+	eventually(t, "scene off", func() bool { on, err := n.OnOff(ctx, scene); return err == nil && !on })
+
+	// a restart sends the CLU nothing, the endpoints stay
+	luaRun(t, e, `SENT = {}`)
+	s.Stop()
+	s = start()
+	if got := luaRun(t, e, `return tostring(#SENT)`); got != "0" {
+		t.Fatalf("a restart sent the CLU %s commands", got)
+	}
+	if s.endpointOf("CLU212345678.ROL0001") != cover || s.endpointOf("CLU212345678.THE0001") != therm ||
+		s.endpointOf("CLU212345678.DOU0010") != fan || s.endpointOf("scene.wieczor") != scene {
+		t.Fatal("an endpoint moved at the restart")
 	}
 }

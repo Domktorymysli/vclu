@@ -35,6 +35,25 @@ controller when it returns (FAILURE and the old value back on an error, TIMEOUT 
 `InvokeTimeout`, 10 s). A Grenton write is fire-and-forget (`RemoteObject:set`), so "confirmed"
 means vclu accepted and sent it, not that the CLU acknowledged it.
 
+## Covers, thermostats, fans, scenes
+- A cover or a thermostat reaches the bridge whole: `__go_matter_state(path, json)` with the
+  fields of `ExposedObjects:toJSON` (`_matterState`), from `state_changed` and the object's
+  `CHANGE_EVENTS` (movement, slats, target, mode). `command.lua` returns the same after a
+  command (`ok {json}`); it is queued, so it is reported after the callback returned.
+- Matter's lift is inverted: percent100ths 0 = open, 10000 = closed; vclu's position 0 = closed.
+  Slats: Grenton 0..90° = open..closed.
+- A roller's movement is reported only when it changes. A Stopped reported right after a
+  command makes the library settle the target where the cover still is, before the CLU
+  reports it moving (a command's own motion stays until then).
+- A thermostat only heats (a cooling one stays out); Off and Heat are the object's stop and
+  start, one without stop refuses Off. A fan's value is its speed 0..4, as in HomeKit.
+- A scene is a plug that runs it on On and reports Off at once.
+
+## Shutdown
+`running.close` closes the node on its loop before the UDP socket: `Node.Close` sends
+CloseSession, so a controller's first command after a restart opens a new session instead of
+timing out (`TestCommissionAndToggleExposedLight`). `main.go` stops Matter before HomeKit.
+
 ## Level while off
 Matter sends a level with Off (the level to restore) and a CLU dimmer lights at any brightness
 it is given: `mt.level` keeps a level asked while the light is off for the next `mt.on`

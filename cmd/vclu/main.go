@@ -306,6 +306,7 @@ func main() {
 	luaEngine.PluginIO().ReserveUDPPorts(matterSrv.Config().Port)
 	luaEngine.SetMatter(lua.MatterBridge{
 		Notify:  matterSrv.NotifyStateChange,
+		State:   matterSrv.NotifyState,
 		Enable:  matterSrv.LuaEnable,
 		Reset:   matterSrv.LuaReset,
 		Status:  matterSrv.LuaStatus,
@@ -522,12 +523,13 @@ func main() {
 	cloudClient.Shutdown("shutdown", 2*time.Minute)
 	go historyStore.Flush() // early write in case a slow stop below runs into the systemd kill; Close bounds the wait
 	metricsCollector.Stop() // final flush before exit
+	// Matter before HomeKit: its CloseSession lets the controllers reconnect at once after the restart
+	matterSrv.Stop()
 	if homekitSrv != nil {
 		if err := homekitSrv.Stop(); err != nil {
 			log.Printf("Error stopping HomeKit server: %v", err)
 		}
 	}
-	matterSrv.Stop()
 	if err := webSrv.Stop(); err != nil {
 		log.Printf("Error stopping web server: %v", err)
 	}

@@ -246,15 +246,10 @@ func TestCommissionAndToggleExposedLight(t *testing.T) {
 	if st := s2.Status(); st.Fabrics != 1 || st.WindowOpen {
 		t.Fatalf("after restart: %+v", st)
 	}
-	// the session of the old run is gone: the first call may fail and a new one is made
-	var onErr error
-	for range 3 {
-		if onErr = n.On(ctx, ep); onErr == nil {
-			break
-		}
-	}
-	if onErr != nil {
-		t.Fatalf("On after restart: %v", onErr)
+	// Stop sent CloseSession: the first command makes a new session at once, no timeout
+	t0 := time.Now()
+	if err := n.On(ctx, ep); err != nil || time.Since(t0) > 5*time.Second {
+		t.Fatalf("On after restart: %v after %v", err, time.Since(t0))
 	}
 
 	// removing the ecosystem on the panel
