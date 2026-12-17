@@ -799,7 +799,7 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 		}))
 	}
 
-	// Processes and file writes; reading files stays as in production
+	// Processes and file writes; reads only of files vclu_read_file shows and modules' data
 	if osT, ok := L.GetGlobal("os").(*lua.LTable); ok {
 		for _, name := range []string{"execute", "exit", "remove", "rename", "tmpname", "setenv"} {
 			osT.RawSetString(name, blocked("os."+name))
@@ -820,9 +820,49 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 				return L.GetTop()
 			}))
 		}
-		passThrough("open", func(L *lua.LState) bool { return strings.ContainsAny(L.OptString(2, "r"), "wa+") })
+		unreadable := func(L *lua.LState) bool {
+			name, ok := L.Get(1).(lua.LString)
+			return ok && !sandboxReadable(se.serverDir, string(name))
+		}
+		passThrough("open", func(L *lua.LState) bool {
+			return strings.ContainsAny(L.OptString(2, "r"), "wa+") || unreadable(L)
+		})
+		passThrough("lines", unreadable)
+		passThrough("input", unreadable)
 		passThrough("output", func(L *lua.LState) bool { _, name := L.Get(1).(lua.LString); return name })
 	}
+}
+
+// sandboxReadable: a draft reads what vclu_read_file shows (mcpAllowedPath) and the data files
+// of modules and drafts; never the secrets, nothing outside the data directory or behind a symlink.
+func sandboxReadable(serverDir, name string) bool {
+	root, err := filepath.EvalSymlinks(serverDir)
+	if err != nil {
+		return false
+	}
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return false
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	} else if dir, derr := filepath.EvalSymlinks(filepath.Dir(abs)); derr == nil {
+		abs = filepath.Join(dir, filepath.Base(abs)) // a missing file fails as in production
+	} else {
+		return false
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	if mcpAllowedPath(rel) {
+		return true
+	}
+	switch filepath.Base(rel) {
+	case ".vclu.json", "keys.json", "plugin_secrets.json":
+		return false
+	}
+	return strings.HasPrefix(rel, "modules/") || strings.HasPrefix(rel, "workspace/drafts/")
 }
 
 // takeStateSnapshot captures the current state of all registry objects.
