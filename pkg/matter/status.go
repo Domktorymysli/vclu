@@ -68,7 +68,6 @@ type Device struct {
 	Endpoint   uint16   `json:"endpoint,omitempty"`
 	Value      *float64 `json:"value,omitempty"`
 	Reachable  bool     `json:"reachable"`
-	Excluded   bool     `json:"excluded"`
 	Hidden     bool     `json:"hidden,omitempty"` // hidden by the Matter access profile
 	Readonly   bool     `json:"readonly,omitempty"`
 	ReadonlyBy string   `json:"readonlyBy,omitempty"` // "code" (expose), "satel" or "profile"
@@ -250,15 +249,11 @@ func (s *Server) RemoveFabric(index uint8) error {
 	})
 }
 
-// Devices lists the exposed objects: on the bridge, left out, or without a Matter type.
+// Devices lists the exposed objects: on the bridge, hidden for Matter, or without a Matter type.
 func (s *Server) Devices() ([]Device, error) {
 	objs, err := s.fetchExposed()
 	if err != nil {
 		return nil, err
-	}
-	excluded := map[string]bool{}
-	for _, p := range s.Config().Excluded {
-		excluded[p] = true
 	}
 	type shown struct {
 		ep               uint16
@@ -278,7 +273,7 @@ func (s *Server) Devices() ([]Device, error) {
 	out := make([]Device, 0, len(objs))
 	for _, o := range objs {
 		d := Device{Path: o.Path, Name: o.displayName(), Type: o.Type, MatterType: string(kindOf(o)),
-			Excluded: excluded[o.Path], Hidden: o.hidden(), Readonly: o.readonly(), ReadonlyBy: o.readonlyBy()}
+			Hidden: o.hidden(), Readonly: o.readonly(), ReadonlyBy: o.readonlyBy()}
 		if b, ok := on[o.Path]; ok {
 			d.Endpoint, d.Reachable = b.ep, b.reachable
 			if b.known {

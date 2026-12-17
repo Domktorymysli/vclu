@@ -164,7 +164,7 @@ type VCLUMatterConfig struct {
 	Name      string   `json:"name,omitempty"`      // NodeLabel shown in the ecosystems; default "vclu"
 	Port      int      `json:"port,omitempty"`      // UDP; default 5540
 	Interface string   `json:"interface,omitempty"` // mDNS only on this interface; empty: every LAN one
-	Excluded  []string `json:"excluded,omitempty"`  // exposed paths left out of Matter (the panel's switch)
+	Excluded  []string `json:"excluded,omitempty"`  // old "leave out" switch: moved once to the Matter access Hidden (matter.MigrateExcluded)
 }
 
 // VCLUMCPConfig contains MCP (Model Context Protocol) server settings

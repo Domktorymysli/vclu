@@ -154,13 +154,14 @@ func TestEndpointsForever(t *testing.T) {
 }
 
 // After a reload an object that is missing stays (a module that failed to load must not
-// drop its room in the apps); one left out on the Matter page goes, and comes back.
-func TestSyncKeepsMissingAndLeavesOut(t *testing.T) {
+// drop its room in the apps); one hidden for Matter goes, and comes back, also while missing.
+func TestSyncKeepsMissingAndHidden(t *testing.T) {
 	a := ExposedObject{Path: "CLU212345678.DOU0001", Type: "light", Name: "Sufit"}
 	b := ExposedObject{Path: "CLU212345678.DOU0002", Type: "light"}
 	dir := enabledDir(t)
 	lua := &fakeLua{objs: []ExposedObject{a, b}}
-	s := newTestServer(t, dir, lua)
+	acc := &fakeAccess{}
+	s := startServer(t, Options{Dir: dir, Lua: lua, Access: acc})
 	epB := s.endpointOf(b.Path)
 
 	lua.set(b)
@@ -172,38 +173,55 @@ func TestSyncKeepsMissingAndLeavesOut(t *testing.T) {
 	}
 
 	lua.set(a, b)
-	if err := s.SetExcluded(b.Path, true); err != nil {
+	acc.set(b.Path, accesscontrol.AccessHidden)
+	if err := s.Sync(); err != nil {
 		t.Fatal(err)
 	}
 	if s.endpointOf(b.Path) != 0 {
-		t.Fatal("left out but still on the bridge")
-	}
-	if got := s.Config().Excluded; len(got) != 1 || got[0] != b.Path {
-		t.Fatalf("not stored: %v", got)
+		t.Fatal("hidden but still on the bridge")
 	}
 	list, err := s.Devices()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range list {
-		if d.Path == b.Path && (!d.Excluded || d.Endpoint != 0) {
+		if d.Path == b.Path && (!d.Hidden || d.Endpoint != 0) {
 			t.Errorf("device list: %+v", d)
 		}
-		if d.Path == a.Path && (d.Excluded || d.Endpoint == 0 || d.MatterType != string(kindOnOffLight)) {
+		if d.Path == a.Path && (d.Hidden || d.Endpoint == 0 || d.MatterType != string(kindOnOffLight)) {
 			t.Errorf("device list: %+v", d)
 		}
 	}
-	if err := s.SetExcluded(b.Path, false); err != nil {
+	acc.set(b.Path, accesscontrol.AccessFull)
+	if err := s.Sync(); err != nil {
 		t.Fatal(err)
 	}
 	if s.endpointOf(b.Path) != epB {
 		t.Fatalf("back on %d, was %d", s.endpointOf(b.Path), epB)
 	}
 
+	// missing and then hidden: it goes; back on its endpoint
+	epA := s.endpointOf(a.Path)
+	lua.set(b)
+	acc.set(a.Path, accesscontrol.AccessHidden)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(a.Path) != 0 {
+		t.Fatal("a missing hidden object stayed on the bridge")
+	}
+	acc.set(a.Path, accesscontrol.AccessFull)
+	lua.set(a, b)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpointOf(a.Path) != epA {
+		t.Fatalf("a back on %d, was %d", s.endpointOf(a.Path), epA)
+	}
+
 	// a rename reaches the device without moving it
 	a.Name = "Kinkiet"
 	lua.set(a, b)
-	epA := s.endpointOf(a.Path)
 	if err := s.Sync(); err != nil {
 		t.Fatal(err)
 	}

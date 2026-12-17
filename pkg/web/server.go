@@ -978,7 +978,6 @@ func (s *Server) setupRoutes() {
 		api.POST("/matter/save", s.handleAPIMatterSave)
 		api.POST("/matter/window", s.handleAPIMatterWindow)
 		api.POST("/matter/fabrics/:index/remove", s.handleAPIMatterRemoveFabric)
-		api.POST("/matter/exclude", s.handleAPIMatterExclude)
 
 		// MCP endpoints
 		api.GET("/cloud/status", s.handleAPICloudStatus)

@@ -14,7 +14,6 @@ import (
 	"math"
 	"net/netip"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -280,29 +279,6 @@ func (s *Server) access(path string) accesscontrol.AccessLevel {
 	return s.opts.Access.GetAccess(accesscontrol.IntegrationMatter, path)
 }
 
-// SetExcluded leaves an exposed object out of Matter (or lets it back) and updates the bridge.
-func (s *Server) SetExcluded(path string, excluded bool) error {
-	if path == "" {
-		return errors.New("no path")
-	}
-	if err := config.UpdateMasterConfig(s.opts.Dir, func(mc *config.VCLUConfig) error {
-		c := config.VCLUMatterConfig{}
-		if mc.Matter != nil {
-			c = *mc.Matter
-		}
-		c.Excluded = slices.DeleteFunc(c.Excluded, func(p string) bool { return p == path })
-		if excluded {
-			c.Excluded = append(c.Excluded, path)
-			sort.Strings(c.Excluded)
-		}
-		mc.Matter = &c
-		return nil
-	}); err != nil {
-		return err
-	}
-	return s.Sync()
-}
-
 // applyLocked brings the node in line with the saved config; syncMu held. A running node
 // restarts only when its name, port or interface changed.
 func (s *Server) applyLocked() error {
@@ -533,10 +509,10 @@ func (s *Server) fetchExposed() ([]ExposedObject, error) {
 	return objs, nil
 }
 
-// Sync brings a running bridge in line with the exposed objects after a Lua reload, a change
-// of the leave-out list or of the access profiles. An object missing now (a module that failed to load) stays,
-// as in HomeKit: the ecosystems would drop its room and automations; it goes when left out
-// on the Matter page or at the next start.
+// Sync brings a running bridge in line with the exposed objects after a Lua reload or a change
+// of the access profiles. An object missing now (a module that failed to load) stays, as in
+// HomeKit: the ecosystems would drop its room and automations; it goes when hidden for Matter
+// or at the next start.
 func (s *Server) Sync() error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -568,10 +544,6 @@ func (s *Server) syncLocked() error {
 // syncDevices adds, renames, rebuilds and removes devices; use held. At start, devices of an
 // earlier run that are not exposed now are pruned (their endpoint numbers stay theirs).
 func (s *Server) syncDevices(r *running, objs []ExposedObject, start bool) {
-	excluded := map[string]bool{}
-	for _, p := range s.Config().Excluded {
-		excluded[p] = true
-	}
 	seen := map[string]bool{}
 	for _, o := range objs {
 		seen[o.Path] = true
@@ -579,7 +551,7 @@ func (s *Server) syncDevices(r *running, objs []ExposedObject, start bool) {
 		r.mu.Lock()
 		cur := r.devices[o.Path]
 		r.mu.Unlock()
-		if k == kindNone || excluded[o.Path] || o.hidden() {
+		if k == kindNone || o.hidden() {
 			if cur != nil {
 				s.remove(r, cur)
 			}
@@ -603,11 +575,16 @@ func (s *Server) syncDevices(r *running, objs []ExposedObject, start bool) {
 			logf("%s left out: %v", o.Path, err)
 		}
 	}
-	for path, gone := range excluded {
-		r.mu.Lock()
-		cur := r.devices[path]
-		r.mu.Unlock()
-		if gone && cur != nil && !seen[path] {
+	r.mu.Lock()
+	var missing []*device
+	for path, cur := range r.devices {
+		if !seen[path] {
+			missing = append(missing, cur)
+		}
+	}
+	r.mu.Unlock()
+	for _, cur := range missing { // a missing object goes once hidden for Matter
+		if s.access(cur.path) == accesscontrol.AccessHidden {
 			s.remove(r, cur)
 		}
 	}

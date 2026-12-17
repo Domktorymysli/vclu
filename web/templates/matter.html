@@ -42,7 +42,6 @@
 
             <div class="page-content">
                 <div class="content-wrapper wide">
-                    <p class="text-muted">{{index .t "matter.subtitle"}}</p>
                     {{if .status.Error}}
                     <div class="alert alert-danger mb-3" id="matterError">
                         <i class="bi bi-exclamation-triangle"></i> {{.status.Error}}
@@ -64,6 +63,7 @@
                                 <div class="col-4">
                                     <div class="fs-4 fw-bold" id="statDevices">{{.status.Devices}}</div>
                                     <small class="text-muted">{{index .t "matter.devices"}}</small>
+                                    {{if .unreachable}}<div class="small text-warning" id="statUnreachable">{{.unreachable}} {{index .t "matter.unreachable"}}</div>{{end}}
                                 </div>
                                 <div class="col-4">
                                     <div class="fs-4 fw-bold" id="statFabrics">{{.status.Fabrics}}</div>
@@ -75,11 +75,10 @@
                                 </div>
                             </div>
 
-                            <div class="form-check form-switch mb-1">
+                            <div class="form-check form-switch mb-3">
                                 <input class="form-check-input" type="checkbox" id="matterEnabled" {{if .config.Enabled}}checked{{end}}>
                                 <label class="form-check-label" for="matterEnabled">{{index .t "matter.enable"}}</label>
                             </div>
-                            <div class="form-text mb-3">{{index .t "matter.enable_hint"}}</div>
                             {{if .status.KeptOff}}
                             <div class="alert alert-info py-2 mb-3" id="matterKeptOff">
                                 <i class="bi bi-info-circle"></i> {{index .t "matter.kept_off"}}
@@ -162,51 +161,7 @@
                     </div>
                     {{end}}
 
-                    <!-- Devices -->
-                    <div class="card mb-3">
-                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                            <span><i class="bi bi-lightbulb"></i> {{index .t "matter.devices_title"}}
-                                <small class="text-muted ms-2">{{index .t "matter.devices_hint"}}</small></span>
-                            <input type="search" class="form-control form-control-sm" style="max-width:220px" id="matterSearch"
-                                   placeholder="{{index .t "matter.search"}}">
-                        </div>
-                        <div class="card-body p-0">
-                            {{if .devicesError}}<div class="alert alert-warning m-3">{{.devicesError}}</div>{{end}}
-                            {{if .devices}}
-                            <div class="table-responsive">
-                            <table class="table table-sm mb-0 align-middle matter-table" id="matterDevices">
-                                <thead><tr>
-                                    <th class="text-nowrap">{{index .t "matter.in_matter"}}</th><th>{{index .t "matter.col_name"}}</th>
-                                    <th>{{index .t "matter.col_type"}}</th>
-                                    <th class="text-nowrap">{{index .t "matter.col_endpoint"}}</th><th>{{index .t "matter.col_state"}}</th>
-                                    <th>{{index .t "matter.col_reachable"}}</th>
-                                </tr></thead>
-                                <tbody>
-                                {{range .devices}}
-                                <tr data-path="{{.Path}}">
-                                    <td>{{if .MatterType}}<div class="form-check form-switch mb-0">
-                                        <input class="form-check-input matter-include" type="checkbox" data-path="{{.Path}}" {{if not .Excluded}}checked{{end}}>
-                                    </div>{{end}}</td>
-                                    <td class="access-name">{{.Name}}{{if and .Readonly (not .Hidden)}} <span class="lvl lvl-r" title="{{index $.t (printf "matter.readonly_%s" .ReadonlyBy)}}">R</span>{{end}}
-                                        <div class="font-monospace small text-muted">{{.Path}}</div></td>
-                                    <td>{{if .MatterType}}{{index $.t (printf "matter.type_%s" .MatterType)}}{{else}}<small class="text-muted">{{index $.t "matter.no_type"}}</small>{{end}}</td>
-                                    <td>{{if .Endpoint}}{{.Endpoint}}{{else}}—{{end}}</td>
-                                    <td class="text-nowrap">{{if .Excluded}}<small class="text-muted">{{index $.t "matter.excluded"}}</small>
-                                        {{- else if .Hidden}}<small class="text-muted"><a href="/access">{{index $.t "matter.hidden_profile"}}</a></small>
-                                        {{- else if .StateKey}}{{index $.t (printf "matter.state_%s" .StateKey)}}{{if .StateText}} · {{.StateText}}{{end}}
-                                        {{- else if .StateText}}{{.StateText}}{{else}}—{{end}}</td>
-                                    <td>{{if .Endpoint}}{{if .Reachable}}{{index $.t "matter.yes"}}{{else}}<span class="text-warning">{{index $.t "matter.no"}}</span>{{end}}{{else}}—{{end}}</td>
-                                </tr>
-                                {{end}}
-                                </tbody>
-                            </table>
-                            </div>
-                            <p class="text-muted small m-3">{{index .t "matter.endpoint_note"}}</p>
-                            {{else}}
-                            <p class="text-muted m-3">{{index .t "matter.no_devices"}}</p>
-                            {{end}}
-                        </div>
-                    </div>
+                    {{with .accessTable}}{{template "access_table" .}}{{end}}
                 </div>
             </div>
         </main>
@@ -220,6 +175,7 @@
     <script src="/static/js/csrf.js"></script>
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/sidebar.js"></script>
+    <script src="/static/js/access.js?v={{.v}}"></script>
     <script src="/static/js/matter.js?v={{.v}}"></script>
 </body>
 </html>

@@ -303,6 +303,13 @@ func main() {
 
 	// The Matter bridge: always made, started after the first load when turned on (panel or Matter.bridge():name)
 	matterSrv := matter.New(matter.Options{Dir: cluDir, Lua: luaEngine, Access: webSrv.GetAccessManager(), Version: version})
+	if am := webSrv.GetAccessManager(); am != nil {
+		if n, err := matter.MigrateExcluded(cluDir, am); err != nil {
+			log.Printf("[Matter] old leave-out list not moved to access: %v", err)
+		} else if n > 0 {
+			log.Printf("[Matter] %d objects left out of Matter are now hidden in its access", n)
+		}
+	}
 	luaEngine.PluginIO().ReserveUDPPorts(matterSrv.Config().Port)
 	luaEngine.SetMatter(lua.MatterBridge{
 		Notify:  matterSrv.NotifyStateChange,

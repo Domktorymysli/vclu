@@ -4,13 +4,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"html/template"
-	"math"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"rsc.io/qr"
 
+	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/matter"
 )
@@ -25,14 +25,13 @@ type MatterBridge interface {
 	RemoveFabric(index uint8) error
 	Devices() ([]matter.Device, error)
 	Configure(enabled bool, name string, port int) error
-	SetExcluded(path string, excluded bool) error
 	Sync() error // after an access change: hidden devices leave, read-only ones refuse commands
 }
 
 // SetMatterServer connects the Matter page to the bridge.
 func (s *Server) SetMatterServer(m MatterBridge) { s.matter = m }
 
-// handleMatter shows the Matter page: the bridge, pairing, paired ecosystems and devices.
+// handleMatter shows the Matter page: the bridge, pairing, paired ecosystems and the objects' Matter access.
 func (s *Server) handleMatter(c *gin.Context) {
 	data := gin.H{
 		"title":           "Matter",
@@ -42,6 +41,10 @@ func (s *Server) handleMatter(c *gin.Context) {
 	}
 	trans := s.getTranslations(c)
 	data["lang"], data["t"], data["langs"] = trans["lang"], trans["t"], trans["langs"]
+	data["accessTable"] = accessTableData(s.getLang(c), accessTable{
+		ID: "matter-objects", Title: "access.in_matter", Link: "/access", LinkText: "access.overview_link",
+		Columns: []accesscontrol.Integration{accesscontrol.IntegrationMatter}, Cell: "select", Filter: "visible",
+	})
 	if s.matter == nil {
 		data["config"] = config.VCLUMatterConfig{Name: matter.DefaultName, Port: matter.DefaultPort}
 		data["status"] = matter.Status{}
@@ -63,59 +66,15 @@ func (s *Server) handleMatter(c *gin.Context) {
 		}
 	}
 	if d, err := s.matter.Devices(); err == nil {
-		rows := make([]matterRow, 0, len(d))
+		unreachable := 0
 		for _, x := range d {
-			rows = append(rows, rowOf(x))
+			if x.Endpoint != 0 && !x.Reachable {
+				unreachable++
+			}
 		}
-		data["devices"] = rows
-	} else {
-		data["devicesError"] = err.Error()
+		data["unreachable"] = unreachable
 	}
 	s.renderHTML(c, http.StatusOK, "matter.html", data)
-}
-
-// matterRow is a device as the page shows it: the state as a translation key and a text.
-type matterRow struct {
-	matter.Device
-	StateKey  string // matter.state_<key>
-	StateText string // a level or a reading
-}
-
-func rowOf(d matter.Device) matterRow {
-	r := matterRow{Device: d}
-	if d.Value == nil || d.Endpoint == 0 || !d.Reachable { // unknown is not off
-		return r
-	}
-	v := *d.Value
-	switch d.MatterType {
-	case "onoff_light", "plug", "dimmable_light":
-		if v < 0 {
-			return r
-		}
-		r.StateKey = map[bool]string{true: "on", false: "off"}[v > 0]
-		if d.MatterType == "dimmable_light" && v > 0 {
-			r.StateText = strconv.Itoa(int(math.Round(v*100))) + "%"
-		}
-	case "temperature":
-		r.StateText = strconv.FormatFloat(v, 'f', 1, 64) + " °C"
-	case "humidity":
-		r.StateText = strconv.FormatFloat(v, 'f', 0, 64) + " %"
-	case "contact":
-		r.StateKey = map[bool]string{true: "open", false: "closed"}[v > 0]
-	case "occupancy":
-		r.StateKey = map[bool]string{true: "occupied", false: "clear"}[v > 0]
-	case "window_covering": // the position, 0 = closed
-		r.StateKey = map[bool]string{true: "open", false: "closed"}[v > 0]
-		r.StateText = strconv.FormatFloat(v, 'f', 0, 64) + "%"
-	case "thermostat": // the temperature at its sensor
-		r.StateText = strconv.FormatFloat(v, 'f', 1, 64) + " °C"
-	case "fan": // speed 0..4
-		r.StateKey = map[bool]string{true: "on", false: "off"}[v > 0]
-		if v > 0 {
-			r.StateText = strconv.Itoa(int(math.Min(4, math.Round(v))*25)) + "%"
-		}
-	}
-	return r
 }
 
 // qrDataURI is the QR code as a PNG data URI; ours, so the template may put it in src.
@@ -143,7 +102,7 @@ func (s *Server) matterSession(c *gin.Context) bool {
 }
 
 // matterAdmin: pairing (the code, the window, removing an ecosystem) and the bridge's
-// settings (on/off opens the window, the devices on it) are for a person in the panel,
+// settings (on/off opens the window) are for a person in the panel,
 // never the API key: the code lets a controller drive every device on the bridge.
 func (s *Server) matterAdmin(c *gin.Context) bool {
 	if !s.matterReady(c) {
@@ -260,38 +219,6 @@ func (s *Server) handleAPIMatterRemoveFabric(c *gin.Context) {
 			code = http.StatusBadRequest
 		}
 		c.JSON(code, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"success": true})
-}
-
-// handleAPIMatterExclude leaves an exposed object out of Matter, or lets it back.
-//
-//	@Summary		Leave a device out of Matter
-//	@Description	Stores the switch of the Matter page's device list in .vclu.json (not in expose()) and updates the running bridge. Needs a web session.
-//	@Tags			matter
-//	@Accept			json
-//	@Produce		json
-//	@Param			body	body		object	true	"{path, excluded}"
-//	@Success		200		{object}	web.APIOK
-//	@Failure		400		{object}	web.APIError
-//	@Failure		403		{object}	web.APIError
-//	@Security		ApiKeyAuth
-//	@Router			/api/matter/exclude [post]
-func (s *Server) handleAPIMatterExclude(c *gin.Context) {
-	if !s.matterAdmin(c) {
-		return
-	}
-	var req struct {
-		Path     string `json:"path"`
-		Excluded bool   `json:"excluded"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.Path == "" || len(req.Path) > 256 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-		return
-	}
-	if err := s.matter.SetExcluded(req.Path, req.Excluded); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})

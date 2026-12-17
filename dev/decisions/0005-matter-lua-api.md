@@ -23,8 +23,9 @@ its state; pairing and what goes in must stay where people manage them.
   - `:pairing()` returns `{ qr, manual, windowOpen }` or `nil, err` when off.
   - `:fabrics()` returns `{ index, name, vendorId, added }` per paired ecosystem.
 - **What goes in is `expose()`**, with no new option: every exposed object of a type the
-  library has a device for. Leaving one out is a switch on the Matter page, stored in
-  `.vclu.json` (`matter.excluded`), not in code.
+  library has a device for. Leaving one out is its Matter access level Hidden (decided
+  17.12.2026), set in the access table on the Matter or access page, not in code. The old
+  `matter.excluded` list of `.vclu.json` is moved to Hidden once at start and cleared.
 - **Matter respects the access profiles** as HomeKit does (decided 16.12.2026): integration
   `matter` in `access_control.yaml`, full-access by default, a Matter column on the access
   page. Hidden: not on the bridge. Readonly: on the bridge, every command answered FAILURE
@@ -36,7 +37,7 @@ its state; pairing and what goes in must stay where people manage them.
   status, and the codes to a bot with Dev Mode.
 - **Plugins get no `Matter`**: the plugin sandbox lists its globals and this is not one of them.
 - Off by default (15.12.2026); settings in `.vclu.json` `matter` (enabled, panelOff, name, port,
-  interface, excluded); pairing state in `data/matter/`.
+  interface); pairing state in `data/matter/`.
 
 ## Consequences
 

@@ -36,9 +36,11 @@ code does not turn the bridge off: off is the page's switch. A save that changes
 port, interface) does not restart the node (`TestSaveWithoutChangeKeepsNode`).
 
 ## Access profiles
-`fetchExposed` stamps each object with its `matter` level; hidden ones are removed like left-out
-ones, readonly ones are built read-only. `command` reads the level again before Lua, since the
-profile may change between Syncs (`TestAccessProfile`). The access page calls `Sync`.
+`fetchExposed` stamps each object with its `matter` level; hidden ones are removed (that is how
+an object is left out of Matter, no list of its own), readonly ones are built read-only. `command`
+reads the level again before Lua, since the profile may change between Syncs (`TestAccessProfile`).
+An access change in the panel calls `Sync`. The old `.vclu.json` `matter.excluded` list is moved
+to Hidden once at start (`MigrateExcluded`, `TestMigrateExcluded`).
 
 ## A command is answered after vclu ran it
 `command` runs `lua/command.lua` through `ExecuteAs("matter", ...)`; the library answers the
@@ -80,13 +82,13 @@ device's path, kind and funcs never change; `obj` is `syncDevices`' only (`TestS
 ## Endpoints are forever
 The library keeps the endpoint number per UniqueID (the path, or its hash past 64 bytes) and
 turns the UniqueID into an HMAC before an ecosystem sees it. A missing object stays on the
-bridge after a reload, as in HomeKit; it goes when left out on the Matter page or at the next
+bridge after a reload, as in HomeKit; it goes when hidden for Matter or at the next
 start (`Prune`), and keeps its number for when it comes back (`TestEndpointsForever`).
 
 ## Secrets
 `data/matter/` (0700, files 0600) holds the library's state and `vclu.setup` (the passcode);
 backups leave it out (restored elsewhere, the bridge is paired again).
 The QR and manual codes are shown on the Matter page in a web session (never to the API key,
-which also cannot save, open the window, remove an ecosystem or leave a device out), to Lua and to
+which also cannot save, open the window or remove an ecosystem), to Lua and to
 MCP bots with Dev Mode;
 keys, the verifier and the passcode alone are never logged or returned (`TestStatusHasNoSecrets`).

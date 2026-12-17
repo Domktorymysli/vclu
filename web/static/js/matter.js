@@ -1,5 +1,5 @@
-// The Matter page: save the bridge, open the pairing window, remove an ecosystem, leave a
-// device out. The page is rendered by the server; after a change it reloads.
+// The Matter page: save the bridge, open the pairing window, remove an ecosystem. The page is
+// rendered by the server; after a change it reloads. The objects' table is access.js.
 (function () {
     var t = {};
     try { t = JSON.parse(document.getElementById('matterI18n').textContent) || {}; } catch (e) { /* defaults */ }
@@ -45,24 +45,6 @@
             post('/api/matter/fabrics/' + encodeURIComponent(btn.dataset.index) + '/remove')
                 .then(function () { location.reload(); })
                 .catch(fail).finally(function () { busy(btn, false); });
-        });
-    });
-
-    document.querySelectorAll('.matter-include').forEach(function (box) {
-        box.addEventListener('change', function () {
-            box.disabled = true;
-            post('/api/matter/exclude', { path: box.dataset.path, excluded: !box.checked })
-                .then(function () { location.reload(); })
-                .catch(function (e) { box.checked = !box.checked; fail(e); })
-                .finally(function () { box.disabled = false; });
-        });
-    });
-
-    var search = document.getElementById('matterSearch');
-    if (search) search.addEventListener('input', function () {
-        var q = search.value.toLowerCase();
-        document.querySelectorAll('#matterDevices tbody tr').forEach(function (tr) {
-            tr.style.display = !q || tr.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
         });
     });
 

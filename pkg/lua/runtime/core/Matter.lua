@@ -12,8 +12,8 @@
 -- on the Matter page: off there stays off (across reloads and restarts) until switched on there,
 -- and status().keptOff says so. Removing :name() from code does not turn the bridge off: it stays
 -- on with its pairings until switched off on the Matter page. Which objects go in is decided
--- by expose(), the page's switch to leave one out and the Matter column of the access page
--- (hidden: not in Matter; readonly: in Matter, commands refused). Pairing (open the window for
+-- by expose() and the Matter access level (hidden: not in Matter; readonly: in Matter,
+-- commands refused). Pairing (open the window for
 -- another ecosystem, remove one) is done on the Matter page. Keys and the passcode verifier never
 -- reach Lua.
 -- @module core.Matter

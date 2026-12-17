@@ -21,7 +21,6 @@ type fakeMatter struct {
 	running  bool
 	windows  int
 	removed  []uint8
-	excluded map[string]bool
 	keptOff  bool
 	unpaired bool // no ecosystem left, the window closed
 	syncs    atomic.Int32
@@ -71,7 +70,7 @@ func (f *fakeMatter) Devices() ([]matter.Device, error) {
 	return []matter.Device{
 		{Path: "CLU212345678.DIM0001", Name: "Salon Sufit", Type: "light", MatterType: "dimmable_light", Endpoint: 3, Value: &v, Reachable: true},
 		{Path: "CLU212345678.ANA0002", Name: "Sypialnia", Type: "temperature", MatterType: "temperature", Endpoint: 6, Value: &t, Reachable: true},
-		{Path: "CLU212345678.DOU0007", Name: "Taras", Type: "switch", MatterType: "plug", Excluded: true},
+		{Path: "CLU212345678.DOU0007", Name: "Taras", Type: "switch", MatterType: "plug", Endpoint: 7},
 		{Path: "CLU212345678.ROL0001", Name: "Roleta", Type: "cover"},
 		{Path: "CLU212345678.DOU0008", Name: "Brama", Type: "switch", MatterType: "plug", Hidden: true},
 		{Path: "CLU212345678.DOU0009", Name: "Furtka", Type: "switch", MatterType: "plug", Endpoint: 9, Reachable: true,
@@ -84,13 +83,6 @@ func (f *fakeMatter) Configure(enabled bool, name string, port int) error {
 	return nil
 }
 func (f *fakeMatter) Sync() error { f.syncs.Add(1); return nil }
-func (f *fakeMatter) SetExcluded(path string, excluded bool) error {
-	if f.excluded == nil {
-		f.excluded = map[string]bool{}
-	}
-	f.excluded[path] = excluded
-	return nil
-}
 
 func TestMatterPage(t *testing.T) {
 	e := newHistoryEnv(t)
@@ -98,11 +90,18 @@ func TestMatterPage(t *testing.T) {
 	e.s.SetMatterServer(f)
 	body := e.do(t, "GET", "/matter?lang=pl", "", "session").Body.String()
 	for _, want := range []string{"Mostek Matter", `id="matterQR"`, "data:image/png;base64,", "34970112332", "Home Assistant",
-		"14.12.2026 21:05", "0x134B", `data-path="CLU212345678.DOU0007"`, "wykluczone z Matter", "Światło ściemniane",
-		"włączone · 60%", "21.4 °C", "brak urządzenia Matter", `src="/static/js/matter.js`, `href="/matter"`,
-		"ukryte przez profil dostępu Matter", "Furtka <span class=\"lvl lvl-r\" title=\"tylko odczyt: profil dostępu Matter\">R</span>"} {
+		"14.12.2026 21:05", "0x134B", `src="/static/js/matter.js`, `href="/matter"`,
+		`id="statUnreachable">1 nieosiągalne`, // Taras: on the bridge, not reachable
+		// the objects are the shared access table, as on /homekit
+		`id="matter-objects" data-access-table data-integrations="matter"`, `data-cell="select" data-filter="visible"`,
+		"Obiekty w Matter", `href="/access"`, `src="/static/js/access.js`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"matter-include", "matterDevices", "mostek vclu dla", "Domyślnie wyłączony", "/api/matter/exclude"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("page still has %q", gone)
 		}
 	}
 	// the code is for the page only, never in the status the API key gets
@@ -131,12 +130,9 @@ func TestMatterPage(t *testing.T) {
 		t.Errorf("remove x: %d", w.Code)
 	}
 
-	if w := e.do(t, "POST", "/api/matter/exclude", `{"path":"CLU212345678.DIM0001","excluded":true}`, "session"); w.Code != http.StatusOK ||
-		!f.excluded["CLU212345678.DIM0001"] {
-		t.Errorf("exclude: %d %s", w.Code, w.Body)
-	}
-	if w := e.do(t, "POST", "/api/matter/exclude", `{"excluded":true}`, "session"); w.Code != http.StatusBadRequest {
-		t.Errorf("exclude without a path: %d", w.Code)
+	// leaving an object out is its Matter access level Hidden: no route of its own
+	if w := e.do(t, "POST", "/api/matter/exclude", `{"path":"CLU212345678.DIM0001","excluded":true}`, "session"); w.Code != http.StatusNotFound {
+		t.Errorf("exclude: %d", w.Code)
 	}
 
 	if w := e.do(t, "POST", "/api/matter/save", `{"enabled":false,"name":"Dom","port":5541}`, "session"); w.Code != http.StatusOK ||
@@ -262,7 +258,7 @@ func TestMatterInStats(t *testing.T) {
 }
 
 // The API key gets neither the pairing code on the page nor the switches that open the window
-// or change what is on the bridge: those need a person in the panel.
+// or switch the bridge: those need a person in the panel.
 func TestMatterAPIKeyNoPairing(t *testing.T) {
 	e := newHistoryEnv(t)
 	f := &fakeMatter{cfg: config.VCLUMatterConfig{Enabled: false, Name: "vclu", Port: 5540}, running: true}
@@ -280,10 +276,6 @@ func TestMatterAPIKeyNoPairing(t *testing.T) {
 	if w := e.do(t, "POST", "/api/matter/save", `{"enabled":true,"name":"Dom","port":5540}`, "apikey"); w.Code != http.StatusForbidden ||
 		f.cfg.Enabled || f.cfg.Name != "vclu" {
 		t.Errorf("save with the API key: %d %+v", w.Code, f.cfg)
-	}
-	if w := e.do(t, "POST", "/api/matter/exclude", `{"path":"CLU212345678.DIM0001","excluded":true}`, "apikey"); w.Code != http.StatusForbidden ||
-		f.excluded["CLU212345678.DIM0001"] {
-		t.Errorf("exclude with the API key: %d", w.Code)
 	}
 	if w := e.do(t, "GET", "/api/matter/status", "", "apikey"); w.Code != http.StatusOK {
 		t.Errorf("status with the API key: %d", w.Code)

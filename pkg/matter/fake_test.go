@@ -87,7 +87,7 @@ func (f *fakeLua) took() []string {
 	return append([]string(nil), f.calls...)
 }
 
-// enabledDir is a vclu directory with the bridge turned on.
+// enabledDir is a vclu directory with the bridge turned on; excluded is the old leave-out list.
 func enabledDir(t *testing.T, excluded ...string) string {
 	t.Helper()
 	dir := t.TempDir()
