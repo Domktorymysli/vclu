@@ -38,9 +38,9 @@ func defaultAssignment(intg Integration) []string {
 	return []string{BuiltinProfileFullAccess}
 }
 
-// defaultLevel is the access of an integration with no profiles, and the default of the
+// DefaultLevel is the access of an integration with no profiles, and the default of the
 // profile SetAccess makes for it.
-func defaultLevel(intg Integration) AccessLevel {
+func DefaultLevel(intg Integration) AccessLevel {
 	if closedByDefault(intg) {
 		return AccessHidden
 	}
@@ -208,7 +208,7 @@ func (m *Manager) migrateLegacy() {
 	intgObjects := map[Integration]map[string]AccessLevel{}
 	for path, obj := range m.config.Objects {
 		for intg, level := range obj {
-			if level == defaultLevel(intg) {
+			if level == DefaultLevel(intg) {
 				continue // skip default
 			}
 			if intgObjects[intg] == nil {
@@ -222,7 +222,7 @@ func (m *Manager) migrateLegacy() {
 	for intg, objects := range intgObjects {
 		name := "migrated-" + string(intg)
 		m.config.Profiles[name] = &Profile{
-			Default: defaultLevel(intg),
+			Default: DefaultLevel(intg),
 			Objects: objects,
 		}
 		m.config.Assignments[string(intg)] = []string{name}
@@ -496,7 +496,7 @@ func (m *Manager) GetAccess(integration Integration, objectPath string) AccessLe
 
 	profiles := m.config.Assignments[string(integration)]
 	if len(profiles) == 0 {
-		return defaultLevel(integration) // no assignments: unrestricted (backwards compat), the cloud closed
+		return DefaultLevel(integration) // no assignments: unrestricted (backwards compat), the cloud closed
 	}
 
 	return m.resolveAccessLocked(profiles, objectPath)
@@ -524,7 +524,7 @@ func (m *Manager) SetAccess(integration Integration, objectPath string, level Ac
 		// No mutable profile — create one
 		targetName = "custom-" + string(integration)
 		m.config.Profiles[targetName] = &Profile{
-			Default: defaultLevel(integration),
+			Default: DefaultLevel(integration),
 			Objects: map[string]AccessLevel{},
 		}
 		// Replace or append to assignments

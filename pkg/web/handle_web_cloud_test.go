@@ -101,7 +101,8 @@ func TestCloudPageListsSharedDashboards(t *testing.T) {
 	t.Cleanup(func() { cc.Shutdown("test", 0) })
 	e.s.SetCloudClient(cc)
 	body := e.do(t, "GET", "/cloud?lang=pl", "", "session").Body.String()
-	for _, want := range []string{"Udostępnione dashboardy", "Udostępnione urządzenia", `href="/d/gosia"`, ">domownicy<", "PIN"} {
+	for _, want := range []string{"Udostępnione dashboardy", "Udostępnione urządzenia", `href="/d/gosia"`, ">domownicy<", "PIN",
+		`data-parts="cloud"`, "Co widzi rola w aplikacji"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("cloud page lacks %q", want)
 		}

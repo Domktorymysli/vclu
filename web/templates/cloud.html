@@ -333,6 +333,7 @@
 
                         <!-- ==================== SHARED TAB ==================== -->
                         <div class="tab-pane fade" id="pane-shared" role="tabpanel">
+                            {{template "sees_card" .seesCard}}
                             <div class="card mb-3">
                                 <div class="card-header"><i class="bi bi-share"></i> {{index .t "cloud.shared_title"}}</div>
                                 {{if .cloudShared}}
@@ -491,6 +492,7 @@
     {{if .available}}
     <script>window.CLOUD_PAGE = { i18n: {{.cloudI18n}}, status: {{.cloudStatus}} };</script>
     <script src="/static/js/cloud.js"></script>
+    <script src="/static/js/access.js?v={{.v}}"></script>
     {{end}}
 </body>
 </html>

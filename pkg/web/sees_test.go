@@ -472,8 +472,9 @@ func TestSeesPanelMatchesReport(t *testing.T) {
 			t.Errorf("%s: panel %s\napp %s", role, pa, pb)
 		}
 	}
+	// devices on the Access page's tab; dashboards and app actions are on the Cloud page
 	if w := e.do(t, "GET", "/access?lang=en", "", "session"); w.Code != http.StatusOK ||
-		!strings.Contains(w.Body.String(), `id="seesRole"`) || !strings.Contains(w.Body.String(), "What each person sees") {
+		!strings.Contains(w.Body.String(), `data-parts="devices"`) || !strings.Contains(w.Body.String(), "What a role sees") {
 		t.Errorf("the Access page's view: %d", w.Code)
 	}
 	if w := e.do(t, "GET", "/api/access/sees?role=gosia", "", "apikey"); w.Code != http.StatusForbidden {

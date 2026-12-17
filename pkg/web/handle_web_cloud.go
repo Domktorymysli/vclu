@@ -91,6 +91,7 @@ func (s *Server) handleCloud(c *gin.Context) {
 		"available":    s.cloudClient != nil,
 		"cloudI18n":    template.JS(i18nJSON),
 		"cloudStatus":  template.JS(statusJSON),
+		"seesCard":     gin.H{"t": trans["t"], "parts": "cloud"},
 		"lang":         trans["lang"],
 		"t":            trans["t"],
 	})

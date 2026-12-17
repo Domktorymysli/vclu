@@ -180,6 +180,8 @@ type Server struct {
 	pluginController PluginController
 	accessManager    *accesscontrol.Manager
 	homekitServer    *homekit.Server
+	homekitSyncMu    sync.Mutex
+	homekitSyncTimer *time.Timer // a pending bridge rebuild (scheduleHomeKitSync)
 	onAccessChange   func()
 	automations      *automation.Engine
 	automationViewer func(actor, path string) bool // see SetAutomationViewer
@@ -334,12 +336,25 @@ func (s *Server) applyAccessChange() {
 		go s.onAccessChange()
 	}
 	if s.homekitServer != nil {
-		go func() {
-			if err := s.homekitServer.Sync(); err != nil {
-				log.Printf("[HomeKit] bridge not updated after access change: %v", err)
-			}
-		}()
+		s.scheduleHomeKitSync()
 	}
+}
+
+// homekitSyncDelay groups a bulk change (one request per object) into one bridge rebuild.
+var homekitSyncDelay = 2 * time.Second
+
+// scheduleHomeKitSync rebuilds the HomeKit bridge once changes stop for homekitSyncDelay.
+func (s *Server) scheduleHomeKitSync() {
+	s.homekitSyncMu.Lock()
+	defer s.homekitSyncMu.Unlock()
+	if s.homekitSyncTimer != nil {
+		s.homekitSyncTimer.Stop()
+	}
+	s.homekitSyncTimer = time.AfterFunc(homekitSyncDelay, func() {
+		if err := s.homekitServer.Sync(); err != nil {
+			log.Printf("[HomeKit] bridge not updated after access change: %v", err)
+		}
+	})
 }
 
 // syncProfilesToLua sends profile and assignment data to the Lua AccessControl module.

@@ -38,7 +38,7 @@
       "where": "module",
       "hint": "add_role_dashboard",
       "en": "This dashboard is only for roles this person does not have.",
-      "pl": "Ten pulpit jest tylko dla ról, których ta osoba nie ma."
+      "pl": "Ten dashboard jest tylko dla ról, których ta osoba nie ma."
     },
     "hidden_access_page": {
       "severity": "info",
@@ -128,7 +128,7 @@
     },
     "add_role_dashboard": {
       "en": "Give the person one of these roles in the cloud, or add their role to the dashboard's :roles().",
-      "pl": "Daj tej osobie jedną z tych ról w chmurze albo dodaj jej rolę do :roles() pulpitu."
+      "pl": "Daj tej osobie jedną z tych ról w chmurze albo dodaj jej rolę do :roles() dashboardu."
     },
     "change_automations_module": {
       "en": "Change :automations(false) in its module.",
