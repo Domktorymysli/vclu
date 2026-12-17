@@ -257,19 +257,31 @@ local function matterState(path)
     return st ~= nil
 end
 
--- State changes and clicks reach the Matter bridge (pkg/matter), queued there
+-- State changes and clicks reach the Matter bridge (pkg/matter), queued there. nil is unknown
+-- (no reading, or its CLU does not answer): the device shows no response, not off or 0 °C.
 StateBus:getShared():on("state_changed", function(data)
     if data.path and matterState(data.path) then return end
     if __go_matter_notify and data.type ~= "click" then
-        local value = data.value
-        if type(value) == "boolean" then
-            value = value and 1 or 0
-        elseif type(value) ~= "number" then
-            value = tonumber(value)
-        end
-        -- no reading is not a reading of 0 (a sensor would show 0 °C)
-        if value == nil or value ~= value then return end
+        local h = ExposedObjects:get(data.path)
+        local value = homekitValue(data.value)
+        if value == nil and data.value ~= nil then return end -- a text: no Matter value
+        if value ~= value or (h and not h:isAvailable()) then value = nil end
+        -- a level asked while off waits for mt.on only until the light is on some other way
+        if h and value and value > 0 then h._mtLevel = nil end
         __go_matter_notify(data.path, value, data.type or "")
+    end
+end)
+
+-- A CLU that stops answering makes its objects unreachable in Matter; back, they show their state
+StateBus:getShared():on("availability_changed", function(data)
+    if not __go_matter_notify then return end
+    for path, h in pairs(ExposedObjects:list()) do
+        local clu = h:_clu()
+        if clu and clu:_serial() == data.clu and h.type ~= "click" and not matterState(path) then
+            local value
+            if data.available then value = homekitValue(h:_cachedValue()) end
+            __go_matter_notify(path, value, h.type)
+        end
     end
 end)
 

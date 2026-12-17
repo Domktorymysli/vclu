@@ -2,6 +2,7 @@ package lua
 
 import (
 	"log"
+	"math"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -10,7 +11,7 @@ import (
 // bootstrap_go.lua to the bridge (pkg/matter). Every function runs on the Lua loop: none may
 // wait for it, and none hands out keys or the passcode verifier.
 type MatterBridge struct {
-	// Notify queues a state change (or a click: objType "click", value its code).
+	// Notify queues a state change, NaN when the value is unknown (or a click: objType "click", value its code).
 	Notify func(path string, value float64, objType string)
 	// State queues a cover's or a thermostat's whole state: JSON fields as ExposedObjects:toJSON gives them.
 	State func(path, state string)
@@ -37,7 +38,7 @@ func (le *LuaEngine) SetMatter(b MatterBridge) {
 	}
 }
 
-// registerMatterFunctions registers __go_matter_notify(path, value, type), __go_matter_state(path, json),
+// registerMatterFunctions registers __go_matter_notify(path, value|nil, type), __go_matter_state(path, json),
 // __go_matter_enable(name),
 // __go_matter_status() -> json, __go_matter_pairing() -> json | nil, err and
 // __go_matter_fabrics() -> json | nil, err.
@@ -59,7 +60,7 @@ func registerMatterFunctions(L *lua.LState, b *MatterBridge) {
 	}
 	if b.Notify != nil {
 		L.SetGlobal("__go_matter_notify", L.NewFunction(func(L *lua.LState) int {
-			b.Notify(L.CheckString(1), float64(L.CheckNumber(2)), L.OptString(3, ""))
+			b.Notify(L.CheckString(1), float64(L.OptNumber(2, lua.LNumber(math.NaN()))), L.OptString(3, "")) // nil: unknown
 			return 0
 		}))
 	}

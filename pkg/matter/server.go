@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -93,7 +94,6 @@ type Server struct {
 	clicks   []click
 	wake     chan struct{}
 	code     string // the name Matter.bridge():name() asked for since the last Lua reset
-	enabling sync.WaitGroup
 
 	// commands from ecosystems since vclu started; failures: refused, failed or timed out
 	commands, failures, lastCommand atomic.Int64
@@ -123,6 +123,9 @@ type running struct {
 	mu         sync.Mutex
 	devices    map[string]*device // path -> device on the bridge
 	windowEnds time.Time
+	// values and states of paths not on the bridge (yet): a device added by Sync takes them
+	late      map[string]float64
+	lateState map[string]string
 }
 
 // New makes a stopped Server.
@@ -189,22 +192,26 @@ func (s *Server) Configure(enabled bool, name string, port int) error {
 	return s.applyLocked()
 }
 
-// Enable is Matter.bridge():name(name): on with that name; nothing when already so, or when
-// the bridge was switched off on the panel.
+// Enable is Matter.bridge():name(name) applied: on with that name; nothing when already so,
+// or when the bridge was switched off on the panel.
 func (s *Server) Enable(name string) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
+	_, err := s.enableLocked(name)
+	return err
+}
+
+// enableLocked turns the bridge on with name; false when there was nothing to do (off on the
+// panel, or running so already). syncMu held.
+func (s *Server) enableLocked(name string) (bool, error) {
 	cfg := s.Config()
 	if cfg.PanelOff {
 		logf("Matter.bridge() in code: the bridge stays off (switched off on the Matter page)")
-		return nil
+		return false, nil
 	}
 	name = cmp.Or(cut(strings.TrimSpace(name), 32), DefaultName)
-	s.use.RLock()
-	running := s.run != nil
-	s.use.RUnlock()
-	if cfg.Enabled && cfg.Name == name && running {
-		return nil
+	if cfg.Enabled && cfg.Name == name && s.running() {
+		return false, nil
 	}
 	if err := config.UpdateMasterConfig(s.opts.Dir, func(mc *config.VCLUConfig) error {
 		c := config.VCLUMatterConfig{}
@@ -215,24 +222,47 @@ func (s *Server) Enable(name string) error {
 		mc.Matter = &c
 		return nil
 	}); err != nil {
-		return err
+		return false, err
 	}
-	return s.applyLocked()
+	return true, s.applyLocked()
 }
 
-// LuaEnable is Enable for the Lua loop: it notes the request and starts on another goroutine
-// (the start reads the exposed objects from Lua).
+// LuaEnable is Matter.bridge():name() on the Lua loop: it only notes the request. Loaded
+// applies it once the load is complete: a start in the middle of it would prune the objects
+// later modules and exposeRegistry expose.
 func (s *Server) LuaEnable(name string) {
 	s.mu.Lock()
 	s.code = name
 	s.mu.Unlock()
-	s.enabling.Add(1)
-	go func() {
-		defer s.enabling.Done()
-		if err := s.Enable(name); err != nil {
-			logf("bridge not started: %v", err)
+}
+
+// Loaded is called once a Lua load is complete (after LoadInitialData and after every
+// reload; never on the Lua loop): it applies what code asked with Matter.bridge():name(),
+// starts a bridge turned on, or brings a running one in line with the exposed objects.
+func (s *Server) Loaded() error {
+	s.mu.Lock()
+	name := s.code
+	s.mu.Unlock()
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if name != "" {
+		if applied, err := s.enableLocked(name); applied || err != nil {
+			return err
 		}
-	}()
+	}
+	if s.running() {
+		return s.syncLocked()
+	}
+	if cfg := s.Config(); cfg.Enabled {
+		return s.startLocked(cfg)
+	}
+	return nil
+}
+
+func (s *Server) running() bool {
+	s.use.RLock()
+	defer s.use.RUnlock()
+	return s.run != nil
 }
 
 // LuaReset forgets code's request: a new Lua state asks again if its code still calls it.
@@ -273,9 +303,16 @@ func (s *Server) SetExcluded(path string, excluded bool) error {
 	return s.Sync()
 }
 
-// applyLocked brings the node in line with the saved config; syncMu held.
+// applyLocked brings the node in line with the saved config; syncMu held. A running node
+// restarts only when its name, port or interface changed.
 func (s *Server) applyLocked() error {
 	cfg := s.Config()
+	s.use.RLock()
+	r := s.run
+	s.use.RUnlock()
+	if r != nil && cfg.Enabled && r.cfg.Name == cfg.Name && r.cfg.Port == cfg.Port && r.cfg.Interface == cfg.Interface {
+		return nil
+	}
 	s.stopLocked()
 	if !cfg.Enabled {
 		return nil
@@ -294,19 +331,29 @@ func (s *Server) setErr(err error) {
 
 // startLocked starts the node, its bridge and the devices; syncMu held.
 func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
-	defer func() { s.setErr(err) }()
-	s.use.RLock()
-	already := s.run != nil
-	s.use.RUnlock()
-	if already {
+	if s.running() {
 		return nil
 	}
+	defer func() {
+		if err != nil { // nothing runs to take the queued changes
+			s.mu.Lock()
+			s.wake = nil
+			s.mu.Unlock()
+		}
+		s.setErr(err)
+	}()
+	// queue from now on: a change while the objects are read reaches the devices after Add
+	s.mu.Lock()
+	s.wake = make(chan struct{}, 1)
+	s.pending, s.states, s.clicks = map[string]float64{}, map[string]string{}, nil
+	s.mu.Unlock()
 	// read before anything listens: a busy Lua loop must not leave an empty bridge
 	objs, err := s.fetchExposed()
 	if err != nil {
 		return err
 	}
-	r := &running{cfg: cfg, loop: make(chan func(), 256), done: make(chan struct{}), devices: map[string]*device{}}
+	r := &running{cfg: cfg, loop: make(chan func(), 256), done: make(chan struct{}), devices: map[string]*device{},
+		late: map[string]float64{}, lateState: map[string]string{}}
 	if r.store, err = storage.Dir(filepath.Join(s.opts.Dir, "matter")); err != nil {
 		return err
 	}
@@ -391,10 +438,6 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 	s.use.Lock()
 	s.run = r
 	s.use.Unlock()
-	s.mu.Lock()
-	s.wake = make(chan struct{}, 1) // queue from now on; the devices start from the objects' values
-	s.pending, s.states, s.clicks = map[string]float64{}, map[string]string{}, nil
-	s.mu.Unlock()
 
 	s.use.RLock()
 	s.syncDevices(r, objs, true)
@@ -497,22 +540,28 @@ func (s *Server) fetchExposed() ([]ExposedObject, error) {
 func (s *Server) Sync() error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
+	return s.syncLocked()
+}
+
+// syncLocked is Sync; syncMu held (Stop waits for it, so the node stays).
+func (s *Server) syncLocked() error {
 	s.use.RLock()
-	running := s.run != nil
+	r := s.run
 	s.use.RUnlock()
-	if !running {
+	if r == nil {
 		return nil
 	}
+	// changes from now on are newer than what fetchExposed reads
+	r.mu.Lock()
+	r.late, r.lateState = map[string]float64{}, map[string]string{}
+	r.mu.Unlock()
 	objs, err := s.fetchExposed()
 	if err != nil {
 		return err
 	}
 	s.use.RLock()
 	defer s.use.RUnlock()
-	if s.run == nil {
-		return nil
-	}
-	s.syncDevices(s.run, objs, false)
+	s.syncDevices(r, objs, false)
 	return nil
 }
 
@@ -571,7 +620,7 @@ func (s *Server) syncDevices(r *running, objs []ExposedObject, start bool) {
 	}
 }
 
-// add builds and adds one device and shows its current state.
+// add builds and adds one device and shows its current state; an unknown one is unreachable.
 func (s *Server) add(r *running, o ExposedObject, k kind) error {
 	uid := uniqueID(o.Path)
 	env, err := r.br.Env(uid)
@@ -588,7 +637,9 @@ func (s *Server) add(r *running, o ExposedObject, k kind) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.br.Add(bridge.Device{UniqueID: uid, Name: o.displayName(), VendorName: "vclu", ProductName: o.Type}, e); err != nil {
+	d.reachable = knownState(k, o)
+	if d.bd, err = r.br.Add(bridge.Device{UniqueID: uid, Name: o.displayName(), VendorName: "vclu", ProductName: o.Type,
+		Unreachable: !d.reachable}, e); err != nil {
 		return err
 	}
 	d.ep, d.e = e.ID, e
@@ -598,36 +649,93 @@ func (s *Server) add(r *running, o ExposedObject, k kind) error {
 			logf("%s: %v", o.Path, err)
 		}
 		d.last, d.known = v, ok
-	} else if v, ok := value(o.Value); ok && d.report != nil {
-		d.last, d.known = v, true
-		s.show(r, d, v)
+	} else if v, ok := value(o.Value); (ok || k == kindScene) && d.report != nil { // a scene is always off
+		d.last, d.known = v, ok
+		if err := d.report(v); err != nil {
+			logf("%s: %v", o.Path, err)
+		}
 	}
 	r.mu.Lock()
 	r.devices[o.Path] = d
+	v, late := r.late[o.Path]
+	st, lateSt := r.lateState[o.Path]
+	delete(r.late, o.Path)
+	delete(r.lateState, o.Path)
 	r.mu.Unlock()
+	if late || lateSt { // changed after fetchExposed read it, before the device was here
+		s.requeue(o.Path, v, late, st, lateSt)
+	}
 	return nil
 }
 
+// requeue hands a change kept for a device not yet added back to the notifier (the one
+// goroutine that shows states), unless a newer one is queued meanwhile.
+func (s *Server) requeue(path string, v float64, value bool, st string, state bool) {
+	s.mu.Lock()
+	wake := s.wake
+	if wake != nil {
+		if _, newer := s.pending[path]; value && !newer {
+			s.pending[path] = v
+		}
+		if _, newer := s.states[path]; state && !newer {
+			s.states[path] = st
+		}
+	}
+	s.mu.Unlock()
+	if wake != nil {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (s *Server) remove(r *running, d *device) {
-	if err := r.br.Remove(uniqueID(d.obj.Path)); err != nil {
-		logf("%s not removed: %v", d.obj.Path, err)
+	if err := r.br.Remove(uniqueID(d.path)); err != nil {
+		logf("%s not removed: %v", d.path, err)
 	}
 	r.mu.Lock()
-	delete(r.devices, d.obj.Path)
+	delete(r.devices, d.path)
 	r.mu.Unlock()
 }
 
-// show reports a value; a negative one (a GATE Alarm zone not known yet) is unreachable.
-func (s *Server) show(r *running, d *device, v float64) {
-	if d.kind == kindPlug {
-		_ = r.br.SetReachable(uniqueID(d.obj.Path), v >= 0)
-		if v < 0 {
-			return
+// reach marks a device reachable or not (the ecosystems show no response, commands fail at once).
+func (s *Server) reach(r *running, d *device, ok bool) {
+	r.mu.Lock()
+	changed := d.reachable != ok
+	d.reachable = ok
+	r.mu.Unlock()
+	if changed && d.bd != nil {
+		if err := d.bd.SetReachable(ok); err != nil {
+			logf("%s: %v", d.path, err)
 		}
 	}
-	if err := d.report(v); err != nil {
-		logf("%s: %v", d.obj.Path, err)
+}
+
+// show reports a value; NaN (unknown, or its CLU does not answer) and a negative plug's (a GATE
+// Alarm zone not known yet) make the device unreachable instead: unknown is not off.
+func (s *Server) show(r *running, d *device, v float64) {
+	if d.report == nil {
+		return
 	}
+	known := !math.IsNaN(v)
+	if d.kind == kindScene { // no state of its own: nothing to hide
+		if known {
+			_ = d.report(v)
+		}
+		return
+	}
+	r.mu.Lock()
+	d.last, d.known = v, known
+	r.mu.Unlock()
+	if !known || (d.kind == kindPlug && v < 0) {
+		s.reach(r, d, false)
+		return
+	}
+	if err := d.report(v); err != nil {
+		logf("%s: %v", d.path, err)
+	}
+	s.reach(r, d, true)
 }
 
 // command runs a command from a controller on the object; the library answers the
@@ -670,7 +778,7 @@ func (s *Server) counted(start time.Time, err error) error {
 }
 
 // NotifyStateChange is called on the Lua loop (__go_matter_notify): it only queues the value,
-// the latest one per object; a click (objType "click", value its code) is queued in order.
+// the latest one per object (NaN: unknown); a click (objType "click", value its code) is queued in order.
 func (s *Server) NotifyStateChange(path string, value float64, objType string) {
 	s.mu.Lock()
 	if s.wake == nil { // off: the next start reads the objects' values
@@ -730,11 +838,11 @@ func (s *Server) notifier(ctx context.Context, r *running, wake <-chan struct{})
 		for path, v := range batch {
 			r.mu.Lock()
 			d := r.devices[path]
-			if d != nil && d.report != nil {
-				d.last, d.known = v, true
+			if d == nil {
+				r.late[path] = v
 			}
 			r.mu.Unlock()
-			if d != nil && d.report != nil {
+			if d != nil {
 				s.show(r, d, v)
 			}
 		}
@@ -755,6 +863,9 @@ func (s *Server) notifier(ctx context.Context, r *running, wake <-chan struct{})
 func (s *Server) showState(r *running, path, js string) {
 	r.mu.Lock()
 	d := r.devices[path]
+	if d == nil {
+		r.lateState[path] = js
+	}
 	r.mu.Unlock()
 	if d == nil || d.state == nil {
 		return
@@ -771,6 +882,7 @@ func (s *Server) showState(r *running, path, js string) {
 	r.mu.Lock()
 	d.last, d.known = v, ok
 	r.mu.Unlock()
+	s.reach(r, d, knownState(d.kind, st))
 }
 
 // luaString returns s as a Lua string literal for generated scripts.

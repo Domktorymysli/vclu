@@ -261,10 +261,9 @@ func (s *Server) Devices() ([]Device, error) {
 		excluded[p] = true
 	}
 	type shown struct {
-		ep    uint16
-		kind  kind
-		last  float64
-		known bool
+		ep               uint16
+		last             float64
+		known, reachable bool
 	}
 	var on map[string]shown
 	_ = s.with(func(r *running) error {
@@ -272,7 +271,7 @@ func (s *Server) Devices() ([]Device, error) {
 		defer r.mu.Unlock()
 		on = make(map[string]shown, len(r.devices))
 		for p, d := range r.devices {
-			on[p] = shown{d.ep, d.kind, d.last, d.known}
+			on[p] = shown{d.ep, d.last, d.known, d.reachable}
 		}
 		return nil
 	})
@@ -281,11 +280,10 @@ func (s *Server) Devices() ([]Device, error) {
 		d := Device{Path: o.Path, Name: o.displayName(), Type: o.Type, MatterType: string(kindOf(o)),
 			Excluded: excluded[o.Path], Hidden: o.hidden(), Readonly: o.readonly(), ReadonlyBy: o.readonlyBy()}
 		if b, ok := on[o.Path]; ok {
-			d.Endpoint, d.Reachable = b.ep, true
+			d.Endpoint, d.Reachable = b.ep, b.reachable
 			if b.known {
 				v := b.last
 				d.Value = &v
-				d.Reachable = !(b.kind == kindPlug && v < 0)
 			}
 		}
 		out = append(out, d)

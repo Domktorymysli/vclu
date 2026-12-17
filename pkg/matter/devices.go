@@ -42,6 +42,9 @@ type ExposedObject struct {
 	Tilt     *float64 `json:"tilt,omitempty"`
 	Climate  *Climate `json:"climate,omitempty"` // a thermostat exposed as climate
 
+	// Available false: its CLU does not answer, the value is not known now
+	Available *bool `json:"available,omitempty"`
+
 	access accesscontrol.AccessLevel // the Matter access profile's level, set by fetchExposed
 }
 
@@ -140,6 +143,27 @@ func (o ExposedObject) readonlyBy() string {
 	return ""
 }
 
+// available: false while the object's CLU does not answer.
+func (o ExposedObject) available() bool { return o.Available == nil || *o.Available }
+
+// knownState: vclu knows the object's state, so Matter may show it; otherwise the device is
+// unreachable (the ecosystems show no response, commands fail): unknown is not off.
+func knownState(k kind, o ExposedObject) bool {
+	if !o.available() {
+		return false
+	}
+	switch k {
+	case kindButton, kindScene:
+		return true
+	case kindCover: // a roller without a position has only its movement
+		return o.Position != nil || (!o.HasPos && o.Movement != nil)
+	case kindThermostat:
+		return o.Climate != nil && o.Climate.Mode != ""
+	}
+	v, ok := value(o.Value)
+	return ok && (k != kindPlug || v >= 0)
+}
+
 // hidden: the access profile keeps the object out of Matter.
 func (o ExposedObject) hidden() bool { return o.access == accesscontrol.AccessHidden }
 
@@ -190,19 +214,23 @@ func value(v any) (float64, bool) {
 	return 0, false
 }
 
-// device is an exposed object on its bridged endpoint.
+// device is an exposed object on its bridged endpoint. path, kind, ep, e, bd and the funcs
+// never change; obj is syncDevices' (syncMu); last, known and reachable are under running.mu.
 type device struct {
+	path   string
 	obj    ExposedObject
 	kind   kind
 	ep     uint16
 	e      *endpoint.Endpoint
+	bd     *bridge.Bridged
 	report func(v float64) error // a state from vclu
 	click  func(code int) error  // a click: 0 single, 1 double, 2 long
 	// state takes a cover's or a thermostat's whole state; it returns the value the Matter
 	// page shows (the position, the temperature). Called by one goroutine at a time.
-	state func(st ExposedObject) (shown float64, known bool, err error)
-	last  float64
-	known bool
+	state     func(st ExposedObject) (shown float64, known bool, err error)
+	last      float64
+	known     bool
+	reachable bool
 }
 
 // errReadOnly and errHidden answer a command vclu refuses; the library reverts the attribute.
@@ -277,7 +305,7 @@ func fanLevel(set fancontrol.Setting) int {
 // build makes the device's endpoint on env; run runs a command on the object (call is Lua
 // using h and mt, lua/command.lua), refuses it when read-only, and returns when vclu executed it.
 func build(env *endpoint.Env, o ExposedObject, k kind, run func(call string) error) (*device, *endpoint.Endpoint, error) {
-	d := &device{obj: o, kind: k}
+	d := &device{path: o.Path, obj: o, kind: k}
 	start, ok := value(o.Value)
 	switch k {
 	case kindPlug, kindOnOffLight:
@@ -369,15 +397,26 @@ func build(env *endpoint.Env, o ExposedObject, k kind, run func(call string) err
 		return d, x.Endpoint, nil
 	case kindScene:
 		var x *devices.OnOff
+		// a scene has no state: back off after a run, as HomeKit's tile. Queued on the device's
+		// Driver, so it is reported after the library took the run's outcome: Off is then the
+		// confirmed value a failed run is reverted to.
+		off := func() error {
+			if env.Driver == nil {
+				return x.OnOff.Report(false)
+			}
+			env.Driver.Send(fmt.Sprintf("%d/vclu-scene-off", env.Endpoint), func() { _ = x.OnOff.Report(false) })
+			return nil
+		}
 		x = devices.NewOnOffPlugInUnit(env, devices.OnOffConfig{SetOn: func(on bool) error {
 			if !on {
 				return nil
 			}
-			err := run("mt.scene(h)")
-			_ = x.OnOff.Report(false) // a scene has no state: back off, as HomeKit's tile
-			return err
+			if err := run("mt.scene(h)"); err != nil {
+				return err
+			}
+			return off()
 		}})
-		d.report = func(float64) error { return x.OnOff.Report(false) }
+		d.report = func(float64) error { return off() }
 		return d, x.Endpoint, nil
 	}
 	return nil, nil, fmt.Errorf("matter: %s (%s) has no Matter device", o.Path, o.Type)

@@ -1,8 +1,14 @@
 package matter
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/netip"
+	"os"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Domktorymysli/vclu-loom/client"
@@ -14,6 +20,14 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/lua"
 )
+
+// loaded is the end of a Lua load (main's LoadInitialData, a reload's hook).
+func loaded(t *testing.T, s *Server) {
+	t.Helper()
+	if err := s.Loaded(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func luaRun(t *testing.T, e *lua.LuaEngine, code string) string {
 	t.Helper()
@@ -131,7 +145,7 @@ func TestPanelOffSurvivesReload(t *testing.T) {
 	t.Cleanup(s.Stop)
 	connect(s)
 	luaRun(t, e, module)
-	s.enabling.Wait()
+	loaded(t, s)
 	if st := s.Status(); !st.Running || st.Name != "Dom" || st.Devices != 1 {
 		t.Fatalf("code on an untouched panel: %+v", st)
 	}
@@ -146,7 +160,7 @@ func TestPanelOffSurvivesReload(t *testing.T) {
 		t.Fatal("a reload forgets what the old code asked")
 	}
 	luaRun(t, e, module)
-	s.enabling.Wait()
+	loaded(t, s)
 	var st Status
 	if err := json.Unmarshal([]byte(luaRun(t, e, `return JSON:encode(Matter.bridge():status())`)), &st); err != nil ||
 		st.Running || st.Enabled || !st.KeptOff {
@@ -161,11 +175,8 @@ func TestPanelOffSurvivesReload(t *testing.T) {
 	s = New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
 	t.Cleanup(s.Stop)
 	connect(s)
-	if err := s.Start(); err != nil {
-		t.Fatal(err)
-	}
 	luaRun(t, e, module)
-	s.enabling.Wait()
+	loaded(t, s)
 	if st := s.Status(); st.Running || !st.KeptOff {
 		t.Fatalf("after a restart: %+v", st)
 	}
@@ -341,5 +352,137 @@ func TestDinIsContactOnRealLua(t *testing.T) {
 		if got[path] != want {
 			t.Errorf("%s: %q, want %q", path, got[path], want)
 		}
+	}
+}
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+// Matter.bridge():name() runs in the middle of a load (user.lua), before later modules and
+// exposeRegistry expose the rest: the bridge starts or restarts only when the load is
+// complete, so nothing exposed later is pruned and every object keeps its endpoint. The same
+// at a restart of vclu and at a reload that changes the name.
+func TestNameMidLoadPrunesNothing(t *testing.T) {
+	dir := t.TempDir()
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	connect := func(s *Server) {
+		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Enable: s.LuaEnable, Reset: s.LuaReset,
+			Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+	}
+	const first = `
+		lampa = VirtualSwitch:new("lampa")
+		expose(lampa, "light", { name = "Sufit", path = "CLU212345678.DOU0001" })
+		Matter.bridge():name("%s")`
+	const later = `
+		auto = VirtualSwitch:new("auto")
+		expose(auto, "light", { name = "Auto", path = "CLU212345678.DOU0002" })`
+	var buf syncBuf
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	// run 1: both objects on the bridge
+	s := New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	connect(s)
+	luaRun(t, e, fmt.Sprintf(first, "Dom"))
+	if s.Status().Running {
+		t.Fatal("started in the middle of the load")
+	}
+	luaRun(t, e, later)
+	loaded(t, s)
+	if st := s.Status(); st.Devices != 2 || st.Name != "Dom" {
+		t.Fatalf("run 1: %+v", st)
+	}
+	eps := []uint16{s.endpointOf("CLU212345678.DOU0001"), s.endpointOf("CLU212345678.DOU0002")}
+	s.Stop()
+
+	check := func(when, name string, s *Server) {
+		t.Helper()
+		if st := s.Status(); !st.Running || st.Devices != 2 || st.Name != name {
+			t.Errorf("%s: %+v", when, st)
+		}
+		for i, p := range []string{"CLU212345678.DOU0001", "CLU212345678.DOU0002"} {
+			if got := s.endpointOf(p); got != eps[i] {
+				t.Errorf("%s: %s on endpoint %d, was %d", when, p, got, eps[i])
+			}
+		}
+		if strings.Contains(buf.String(), "no longer exposed") {
+			t.Errorf("%s: an object exposed later in the load was pruned", when)
+		}
+	}
+
+	// a restart of vclu: user.lua with name() is one job, the later object another
+	if err := e.Reinitialize("VCLU"); err != nil {
+		t.Fatal(err)
+	}
+	s = New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	t.Cleanup(s.Stop)
+	connect(s)
+	luaRun(t, e, fmt.Sprintf(first, "Dom"))
+	luaRun(t, e, later)
+	loaded(t, s)
+	check("restart", "Dom", s)
+
+	// a reload with another name: the restart waits for the end of the load too
+	if err := e.Reinitialize("VCLU"); err != nil {
+		t.Fatal(err)
+	}
+	luaRun(t, e, fmt.Sprintf(first, "Biuro"))
+	if st := s.Status(); st.Name != "Dom" || st.Devices != 2 {
+		t.Fatalf("renamed in the middle of the reload: %+v", st)
+	}
+	luaRun(t, e, later)
+	loaded(t, s)
+	check("reload with a new name", "Biuro", s)
+}
+
+// mt.level reads the dimmer's cached value: a level asked while it is off never waits for a
+// get from its CLU on the Lua loop. The level kept for the next mt.on is forgotten once the
+// light is switched on some other way.
+func TestLevelWhileOffOnRealLua(t *testing.T) {
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		GETS = 0
+		__go_send_command = function() GETS = GETS + 1 return nil, "timeout" end
+		__go_send_command_noreply = function() return true end
+		CLU212345678 = CLU_REMOTE:new(212345678, "192.168.0.5", EventBus:getShared())
+		-- an OM dimmer whose value is not known yet: a plain get would ask the CLU
+		D = setmetatable({ _clu = CLU212345678 }, { __index = {
+			getBrightness = function(self) return nil end,
+			setBrightness = function(self, p) self.b = p end,
+			get = function(self, i) GETS = GETS + 1 return 0 end,
+		} })
+		expose(D, "dimmer", { name = "Kinkiet", path = "CLU212345678.DIM0001" })
+		K = VirtualDimmer:new("kinkiet")
+		expose(K, "dimmer", { name = "Lampka", path = "CLU212345678.DIM0002" })
+	`)
+	s := New(Options{Dir: t.TempDir(), Lua: e})
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState})
+	if err := s.command("CLU212345678.DIM0001", "mt.level(h, 40)"); err != nil {
+		t.Fatal(err)
+	}
+	if got := luaRun(t, e, `return GETS .. " " .. tostring(ExposedObjects:get("CLU212345678.DIM0001")._mtLevel)`); got != "0 40" {
+		t.Fatalf("gets from the CLU and the level kept: %q, want 0 40", got)
+	}
+
+	// off, a level asked; then on at the wall: the asked level is not used by a later mt.on
+	if err := s.command("CLU212345678.DIM0002", "mt.level(h, 30)"); err != nil {
+		t.Fatal(err)
+	}
+	luaRun(t, e, `K:setValue(0.8) K:setValue(0)`)
+	if got := luaRun(t, e, `return tostring(ExposedObjects:get("CLU212345678.DIM0002")._mtLevel)`); got != "nil" {
+		t.Fatalf("the level kept after an on at the wall: %s", got)
+	}
+	if err := s.command("CLU212345678.DIM0002", "mt.on(h)"); err != nil {
+		t.Fatal(err)
+	}
+	if got := luaRun(t, e, `return tostring(K:getBrightness())`); got == "30" {
+		t.Fatal("mt.on used a level asked before the light went on at the wall")
 	}
 }

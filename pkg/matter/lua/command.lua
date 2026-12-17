@@ -16,7 +16,8 @@ local function brightness(h, pct)
 end
 
 -- a dimmer keeps its last brightness when switched on or off; a level asked while it was
--- off (Matter sends one with Off and with MoveToLevel) waits for the next on
+-- off (Matter sends one with Off and with MoveToLevel) waits for the next on (bootstrap_go.lua
+-- forgets it when the light goes on some other way)
 function mt.on(h)
 	writable(h)
 	local pct = h._mtLevel
@@ -37,7 +38,7 @@ end
 
 function mt.level(h, pct)
 	writable(h)
-	local v = tonumber(h:getValue())
+	local v = tonumber(h:_cachedValue()) -- never a blocking get from the CLU on the Lua loop
 	if not v or v <= 0 then
 		h._mtLevel = pct
 		return

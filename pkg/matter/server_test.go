@@ -2,11 +2,13 @@ package matter
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -443,8 +445,13 @@ func TestPanelOffWinsOverCode(t *testing.T) {
 	lua := &fakeLua{objs: []ExposedObject{{Path: "CLU212345678.DOU0001", Type: "switch"}}}
 	s := New(Options{Dir: dir, Lua: lua, Listen: mustAddr("[::1]:0"), NoMDNS: true})
 	t.Cleanup(s.Stop)
-	s.LuaEnable("Dom") // never touched on the panel: code turns it on
-	s.enabling.Wait()
+	s.LuaEnable("Dom") // never touched on the panel: code turns it on once the load is done
+	if s.Status().Running {
+		t.Fatal("started in the middle of a load")
+	}
+	if err := s.Loaded(); err != nil {
+		t.Fatal(err)
+	}
 	if st := s.Status(); !st.Running || st.Name != "Dom" || st.KeptOff {
 		t.Fatalf("code on an untouched panel: %+v", st)
 	}
@@ -454,7 +461,9 @@ func TestPanelOffWinsOverCode(t *testing.T) {
 	}
 	s.LuaReset() // a reload: the module asks again
 	s.LuaEnable("Dom")
-	s.enabling.Wait()
+	if err := s.Loaded(); err != nil {
+		t.Fatal(err)
+	}
 	if st := s.Status(); st.Running || st.Enabled || !st.KeptOff {
 		t.Fatalf("off on the panel, code asks: %+v", st)
 	}
@@ -534,3 +543,116 @@ func TestCommandCounters(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Sync renames and replaces a device's object while the notifier shows its values (go test -race).
+func TestSyncWhileNotifying(t *testing.T) {
+	plug := ExposedObject{Path: "CLU212345678.DOU0001", Type: "switch", Name: "Gniazdko", Value: 1.0}
+	lua := &fakeLua{objs: []ExposedObject{plug}}
+	s := newTestServer(t, enabledDir(t), lua)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := range 200 {
+			s.NotifyStateChange(plug.Path, float64(i%2), "switch")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := range 50 {
+			o := plug
+			o.Name = fmt.Sprintf("Gniazdko %d", i%2)
+			lua.set(o)
+			if err := s.Sync(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	wg.Wait()
+}
+
+// shown is the value a device shows, as the Matter page reads it.
+func (s *Server) shown(path string) (float64, bool) {
+	var v float64
+	var ok bool
+	_ = s.with(func(r *running) error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if d := r.devices[path]; d != nil {
+			v, ok = d.last, d.known
+		}
+		return nil
+	})
+	return v, ok
+}
+
+// A change made after the objects were read and before the device was added is not lost:
+// at the start and at a Sync that adds the object.
+func TestChangeWhileAddingIsKept(t *testing.T) {
+	a := ExposedObject{Path: "CLU212345678.DOU0001", Type: "switch", Value: 0.0}
+	b := ExposedObject{Path: "CLU212345678.DOU0002", Type: "switch", Value: 0.0}
+	lua := &fakeLua{objs: []ExposedObject{a}}
+	var s *Server
+	change := func(path string) func() {
+		return func() {
+			s.NotifyStateChange(path, 1, "switch")
+			// a running notifier takes it before the device is there (at the start none runs yet)
+			for deadline := time.Now().Add(5 * time.Second); s.running() && time.Now().Before(deadline); {
+				s.mu.Lock()
+				n := len(s.pending)
+				s.mu.Unlock()
+				if n == 0 {
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+	s = New(Options{Dir: enabledDir(t), Lua: lua, Listen: mustAddr("[::1]:0"), NoMDNS: true})
+	lua.read = change(a.Path)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	eventually(t, "the change made while starting", func() bool { v, ok := s.shown(a.Path); return ok && v == 1 })
+
+	lua.set(a, b)
+	lua.mu.Lock()
+	lua.read = change(b.Path)
+	lua.mu.Unlock()
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the change made while syncing", func() bool { v, ok := s.shown(b.Path); return ok && v == 1 })
+}
+
+// Saving the page without a change keeps the node running (no restart, sessions stay);
+// another name, port or on/off restarts or stops it.
+func TestSaveWithoutChangeKeepsNode(t *testing.T) {
+	lua := &fakeLua{objs: []ExposedObject{{Path: "CLU212345678.DOU0001", Type: "switch", Value: 0.0}}}
+	s := newTestServer(t, enabledDir(t), lua)
+	node := func() *running {
+		s.use.RLock()
+		defer s.use.RUnlock()
+		return s.run
+	}
+	r := node()
+	if err := s.Configure(true, "vclu test", 0); err != nil {
+		t.Fatal(err)
+	}
+	if node() != r {
+		t.Fatal("a save without a change restarted the node")
+	}
+	if err := s.Enable("vclu test"); err != nil {
+		t.Fatal(err)
+	}
+	if node() != r {
+		t.Fatal("Matter.bridge():name() with the same name restarted the node")
+	}
+	if err := s.Configure(true, "Dom", 0); err != nil {
+		t.Fatal(err)
+	}
+	if n := node(); n == r || n == nil || n.cfg.Name != "Dom" {
+		t.Fatal("a new name did not restart the node")
+	}
+}

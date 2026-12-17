@@ -20,6 +20,7 @@ type fakeLua struct {
 	calls []string // "path call"
 	fail  error    // commands fail with it
 	busy  error    // the exposed objects are not read
+	read  func()   // runs once right after the next read of the exposed objects
 }
 
 var commandRe = regexp.MustCompile(`return command\(ExposedObjects:get\("([^"]*)"\), function\(h\) (.*) end\)$`)
@@ -34,6 +35,10 @@ func (f *fakeLua) Execute(code string) (string, error) {
 		return "", f.busy
 	}
 	b, _ := json.Marshal(f.objs)
+	if read := f.read; read != nil {
+		f.read = nil
+		read()
+	}
 	return string(b), nil
 }
 

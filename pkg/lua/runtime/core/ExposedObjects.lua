@@ -1470,15 +1470,19 @@ function ExposedObjects._coverFields(handle)
     return fields
 end
 
---- A cover's or a thermostat's whole state for Matter: JSON fields as toJSON gives them.
+--- A cover's or a thermostat's whole state for Matter: JSON fields as toJSON gives them,
+-- available false while its CLU does not answer.
 -- @param handle ExposedHandle
 -- @return string|nil JSON object, nil for other types
 function ExposedObjects._matterState(handle)
+    local tail = handle:isAvailable() and "" or ',"available":false'
     if handle.type == "cover" then
-        return "{" .. table.concat(ExposedObjects._coverFields(handle), ",") .. "}"
+        local fields = ExposedObjects._coverFields(handle)
+        if tail ~= "" then table.insert(fields, '"available":false') end
+        return "{" .. table.concat(fields, ",") .. "}"
     end
     if handle.type == "climate" then
-        return '{"climate":' .. ExposedObjects._climateJSON(handle) .. "}"
+        return '{"climate":' .. ExposedObjects._climateJSON(handle) .. tail .. "}"
     end
 end
 

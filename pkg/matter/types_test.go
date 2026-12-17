@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
 	"github.com/Domktorymysli/vclu-loom/client"
@@ -351,5 +352,32 @@ func TestNewTypesStartDrivesNothing(t *testing.T) {
 	s.Stop()
 	if got := lua.took(); len(got) != 0 {
 		t.Fatalf("a start sent %q", got)
+	}
+}
+
+// A scene shows Off after it ran, also when a later run fails: Off is reported after the
+// library took the command's outcome, so a failure reverts to Off, not On.
+func TestSceneOffAfterFailure(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	lua := &fakeLua{objs: []ExposedObject{{Path: pathScene, Type: "scene", Name: "Wieczór"}}}
+	s := newTestServer(t, enabledDir(t), lua)
+	n := commission(t, s, newController(t, storage.NewMemory()))
+	ctx := ctx10(t)
+	scene := s.endpointOf(pathScene)
+	off := func() bool { on, err := n.OnOff(ctx, scene); return err == nil && !on }
+	if err := n.On(ctx, scene); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "off after a run", off)
+	lua.setFail(errors.New("CLU busy"))
+	if err := n.On(ctx, scene); err == nil {
+		t.Fatal("a failed scene answered success")
+	}
+	eventually(t, "off after a failed run", off)
+	time.Sleep(200 * time.Millisecond)
+	if !off() {
+		t.Fatal("the scene went back on after a failed run")
 	}
 }

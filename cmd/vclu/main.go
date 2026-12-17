@@ -301,7 +301,7 @@ func main() {
 	// Wire up HomeKit server to web interface
 	webSrv.SetHomeKitServer(homekitSrv)
 
-	// The Matter bridge: always made, started when turned on (panel or Matter.bridge():name)
+	// The Matter bridge: always made, started after the first load when turned on (panel or Matter.bridge():name)
 	matterSrv := matter.New(matter.Options{Dir: cluDir, Lua: luaEngine, Access: webSrv.GetAccessManager(), Version: version})
 	luaEngine.PluginIO().ReserveUDPPorts(matterSrv.Config().Port)
 	luaEngine.SetMatter(lua.MatterBridge{
@@ -400,8 +400,9 @@ func main() {
 				homekitSrv.ResumeGen(gen, 3*time.Second)
 			}()
 		}
+		// the load is complete: Matter.bridge():name() from code takes effect now, never mid-load
 		go func() {
-			if err := matterSrv.Sync(); err != nil {
+			if err := matterSrv.Loaded(); err != nil {
 				log.Printf("[Matter] bridge not updated after Lua reload: %v", err)
 			}
 		}()
@@ -471,7 +472,8 @@ func main() {
 		}
 	}
 
-	if err := matterSrv.Start(); err != nil {
+	// after the first load: Matter.bridge():name() in code, the panel's switch, then the objects
+	if err := matterSrv.Loaded(); err != nil {
 		log.Printf("Warning: Matter bridge not started: %v", err)
 	}
 
