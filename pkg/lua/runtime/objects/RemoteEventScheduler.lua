@@ -30,9 +30,12 @@ RemoteEventScheduler.SPACING_MS = 100
 
 RemoteEventScheduler.CHANGE_EVENTS = {"OnRulesChange"}
 
--- Timer for the reads; tests replace it
+-- Timer for the reads, false when refused (at the timer limit); tests replace it
 RemoteEventScheduler.timer = {
-    after = function(ms, fn) return EventBus:getShared():setTimeout(fn, ms) end,
+    after = function(ms, fn)
+        local id = EventBus:getShared():setTimeout(fn, ms)
+        return type(id) == "number" and id >= 0
+    end,
 }
 
 --- Creates a new RemoteEventScheduler instance.
@@ -246,7 +249,10 @@ function RemoteEventScheduler:refresh()
         return self
     end
     self._reading = true
-    RemoteEventScheduler.timer.after(RemoteEventScheduler.SPACING_MS, function() read(self) end)
+    -- a refused timer starts no read: the next refresh tries again
+    if RemoteEventScheduler.timer.after(RemoteEventScheduler.SPACING_MS, function() read(self) end) == false then
+        self._reading = false
+    end
     return self
 end
 
