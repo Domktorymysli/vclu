@@ -173,3 +173,72 @@ pkg/calendar/namedays_pl.txt (Polish name days)
   that list reordered and is distributed under the same license.
   Order by the number of people with each first name: "Lista imion występujących
   w rejestrze PESEL", https://dane.gov.pl (dataset 1667, 2020-01-21), open government data.
+
+Test Vectors
+------------
+
+Only test vectors (byte strings, keys and expected outputs) were taken from the projects
+below, into Go test files; no code was copied.
+
+Z-Wave Alliance z-wave-tools-core (commit 2bcd24c886b9a7e40c1ccb0f24b202c01f546ee7)
+  License: BSD-3-Clause
+  Copyright (c) Silicon Laboratories Inc.
+  https://github.com/Z-Wave-Alliance/z-wave-tools-core
+  Used in pkg/zwave/security/vectors_ztc_test.go and pkg/zwave/s2/vectors_ztc_test.go
+  (Tests/ZWaveTests/Security/SecurityS2UtilsTests.cs,
+  Tests/ZnifferApplicationTests/S2DecodingTest.cs).
+
+  Copyright (c) Silicon Laboratories Inc.
+
+  Redistribution and use in source and binary forms, with or without modification, are
+  permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this list of
+     conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice, this list
+     of conditions and the following disclaimer in the documentation and/or other
+     materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its contributors may be
+     used to endorse or promote products derived from this software without specific
+     prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+  EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL
+  THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT
+  OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Z-Wave JS (commit a4e95585024b56ec7e3d7b342e204f6cb88b2519)
+  License: MIT
+  Copyright (c) 2018-2024 AlCalzone
+  https://github.com/zwave-js/zwave-js
+  Used in pkg/zwave/cc/vectors_zwavejs_test.go (packages/zwave-js/src/lib/test/cc/*.test.ts)
+  and pkg/zwave/serialapi/vectors_zwavejs_test.go (packages/serial/src/**/*.test.ts).
+
+  MIT License
+
+  Copyright (c) 2018-2024 AlCalzone
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

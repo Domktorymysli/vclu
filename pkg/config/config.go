@@ -440,11 +440,12 @@ type PluginGrants struct {
 	TCP      *HostsGrant    `json:"tcp,omitempty"` // TCP to local devices; Hosts narrow it
 	MQTT     *MQTTGrant     `json:"mqtt,omitempty"`
 	Modbus   *ModbusGrant   `json:"modbus,omitempty"`
-	// clu, tftp and serial reach CLUs, files on devices and the device on a port:
-	// installing does not allow them, the user does
+	// clu, tftp, serial and zwave reach CLUs, files on devices, the device on a port and
+	// Z-Wave networks: installing does not allow them, the user does
 	CLU    *CLUGrant    `json:"clu,omitempty"`
 	TFTP   *HostsGrant  `json:"tftp,omitempty"`
 	Serial *SerialGrant `json:"serial,omitempty"`
+	ZWave  *ZWaveGrant  `json:"zwave,omitempty"`
 	// Actions: the declared actions agents and voice may call; nil: not recorded yet
 	Actions *[]string `json:"actions,omitempty"`
 	// ConfirmedActions: those allowed as asking for confirmation; an update dropping it waits
@@ -502,6 +503,12 @@ type CLUGrant struct {
 // SerialGrant: the ports the user assigned to the plugin; without one it opens none.
 type SerialGrant struct {
 	Ports []string `json:"ports,omitzero"`
+}
+
+// ZWaveGrant: Networks narrow the Z-Wave networks (ZWave.new names) the plugin reaches;
+// without the list every network.
+type ZWaveGrant struct {
+	Networks []string `json:"networks,omitzero"`
 }
 
 // Example .vclu.json plugins section:

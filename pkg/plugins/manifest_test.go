@@ -74,6 +74,10 @@ func TestManifestPermissions(t *testing.T) {
 		{`{"clu": true}`, `{"why": "..."}`},
 		{`{"tftp": {}}`, `{"why": "..."}`},
 		{`{"serial": {"why": "a meter on RS485"}}`, ""},
+		{`{"zwave": {"why": "an inclusion wizard"}}`, ""},
+		{`{"zwave": true}`, `{"why": "..."}`},
+		{`{"zwave": {}}`, `{"why": "..."}`},
+		{`{"zwave": {"why": "x", "networks": ["dom"]}}`, "needs a newer vclu"},
 		{`{"grenton_raw": true}`, "needs a newer vclu"},
 		{`{"gpio": true}`, "needs a newer vclu"},
 		{`{"webhooks": {"why": "x"}}`, "needs a newer vclu"},
@@ -259,7 +263,7 @@ func TestPermissionNamesAndInstall(t *testing.T) {
 	if got := strings.Join(p.Names(), ","); got != "lan,udp,tcp,clu,tftp,serial" {
 		t.Errorf("names %q", got)
 	}
-	if got := strings.Join(AllPermissions.Names(), ","); got != "internet,lan,udp,tcp,mqtt,modbus,clu,tftp,serial" {
+	if got := strings.Join(AllPermissions.Names(), ","); got != "internet,lan,udp,tcp,mqtt,modbus,clu,tftp,serial,zwave" {
 		t.Errorf("all %q", got)
 	}
 	g := AllPermissions.Only([]string{"lan", "clu", "tftp", "serial", "bogus"}).Grants()

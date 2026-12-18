@@ -884,7 +884,8 @@ PluginsManager.prototype.toggle = function(id, enabled) {
  * Save what the user allows a plugin and re-render
  * @param {string} id - Plugin ID
  * @param {Object} grants - {internet: {hosts}, lan: {hosts, ports | anyPort}, udp: {hosts, ports, broadcast, listen}, tcp: {hosts, ports},
- *   mqtt: {subscribe, publish}, modbus: {hosts}, clu: {hosts, discovery}, tftp: {hosts}, serial: {ports}, actions: [names]};
+ *   mqtt: {subscribe, publish}, modbus: {hosts}, clu: {hosts, discovery}, tftp: {hosts}, serial: {ports}, zwave: {networks},
+ *   actions: [names]};
  *   a missing key is not allowed
  */
 PluginsManager.prototype._saveGrants = function(id, grants, done) {
@@ -962,16 +963,18 @@ var PERMISSION_LABELS = {
     modbus: pt('label_modbus'),
     clu: pt('label_clu'),
     tftp: pt('label_tftp'),
-    serial: pt('label_serial')
+    serial: pt('label_serial'),
+    zwave: pt('label_zwave')
 };
 
-var ALL_PERMISSIONS = ['internet', 'lan', 'udp', 'tcp', 'mqtt', 'modbus', 'clu', 'tftp', 'serial'];
+var ALL_PERMISSIONS = ['internet', 'lan', 'udp', 'tcp', 'mqtt', 'modbus', 'clu', 'tftp', 'serial', 'zwave'];
 
 // Allowed only by the user, never on install
 var PERMISSION_WARNINGS = {
     clu: pt('warn_clu'),
     tftp: pt('warn_tftp'),
-    serial: pt('warn_serial')
+    serial: pt('warn_serial'),
+    zwave: pt('warn_zwave')
 };
 
 // "internet": {"hosts": ["*"]} (any host) is allowed on install like a list, with this in front of it
@@ -1018,7 +1021,8 @@ function localText(t) {
 
 var PERMISSION_ICONS = {
     internet: 'bi-globe', lan: 'bi-house', udp: 'bi-broadcast', tcp: 'bi-terminal', mqtt: 'bi-chat-square-dots',
-    modbus: 'bi-diagram-3', clu: 'bi-cpu', tftp: 'bi-file-earmark-arrow-up', serial: 'bi-usb-plug'
+    modbus: 'bi-diagram-3', clu: 'bi-cpu', tftp: 'bi-file-earmark-arrow-up', serial: 'bi-usb-plug',
+    zwave: 'bi-router'
 };
 
 // One badge style for the install dialog: new (primary), wide (warning), risky (danger)
@@ -1211,6 +1215,8 @@ PluginsManager.prototype.editPermissions = function(id) {
         } else if (name === 'serial') {
             html += area('serial-ports', pt('ports'), grant && grant.ports, pt('ports_none'));
             html += '<div class="small text-muted" id="perm-serial-available"></div>';
+        } else if (name === 'zwave') {
+            html += area('zwave-networks', pt('zwave_networks'), grant && grant.networks, pt('zwave_networks_any'));
         }
         var why = localText(((plugin.permissions || {})[name] || {}).why);
         if (why) html += '<div class="small text-body-secondary">' + VCLU.esc(pt('why', why)) + '</div>';
@@ -1273,6 +1279,8 @@ PluginsManager.prototype.savePermissions = function() {
             grants.clu = {hosts: list('clu-hosts'), discovery: !!(disc && disc.checked)};
         } else if (name === 'serial') {
             grants.serial = {ports: list('serial-ports')};
+        } else if (name === 'zwave') {
+            grants.zwave = {networks: list('zwave-networks')};
         } else {
             grants[name] = {};
         }
