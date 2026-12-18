@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/lua"
 )
@@ -124,5 +126,53 @@ func TestHandleDraftTest_ScenarioArgs(t *testing.T) {
 		if !res.IsError || !strings.Contains(extractText(t, res), "invalid "+name) {
 			t.Errorf("%s: want 'invalid %s' error, got %s", name, name, extractText(t, res))
 		}
+	}
+}
+
+// A live runtime kept busy (a long callback) does not hold up a draft test that has
+// a recent snapshot: it is used and the logs say so. Without one the test waits.
+func TestScenario_BusyRuntimeUsesLastSnapshot(t *testing.T) {
+	old := liveSnapshotWait
+	liveSnapshotWait = 50 * time.Millisecond
+	defer func() { liveSnapshotWait = old }()
+
+	se, ws, _ := newTestSandbox(t)
+	var busy atomic.Pointer[chan struct{}] // the runtime answers once it is closed
+	se.SetObjectSource(func() (string, error) {
+		if ch := busy.Load(); ch != nil {
+			<-*ch
+		}
+		return `{"version": 1, "timezone": "Europe/Warsaw", "objects": []}`, nil
+	})
+	writeDraft(t, ws, "modules/probe.lua", `assert(datetime.timezone() == "Europe/Warsaw", datetime.timezone())`)
+	run := func() (*SandboxResult, time.Duration, string) {
+		start := time.Now()
+		res, err := se.RunScenario([]string{"modules/probe.lua"}, SandboxScenario{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireSuccess(t, res)
+		return res, time.Since(start), strings.Join(res.Logs, "\n")
+	}
+
+	// no snapshot yet: waits for the runtime
+	first := make(chan struct{})
+	busy.Store(&first)
+	time.AfterFunc(150*time.Millisecond, func() { close(first) })
+	if res, took, logs := run(); took < 150*time.Millisecond || strings.Contains(logs, "did not answer") {
+		t.Errorf("without a snapshot the test must wait for the runtime (%v): %v", took, res.Logs)
+	}
+
+	// busy again: the snapshot just taken is used
+	second := make(chan struct{})
+	defer close(second)
+	busy.Store(&second)
+	res, took, logs := run()
+	// the logs prove the snapshot was used; the bound only catches a wait for the runtime (slow under -race)
+	if took > 5*time.Second {
+		t.Errorf("waited %v for a busy runtime", took)
+	}
+	if !strings.Contains(logs, "did not answer within 50ms") {
+		t.Errorf("the older snapshot is not reported: %v", res.Logs)
 	}
 }

@@ -47,8 +47,14 @@ methods.get = function(self, p)
 	local o = get(self, p)
 	if o == nil and type(p) == "string" and not warned[p] then
 		warned[p] = true
-		__sandbox_log("[WARN] sandbox: no object '" .. p .. "' (CLU objects come from imports/proxy_*.lua, " ..
-			"integration objects from the live snapshot or fixtures; supported kinds: satel_zone)")
+		local plugin = __sandbox_plugin_object and __sandbox_plugin_object(p)
+		if plugin then
+			__sandbox_log("[WARN] sandbox: no object '" .. p .. "': on the house it is plugin " .. plugin ..
+				"'s, and plugins do not run in the sandbox")
+		else
+			__sandbox_log("[WARN] sandbox: no object '" .. p .. "' (CLU objects come from imports/proxy_*.lua, " ..
+				"integration objects from the live snapshot or fixtures; supported kinds: satel_zone)")
+		end
 	end
 	return o
 end

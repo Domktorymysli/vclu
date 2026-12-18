@@ -721,6 +721,7 @@ end
 
 ExposedObjects = {
     _objects = {},        -- path -> ExposedHandle
+    _byHaKey = {},        -- haKey -> set of the paths in _objects with that key
     _pluginMaxOn = {},    -- a plugin's path -> the maxOn a module set on it
     _objectToPath = {},   -- weak table: object_ref -> path (stability after restart)
     _pluginContext = nil, -- current plugin ID (set by plugin sandbox)
@@ -933,8 +934,9 @@ function ExposedObjects:expose(obj, objType, options)
     -- into "_": two paths alike after that would share one entity and its commands
     -- (a plugin's on either side is refused, two of the user's are a warning)
     local key = haKey(path)
-    for other, h in pairs(self._objects) do
-        if other ~= path and h:isExposed() and haKey(other) == key then
+    for other in pairs(self._byHaKey[key] or {}) do
+        local h = self._objects[other]
+        if other ~= path and h:isExposed() then
             local msg = "path '" .. path .. "' would share its MQTT topic with '" .. other .. "'"
             if pluginId or other:sub(1, 1) == "@" or path:sub(1, 1) == "@" then
                 error("ExposedObjects:expose() - " .. msg)
@@ -963,6 +965,8 @@ function ExposedObjects:expose(obj, objType, options)
 
     -- Store in ExposedObjects registry
     self._objects[path] = handle
+    self._byHaKey[key] = self._byHaKey[key] or {}
+    self._byHaKey[key][path] = true
     self._objectToPath[obj] = path
     changed()
 
@@ -1097,6 +1101,8 @@ function ExposedObjects:_remove(path)
         end
 
         self._objects[path] = nil
+        local same = self._byHaKey[haKey(path)]
+        if same then same[path] = nil end
         -- Note: _objectToPath weak table will clean up automatically
         changed()
 
