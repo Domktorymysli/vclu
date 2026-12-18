@@ -34,12 +34,6 @@ func TestKindOf(t *testing.T) {
 			t.Errorf("%s: %q, want %q", typ, got, want)
 		}
 	}
-	if kindOf(ExposedObject{Type: "sensor", DIN: true}) != kindContact {
-		t.Error("a Grenton DIN is not a contact")
-	}
-	if kindOf(ExposedObject{Type: "motion", DIN: true}) != kindOccupancy {
-		t.Error("a DIN exposed as motion is not occupancy")
-	}
 	if kindOf(ExposedObject{Type: "light", Dimmable: true}) != kindDimmable {
 		t.Error("a light with brightness is not dimmable")
 	}

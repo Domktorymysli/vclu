@@ -31,7 +31,6 @@ type ExposedObject struct {
 	Readonly bool     `json:"readonly"`
 	Satel    bool     `json:"satel,omitempty"`
 	Guarded  bool     `json:"guarded,omitempty"` // each command needs a PIN or a confirmation
-	DIN      bool     `json:"din,omitempty"` // a Grenton DIN exposed as sensor: a contact
 	Dimmable bool     `json:"dimmable,omitempty"`
 	Kinds    []string `json:"kinds,omitempty"`
 	// covers: position 0 = closed .. 100 = open, movement 0 stopped, 1 up, 2 down; slats in
@@ -96,9 +95,6 @@ func kindOf(o ExposedObject) kind {
 	case "binary_sensor":
 		return kindContact
 	case "sensor", "motion", "occupancy":
-		if o.DIN && o.Type == "sensor" {
-			return kindContact // a gate, window or float switch
-		}
 		return kindOccupancy
 	case "click":
 		return kindButton

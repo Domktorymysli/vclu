@@ -25,17 +25,6 @@ local function noHomekit(obj)
     return type(obj) == "table" and obj._noHomekit == true
 end
 
--- A Grenton digital input from om.lua: a remote CLU's (RemoteSensor DINxxxx, not an ANAxxxx)
--- or this vCLU's own; HomeKit and Matter show it as a contact sensor
-local function grentonDin(obj)
-    if type(obj) ~= "table" or obj._type ~= "DIN" then return false end
-    local mt = getmetatable(obj)
-    if mt ~= nil and mt == rawget(_G, "RemoteSensor") then
-        return tostring(obj._objId):match("^DIN") ~= nil
-    end
-    return mt ~= nil and mt == rawget(_G, "DIN")
-end
-
 -- Puts the handle's homekit option back to false when its object is kept out
 local function keepOutOfHomekit(handle)
     if noHomekit(handle.object) then handle.options.homekit = false end
@@ -1563,10 +1552,6 @@ function ExposedObjects:toJSON(filter)
             if pin or confirm then
                 -- Matter: read-only, it has no way to ask for the PIN or a confirmation
                 table.insert(fields, '"guarded":true')
-            end
-            if handle.type == "sensor" and grentonDin(handle.object) then
-                -- HomeKit and Matter: a contact sensor; "motion" or "occupancy" by expose() stays
-                table.insert(fields, '"din":true')
             end
             -- HomeKit: brightness only for objects that have it (a DOUT
             -- exposed as "light" is on/off); covers report their position
