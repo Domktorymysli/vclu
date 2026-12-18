@@ -105,6 +105,11 @@ func (st *sandboxTimers) install(L *lua.LState) error {
 		L.Push(lua.LNumber(st.clock.now.UnixMilli()))
 		return 1
 	}))
+	// the virtual clock only moves forward, so it serves as the monotonic one too
+	L.SetGlobal("__go_mono_ms", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(st.clock.now.UnixMilli()))
+		return 1
+	}))
 	return L.DoString(sandboxClockLua)
 }
 

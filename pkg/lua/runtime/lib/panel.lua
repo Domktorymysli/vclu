@@ -152,6 +152,9 @@ Panel.object = object
 local function read(src)
     if type(src) == "function" then return src() end
     if type(src) == "table" then
+        -- an object whose CLU does not answer: its last value is not known to be its state
+        local clu = rawget(src, "_clu")
+        if type(clu) == "table" and clu._available == false then return nil end
         if src.getValue then return src:getValue() end
         if src.get then return src:get() end
     end
@@ -910,6 +913,14 @@ function Menu:number(label, get, set, opts)
     return self:_add({ label = label, get = get, set = set, opts = opts, kind = "number", obj = opts.watch })
 end
 
+-- A brightness as a row shows it: OFF at 0, else "40%"
+local function percent(v)
+    local n = tonumber(v)
+    if n == nil then return tostring(v) end
+    if n <= 0 then return Panel.strings.off end
+    return string.format("%d%%", n)
+end
+
 --- A dimmer's brightness edited in place, 0-100 by 10; 0 shows OFF. No object: no row.
 -- @param obj table|string Object with getBrightness/setBrightness (percent), or its path;
 --   without them the row switches it on and off
@@ -920,14 +931,13 @@ function Menu:dimmer(label, obj, opts)
     if obj == nil then return self end
     if not (obj.getBrightness and obj.setBrightness) then return self:toggle(label, obj) end
     opts = opts or {}
-    local function get() return obj:getBrightness() or 0 end
+    local function get()
+        if read(obj) == nil then return nil end
+        return obj:getBrightness()
+    end
     local function set(v) obj:setBrightness(v) end
     return self:number(label, get, set, { step = opts.step or 10, min = 0, max = 100, watch = obj,
-        format = opts.format or function(v)
-            v = tonumber(v) or 0
-            if v <= 0 then return Panel.strings.off end
-            return string.format("%d%%", v)
-        end })
+        format = opts.format or percent })
 end
 
 --- One of a list of options edited in place.
@@ -951,6 +961,7 @@ end
 local function rowValue(row)
     if row.kind == "toggle" then
         local v = read(row.obj)
+        if v == nil then return fmt(nil, nil) end -- unknown, not off
         return (v == 1 or v == true) and Panel.strings.on or Panel.strings.off
     elseif row.kind == "value" then
         return fmt(row.format, read(row.src))
@@ -1152,11 +1163,10 @@ function Menu:add(label, obj, opts)
     local dims = isObj and obj.getBrightness and obj.setBrightness
     if kind == "dimmer" or (kind == "light" and dims) then
         if not readonly then return self:dimmer(label, obj, opts) end
-        return self:value(label, function() return obj:getBrightness() end, function(v)
-            v = tonumber(v) or 0
-            if v <= 0 then return Panel.strings.off end
-            return string.format("%d%%", v)
-        end)
+        return self:value(label, function()
+            if read(obj) == nil then return nil end
+            return obj:getBrightness()
+        end, percent)
     end
     if kind == "switch" or kind == "light" or kind == "lock" then
         if readonly then return self:value(label, obj, onOff) end
@@ -1241,8 +1251,8 @@ function Panel.coverText(obj)
     local mv
     if obj._hasPosition or pos == nil then mv = obj.getState and obj:getState() end
     local arrow = (mv == 1 and "^ ") or (mv == 2 and "v ") or ""
-    if pos == nil then return arrow ~= "" and arrow:sub(1, 1) or "--" end
-    return arrow .. string.format("%d%%", tonumber(pos) or 0)
+    if tonumber(pos) == nil then return arrow ~= "" and arrow:sub(1, 1) or "--" end
+    return arrow .. string.format("%d%%", tonumber(pos))
 end
 
 --- A cover on its own page: up opens, down closes, OK stops; position and movement follow.

@@ -508,7 +508,7 @@ local INSTANCE_CORE_ONLY = { init = true, cleanup = true }
 -- Plugin.instances, for modules) stays out of its reach: methods are called on it,
 -- and its identity cannot be changed to act as another plugin.
 -- On API 2 who reaches a plugin's device from the cloud is set by the user's module; what
--- automations may use, on every API (:automations() came after API 1)
+-- automations may use and how long an output stays on, on every API (both came after API 1)
 local function userOnly(names)
     local t = {}
     for _, name in ipairs(names) do
@@ -519,8 +519,8 @@ local function userOnly(names)
     end
     return t
 end
-local HANDLE_USER_ONLY = userOnly({ "remote", "roles", "pin", "confirm", "automations" })
-local HANDLE_USER_ONLY_API1 = userOnly({ "automations" })
+local HANDLE_USER_ONLY = userOnly({ "remote", "roles", "pin", "confirm", "automations", "maxOn" })
+local HANDLE_USER_ONLY_API1 = userOnly({ "automations", "maxOn" })
 
 local function instanceProxy(inner)
     local proxy = {}
@@ -1102,11 +1102,11 @@ end
 local function pack(...) return { n = select("#", ...), ... } end
 
 -- Widget methods that reach the house by name (areas, covers by path, the house calendar and
--- its schedules, metrics): a plugin's dashboard shows only what the plugin gives it; bars only
+-- its schedules, a CLU's event scheduler, metrics): a plugin's dashboard shows only what the plugin gives it; bars only
 -- from the plugin's own function (barsOwn). A plugin's scene is a widget type (plugin:widget, #228)
 -- the user places on a dashboard of theirs.
 local DASH_DENY = { new = true, area = true, floor = true, room = true, covers = true, calendar = true,
-    schedule = true, chart = true, scene = true, widget = true }
+    schedule = true, eventScheduler = true, chart = true, scene = true, widget = true }
 
 -- bars(id, label, source, opts) with a metric path reads the house's metrics: a plugin gives a function
 local function barsOwn(args)

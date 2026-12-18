@@ -450,3 +450,53 @@ end) return tostring(err)`)
 		t.Errorf("error = %s", res)
 	}
 }
+
+// A device never reported is unknown, not off: its toggle has no value and a room of such
+// devices is not "all off"; while its CLU does not answer it is unavailable.
+func TestDashboardAreaUnknownNotOff(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	mustExec(t, engine, `
+		_dashboards = {}
+		CLU221000888 = CLU_REMOTE:new(221000888, "192.168.0.6", EventBus:getShared())
+		A = RemoteSwitch:new(CLU221000888, "DOU0001", "a")
+		B = RemoteSwitch:new(CLU221000888, "DOU0002", "b")
+		expose(A, "light", { path = "strych.a", name = "A", area = "Strych" })
+		expose(B, "light", { path = "strych.b", name = "B", area = "Strych" })
+		Dashboard.new('s')
+			:section('Pokoje', 'house'):room('strych', 'Strych')
+			:section('Strych', 'house'):area('Strych')
+			:build()`)
+
+	vals := roomValues(t, engine, "s")
+	if v, ok := vals["area:strych.a"]["value"]; ok && v != nil {
+		t.Errorf("unknown toggle value = %v, want null", v)
+	}
+	if vals["area:strych.a"]["available"] != true {
+		t.Errorf("available = %v", vals["area:strych.a"]["available"])
+	}
+	if r := vals["strych"]; r["on"] != 0.0 || r["unknown"] != 2.0 {
+		t.Errorf("room of unknown lights = %v, want on 0, unknown 2", r)
+	}
+	def := areaDef(t, engine, "s")
+	if v, ok := def.widget("area:strych.a")["value"]; ok && v != nil {
+		t.Errorf("definition: unknown toggle value = %v", v)
+	}
+
+	// one reported on, then the CLU stops answering: both unavailable, nothing known on
+	mustExec(t, engine, `A:updateState(1)`)
+	if r := roomValues(t, engine, "s")["strych"]; r["on"] != 1.0 || r["unknown"] != 1.0 {
+		t.Errorf("room with one on = %v", r)
+	}
+	mustExec(t, engine, `CLU221000888:_unreachable(true)`)
+	vals = roomValues(t, engine, "s")
+	if vals["area:strych.a"]["available"] != false || vals["area:strych.b"]["available"] != false {
+		t.Errorf("CLU down: %v %v", vals["area:strych.a"], vals["area:strych.b"])
+	}
+	if r := vals["strych"]; r["on"] != 0.0 || r["unknown"] != 2.0 {
+		t.Errorf("room with its CLU down = %v", r)
+	}
+	if def := areaDef(t, engine, "s"); def.widget("area:strych.a")["available"] != false {
+		t.Errorf("definition with its CLU down: %v", def.widget("area:strych.a"))
+	}
+}

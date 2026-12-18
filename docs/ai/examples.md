@@ -328,6 +328,34 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
 
+## Output switched off after a set time: maxOn
+
+A pump, valve, heater or contactor that must not run for long: `:maxOn(seconds)` on its expose
+handle, instead of an auto-off written in a module. It counts every way the output goes on: a
+dashboard, Home Assistant, HomeKit, MCP, module code, an OM script, a wall button.
+
+```lua
+CLU212345678.DOU0001:expose({ name = "Pompa cyrkulacyjna" }):maxOn(1800)  -- off 30 min after it went on
+expose(heater, "switch", { id = "grzalka" }):maxOn(3600)
+```
+
+What happens when:
+
+| Event | What maxOn does |
+|---|---|
+| The output goes on again while on | Nothing: the deadline stays where the first ON put it. Within a run the window is timed on a clock that NTP does not move. |
+| It is switched on with a button on the CLU | Seen through the subscription: `:maxOn` subscribes the object, also with Sync off on the Grenton page (only the guarded outputs then). |
+| vCLU restarts | The start is kept (wall clock). Once the CLU sends the first value (no report within 10 s: the output is read once): still on and within the limit, it goes on to the old deadline; past it, off at once; on with no start kept, a new window. A start the clock cannot vouch for (set before the clock was right, or the clock went back) opens a new window. No value for a minute while a window is open: an error and a notification. |
+| vCLU reloads (promote, edit) | Nothing is switched off, unlike `VirtualThermostat`: a running pump would stop on every promote. The new state goes on with the kept start. |
+| The off does not happen (CLU offline) | The output is checked 5 s after the off (a Grenton output is read back). Still on or no answer: tried again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off; from the second failure on, an error in the log and one notification (vclu cloud). Someone switching it on meanwhile (not the CLU's own report) opens a new window. |
+| Many outputs on one CLU reach the limit together | Their offs and read-backs go out one by one, `batchDelay` (Grenton page, 30-100 ms) apart: a CLU drops a burst of packets. Other CLUs and virtual objects are not held up. |
+| vCLU is down at the deadline | Nothing switches it off until vCLU is back; then it goes off at once. The CLU itself does not end it. |
+
+`:maxOn(false)` takes it off; `unexpose()` too. A hidden object (`hidden = true`) is guarded too,
+by its registry path or its id. A start kept for an output no module guards any more is dropped
+a minute after the modules load (not after a load with a failed module), so a `:maxOn` added back
+later starts a new window.
+
 ## Meter readings: power, energy, voltage, current
 
 A meter (Modbus, Tasmota, an inverter) exposed as `power`, `energy`, `voltage` or `current` is a
@@ -1427,6 +1455,31 @@ local st = persist('zakupy', { items = {}, next = 1 })
   `span`. Unknown options fail at the module's line. Not in the header.
 - Like a toggle, they act for whoever opens the dashboard: use `:auth('pin')` or `'session'` for
   anything that matters; `remote = 'readonly'` shows them without controls through vclu cloud.
+
+### A CLU's event scheduler (EventScheduler)
+
+`:eventScheduler(id, label, scheduler, opts)` shows the rules of a CLU's event scheduler (Object
+Manager's EventScheduler, imported as `RemoteEventScheduler`): each rule with its time and days, a
+switch and a delete; adding a rule (time and days); a switch for the whole scheduler. The CLU keeps
+the rules and fires its OnEvent at their times; vclu sends every change and reads the list back.
+
+```lua
+-- File: modules/dashboards/ogrod.lua
+Dashboard.new('ogrod'):auth('session'):remote()
+    :section('Ogród', 'flower1')
+    :eventScheduler('podlewanie', 'Podlewanie ogrodu', _:get('CLU212345678.SCH0001'))
+    :build()
+```
+
+- At most 16 rules; a rule has a time and days of the week, no date. A rule the scheduler refuses
+  (a bad hour, no day) shows its reason and nothing is sent.
+- The rule that has just fired is marked for a minute; a stopped scheduler keeps its rules.
+- `remote = 'readonly'` shows the rules without controls through vclu cloud;
+  `_:get('CLU212345678.SCH0001'):readonly()` does that for everyone, also for code.
+- opts: `span`, `visible`, `disabled`, `remote`. Two columns wide by default, as tall as its rules.
+  Unknown options and anything but an event scheduler fail at the module's line. Not in the header,
+  not in a plugin's dashboard.
+- The myGrenton import places this widget for an `EVENT_SCHEDULER` tile.
 
 ### Gauge (arc or bar)
 

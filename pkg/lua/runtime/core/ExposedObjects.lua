@@ -277,6 +277,36 @@ function ExposedHandle:confirm(on)
     return self
 end
 
+--- Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
+-- @param s number Seconds > 0, or false
+-- @return ExposedHandle self for chaining
+-- @api public
+function ExposedHandle:maxOn(s)
+    if s == false then
+        if self._plugin then ExposedObjects._pluginMaxOn[self.path] = nil end
+        self._maxOn = nil
+        if OutputGuard then OutputGuard.unwatch(self, true) end
+        return self
+    end
+    if type(s) ~= 'number' or s - s ~= 0 or s <= 0 then
+        error('expose:maxOn: expects seconds > 0, or false', 2)
+    end
+    if type(self.object) ~= 'table' or type(self.object.switchOff) ~= 'function' then
+        error('expose:maxOn: needs an output with switchOff (a switch, light or dimmer)', 2)
+    end
+    if self._hidden then
+        -- kept out of the integrations, still guarded: by its registry path or its id
+        local o = self.object
+        self._guardPath = o._registryPath or (self.options.id and ("vclu:" .. tostring(self.options.id)))
+        if not self._guardPath then error('expose:maxOn: a hidden object needs a registry path or an id', 2) end
+    end
+    self._maxOn = s
+    -- the user's limit on a plugin's path outlives the plugin's unexpose and expose again
+    if self._plugin then ExposedObjects._pluginMaxOn[self.path] = s end
+    if (self._exposed or self._hidden) and OutputGuard then OutputGuard.watch(self) end
+    return self
+end
+
 --- Update options at runtime
 -- @api public
 -- @param opts table Options to merge (filter = false removes a filter)
@@ -323,6 +353,7 @@ function ExposedHandle:unexpose()
     end
     self._exposed = false
     self:_endPulse()
+    if OutputGuard then OutputGuard.unwatch(self, not self._plugin) end
     -- an access change runs exposeRegistry() again: it must not bring this one back
     if ExposedObjects._registryOptions then ExposedObjects._dropped[self.object] = true end
     ExposedObjects:_remove(self.path)
@@ -372,6 +403,33 @@ end
 -- @return number|nil Epoch seconds when state last changed, or nil if never
 function ExposedHandle:getLastChanged()
     return self._lastChanged
+end
+
+-- The CLU_REMOTE the object is on, or nil
+function ExposedHandle:_clu()
+    local o = self.object
+    local clu = type(o) == "table" and rawget(o, "_clu")
+    if type(clu) == "table" and clu._serial then return clu end
+    return nil
+end
+
+--- Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals,
+-- polls or firmware checks in a row and a minute without an answer), true again on its next
+-- answer; true for an object on no CLU.
+-- StateBus "availability_changed" {clu, available} tells when it changes.
+-- @api public
+-- @return boolean
+function ExposedHandle:isAvailable()
+    local clu = self:_clu()
+    return not (clu and clu._available == false)
+end
+
+-- The value as last reported, never asked from a CLU (getValue may fall back to a blocking get)
+function ExposedHandle:_cachedValue()
+    local o = self.object
+    if not self._exposed or type(o) ~= "table" then return nil end
+    if o._lastState ~= nil or rawget(o, "_clu") ~= nil then return o._lastState end
+    return self:getValue()
 end
 
 --- Get current value from object
@@ -612,7 +670,7 @@ end
 
 -- Raises for invalid expose options; nothing is changed before it passes
 checkOptions = function(objType, opts)
-    for _, k in ipairs({ 'remote', 'roles', 'pin' }) do
+    for _, k in ipairs({ 'remote', 'roles', 'pin', 'maxOn' }) do
         if opts[k] ~= nil then error('expose: use :' .. k .. '() instead of the option ' .. k, 3) end
     end
     checkFilterOption(objType, opts.filter)
@@ -663,6 +721,7 @@ end
 
 ExposedObjects = {
     _objects = {},        -- path -> ExposedHandle
+    _pluginMaxOn = {},    -- a plugin's path -> the maxOn a module set on it
     _objectToPath = {},   -- weak table: object_ref -> path (stability after restart)
     _pluginContext = nil, -- current plugin ID (set by plugin sandbox)
     _noUnsubscribeWarned = {}, -- weak set: objects already warned about onChange()
@@ -888,6 +947,14 @@ function ExposedObjects:expose(obj, objType, options)
     local handle = ExposedHandle:new(path, obj, objType, options)
     handle._pathFrom = pathFrom
     if not self._inRegistry then handle._from = exposedFrom() end
+    if pluginId then
+        handle._plugin = pluginId
+        local s = self._pluginMaxOn[path]
+        if s then
+            local ok, err = pcall(handle.maxOn, handle, s)
+            if not ok and Logger then Logger:getShared():error("[ExposedObjects] %s: maxOn not kept: %s", path, tostring(err)) end
+        end
+    end
 
     -- Apply defaults
     if options.mqtt == nil then handle.options.mqtt = true end
@@ -1021,6 +1088,8 @@ function ExposedObjects:_remove(path)
         end
 
         StateChange.setFilter(handle.object, nil)
+        -- a plugin stopping keeps the start: the same path guarded again goes on
+        if OutputGuard then OutputGuard.unwatch(handle) end
 
         -- Remove from _registry if we added it (don't remove om.lua objects)
         if handle._addedToRegistry and _registry then
@@ -1385,8 +1454,8 @@ function ExposedObjects.climateMode(obj)
 end
 
 -- A thermostat for HomeKit (JSON): the target's range and step, the mode, the current
--- temperature and the target, null while unknown. In set point mode (getMode() 0) the target
--- is the set point, known right after a write; in holiday or auto mode it is getTarget().
+-- temperature and the target, null while unknown; available false while its CLU does not answer. In set point mode (getMode() 0) the target is the set point, known right after a
+-- write; in holiday or auto mode it is getTarget().
 function ExposedObjects._climateJSON(handle)
     local o = handle.object
     local min, max = climateRange(handle)
@@ -1395,9 +1464,11 @@ function ExposedObjects._climateJSON(handle)
     if tonumber(callOpt(o, "getMode")) == 0 and tonumber(callOpt(o, "getSetpoint")) then
         target = callOpt(o, "getSetpoint")
     end
-    return string.format('{"min":%s,"max":%s,"step":%s,"active":"%s","mode":%s,"current":%s,"target":%s}',
+    local available = handle:isAvailable()
+    return string.format('{"min":%s,"max":%s,"step":%s,"active":"%s","mode":%s,"current":%s,"target":%s%s}',
         JSON.encode(min), JSON.encode(max), JSON.encode(tonumber(handle.options.step) or 0.5), active,
-        JSON.encode(mode), JSON.encode(tonumber(handle:getValue())), JSON.encode(tonumber(target)))
+        JSON.encode(mode), JSON.encode(available and tonumber(handle:getValue()) or nil),
+        JSON.encode(tonumber(target)), available and "" or ',"available":false')
 end
 
 --- Capabilities of one exposed object (the type's, with brightness from the object)
@@ -1454,6 +1525,10 @@ function ExposedObjects:toJSON(filter)
                 '"readonly":' .. (handle.options.readonly and "true" or "false"),
                 '"caps":{' .. table.concat(capsList, ",") .. '}',
             }
+            if not handle:isAvailable() then
+                -- HomeKit: its CLU does not answer, the value is not known now
+                table.insert(fields, '"available":false')
+            end
             if handle.object and handle.object._satel then
                 table.insert(fields, '"satel":true')
             end

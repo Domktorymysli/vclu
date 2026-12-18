@@ -89,6 +89,15 @@ Plugin = require("PluginAPI")
 
 -- LAYER 7b: Dashboards (Draw first: section:scene builds with it)
 Draw = require("Draw")
+-- A Lua error for a tile (core/Dashboard.lua): what happened first, then the module's file from
+-- modules/ and the line ("/opt/vclu/data/clu/modules/x.lua:42: boom" -> "boom (modules/x.lua:42)").
+-- Here and not in Dashboard.lua: its chunk is at gopher-lua's register limit.
+function __dash_error_text(e)
+    local s = tostring(e)
+    local file, line, msg = s:match("^(.-%.lua):(%d+): (.*)$")
+    if not file then return s end
+    return msg .. " (" .. (file:match("(modules/.*)$") or file:match("([^/]+)$")) .. ":" .. line .. ")"
+end
 Dashboard = require("Dashboard")
 Calendar = require("Calendar")
 
@@ -103,6 +112,9 @@ Cloud = require("Cloud")
 
 -- LAYER 7f: the panel's notifications, for handlers that pass them on
 Notifications = require("Notifications")
+
+-- LAYER 7g: expose():maxOn, outputs switched off after a set time on
+OutputGuard = require("OutputGuard")
 
 -- LAYER 8: Factories (OM compatibility)
 OBJECT = require("ObjectFactory")
@@ -156,18 +168,34 @@ end
 -- ============================================
 -- HomeKit Integration Hook
 -- ============================================
+-- A value as HomeKit takes it: a number, true/false as 1/0, nil when unknown (never 0)
+local function homekitValue(value)
+    if type(value) == "boolean" then return value and 1 or 0 end
+    return tonumber(value)
+end
+
 -- Listen for state changes and notify Go HomeKit server
 StateBus:getShared():on("state_changed", function(data)
     -- Only call if Go handler is registered; the value of a click's source is no click
     if __go_homekit_notify and data.type ~= "click" then
-        local value = data.value
-        -- Convert to number if possible
-        if type(value) == "boolean" then
-            value = value and 1 or 0
-        elseif type(value) ~= "number" then
-            value = tonumber(value) or 0
-        end
+        -- a local write to an object whose CLU does not answer keeps it unknown
+        local h = ExposedObjects:get(data.path)
+        local value = homekitValue(data.value)
+        if h and not h:isAvailable() then value = nil end
         __go_homekit_notify(data.path, value, data.type or "")
+    end
+end)
+
+-- A CLU that stops answering makes its objects unknown to HomeKit; back, they show their value
+StateBus:getShared():on("availability_changed", function(data)
+    if not __go_homekit_notify then return end
+    for path, h in pairs(ExposedObjects:list()) do
+        local clu = h:_clu()
+        if clu and clu:_serial() == data.clu and h.type ~= "click" and h.options.homekit ~= false then
+            local value
+            if data.available then value = homekitValue(h:_cachedValue()) end
+            __go_homekit_notify(path, value, h.type)
+        end
     end
 end)
 
@@ -190,7 +218,7 @@ StateBus:getShared():on("object_exposed", function(data)
         local path = StateChange.pathOf(o)
         local cur = path and ExposedObjects:get(path)
         if __go_homekit_notify and cur and cur.options.homekit ~= false then
-            __go_homekit_notify(path, tonumber(cur:getValue()) or 0, cur.type)
+            __go_homekit_notify(path, homekitValue(cur:getValue()), cur.type)
         end
     end)
 end)
@@ -208,7 +236,7 @@ StateBus:getShared():on("object_exposed", function(data)
             local path = StateChange.pathOf(o)
             local cur = path and ExposedObjects:get(path)
             if __go_homekit_notify and cur and cur.type == "climate" and cur.options.homekit ~= false then
-                __go_homekit_notify(path, tonumber(cur:getValue()) or 0, cur.type)
+                __go_homekit_notify(path, homekitValue(cur:getValue()), cur.type)
             end
         end)
     end
