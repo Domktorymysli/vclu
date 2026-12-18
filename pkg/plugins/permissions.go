@@ -42,6 +42,8 @@ type Permissions struct {
 	CLU    bool // UDP to CLUs, their cipher and requests through the registry
 	TFTP   bool // reading and replacing files on devices
 	Serial bool // a serial port the user assigns
+	Phone  bool // the phone vclu runs on (Termux): battery, speech
+	SMS    bool // the phone sends SMS, which cost money
 
 	LANPorts       []int    // with lan: the local ports; nil any
 	UDPPorts       []int    // with udp
@@ -119,7 +121,7 @@ func (p Permissions) Names() []string {
 		name string
 		on   bool
 	}{{"internet", len(p.Internet) > 0}, {"lan", p.LAN}, {"udp", p.UDP}, {"tcp", p.TCP}, {"mqtt", p.MQTT},
-		{"modbus", p.Modbus}, {"clu", p.CLU}, {"tftp", p.TFTP}, {"serial", p.Serial}} {
+		{"modbus", p.Modbus}, {"clu", p.CLU}, {"tftp", p.TFTP}, {"serial", p.Serial}, {"phone", p.Phone}, {"sms", p.SMS}} {
 		if n.on {
 			out = append(out, n.name)
 		}
@@ -144,7 +146,7 @@ func (p Permissions) Wide() []string {
 }
 
 // AllPermissions: every permission a plugin can ask for, as the panel lists them.
-var AllPermissions = Permissions{Internet: InternetHosts{"*"}, LAN: true, UDP: true, TCP: true, MQTT: true, Modbus: true, CLU: true, TFTP: true, Serial: true}
+var AllPermissions = Permissions{Internet: InternetHosts{"*"}, LAN: true, UDP: true, TCP: true, MQTT: true, Modbus: true, CLU: true, TFTP: true, Serial: true, Phone: true, SMS: true}
 
 // Only keeps the permissions of p named in names.
 func (p Permissions) Only(names []string) Permissions {
@@ -155,6 +157,7 @@ func (p Permissions) Only(names []string) Permissions {
 	}
 	out.LAN, out.UDP, out.TCP, out.MQTT, out.Modbus = p.LAN && has("lan"), p.UDP && has("udp"), p.TCP && has("tcp"), p.MQTT && has("mqtt"), p.Modbus && has("modbus")
 	out.CLU, out.TFTP, out.Serial = p.CLU && has("clu"), p.TFTP && has("tftp"), p.Serial && has("serial")
+	out.Phone, out.SMS = p.Phone && has("phone"), p.SMS && has("sms")
 	if !out.LAN {
 		out.LANPorts = nil
 	}
@@ -275,11 +278,13 @@ func (p Permissions) allowedBy(g *config.PluginGrants) (allowed, pending Permiss
 	}
 	allowed = Permissions{
 		LAN: p.LAN && g.LAN != nil, UDP: p.UDP && g.UDP != nil, TCP: p.TCP && g.TCP != nil, MQTT: p.MQTT && g.MQTT != nil, Modbus: p.Modbus && g.Modbus != nil,
-		CLU: p.CLU && g.CLU != nil, TFTP: p.TFTP && g.TFTP != nil, Serial: p.Serial && g.Serial != nil, Why: p.Why,
+		CLU: p.CLU && g.CLU != nil, TFTP: p.TFTP && g.TFTP != nil, Serial: p.Serial && g.Serial != nil,
+		Phone: p.Phone && g.Phone != nil, SMS: p.SMS && g.SMS != nil, Why: p.Why,
 	}
 	pending = Permissions{
 		LAN: p.LAN && g.LAN == nil, UDP: p.UDP && g.UDP == nil, TCP: p.TCP && g.TCP == nil, MQTT: p.MQTT && g.MQTT == nil, Modbus: p.Modbus && g.Modbus == nil,
-		CLU: p.CLU && g.CLU == nil, TFTP: p.TFTP && g.TFTP == nil, Serial: p.Serial && g.Serial == nil, Why: p.Why,
+		CLU: p.CLU && g.CLU == nil, TFTP: p.TFTP && g.TFTP == nil, Serial: p.Serial && g.Serial == nil,
+		Phone: p.Phone && g.Phone == nil, SMS: p.SMS && g.SMS == nil, Why: p.Why,
 	}
 	// ports, topics and actions allowed before keep working; a new one waits, and the permission with it
 	switch {
@@ -370,7 +375,7 @@ func (p Permissions) mqttAsk(list []string) []string {
 }
 
 // Grants turns permissions into what installing a plugin allows: each as declared, except
-// clu, tftp and serial, which wait for the user in the panel.
+// clu, tftp, serial, phone and sms, which wait for the user in the panel.
 func (p Permissions) Grants() *config.PluginGrants {
 	g := &config.PluginGrants{}
 	if len(p.Internet) > 0 {

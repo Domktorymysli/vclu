@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/android"
 	"github.com/Domktorymysli/vclu/pkg/automation"
 	"github.com/Domktorymysli/vclu/pkg/camera"
 	"github.com/Domktorymysli/vclu/pkg/cloud"
@@ -106,6 +107,10 @@ func main() {
 	// Initialize LogStream to capture logs for debug console
 	logStream := logstream.NewLogStream(os.Stdout, 1000)
 	log.SetOutput(logStream)
+
+	for _, note := range android.Install() {
+		log.Print(note)
+	}
 
 	// Determine data directory
 	serverDir := *dataDir

@@ -85,6 +85,10 @@ archives:
       - src: deploy/vclu-update.service
         dst: .
         strip_parent: true
+      # Termux on Android (#414): install.sh writes termux-services services from these
+      - src: deploy/termux/*
+        dst: termux
+        strip_parent: true
       - src: LICENSE
         dst: .
         strip_parent: true

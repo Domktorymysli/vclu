@@ -24,7 +24,8 @@ import (
 //	  "tcp":      {"ports": [23]},
 //	  "mqtt":     {"subscribe": ["zigbee2mqtt/#"], "publish": ["zigbee2mqtt/+/set"]},
 //	  "modbus":   true,
-//	  "clu":      {"why": "..."}, "tftp": {"why": "..."}, "serial": {"why": "..."}
+//	  "clu":      {"why": "..."}, "tftp": {"why": "..."}, "serial": {"why": "..."},
+//	  "phone":    {"why": "..."}, "sms": {"why": "..."}  // the phone vclu runs on (Termux)
 //	}
 //
 // A key or a field this vclu does not know refuses the plugin: it was written for a newer one.
@@ -276,7 +277,7 @@ func (p *Permissions) UnmarshalJSON(data []byte) error {
 			err = out.readTCP(where, v)
 		case "mqtt":
 			err = out.readMQTT(where, v)
-		case "modbus", "clu", "tftp", "serial":
+		case "modbus", "clu", "tftp", "serial", "phone", "sms":
 			err = out.readPlain(name, where, v)
 		default:
 			err = newerVclu(where)
@@ -469,7 +470,7 @@ func (p *Permissions) readMQTT(where string, v json.RawMessage) error {
 	return nil
 }
 
-// readPlain: modbus (true or {why}), clu, tftp and serial ({why}, required).
+// readPlain: modbus (true or {why}), clu, tftp, serial, phone and sms ({why}, required).
 func (p *Permissions) readPlain(name, where string, v json.RawMessage) error {
 	var o struct {
 		Why *LocalText `json:"why"`
@@ -494,6 +495,10 @@ func (p *Permissions) readPlain(name, where string, v json.RawMessage) error {
 		p.TFTP = true
 	case "serial":
 		p.Serial = true
+	case "phone":
+		p.Phone = true
+	case "sms":
+		p.SMS = true
 	}
 	p.setWhy(name, o.Why)
 	return nil
@@ -541,7 +546,7 @@ func (p Permissions) MarshalJSON() ([]byte, error) {
 		}
 		out["mqtt"] = m
 	}
-	for name, on := range map[string]bool{"modbus": p.Modbus, "clu": p.CLU, "tftp": p.TFTP, "serial": p.Serial} {
+	for name, on := range map[string]bool{"modbus": p.Modbus, "clu": p.CLU, "tftp": p.TFTP, "serial": p.Serial, "phone": p.Phone, "sms": p.SMS} {
 		if on {
 			out[name] = obj(name)
 		}
@@ -906,7 +911,7 @@ func (p Permissions) Risky() []string {
 	for _, n := range []struct {
 		name string
 		on   bool
-	}{{"clu", p.CLU}, {"tftp", p.TFTP}, {"serial", p.Serial}} {
+	}{{"clu", p.CLU}, {"tftp", p.TFTP}, {"serial", p.Serial}, {"phone", p.Phone}, {"sms", p.SMS}} {
 		if n.on {
 			out = append(out, n.name)
 		}

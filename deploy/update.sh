@@ -12,6 +12,26 @@ set -e
 main() {
 REPO="Domktorymysli/vclu"
 SERVICE_FILE="${VCLU_TEST_ROOT:-}/etc/systemd/system/vclu.service" # the root: tests only
+SVC_TOOL=systemctl
+# Termux on Android (#414): termux-services (runit) instead of systemd, no root
+if [ -n "${TERMUX_VERSION:-}" ]; then
+  SERVICE_FILE="$PREFIX/var/service/vclu/run"
+  SVC_TOOL=sv
+fi
+svc() {
+  if [ "$SVC_TOOL" = sv ]; then
+    case $1 in
+      stop) sv -w 60 force-stop "$(dirname "$SERVICE_FILE")" ;;
+      start) sv up "$(dirname "$SERVICE_FILE")" ;;
+      active) sv status "$(dirname "$SERVICE_FILE")" 2>/dev/null | grep -q '^run:' ;;
+    esac
+  else
+    case $1 in
+      stop|start) systemctl "$1" vclu ;;
+      active) systemctl is-active --quiet vclu ;;
+    esac
+  fi
+}
 VERSION=""
 FORCE=0
 
@@ -34,13 +54,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [ "$(id -u)" -ne 0 ]; then
+if [ "$SVC_TOOL" = systemctl ] && [ "$(id -u)" -ne 0 ]; then
   echo "Error: This script must be run as root (use sudo)"
   exit 1
 fi
 
 # tar and gzip unpack the release and pack the backup: check before anything changes
-for cmd in curl tar gzip sha256sum systemctl; do
+for cmd in curl tar gzip sha256sum "$SVC_TOOL"; do
   if ! command -v "$cmd" &>/dev/null; then
     echo "Error: $cmd is required but not installed. Nothing was changed."
     if command -v apt-get &>/dev/null; then
@@ -57,10 +77,15 @@ if [ ! -f "$SERVICE_FILE" ]; then
   exit 1
 fi
 
-EXEC_START=$(grep -m1 '^ExecStart=' "$SERVICE_FILE" | cut -d= -f2-)
+if [ "$SVC_TOOL" = sv ]; then
+  EXEC_START=$(grep -m1 '^exec .*/vclu ' "$SERVICE_FILE" | cut -c6-)
+  DATA_DIR=$(sed -n 's/^cd \(.*\) || exit 1$/\1/p' "$SERVICE_FILE" | head -1)
+else
+  EXEC_START=$(grep -m1 '^ExecStart=' "$SERVICE_FILE" | cut -d= -f2-)
+  DATA_DIR=$(grep -m1 '^WorkingDirectory=' "$SERVICE_FILE" | cut -d= -f2-)
+fi
 BINARY=$(echo "$EXEC_START" | awk '{print $1}')
 INSTALL_DIR=$(dirname "$BINARY")
-DATA_DIR=$(grep -m1 '^WorkingDirectory=' "$SERVICE_FILE" | cut -d= -f2-)
 WEB_PORT=$(echo "$EXEC_START" | sed -n 's/.*--web-port[ =]\([0-9]*\).*/\1/p')
 
 if [ ! -x "$BINARY" ] || [ -z "$DATA_DIR" ] || [ -z "$WEB_PORT" ]; then
@@ -110,7 +135,7 @@ echo ""
 
 # A stopped service after the same version means an earlier update failed: install again
 if [ "$FORCE" -eq 0 ] && [ -n "$CURRENT" ] && [ "${VERSION#v}" = "${CURRENT#v}" ] \
-   && systemctl is-active --quiet vclu; then
+   && svc active; then
   echo "Already up to date."
   exit 0
 fi
@@ -181,14 +206,14 @@ for d in web runtime; do
 done
 
 # Stopped, so tar reads files that do not change under it (install.sh stops it anyway)
-systemctl stop vclu
+svc stop
 echo "Backing up to $BACKUP ..."
 if ! (umask 077 && tar -czf "$BACKUP" "${EXCLUDES[@]}" \
       -C "$INSTALL_DIR" "${INSTALL_ITEMS[@]}" \
       -C "$(dirname "$SERVICE_FILE")" "$(basename "$SERVICE_FILE")" \
       -C "$DATA_PARENT" "$DATA_NAME"); then
   rm -f "$BACKUP"
-  systemctl start vclu
+  svc start
   echo "Error: backup failed (disk full?). Nothing was changed; vCLU was started again."
   exit 1
 fi
@@ -197,11 +222,19 @@ echo "Backup: $(du -h "$BACKUP" | cut -f1)"
 if ! bash "$EXTRACTED/install.sh" "$INSTALL_DIR" "$DATA_DIR" "$WEB_PORT"; then
   echo ""
   echo "Update failed. The previous version is in $BACKUP; to restore it:"
-  echo "  sudo systemctl stop vclu"
-  echo "  cd '$INSTALL_DIR' && sudo rm -rf web runtime"
-  echo "  sudo tar -xzf '$BACKUP' -C '$INSTALL_DIR' ${INSTALL_ITEMS[*]}"
-  echo "  sudo tar -xzf '$BACKUP' -C '$(dirname "$SERVICE_FILE")' $(basename "$SERVICE_FILE") && sudo systemctl daemon-reload"
-  echo "  sudo systemctl start vclu"
+  if [ "$SVC_TOOL" = sv ]; then
+    echo "  sv down vclu"
+    echo "  cd '$INSTALL_DIR' && rm -rf web runtime"
+    echo "  tar -xzf '$BACKUP' -C '$INSTALL_DIR' ${INSTALL_ITEMS[*]}"
+    echo "  tar -xzf '$BACKUP' -C '$(dirname "$SERVICE_FILE")' $(basename "$SERVICE_FILE")"
+    echo "  sv up vclu"
+  else
+    echo "  sudo systemctl stop vclu"
+    echo "  cd '$INSTALL_DIR' && sudo rm -rf web runtime"
+    echo "  sudo tar -xzf '$BACKUP' -C '$INSTALL_DIR' ${INSTALL_ITEMS[*]}"
+    echo "  sudo tar -xzf '$BACKUP' -C '$(dirname "$SERVICE_FILE")' $(basename "$SERVICE_FILE") && sudo systemctl daemon-reload"
+    echo "  sudo systemctl start vclu"
+  fi
   echo "Configuration is in the same archive under $DATA_NAME/ (install.sh does not change it)."
   exit 1
 fi
