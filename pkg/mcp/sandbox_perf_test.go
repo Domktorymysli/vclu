@@ -175,7 +175,7 @@ func TestDraftTestLatency(t *testing.T) {
 		busy := make(chan struct{})
 		go func() {
 			close(busy)
-			h.live.ExecuteWithTimeout(`local t = os.clock() while os.clock() - t < 3 do end`, 10*time.Second)
+			_, _ = h.live.ExecuteWithTimeout(`local t = os.clock() while os.clock() - t < 3 do end`, 10*time.Second)
 		}()
 		<-busy
 		time.Sleep(20 * time.Millisecond) // the callback is running

@@ -168,7 +168,8 @@ func TestScenario_BusyRuntimeUsesLastSnapshot(t *testing.T) {
 	defer close(second)
 	busy.Store(&second)
 	res, took, logs := run()
-	if took > time.Second {
+	// the logs prove the snapshot was used; the bound only catches a wait for the runtime (slow under -race)
+	if took > 5*time.Second {
 		t.Errorf("waited %v for a busy runtime", took)
 	}
 	if !strings.Contains(logs, "did not answer within 50ms") {
