@@ -10,7 +10,6 @@
 - A device with a PIN or a confirmation (a gate, a door release) is read-only in Apple Home and Matter: it shows its state, but you switch it from a dashboard or the app ([#458](https://github.com/Domktorymysli/vclu/pull/458)).
 - HomeKit shows "No Response" instead of off while a CLU does not answer, and right after a restart until the CLU reports ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
 - A command left retained on the MQTT broker is no longer run; clear it with `mosquitto_pub -r -n -t <topic>` ([#416](https://github.com/Domktorymysli/vclu/issues/416)).
-- RGB lights in a Matter bridge paired before this version become colour lights, a different device type; check them in your home app ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
 
 **New**
 - Matter bridge in vclu itself, no extra server: lights, colour lights, covers with slats, heating and cooling thermostats, fans, scenes and temperature, light, contact and motion sensors in Apple Home, Google Home, Alexa and Home Assistant. Off by default; turn it on on the Matter page, each pairing gets a new code. Built on [vclu-loom](https://github.com/Domktorymysli/vclu-loom) ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
@@ -50,7 +49,6 @@ Full list: https://github.com/Domktorymysli/vclu/compare/v1.15.2...v1.16.0
 - Urządzenie z PIN-em albo potwierdzeniem (brama, elektrozaczep) jest w Apple Home i Matter tylko do odczytu: widać jego stan, a przełączasz je z dashboardu albo aplikacji ([#458](https://github.com/Domktorymysli/vclu/pull/458)).
 - HomeKit pokazuje „Brak odpowiedzi” zamiast „wyłączone”, gdy CLU nie odpowiada, oraz zaraz po restarcie, dopóki CLU się nie zgłosi ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
 - Komenda zostawiona na brokerze MQTT jako retained nie jest już wykonywana; usuniesz ją przez `mosquitto_pub -r -n -t <temat>` ([#416](https://github.com/Domktorymysli/vclu/issues/416)).
-- Światła RGB w moście Matter sparowanym przed tą wersją stają się światłami kolorowymi, czyli innym typem urządzenia; sprawdź je w swojej aplikacji domu ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
 
 **Nowe**
 - Most Matter w samym vclu, bez dodatkowego serwera: światła, światła kolorowe, rolety z lamelami, termostaty grzania i chłodzenia, wentylatory, sceny oraz czujniki temperatury, światła, otwarcia i ruchu w Apple Home, Google Home, Aleksie i Home Assistancie. Domyślnie wyłączony; włączasz go na stronie Matter, każde parowanie ma nowy kod. Zbudowany na [vclu-loom](https://github.com/Domktorymysli/vclu-loom) ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
