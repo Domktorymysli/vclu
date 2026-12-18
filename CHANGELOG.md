@@ -1,5 +1,87 @@
 # Changelog
 
+## v1.16.0 (2026-12-18)
+
+### English
+
+**Highlights:** a Matter bridge built into vclu for Apple Home, Google Home, Alexa and Home Assistant; safer outputs; Grenton event schedulers; pictures in the phone apps and a view of what each person sees.
+
+**Before you update**
+- A device with a PIN or a confirmation (a gate, a door release) is read-only in Apple Home and Matter: it shows its state, but you switch it from a dashboard or the app ([#458](https://github.com/Domktorymysli/vclu/pull/458)).
+- HomeKit shows "No Response" instead of off while a CLU does not answer, and right after a restart until the CLU reports ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+- A command left retained on the MQTT broker is no longer run; clear it with `mosquitto_pub -r -n -t <topic>` ([#416](https://github.com/Domktorymysli/vclu/issues/416)).
+- RGB lights in a Matter bridge paired before this version become colour lights, a different device type; check them in your home app ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
+
+**New**
+- Matter bridge in vclu itself, no extra server: lights, colour lights, covers with slats, heating and cooling thermostats, fans, scenes and temperature, light, contact and motion sensors in Apple Home, Google Home, Alexa and Home Assistant. Off by default; turn it on on the Matter page, each pairing gets a new code. Built on [vclu-loom](https://github.com/Domktorymysli/vclu-loom) ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
+- What each person sees: on the Access page pick a role and see the devices and dashboards it gets in the app, what is left out and what to change ([#442](https://github.com/Domktorymysli/vclu/issues/442)).
+- Grenton event schedulers: read and change their rules in modules and on a new dashboard tile; a myGrenton dashboard brings the tile along ([#438](https://github.com/Domktorymysli/vclu/issues/438)).
+- Pictures in the phone apps: library pictures on dashboards shared through the cloud show in the apps, in a size that fits the phone ([#441](https://github.com/Domktorymysli/vclu/issues/441)).
+- Wall tablet layouts: sections side by side with `section:part('half')` and the header in a side column ([#401](https://github.com/Domktorymysli/vclu/issues/401)).
+- The HomeKit and MQTT pages set access per object in the same table as the Access page; HomeKit changes apply without a restart ([#443](https://github.com/Domktorymysli/vclu/issues/443)).
+
+**Safety**
+- `expose():maxOn(seconds)` switches an output off after a set time on, whoever switched it on, a wall button too; a failed off is retried and sent as a notification ([#417](https://github.com/Domktorymysli/vclu/issues/417)).
+- Unknown is not off: a device without a reading, or behind a CLU that does not answer, shows as unavailable in HomeKit, Home Assistant, Matter and on dashboards ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+- A late or repeated action is refused: a phone resending a gate pulse after vclu restarted no longer pulses it twice ([#419](https://github.com/Domktorymysli/vclu/issues/419)).
+
+**Fixes**
+- A house with many objects starts and reloads faster, seconds faster with a thousand or more ([#457](https://github.com/Domktorymysli/vclu/pull/457)).
+- A tile's error starts with the reason and the line, so a narrow tile no longer cuts them off ([#450](https://github.com/Domktorymysli/vclu/pull/450)).
+- Smaller fixes: without a time zone set (a bare Docker image) the calendar and event schedulers no longer show the wrong day near midnight; an event scheduler reads its rules again after hitting the timer limit; the Statistics page has a Matter card.
+
+**For agents (MCP)**
+- Draft tests behave like the house: dashboards with drawings and pictures pass, Modbus and Satel calls are listed, and a busy house no longer holds the test up ([#455](https://github.com/Domktorymysli/vclu/pull/455), [#457](https://github.com/Domktorymysli/vclu/pull/457)).
+- Agents are told which names vclu reserves (such as `_`), so a dashboard loop no longer breaks every tile ([#451](https://github.com/Domktorymysli/vclu/pull/451)).
+- Device answers say whether a device is reachable and when it last reported; `vclu_matter` gives the bridge's status ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+
+**Plugins**
+- A plugin's WebSocket reaches a service on the vclu machine on a port the plugin lists ([#338](https://github.com/Domktorymysli/vclu/issues/338)).
+- A plugin can tell a retained MQTT command from a fresh one ([#416](https://github.com/Domktorymysli/vclu/issues/416)).
+- A plugin cannot change limits you set on its devices, such as `:maxOn` ([#454](https://github.com/Domktorymysli/vclu/pull/454)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.15.2...v1.16.0
+
+### Po polsku
+
+**Najważniejsze:** most Matter wbudowany w vclu dla Apple Home, Google Home, Alexy i Home Assistanta; bezpieczniejsze wyjścia; harmonogramy zdarzeń Grentona; obrazki w aplikacjach na telefon i podgląd, co widzi każda osoba.
+
+**Przed aktualizacją**
+- Urządzenie z PIN-em albo potwierdzeniem (brama, elektrozaczep) jest w Apple Home i Matter tylko do odczytu: widać jego stan, a przełączasz je z dashboardu albo aplikacji ([#458](https://github.com/Domktorymysli/vclu/pull/458)).
+- HomeKit pokazuje „Brak odpowiedzi” zamiast „wyłączone”, gdy CLU nie odpowiada, oraz zaraz po restarcie, dopóki CLU się nie zgłosi ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+- Komenda zostawiona na brokerze MQTT jako retained nie jest już wykonywana; usuniesz ją przez `mosquitto_pub -r -n -t <temat>` ([#416](https://github.com/Domktorymysli/vclu/issues/416)).
+- Światła RGB w moście Matter sparowanym przed tą wersją stają się światłami kolorowymi, czyli innym typem urządzenia; sprawdź je w swojej aplikacji domu ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
+
+**Nowe**
+- Most Matter w samym vclu, bez dodatkowego serwera: światła, światła kolorowe, rolety z lamelami, termostaty grzania i chłodzenia, wentylatory, sceny oraz czujniki temperatury, światła, otwarcia i ruchu w Apple Home, Google Home, Aleksie i Home Assistancie. Domyślnie wyłączony; włączasz go na stronie Matter, każde parowanie ma nowy kod. Zbudowany na [vclu-loom](https://github.com/Domktorymysli/vclu-loom) ([#428](https://github.com/Domktorymysli/vclu/issues/428)).
+- Co widzi każda osoba: na stronie Dostęp wybierasz rolę i widzisz urządzenia i dashboardy, które dostanie w aplikacji, co jest pominięte i co zmienić ([#442](https://github.com/Domktorymysli/vclu/issues/442)).
+- Harmonogramy zdarzeń Grentona: odczyt i zmiana reguł w modułach i na nowym kaflu dashboardu; dashboard z myGrenton przenosi ten kafel ([#438](https://github.com/Domktorymysli/vclu/issues/438)).
+- Obrazki w aplikacjach na telefon: obrazki z biblioteki na dashboardach udostępnionych przez chmurę widać w aplikacjach, w rozmiarze dopasowanym do telefonu ([#441](https://github.com/Domktorymysli/vclu/issues/441)).
+- Układy na tablety ścienne: sekcje obok siebie przez `section:part('half')` i nagłówek w bocznej kolumnie ([#401](https://github.com/Domktorymysli/vclu/issues/401)).
+- Strony HomeKit i MQTT ustawiają dostęp obiektów w tej samej tabeli co strona Dostęp; zmiany w HomeKit działają bez restartu ([#443](https://github.com/Domktorymysli/vclu/issues/443)).
+
+**Bezpieczeństwo**
+- `expose():maxOn(sekundy)` wyłącza wyjście po zadanym czasie włączenia, niezależnie od tego, kto je włączył, także przycisk na ścianie; nieudane wyłączenie jest ponawiane i wysyłane jako powiadomienie ([#417](https://github.com/Domktorymysli/vclu/issues/417)).
+- Nieznane to nie „wyłączone”: urządzenie bez odczytu albo za CLU, które nie odpowiada, jest niedostępne w HomeKit, Home Assistancie, Matter i na dashboardach ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+- Spóźniona albo powtórzona akcja jest odrzucana: telefon, który po restarcie vclu wyśle impuls bramy jeszcze raz, nie otworzy jej drugi raz ([#419](https://github.com/Domktorymysli/vclu/issues/419)).
+
+**Poprawki**
+- Dom z wieloma obiektami szybciej startuje i przeładowuje się, przy tysiącu i więcej obiektów o sekundy ([#457](https://github.com/Domktorymysli/vclu/pull/457)).
+- Błąd na kaflu zaczyna się od przyczyny i numeru linii, więc wąski kafel ich nie ucina ([#450](https://github.com/Domktorymysli/vclu/pull/450)).
+- Drobne poprawki: bez ustawionej strefy czasowej (goły obraz Dockera) kalendarz i harmonogramy zdarzeń nie pokazują koło północy złego dnia; harmonogram zdarzeń znów czyta reguły po dojściu do limitu timerów; strona Statystyki ma kartę Matter.
+
+**Dla agentów (MCP)**
+- Testy szkiców działają jak w domu: dashboardy z rysunkami i obrazkami przechodzą, wywołania Modbus i Satel są na liście, a zajęty dom nie wstrzymuje testu ([#455](https://github.com/Domktorymysli/vclu/pull/455), [#457](https://github.com/Domktorymysli/vclu/pull/457)).
+- Agent dostaje listę nazw zarezerwowanych przez vclu (np. `_`), więc pętla w dashboardzie nie psuje już wszystkich kafli ([#451](https://github.com/Domktorymysli/vclu/pull/451)).
+- Odpowiedzi o urządzeniach mówią, czy urządzenie jest osiągalne i kiedy ostatnio się zgłosiło; `vclu_matter` podaje stan mostu ([#418](https://github.com/Domktorymysli/vclu/issues/418)).
+
+**Pluginy**
+- WebSocket pluginu łączy się z usługą na maszynie z vclu, na porcie, który plugin wymienia ([#338](https://github.com/Domktorymysli/vclu/issues/338)).
+- Plugin odróżnia komendę MQTT retained od świeżej ([#416](https://github.com/Domktorymysli/vclu/issues/416)).
+- Plugin nie zmieni limitów, które ustawiasz na jego urządzeniach, np. `:maxOn` ([#454](https://github.com/Domktorymysli/vclu/pull/454)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.15.2...v1.16.0
+
 ## v1.15.2 (2026-12-15)
 
 ### English
