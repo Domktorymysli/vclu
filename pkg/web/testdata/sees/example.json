@@ -35,7 +35,7 @@
       "channels": {
         "app": "full",
         "assistant": "full",
-        "homekit": "full",
+        "homekit": "readonly",
         "mqtt": "full",
         "voice": "full"
       },
