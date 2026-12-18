@@ -306,6 +306,7 @@ func (s *Server) handleAPIBackupRestore(c *gin.Context) {
 		if err := s.media.Reload(); err != nil {
 			log.Printf("[MEDIA] after restore: %v", err)
 		}
+		go s.media.ScaleMissing() // a backup from before the scaled copies
 	}
 
 	// Reload Lua runtime

@@ -37,11 +37,13 @@ func (s *Server) mediaUses() map[string][]media.Use {
 	return uses
 }
 
-func (s *Server) askMediaUses() (map[string][]media.Use, error) {
+func (s *Server) askMediaUses() (map[string][]media.Use, error) { return s.askUses(media.UsesScript) }
+
+func (s *Server) askUses(script string) (map[string][]media.Use, error) {
 	if s.luaExecutor == nil {
 		return map[string][]media.Use{}, nil
 	}
-	out, err := s.luaExecutor.Execute(media.UsesScript)
+	out, err := s.luaExecutor.Execute(script)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +72,15 @@ type mediaUsesCache struct {
 // miss asks again when the kept answer did not let the viewer in and Lua was not asked within
 // mediaUsesRetry; asked says the answer is new. A failed answer is not kept.
 func (s *Server) cachedMediaUses(miss bool) (uses map[string][]media.Use, asked bool) {
-	mc := &s.mediaUsesCache
+	return s.cachedUses(&s.mediaUsesCache, media.UsesScript, miss)
+}
+
+// cachedRemoteMediaUses is cachedMediaUses for remote viewers.
+func (s *Server) cachedRemoteMediaUses(miss bool) (uses map[string][]media.Use, asked bool) {
+	return s.cachedUses(&s.remoteMediaUses, media.RemoteUsesScript, miss)
+}
+
+func (s *Server) cachedUses(mc *mediaUsesCache, script string, miss bool) (uses map[string][]media.Use, asked bool) {
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
 	gen := dashCache.generation()
@@ -83,7 +93,7 @@ func (s *Server) cachedMediaUses(miss bool) (uses map[string][]media.Use, asked 
 		return nil, false
 	}
 	mc.tried = time.Now()
-	got, err := s.askMediaUses()
+	got, err := s.askUses(script)
 	if err != nil {
 		log.Printf("[MEDIA] dashboards' pictures: %v", err)
 		mc.failed, mc.uses = true, nil
@@ -134,7 +144,8 @@ func (s *Server) mayViewMedia(c *gin.Context, names []string) bool {
 	return asked && s.mediaUsedFor(c, names, uses)
 }
 
-// mediaUsedFor says whether a dashboard the viewer may open names one of names.
+// mediaUsedFor says whether a dashboard the viewer may open names one of names; a remote
+// viewer's roles are checked as for the dashboard's own paths.
 func (s *Server) mediaUsedFor(c *gin.Context, names []string, uses map[string][]media.Use) bool {
 	seen := map[string]bool{}
 	for _, name := range names {
@@ -143,6 +154,9 @@ func (s *Server) mediaUsedFor(c *gin.Context, names []string, uses map[string][]
 				continue
 			}
 			seen[u.Dashboard] = true
+			if viewerRecheck(c, "/d/"+u.Dashboard) != 0 {
+				continue
+			}
 			if status, _, _ := s.dashboardAccess(c, u.Dashboard); status == 0 {
 				return true
 			}

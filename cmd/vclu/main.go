@@ -205,6 +205,7 @@ func main() {
 	}
 	mediaStore.OnChange(web.GetDashboardCacheInvalidator())
 	luaEngine.SetMediaResolver(mediaStore.URL)
+	go mediaStore.ScaleMissing() // copies at the apps' widths of pictures uploaded before them (#441)
 
 	if err := srv.Start(); err != nil {
 		log.Fatalf("Failed to start server: %v", err)

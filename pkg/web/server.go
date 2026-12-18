@@ -224,6 +224,9 @@ type Server struct {
 	notifier         *notify.Store        // the bell; nil adds nothing
 	media            *media.Store         // pictures for dashboards (#372); nil: 503
 	mediaUsesCache   mediaUsesCache       // which pictures dashboards name, for /media/ without a session
+	remoteMediaUses  mediaUsesCache       // the same for remote viewers: remote dashboards only
+	mediaLimitsOnce  sync.Once            // makes mediaLimits when a test has not
+	mediaLimits      *mediaLimiter        // remote /media/ per member and per home (#441)
 	loginLocks       *lockout             // panel logins per address
 	pluginCheck      atomic.Bool          // a background check of the plugin registries runs
 }

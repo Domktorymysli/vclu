@@ -6065,7 +6065,7 @@ end
 -- Media: "media:<name>" wherever a picture's address goes (#372)
 -- ==========================================================================
 
--- Names a dashboard's functions gave (an image's url, artwork): [dashboard][name] = widget
+-- Names a dashboard's functions gave (an image's url, artwork): [dashboard][name][widget] = true
 Dashboard._mediaSeen = {}
 -- Missing names and dropped wallpapers already logged, by "dashboard/place/value"; at most 200
 Dashboard._mediaLogged = { ['#'] = 0 }
@@ -6089,8 +6089,12 @@ function Dashboard._mediaUrl(v, dashId, where)
     local name = v:sub(7)
     local seen = Dashboard._mediaSeen[dashId] or { ['#'] = 0 }
     Dashboard._mediaSeen[dashId] = seen
-    if not seen[name] and seen['#'] < 100 then
-        seen[name] = where
+    where = where == nil and '?' or tostring(where)
+    local places = seen[name]
+    if not (places and places[where]) and seen['#'] < 100 then
+        places = places or {}
+        places[where] = true
+        seen[name] = places
         seen['#'] = seen['#'] + 1
     end
     local url = __go_media_url and __go_media_url(name)
@@ -6123,8 +6127,9 @@ function Dashboard._themeOut(dash, dashId)
 end
 
 --- The pictures dashboards name: media name -> [{dashboard, widget}] ("theme": the wallpaper)
+-- @param role string|nil a remote viewer's role: only remote dashboards and the widgets they show remotely
 -- @return string JSON
-function DashboardAPI.media()
+function DashboardAPI.media(role)
     local out = {}
     local function add(name, dashId, where)
         local list = out[name] or {}
@@ -6140,20 +6145,29 @@ function DashboardAPI.media()
     local ids = {}
     for id in pairs(_dashboards) do ids[#ids + 1] = id end
     table.sort(ids)
+    local shown = {} -- [dashboard][widget id]: the places this viewer gets
     for _, id in ipairs(ids) do
-        local dash = resolveDashboard(id)
+        local dash = role == nil and resolveDashboard(id) or resolveFor(id, role)
         if dash then
+            shown[id] = { theme = true }
             if type(dash._theme) == 'table' then named(dash._theme.wallpaper, id, 'theme') end
             for _, sec in ipairs(dash._sections) do
                 for _, w in ipairs(sec.widgets) do
+                    shown[id][tostring(w.id)] = true
                     if w.type == 'image' then named(w.url, id, tostring(w.id)) end
                 end
             end
         end
     end
     for dashId, names in pairs(Dashboard._mediaSeen) do
-        for name, where in pairs(names) do
-            if name ~= '#' then add(name, dashId, where) end
+        for name, places in pairs(names) do
+            if name ~= '#' then
+                for where in pairs(places) do
+                    if role == nil or (shown[dashId] and shown[dashId][tostring(where)]) then
+                        add(name, dashId, where)
+                    end
+                end
+            end
         end
     end
     return JSON.encode(out)
