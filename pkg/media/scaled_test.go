@@ -224,7 +224,7 @@ func TestStore_ScaleMissingEnds(t *testing.T) {
 	go func() { s.ScaleMissing(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(60 * time.Second): // scaling takes seconds under -race; a loop never ends
 		t.Fatal("ScaleMissing did not end")
 	}
 }
