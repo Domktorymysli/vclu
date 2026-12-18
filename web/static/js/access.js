@@ -1,492 +1,400 @@
 /**
- * AccessControl - Object access management for integrations
- * Uses prototype pattern for modularity
- * @param {Object} options - Configuration options
+ * AccessControl - one access table: objects × integration columns (+ MCP bots).
+ * Used on /access (all columns, badges) and on the integration pages (one column, selects).
+ * Options default to the root's data-* written by the access_table template:
+ *   el            element or selector of the root ([data-access-table])
+ *   integrations  column keys to show, e.g. ['homekit']; order and labels come from /api/access
+ *   cell          'badge' (F/R/H badge with a menu) or 'select'
+ *   filter        starting visibility filter: 'all', 'visible' or 'hidden'
+ *   bots          show the MCP bots column
+ *   onChange      fn({path, integration, access}) after a saved change (also the
+ *                 'access-change' event on the root)
+ * Everything is looked up inside the root, so two tables can share a page.
  */
 function AccessControl(options) {
-    this.options = options || {};
+    options = options || {};
+    var root = typeof options.el === 'string' ? document.querySelector(options.el) : options.el;
+    var data = (root && root.dataset) || {};
+    this.root = root;
+    this.integrations = options.integrations || (data.integrations ? data.integrations.split(',') : []);
+    this.cell = options.cell || data.cell || 'select';
+    this.filter = options.filter || data.filter || 'all';
+    this.showBots = options.bots !== undefined ? !!options.bots : data.bots === 'true';
+    this.onChange = options.onChange || null;
+    this.texts = {};
     this.objects = [];
-    this.bots = [];       // MCP bots for dynamic columns
+    this.byPath = {};
+    this.columns = [];
+    this.bots = [];
     this.elements = {};
     this.bulkInProgress = false;
 }
 
+// Levels in menu order, with their badge letter and colour.
+var ACCESS_LEVELS = ['full', 'readonly', 'hidden'];
+var ACCESS_BADGE = {
+    full: { letter: 'F', cls: 'lvl lvl-f' },
+    readonly: { letter: 'R', cls: 'lvl lvl-r' },
+    hidden: { letter: 'H', cls: 'lvl lvl-h' }
+};
+
 /**
- * Initialize access control manager
+ * What Lua says about obj for col (obj.<key>Lua), or null when the page decides.
+ * cloudLua is false or {access, roles}; automationsLua is a level.
  */
+AccessControl.luaValue = function(obj, col) {
+    if (!col.lua) return null;
+    var v = obj[col.key + 'Lua'];
+    if (v === undefined || v === null || v === '') return null;
+    return v;
+};
+
+/**
+ * The cell of obj in col: the level that counts (Lua's when Lua decides), the level the page
+ * keeps, and which levels the page may still set (none, or only Hidden for a Lua-decided one).
+ */
+AccessControl.cellState = function(obj, col) {
+    var kept = (obj.access && obj.access[col.key]) || 'hidden';
+    var lua = AccessControl.luaValue(obj, col);
+    if (lua === null) {
+        return { level: kept, kept: kept, lua: null, settable: ACCESS_LEVELS.slice() };
+    }
+    var level;
+    if (lua === false || lua === 'hidden') {
+        level = 'hidden';
+    } else if (typeof lua === 'object') {
+        level = lua.access === 'readonly' ? 'readonly' : 'full';
+    } else {
+        level = lua === 'readonly' ? 'readonly' : 'full';
+    }
+    // A kept level takes over once Lua stops naming the device: the page may only hide it
+    return { level: level, kept: kept, lua: lua, settable: kept === 'hidden' ? [] : ['hidden'] };
+};
+
+/**
+ * Whether obj passes the visibility filter over cols: 'visible' when any column lets it be seen,
+ * 'hidden' when none does.
+ */
+AccessControl.matchesVisibility = function(obj, cols, filter) {
+    if (filter !== 'visible' && filter !== 'hidden') return true;
+    var seen = cols.some(function(col) { return AccessControl.cellState(obj, col).level !== 'hidden'; });
+    return filter === 'visible' ? seen : !seen;
+};
+
+/**
+ * Bulk set of col to access for objs: the paths to send and how many cannot change (Lua decides
+ * and access is not Hidden). Paths already at access are left out.
+ */
+AccessControl.bulkPlan = function(objs, col, access) {
+    var plan = { paths: [], refused: 0 };
+    objs.forEach(function(obj) {
+        var st = AccessControl.cellState(obj, col);
+        if (st.kept === access) return;
+        if (st.settable.indexOf(access) === -1) {
+            plan.refused++;
+            return;
+        }
+        plan.paths.push(obj.path);
+    });
+    return plan;
+};
+
 AccessControl.prototype.init = function() {
     var self = this;
+    var root = this.root;
+    if (!root) return;
+    root._accessControl = this;
 
-    // Cache DOM elements
+    var q = function(name) { return root.querySelector('[data-ac="' + name + '"]'); };
     this.elements = {
-        loading: document.getElementById('objectsLoading'),
-        empty: document.getElementById('objectsEmpty'),
-        table: document.getElementById('objectsTable'),
-        tbody: document.getElementById('objectsTableBody'),
-        countBadge: document.getElementById('objectCount'),
-        searchInput: document.getElementById('searchFilter'),
-        typeFilter: document.getElementById('typeFilter'),
-        bulkActions: document.getElementById('bulkActions'),
-        bulkProgress: document.getElementById('bulkProgress'),
-        bulkProgressText: document.getElementById('bulkProgressText'),
-        selectedCount: document.getElementById('selectedCount'),
-        selectAll: document.getElementById('selectAll')
+        loading: q('loading'),
+        empty: q('empty'),
+        table: q('table'),
+        head: q('head'),
+        tbody: q('body'),
+        count: q('count'),
+        search: q('search'),
+        type: q('type'),
+        visibility: q('visibility'),
+        refresh: q('refresh'),
+        bulk: q('bulk'),
+        bulkMenu: q('bulk-menu'),
+        bulkButton: q('bulk-button'),
+        clear: q('clear'),
+        progress: q('progress'),
+        progressText: q('progress-text'),
+        selected: q('selected'),
+        botsNote: q('bots-note')
     };
+    var texts = q('texts');
+    try { this.texts = texts ? JSON.parse(texts.textContent) : {}; } catch (e) { this.texts = {}; }
+    this._emptyHTML = this.elements.empty ? this.elements.empty.innerHTML : '';
 
-    // Bind search filter
-    if (this.elements.searchInput) {
-        this.elements.searchInput.addEventListener('input', function() {
-            self.applyFilters();
+    var el = this.elements;
+    if (el.visibility) el.visibility.value = this.filter;
+    if (el.search) el.search.addEventListener('input', function() { self.applyFilters(); });
+    if (el.type) el.type.addEventListener('change', function() { self.applyFilters(); });
+    if (el.visibility) el.visibility.addEventListener('change', function() { self.applyFilters(); });
+    if (el.refresh) el.refresh.addEventListener('click', function() { self.loadObjects(); });
+    if (el.clear) el.clear.addEventListener('click', function() { self.clearSelection(); });
+
+    if (el.tbody) {
+        el.tbody.addEventListener('change', function(e) {
+            var t = e.target;
+            if (t.classList.contains('row-checkbox')) {
+                self._updateSelectionUI();
+            } else if (t.classList.contains('access-select')) {
+                self.setAccess(t.dataset.path, t.dataset.integration, t.value, t);
+            }
         });
+        el.tbody.addEventListener('click', function(e) { self._onBodyClick(e); });
+    }
+    if (el.head) {
+        el.head.addEventListener('change', function(e) {
+            if (e.target.dataset.ac === 'select-all') self.toggleSelectAll(e.target.checked);
+        });
+        el.head.addEventListener('click', function(e) { self._onHeadClick(e); });
     }
 
-    // Bind type filter
-    if (this.elements.typeFilter) {
-        this.elements.typeFilter.addEventListener('change', function() {
-            self.applyFilters();
-        });
-    }
-
-    // Bind select all checkbox
-    if (this.elements.selectAll) {
-        this.elements.selectAll.addEventListener('change', function() {
-            self.toggleSelectAll(this.checked);
-        });
-    }
-
-    // Load objects
     this.loadObjects();
 };
 
-/**
- * Load objects with access levels from API
- */
+// Text from the access section of the locales, {name} filled from vars.
+AccessControl.prototype.t = function(key, vars) {
+    var s = this.texts[key];
+    if (s === undefined) s = key;
+    Object.keys(vars || {}).forEach(function(k) { s = s.split('{' + k + '}').join(String(vars[k])); });
+    return s;
+};
+
+AccessControl.prototype._levelLabel = function(level) {
+    return this.t('level_' + level);
+};
+
+AccessControl.prototype._column = function(key) {
+    for (var i = 0; i < this.columns.length; i++) {
+        if (this.columns[i].key === key) return this.columns[i];
+    }
+    return null;
+};
+
 AccessControl.prototype.loadObjects = function() {
     var self = this;
-
     this._showLoading();
-
-    fetch('/api/access')
-        .then(function(response) {
-            if (!response.ok) {
-                return response.json().then(function(d) { throw new Error(d.error || response.statusText); });
-            }
-            return response.json();
-        })
+    VCLU.fetchJSON('/api/access')
         .then(function(data) {
+            var wanted = self.integrations;
+            self.columns = (data.columns || []).filter(function(col) { return wanted.indexOf(col.key) !== -1; });
+            self.bots = self.showBots ? (data.bots || []) : [];
             self.objects = data.objects || [];
-            self.bots = data.bots || [];
+            self.byPath = {};
+            self.objects.forEach(function(obj) { self.byPath[obj.path] = obj; });
             self._render();
         })
         .catch(function(err) {
-            self._showError('Error loading objects: ' + err.message);
+            self._showError(self.t('load_error') + ': ' + err.message);
         });
 };
 
-/**
- * Render objects table
- */
 AccessControl.prototype._render = function() {
     var self = this;
-
-    this.elements.loading.style.display = 'none';
+    var el = this.elements;
+    this._closePopover();
+    el.loading.style.display = 'none';
 
     if (this.objects.length === 0) {
         this._showEmpty();
         return;
     }
+    el.empty.style.display = 'none';
+    el.table.style.display = 'block';
+    if (el.botsNote) el.botsNote.style.display = this.bots.length > 0 ? 'block' : 'none';
 
-    this.elements.empty.style.display = 'none';
-    this.elements.table.style.display = 'block';
-
-    // Render dynamic bot column headers
-    this._renderBotHeaders();
-
-    // Clear existing rows
-    this.elements.tbody.innerHTML = '';
-
-    // Create rows
+    this._renderHead();
+    this._renderBulkMenu();
+    el.tbody.innerHTML = '';
     this.objects.forEach(function(obj) {
-        var row = self._createRow(obj);
-        self.elements.tbody.appendChild(row);
+        el.tbody.appendChild(self._createRow(obj));
     });
-
-    // Populate type filter from data
     this._populateTypeFilter();
-
-    // Update count
-    this._updateCount();
-
-    // Reset selection
-    this.elements.selectAll.checked = false;
-    this._updateSelectionUI();
-
-    // Show MCP bot link if bots exist
-    var mcpLink = document.getElementById('mcpBotLink');
-    if (mcpLink) {
-        mcpLink.style.display = this.bots.length > 0 ? 'inline' : 'none';
-    }
+    this.applyFilters();
 };
 
-/**
- * Populate type filter dropdown from loaded objects
- */
-AccessControl.prototype._populateTypeFilter = function() {
-    if (!this.elements.typeFilter) return;
-
-    var types = {};
-    this.objects.forEach(function(obj) {
-        if (obj.type) {
-            types[obj.type] = (types[obj.type] || 0) + 1;
-        }
-    });
-
-    var sortedTypes = Object.keys(types).sort();
-    var currentValue = this.elements.typeFilter.value;
-
-    this.elements.typeFilter.innerHTML = '<option value="">All types</option>';
-    sortedTypes.forEach(function(type) {
-        var option = document.createElement('option');
-        option.value = type;
-        option.textContent = type + ' (' + types[type] + ')';
-        if (type === currentValue) {
-            option.selected = true;
-        }
-        this.elements.typeFilter.appendChild(option);
-    }, this);
-};
-
-/**
- * Render dynamic bot column header (single "Bots" column)
- */
-AccessControl.prototype._renderBotHeaders = function() {
-    var headRow = document.getElementById('accessTableHead');
-    if (!headRow) return;
-
-    // Remove old dynamic bot header
-    headRow.querySelectorAll('.bot-header').forEach(function(th) { th.remove(); });
-
-    // Add single "Bots" column if bots exist
-    if (this.bots.length > 0) {
-        var th = document.createElement('th');
-        th.className = 'text-center bot-header';
-        th.innerHTML = '<i class="bi bi-robot"></i> Bots';
-        headRow.appendChild(th);
-    }
-
-    // Render bot bulk action items in dropdown
-    this._renderBotBulkActions();
-};
-
-/**
- * Append bot sections to the bulk action dropdown menu
- */
-AccessControl.prototype._renderBotBulkActions = function() {
-    var menu = document.getElementById('bulkMenu');
-    if (!menu) return;
-
-    // Remove old dynamic bot items
-    menu.querySelectorAll('.bulk-bot-item').forEach(function(el) { el.remove(); });
-
+AccessControl.prototype._renderHead = function() {
     var self = this;
-    this.bots.forEach(function(bot) {
-        var divider = document.createElement('li');
-        divider.className = 'bulk-bot-item';
-        divider.innerHTML = '<hr class="dropdown-divider">';
-        menu.appendChild(divider);
+    var html = '<th style="width: 30px;"><input type="checkbox" class="form-check-input" data-ac="select-all"></th>' +
+        '<th>' + VCLU.esc(this.t('name')) + '</th><th>' + VCLU.esc(this.t('type')) + '</th>';
+    this.columns.forEach(function(col) {
+        var hint = col.hint ? ' <i class="bi bi-info-circle text-muted"></i>' : '';
+        var bulk = self.cell === 'badge' ? ' role="button"' : '';
+        html += '<th class="text-center text-nowrap access-col" data-integration="' + VCLU.esc(col.key) + '"' + bulk +
+            (col.hint ? ' title="' + VCLU.esc(col.hint) + '"' : '') + '>' +
+            '<i class="bi ' + VCLU.esc(col.icon) + '"></i> ' + VCLU.esc(col.label) + hint + '</th>';
+    });
+    if (this.bots.length > 0) {
+        html += '<th class="text-center"><i class="bi bi-robot"></i> ' + VCLU.esc(this.t('bots')) + '</th>';
+    }
+    this.elements.head.innerHTML = html;
+};
 
-        var header = document.createElement('li');
-        header.className = 'bulk-bot-item';
-        header.innerHTML = '<h6 class="dropdown-header"><i class="bi bi-robot"></i> ' + VCLU.esc(bot.name) + '</h6>';
-        menu.appendChild(header);
-
-        ['full', 'readonly', 'hidden'].forEach(function(level) {
-            var badgeClass = level === 'full' ? 'bg-success' : level === 'readonly' ? 'bg-warning' : 'bg-secondary';
-            var label = level.charAt(0).toUpperCase() + level.slice(1);
-            var li = document.createElement('li');
-            li.className = 'bulk-bot-item';
-            var a = document.createElement('a');
-            a.className = 'dropdown-item';
-            a.href = '#';
-            a.innerHTML = '<span class="badge ' + badgeClass + '">' + label.charAt(0) + '</span> ' + label;
-            a.addEventListener('click', function(e) {
+// The "Set all" menu: one section per column, then per bot.
+AccessControl.prototype._renderBulkMenu = function() {
+    var self = this;
+    var menu = this.elements.bulkMenu;
+    if (!menu) return;
+    menu.innerHTML = '';
+    var sections = this.columns.map(function(col) {
+        return { icon: col.icon, label: col.label, set: function(level) { self.bulkSetAccess(col.key, level); } };
+    }).concat(this.bots.map(function(bot) {
+        return { icon: 'bi-robot', label: bot.name, set: function(level) { self.bulkSetBotAccess(bot.id, level); } };
+    }));
+    sections.forEach(function(sec, i) {
+        if (i > 0) menu.appendChild(self._li('<hr class="dropdown-divider">'));
+        menu.appendChild(self._li('<h6 class="dropdown-header"><i class="bi ' + VCLU.esc(sec.icon) + '"></i> ' + VCLU.esc(sec.label) + '</h6>'));
+        ACCESS_LEVELS.forEach(function(level) {
+            var li = self._li('<a class="dropdown-item" href="#">' + self._badge(level) + ' ' + VCLU.esc(self._levelLabel(level)) + '</a>');
+            li.firstChild.addEventListener('click', function(e) {
                 e.preventDefault();
-                self.bulkSetBotAccess(bot.id, level);
+                sec.set(level);
             });
-            li.appendChild(a);
             menu.appendChild(li);
         });
     });
 };
 
-/**
- * Create table row for object
- * @param {Object} obj - Object data
- * @returns {HTMLElement} Table row element
- */
+AccessControl.prototype._li = function(html) {
+    var li = document.createElement('li');
+    li.innerHTML = html;
+    return li;
+};
+
+AccessControl.prototype._badge = function(level) {
+    var b = ACCESS_BADGE[level] || ACCESS_BADGE.hidden;
+    return '<span class="' + b.cls + '">' + b.letter + '</span>';
+};
+
+AccessControl.prototype._populateTypeFilter = function() {
+    var sel = this.elements.type;
+    if (!sel) return;
+    var types = {};
+    this.objects.forEach(function(obj) {
+        if (obj.type) types[obj.type] = (types[obj.type] || 0) + 1;
+    });
+    var current = sel.value;
+    sel.innerHTML = '<option value="">' + VCLU.esc(this.t('all_types')) + '</option>';
+    Object.keys(types).sort().forEach(function(type) {
+        var option = document.createElement('option');
+        option.value = type;
+        option.textContent = type + ' (' + types[type] + ')';
+        if (type === current) option.selected = true;
+        sel.appendChild(option);
+    });
+};
+
 AccessControl.prototype._createRow = function(obj) {
-    var self = this;
     var row = document.createElement('tr');
-    var typeIcon = this._getTypeIcon(obj.type);
     var displayName = obj.name || obj.path.split('.').pop();
-
     row.dataset.path = obj.path;
-    row.dataset.type = obj.type;
+    row.dataset.type = obj.type || '';
     row.dataset.name = displayName.toLowerCase();
-
-    var html =
-        '<td><input type="checkbox" class="form-check-input row-checkbox"></td>' +
-        '<td class="access-name"><i class="bi ' + typeIcon + '"></i>&nbsp;' + VCLU.escWrap(displayName) +
-            '<br><code class="small text-muted">' + VCLU.escWrap(obj.path) + '</code></td>' +
-        '<td><small>' + VCLU.esc(obj.type) + '</small></td>' +
-        '<td class="text-center">' +
-            this._createSelect(obj.path, 'mqtt', obj.access.mqtt) +
-        '</td>' +
-        '<td class="text-center">' +
-            this._createSelect(obj.path, 'homekit', obj.access.homekit) +
-        '</td>' +
-        '<td class="text-center">' + this._createCloudCell(obj) + '</td>' +
-        '<td class="text-center">' + this._createAutomationsCell(obj) + '</td>';
-
-    // Single "Bots" column with popover
-    if (this.bots.length > 0) {
-        var botAccess = obj.botAccess || {};
-        html += '<td class="text-center">' +
-            this._createBotSummary(obj.path, botAccess) +
-        '</td>';
-    }
-
-    row.innerHTML = html;
-
-    // Bind checkbox change
-    var checkbox = row.querySelector('.row-checkbox');
-    checkbox.addEventListener('change', function() {
-        self._updateSelectionUI();
-    });
-
-    // Bind integration select change handlers
-    row.querySelectorAll('.access-select').forEach(function(select) {
-        select.addEventListener('change', function() {
-            self.setAccess(
-                select.dataset.path,
-                select.dataset.integration,
-                select.value,
-                select
-            );
-        });
-    });
-
-    var rolesToggle = row.querySelector('.cloud-roles-toggle');
-    if (rolesToggle) {
-        rolesToggle.addEventListener('click', function() {
-            var open = rolesToggle.textContent === rolesToggle.dataset.more;
-            row.querySelectorAll('.cloud-role-extra').forEach(function(el) { el.classList.toggle('d-none', !open); });
-            rolesToggle.textContent = open ? '\u2212' : rolesToggle.dataset.more;
-        });
-    }
-
-    // Bind bot popover trigger
-    var botTrigger = row.querySelector('.bot-popover-trigger');
-    if (botTrigger) {
-        botTrigger.addEventListener('click', function(e) {
-            e.stopPropagation();
-            self._showBotPopover(botTrigger, obj.path, obj.botAccess || {});
-        });
-    }
-
+    row.innerHTML = this._rowHTML(obj, displayName);
     return row;
 };
 
-/**
- * Create access select element HTML
- */
-AccessControl.prototype._createSelect = function(path, integration, currentValue, only) {
-    var options = only || ['full', 'readonly', 'hidden'];
-    var html = '<select class="form-select form-select-sm access-select" ' +
-               'style="width: auto; margin: 0 auto;" ' +
-               'data-path="' + VCLU.esc(path) + '" ' +
-               'data-integration="' + integration + '">';
-
-    options.forEach(function(opt) {
-        var selected = (currentValue === opt) ? ' selected' : '';
-        var label = opt.charAt(0).toUpperCase() + opt.slice(1);
-        html += '<option value="' + opt + '"' + selected + '>' + label + '</option>';
+AccessControl.prototype._rowHTML = function(obj, displayName) {
+    var self = this;
+    var html =
+        '<td><input type="checkbox" class="form-check-input row-checkbox"></td>' +
+        '<td class="access-name"><i class="bi ' + this._getTypeIcon(obj.type) + '"></i>&nbsp;' + VCLU.escWrap(displayName) +
+            '<br><code class="small text-muted">' + VCLU.escWrap(obj.path) + '</code></td>' +
+        '<td><small>' + VCLU.esc(obj.type) + '</small></td>';
+    this.columns.forEach(function(col) {
+        html += '<td class="text-center" data-integration="' + VCLU.esc(col.key) + '">' + self._cellHTML(obj, col) + '</td>';
     });
-
-    html += '</select>';
+    if (this.bots.length > 0) {
+        html += '<td class="text-center">' + this._createBotSummary(obj.path) + '</td>';
+    }
     return html;
 };
 
-/**
- * Toggle select all visible rows
- */
-AccessControl.prototype.toggleSelectAll = function(checked) {
-    var visibleRows = this.elements.tbody.querySelectorAll('tr:not([style*="display: none"])');
-    visibleRows.forEach(function(row) {
-        var checkbox = row.querySelector('.row-checkbox');
-        if (checkbox) {
-            checkbox.checked = checked;
-        }
-    });
-    this._updateSelectionUI();
-};
-
-/**
- * Clear all selections
- */
-AccessControl.prototype.clearSelection = function() {
-    var checkboxes = this.elements.tbody.querySelectorAll('.row-checkbox');
-    checkboxes.forEach(function(cb) {
-        cb.checked = false;
-    });
-    this.elements.selectAll.checked = false;
-    this._updateSelectionUI();
-};
-
-/**
- * Get selected rows
- */
-AccessControl.prototype._getSelectedRows = function() {
-    var rows = [];
-    var checkboxes = this.elements.tbody.querySelectorAll('.row-checkbox:checked');
-    checkboxes.forEach(function(cb) {
-        rows.push(cb.closest('tr'));
-    });
-    return rows;
-};
-
-/**
- * Update selection UI (count, show/hide bulk actions)
- */
-AccessControl.prototype._updateSelectionUI = function() {
-    var selectedRows = this._getSelectedRows();
-    var count = selectedRows.length;
-
-    this.elements.selectedCount.textContent = count;
-
-    if (count > 0) {
-        this.elements.bulkActions.style.display = 'flex';
-    } else {
-        this.elements.bulkActions.style.display = 'none';
-    }
-
-    // Update select all checkbox state
-    var visibleRows = this.elements.tbody.querySelectorAll('tr:not([style*="display: none"])');
-    var visibleChecked = this.elements.tbody.querySelectorAll('tr:not([style*="display: none"]) .row-checkbox:checked');
-    this.elements.selectAll.checked = visibleRows.length > 0 && visibleRows.length === visibleChecked.length;
-    this.elements.selectAll.indeterminate = visibleChecked.length > 0 && visibleChecked.length < visibleRows.length;
-};
-
-/**
- * Set access level for single object
- */
-AccessControl.prototype.setAccess = function(path, integration, access, selectElement) {
+// Redraws obj's cells after a change, keeping the row and its checkbox.
+AccessControl.prototype._refreshRow = function(path) {
     var self = this;
-
-    selectElement.disabled = true;
-
-    fetch('/api/access', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            path: path,
-            integration: integration,
-            access: access
-        })
-    })
-    .then(function(response) {
-        return response.json();
-    })
-    .then(function(result) {
-        if (result.error) {
-            VCLU.showToast('Error: ' + result.error, 'danger');
-            self.loadObjects();
-        } else {
-            self._flashSuccess(selectElement);
-        }
-    })
-    .catch(function(error) {
-        VCLU.showToast('Error: ' + error.message, 'danger');
-        self.loadObjects();
-    })
-    .finally(function() {
-        selectElement.disabled = false;
+    var obj = this.byPath[path];
+    var row = this._rowByPath(path);
+    if (!obj || !row) return;
+    this.columns.forEach(function(col) {
+        var td = row.querySelector('td[data-integration="' + col.key + '"]');
+        if (td) td.innerHTML = self._cellHTML(obj, col);
     });
 };
 
-/**
- * Cell for vclu cloud: the page's own level (hidden until opened), or, when Lua's
- * expose(...):remote() names the object, a LUA badge with who reaches it and how in its tooltip
- * (grey for :remote(false), which keeps it out of the cloud)
- * @param {Object} obj - an object from /api/access (access.cloud, cloudLua)
- * @returns {string} HTML
- */
-AccessControl.prototype._createCloudCell = function(obj) {
-    var cloud = obj.cloudLua;
-    if (cloud === undefined || cloud === null) {
-        return this._createSelect(obj.path, 'cloud', (obj.access && obj.access.cloud) || 'hidden');
+AccessControl.prototype._rowByPath = function(path) {
+    var rows = this.elements.tbody.querySelectorAll('tr');
+    for (var i = 0; i < rows.length; i++) {
+        if (rows[i].dataset.path === path) return rows[i];
     }
-    var t = headerText('cloudHeader');
-    var keptHTML = this._keptLevel(obj, 'cloud', t('pageKept'));
-    if (cloud === false) {
-        return luaBadge(t('luaOff'), 'text-bg-secondary') + keptHTML;
-    }
-    var roles = cloud.roles || [];
-    var who = roles.length ? roles.join(', ') : t('everyone');
-    var mode = { pin: 'PIN', confirm: t('confirm'), readonly: t('readonly') }[cloud.access];
-    return '<span class="d-inline-flex flex-wrap justify-content-center gap-1" style="max-width: 16rem">' +
-        luaBadge(t('lua') + '\n' + who + (mode ? ' (' + mode + ')' : ''), 'text-bg-warning') + this._roleBadges(roles) + '</span>' + keptHTML;
+    return null;
 };
 
 /**
- * Cell for automations: the page's own level (hidden until opened), or, when Lua's
- * expose(...):automations() names the object, a LUA badge with the level in its tooltip (grey for
- * :automations(false))
- * @param {Object} obj - an object from /api/access (access.automations, automationsLua)
- * @returns {string} HTML
+ * One cell: the page's own level (a select or a badge with a menu), or, when Lua decides, a LUA
+ * badge with what Lua says in its tooltip and, if the page still keeps a level, a control that can
+ * only hide it.
  */
-AccessControl.prototype._createAutomationsCell = function(obj) {
-    var level = obj.automationsLua;
-    if (!level) {
-        return this._createSelect(obj.path, 'automations', (obj.access && obj.access.automations) || 'hidden');
+AccessControl.prototype._cellHTML = function(obj, col) {
+    var st = AccessControl.cellState(obj, col);
+    if (st.lua === null) {
+        return this._levelControl(obj.path, col.key, st.kept, st.settable);
     }
-    var t = headerText('automationsHeader');
-    var keptHTML = this._keptLevel(obj, 'automations', t('pageKept'));
-    if (level === 'hidden') {
-        return luaBadge(t('luaOff'), 'text-bg-secondary') + keptHTML;
+    var kept = st.kept === 'hidden' ? '' :
+        '<div class="small text-warning mt-1" title="' + VCLU.esc(this.t(col.key + '_page_kept')) + '">' +
+        '<i class="bi bi-exclamation-triangle"></i> ' + this._levelControl(obj.path, col.key, st.kept, [st.kept].concat(st.settable)) + '</div>';
+    if (st.lua === false || st.lua === 'hidden') {
+        return luaBadge(this.t(col.key + '_lua_off'), 'text-bg-secondary') + kept;
     }
-    return luaBadge(t('lua') + '\n' + (level === 'readonly' ? t('readonly') : 'Full'), 'text-bg-warning') + keptHTML;
+    if (col.key === 'cloud') {
+        var roles = st.lua.roles || [];
+        var who = roles.length ? roles.join(', ') : this.t('cloud_everyone');
+        var mode = { pin: 'PIN', confirm: this.t('cloud_confirm'), readonly: this.t('cloud_readonly') }[st.lua.access];
+        return '<span class="d-inline-flex flex-wrap justify-content-center gap-1" style="max-width: 16rem">' +
+            luaBadge(this.t('cloud_lua') + '\n' + who + (mode ? ' (' + mode + ')' : ''), 'text-bg-warning') +
+            this._roleBadges(roles) + '</span>' + kept;
+    }
+    var how = st.level === 'readonly' ? this.t(col.key + '_readonly') : this._levelLabel(st.level);
+    return luaBadge(this.t(col.key + '_lua') + '\n' + how, 'text-bg-warning') + kept;
 };
 
-// The header's data-* texts for a cell, by key (the key itself when missing).
-function headerText(id) {
-    var head = document.getElementById(id);
-    return function(key) { return (head && head.dataset[key]) || key; };
-}
+/**
+ * The page's control of one level: a select, or a badge that opens a menu. options are the levels
+ * it offers, current first when it is not one of them.
+ */
+AccessControl.prototype._levelControl = function(path, key, current, options) {
+    var self = this;
+    var attrs = ' data-path="' + VCLU.esc(path) + '" data-integration="' + VCLU.esc(key) + '"' +
+        ' data-level="' + VCLU.esc(current) + '" data-options="' + VCLU.esc(options.join(',')) + '"';
+    if (this.cell === 'badge') {
+        var b = ACCESS_BADGE[current] || ACCESS_BADGE.hidden;
+        return '<button type="button" class="' + b.cls + ' access-badge"' + attrs +
+            ' title="' + VCLU.esc(this._levelLabel(current)) + '">' + b.letter + '</button>';
+    }
+    var html = '<select class="form-select form-select-sm access-select" style="width: auto; margin: 0 auto;"' + attrs + '>';
+    options.forEach(function(opt) {
+        html += '<option value="' + opt + '"' + (opt === current ? ' selected' : '') + '>' + VCLU.esc(self._levelLabel(opt)) + '</option>';
+    });
+    return html + '</select>';
+};
 
-// One LUA badge; what Lua says is in its tooltip.
+// One LUA badge; what Lua says is in its tooltip. Not a control.
+// cls 'text-bg-secondary' is Lua turning access off: grey like H
 function luaBadge(title, cls) {
-    return '<span class="badge ' + cls + '" style="cursor: help" title="' + VCLU.esc(title) + '">LUA</span>';
+    return '<span class="lvl ' + (cls === 'text-bg-secondary' ? 'lvl-h' : 'lvl-lua') + '" style="cursor: help" title="' + VCLU.esc(title) + '">LUA</span>';
 }
-
-/**
- * A level the page still keeps for a device Lua decides about takes over once Lua stops naming
- * it: shown, with a select to hide it
- */
-AccessControl.prototype._keptLevel = function(obj, integration, title) {
-    var kept = (obj.access && obj.access[integration]) || 'hidden';
-    return kept === 'hidden' ? '' :
-        '<div class="small text-warning mt-1" title="' + VCLU.esc(title) + '"><i class="bi bi-exclamation-triangle"></i> ' +
-        this._createSelect(obj.path, integration, kept, [kept, 'hidden']) + '</div>';
-};
 
 // How many roles the cloud cell shows before folding the rest into "+N".
 var CLOUD_ROLES_SHOWN = 2;
 
-/**
- * Role badges for the cloud cell: the first CLOUD_ROLES_SHOWN, the rest behind a "+N" toggle
- * so a device with ten roles keeps a one-line row until opened.
- */
+// Role badges for the cloud cell: the first CLOUD_ROLES_SHOWN, the rest behind a "+N" toggle.
 AccessControl.prototype._roleBadges = function(roles) {
     var tag = function(extra) {
         return function(r) { return '<span class="badge text-bg-secondary' + extra + '">' + VCLU.esc(r) + '</span>'; };
@@ -501,367 +409,374 @@ AccessControl.prototype._roleBadges = function(roles) {
     return html;
 };
 
-/**
- * Create bot summary badge HTML for the single Bots column
- */
-AccessControl.prototype._createBotSummary = function(path, botAccess) {
-    var self = this;
-    var counts = { full: 0, readonly: 0, hidden: 0 };
+AccessControl.prototype._onBodyClick = function(e) {
+    var t = e.target.closest ? e.target.closest('button') : null;
+    if (!t || !this.elements.tbody.contains(t)) return;
+    var row = t.closest('tr');
+    if (t.classList.contains('access-badge')) {
+        e.stopPropagation();
+        var self = this;
+        var path = t.dataset.path, key = t.dataset.integration;
+        this._openLevelMenu(t, null, t.dataset.options.split(','), function(level) {
+            if (level !== t.dataset.level) self.setAccess(path, key, level, t);
+        });
+    } else if (t.classList.contains('cloud-roles-toggle')) {
+        var open = t.textContent === t.dataset.more;
+        row.querySelectorAll('.cloud-role-extra').forEach(function(el) { el.classList.toggle('d-none', !open); });
+        t.textContent = open ? '−' : t.dataset.more;
+    } else if (t.classList.contains('bot-popover-trigger')) {
+        e.stopPropagation();
+        this._showBotPopover(t, row.dataset.path);
+    }
+};
 
+// A click on a column header with rows selected offers setting that column for them.
+AccessControl.prototype._onHeadClick = function(e) {
+    var th = e.target.closest ? e.target.closest('th.access-col') : null;
+    if (!th || this.cell !== 'badge' || this._getSelectedRows().length === 0) return;
+    e.stopPropagation();
+    var self = this;
+    var key = th.dataset.integration;
+    this._openLevelMenu(th, this.t('set_selected', { n: this._getSelectedRows().length }), ACCESS_LEVELS, function(level) {
+        self.bulkSetAccess(key, level);
+    });
+};
+
+AccessControl.prototype._openLevelMenu = function(trigger, title, levels, pick) {
+    var self = this;
+    var content = document.createElement('div');
+    content.className = 'list-group list-group-flush';
+    if (title) {
+        var h = document.createElement('div');
+        h.className = 'small text-muted px-2 pb-1';
+        h.textContent = title;
+        content.appendChild(h);
+    }
+    levels.forEach(function(level) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'list-group-item list-group-item-action py-1';
+        btn.innerHTML = self._badge(level) + ' ' + VCLU.esc(self._levelLabel(level));
+        btn.addEventListener('click', function() {
+            self._closePopover();
+            pick(level);
+        });
+        content.appendChild(btn);
+    });
+    this._openPopover(trigger, content, 160);
+};
+
+AccessControl.prototype.toggleSelectAll = function(checked) {
+    this._visibleRows().forEach(function(row) {
+        var cb = row.querySelector('.row-checkbox');
+        if (cb) cb.checked = checked;
+    });
+    this._updateSelectionUI();
+};
+
+AccessControl.prototype.clearSelection = function() {
+    this.elements.tbody.querySelectorAll('.row-checkbox').forEach(function(cb) { cb.checked = false; });
+    this._updateSelectionUI();
+};
+
+AccessControl.prototype._visibleRows = function() {
+    var out = [];
+    this.elements.tbody.querySelectorAll('tr').forEach(function(row) {
+        if (row.style.display !== 'none') out.push(row);
+    });
+    return out;
+};
+
+AccessControl.prototype._getSelectedRows = function() {
+    var rows = [];
+    // Rows hidden by a filter are left out: a change applies only to what the user sees
+    this.elements.tbody.querySelectorAll('.row-checkbox:checked').forEach(function(cb) {
+        var row = cb.closest('tr');
+        if (row.style.display !== 'none') rows.push(row);
+    });
+    return rows;
+};
+
+AccessControl.prototype._updateSelectionUI = function() {
+    var count = this._getSelectedRows().length;
+    var el = this.elements;
+    el.selected.textContent = count;
+    el.bulk.style.display = 'flex';
+    if (el.bulkButton) el.bulkButton.disabled = count === 0;
+
+    var all = el.head ? el.head.querySelector('[data-ac="select-all"]') : null;
+    if (!all) return;
+    var visible = this._visibleRows();
+    var checked = visible.filter(function(row) { return row.querySelector('.row-checkbox').checked; }).length;
+    all.checked = visible.length > 0 && checked === visible.length;
+    all.indeterminate = checked > 0 && checked < visible.length;
+};
+
+// Saved: the object's level, its cells, then onChange and the 'access-change' event.
+AccessControl.prototype._saved = function(path, integration, access) {
+    var obj = this.byPath[path];
+    if (obj) {
+        obj.access = obj.access || {};
+        obj.access[integration] = access;
+    }
+    this._refreshRow(path);
+    var detail = { path: path, integration: integration, access: access };
+    if (this.onChange) this.onChange(detail);
+    if (this.root && typeof CustomEvent === 'function') {
+        this.root.dispatchEvent(new CustomEvent('access-change', { detail: detail, bubbles: true }));
+    }
+};
+
+AccessControl.prototype._post = function(url, body) {
+    return VCLU.fetchJSON(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+};
+
+AccessControl.prototype.setAccess = function(path, integration, access, control) {
+    var self = this;
+    if (control) control.disabled = true;
+    this._post('/api/access', { path: path, integration: integration, access: access })
+        .then(function(result) {
+            if (result.error) {
+                VCLU.showToast(self.t('error') + ': ' + result.error, 'danger');
+                self.loadObjects();
+            } else {
+                self._saved(path, integration, access);
+                self._flashSuccess(self._cellOf(path, integration));
+            }
+        })
+        .catch(function(error) {
+            VCLU.showToast(self.t('error') + ': ' + error.message, 'danger');
+            self.loadObjects();
+        })
+        .finally(function() {
+            if (control) control.disabled = false;
+        });
+};
+
+AccessControl.prototype._cellOf = function(path, integration) {
+    var row = this._rowByPath(path);
+    return row ? row.querySelector('td[data-integration="' + integration + '"] .access-select, td[data-integration="' + integration + '"] .access-badge') : null;
+};
+
+AccessControl.prototype.bulkSetAccess = function(integration, access) {
+    var self = this;
+    var col = this._column(integration);
+    if (this.bulkInProgress || !col) return;
+    var objs = [];
+    this._getSelectedRows().forEach(function(row) {
+        if (self.byPath[row.dataset.path]) objs.push(self.byPath[row.dataset.path]);
+    });
+    var plan = AccessControl.bulkPlan(objs, col, access);
+    var failed = plan.refused;
+    this._runBulk(plan.paths, function(path) {
+        return self._post('/api/access', { path: path, integration: integration, access: access })
+            .then(function(result) {
+                if (result.error) {
+                    failed++;
+                } else {
+                    self._saved(path, integration, access);
+                    self._flashSuccess(self._cellOf(path, integration));
+                }
+            })
+            .catch(function() { failed++; });
+    }, function() {
+        // e.g. the cloud for devices Lua decides about: the page may only hide those
+        if (failed > 0) VCLU.showToast(self.t('not_changed', { n: failed, total: objs.length }), 'warning');
+        // Selection is kept, so another column can be set for the same rows
+    });
+};
+
+AccessControl.prototype.bulkSetBotAccess = function(botId, access) {
+    var self = this;
+    if (this.bulkInProgress) return;
+    var paths = this._getSelectedRows().map(function(row) { return row.dataset.path; });
+    this._runBulk(paths, function(path) {
+        return self._post('/api/access/bot', { botId: botId, path: path, access: access }).catch(function() {});
+    }, function() {
+        self.loadObjects();
+    });
+};
+
+// Sends one request per path, one after another, with progress shown; then done().
+AccessControl.prototype._runBulk = function(paths, send, done) {
+    var self = this;
+    var el = this.elements;
+    if (paths.length === 0) {
+        done();
+        return;
+    }
+    this.bulkInProgress = true;
+    this._closePopover();
+    el.progress.style.display = 'inline';
+    var completed = 0;
+    var progress = function() { el.progressText.textContent = completed + '/' + paths.length; };
+
+    function next(i) {
+        if (i >= paths.length) {
+            self.bulkInProgress = false;
+            el.progress.style.display = 'none';
+            done();
+            return;
+        }
+        var row = self._rowByPath(paths[i]);
+        if (row) row.style.backgroundColor = 'rgba(102, 126, 234, 0.2)';
+        send(paths[i]).finally(function() {
+            if (row) row.style.backgroundColor = '';
+            completed++;
+            progress();
+            setTimeout(function() { next(i + 1); }, 50);
+        });
+    }
+    progress();
+    next(0);
+};
+
+// --- MCP bots ---
+
+AccessControl.prototype._botCounts = function(botAccess) {
+    var counts = { full: 0, readonly: 0, hidden: 0 };
     this.bots.forEach(function(bot) {
         var level = botAccess[bot.id] || 'full';
         counts[level] = (counts[level] || 0) + 1;
     });
-
-    // Build compact summary
-    var parts = [];
-    if (counts.full > 0) parts.push('<span class="badge bg-success">' + counts.full + 'F</span>');
-    if (counts.readonly > 0) parts.push('<span class="badge bg-warning">' + counts.readonly + 'R</span>');
-    if (counts.hidden > 0) parts.push('<span class="badge bg-secondary">' + counts.hidden + 'H</span>');
-
-    var summary = parts.length > 0 ? parts.join(' ') : '<span class="badge bg-success">All Full</span>';
-
-    return '<button type="button" class="btn btn-sm btn-outline-secondary bot-popover-trigger" ' +
-           'data-path="' + VCLU.esc(path) + '" style="white-space: nowrap;">' +
-           summary + '</button>';
+    return counts;
 };
 
-/**
- * Show popover with per-bot access dropdowns
- */
-AccessControl.prototype._showBotPopover = function(trigger, path, botAccess) {
+AccessControl.prototype._botSummaryInner = function(botAccess) {
+    var counts = this._botCounts(botAccess);
+    var parts = [];
+    ACCESS_LEVELS.forEach(function(level) {
+        if (counts[level] > 0) parts.push('<span class="' + ACCESS_BADGE[level].cls + '">' + counts[level] + ACCESS_BADGE[level].letter + '</span>');
+    });
+    return parts.length > 0 ? parts.join(' ') : '<span class="lvl lvl-f">' + VCLU.esc(this.t('all_full')) + '</span>';
+};
+
+AccessControl.prototype._createBotSummary = function(path) {
+    var obj = this.byPath[path] || {};
+    return '<button type="button" class="btn btn-sm btn-outline-secondary bot-popover-trigger" ' +
+        'data-path="' + VCLU.esc(path) + '" style="white-space: nowrap;">' + this._botSummaryInner(obj.botAccess || {}) + '</button>';
+};
+
+// Per-bot selects for one object.
+AccessControl.prototype._showBotPopover = function(trigger, path) {
     var self = this;
-
-    // Close any existing popover
-    this._closeBotPopover();
-
-    // Build popover content
+    var obj = this.byPath[path];
+    if (!obj) return;
+    obj.botAccess = obj.botAccess || {};
     var content = document.createElement('div');
     content.className = 'bot-access-popover';
     content.style.cssText = 'min-width: 220px;';
 
     this.bots.forEach(function(bot) {
-        var level = botAccess[bot.id] || 'full';
+        var level = obj.botAccess[bot.id] || 'full';
         var row = document.createElement('div');
         row.className = 'd-flex justify-content-between align-items-center mb-2';
-        row.innerHTML =
-            '<span class="small me-2"><i class="bi bi-robot"></i> ' + VCLU.esc(bot.name) + '</span>' +
-            '<select class="form-select form-select-sm bot-access-select" ' +
-            'style="width: auto;" ' +
-            'data-path="' + VCLU.esc(path) + '" ' +
-            'data-bot-id="' + bot.id + '">' +
-            '<option value="full"' + (level === 'full' ? ' selected' : '') + '>Full</option>' +
-            '<option value="readonly"' + (level === 'readonly' ? ' selected' : '') + '>Readonly</option>' +
-            '<option value="hidden"' + (level === 'hidden' ? ' selected' : '') + '>Hidden</option>' +
-            '</select>';
+        var options = ACCESS_LEVELS.map(function(l) {
+            return '<option value="' + l + '"' + (l === level ? ' selected' : '') + '>' + VCLU.esc(self._levelLabel(l)) + '</option>';
+        }).join('');
+        row.innerHTML = '<span class="small me-2"><i class="bi bi-robot"></i> ' + VCLU.esc(bot.name) + '</span>' +
+            '<select class="form-select form-select-sm bot-access-select" style="width: auto;">' + options + '</select>';
+        var select = row.querySelector('select');
+        select.addEventListener('change', function() {
+            self.setBotAccess(bot.id, path, select.value, select, trigger);
+        });
         content.appendChild(row);
     });
-
-    // Bind select change handlers inside popover
-    content.querySelectorAll('.bot-access-select').forEach(function(select) {
-        select.addEventListener('change', function() {
-            self.setBotAccess(select.dataset.botId, select.dataset.path, select.value, select);
-            // Update the summary badge in the row after change
-            botAccess[select.dataset.botId] = select.value;
-            var tr = trigger.closest('tr');
-            if (tr) {
-                var td = tr.querySelector('.bot-popover-trigger');
-                if (td) {
-                    td.innerHTML = self._createBotSummaryInner(botAccess);
-                }
-            }
-        });
-    });
-
-    // Create popover element
-    var popover = document.createElement('div');
-    popover.className = 'bot-popover-container card shadow';
-    popover.style.cssText = 'position: absolute; z-index: 1050; padding: 12px; min-width: 240px;';
-    popover.appendChild(content);
-
-    // Position relative to trigger
-    document.body.appendChild(popover);
-    var rect = trigger.getBoundingClientRect();
-    var popoverRect = popover.getBoundingClientRect();
-
-    // Position to the left of the trigger if it would overflow right
-    var left = rect.left + window.scrollX;
-    if (left + popoverRect.width > window.innerWidth) {
-        left = rect.right + window.scrollX - popoverRect.width;
-    }
-    var top = rect.bottom + window.scrollY + 4;
-
-    popover.style.left = left + 'px';
-    popover.style.top = top + 'px';
-
-    this._activePopover = popover;
-    this._activePopoverTrigger = trigger;
-
-    // Close on click outside
-    var closeHandler = function(e) {
-        if (!popover.contains(e.target) && e.target !== trigger && !trigger.contains(e.target)) {
-            self._closeBotPopover();
-            document.removeEventListener('click', closeHandler);
-        }
-    };
-    setTimeout(function() {
-        document.addEventListener('click', closeHandler);
-    }, 0);
-    this._popoverCloseHandler = closeHandler;
+    this._openPopover(trigger, content, 240);
 };
 
-/**
- * Inner HTML for bot summary badges (used to update without replacing the button)
- */
-AccessControl.prototype._createBotSummaryInner = function(botAccess) {
-    var counts = { full: 0, readonly: 0, hidden: 0 };
+AccessControl.prototype.setBotAccess = function(botId, path, access, select, trigger) {
     var self = this;
-
-    this.bots.forEach(function(bot) {
-        var level = botAccess[bot.id] || 'full';
-        counts[level] = (counts[level] || 0) + 1;
-    });
-
-    var parts = [];
-    if (counts.full > 0) parts.push('<span class="badge bg-success">' + counts.full + 'F</span>');
-    if (counts.readonly > 0) parts.push('<span class="badge bg-warning">' + counts.readonly + 'R</span>');
-    if (counts.hidden > 0) parts.push('<span class="badge bg-secondary">' + counts.hidden + 'H</span>');
-
-    return parts.length > 0 ? parts.join(' ') : '<span class="badge bg-success">All Full</span>';
-};
-
-/**
- * Close active bot popover
- */
-AccessControl.prototype._closeBotPopover = function() {
-    if (this._activePopover) {
-        this._activePopover.remove();
-        this._activePopover = null;
-    }
-    if (this._popoverCloseHandler) {
-        document.removeEventListener('click', this._popoverCloseHandler);
-        this._popoverCloseHandler = null;
-    }
-    this._activePopoverTrigger = null;
-};
-
-/**
- * Set access level for a bot and object
- */
-AccessControl.prototype.setBotAccess = function(botId, path, access, selectElement) {
-    var self = this;
-
-    selectElement.disabled = true;
-
-    fetch('/api/access/bot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            botId: botId,
-            path: path,
-            access: access
-        })
-    })
-    .then(function(response) {
-        return response.json();
-    })
-    .then(function(result) {
-        if (result.error) {
-            VCLU.showToast('Error: ' + result.error, 'danger');
-            self.loadObjects();
-        } else {
-            self._flashSuccess(selectElement);
-        }
-    })
-    .catch(function(error) {
-        VCLU.showToast('Error: ' + error.message, 'danger');
-        self.loadObjects();
-    })
-    .finally(function() {
-        selectElement.disabled = false;
-    });
-};
-
-/**
- * Bulk set bot access for selected objects
- */
-AccessControl.prototype.bulkSetBotAccess = function(botId, access) {
-    var self = this;
-
-    if (this.bulkInProgress) return;
-
-    var selectedRows = this._getSelectedRows();
-    var paths = [];
-
-    selectedRows.forEach(function(row) {
-        paths.push(row.dataset.path);
-    });
-
-    if (paths.length === 0) return;
-
-    this.bulkInProgress = true;
-    this.elements.bulkProgress.style.display = 'inline';
-    this._closeBotPopover();
-
-    var completed = 0;
-    var total = paths.length;
-
-    function updateProgress() {
-        self.elements.bulkProgressText.textContent = completed + '/' + total;
-    }
-
-    function processNext(index) {
-        if (index >= paths.length) {
-            self.bulkInProgress = false;
-            self.elements.bulkProgress.style.display = 'none';
-            // Reload to refresh summary badges
-            self.loadObjects();
-            return;
-        }
-
-        var path = paths[index];
-        var row = selectedRows[index];
-        row.style.backgroundColor = 'rgba(102, 126, 234, 0.2)';
-
-        fetch('/api/access/bot', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                botId: botId,
-                path: path,
-                access: access
-            })
-        })
-        .then(function(response) { return response.json(); })
+    select.disabled = true;
+    this._post('/api/access/bot', { botId: botId, path: path, access: access })
         .then(function(result) {
-            if (!result.error) {
-                var btn = row.querySelector('.bot-popover-trigger');
-                if (btn) self._flashSuccess(btn);
+            if (result.error) {
+                VCLU.showToast(self.t('error') + ': ' + result.error, 'danger');
+                self.loadObjects();
+                return;
             }
+            var obj = self.byPath[path];
+            if (obj) obj.botAccess[botId] = access;
+            if (trigger) trigger.innerHTML = self._botSummaryInner((obj && obj.botAccess) || {});
+            self._flashSuccess(select);
         })
-        .catch(function() {})
-        .finally(function() {
-            row.style.backgroundColor = '';
-            completed++;
-            updateProgress();
-            setTimeout(function() { processNext(index + 1); }, 50);
-        });
-    }
-
-    updateProgress();
-    processNext(0);
-};
-
-/**
- * Bulk set access for selected objects
- */
-AccessControl.prototype.bulkSetAccess = function(integration, access) {
-    var self = this;
-
-    if (this.bulkInProgress) {
-        return;
-    }
-
-    var selectedRows = this._getSelectedRows();
-    var selects = [];
-
-    selectedRows.forEach(function(row) {
-        var select = row.querySelector('.access-select[data-integration="' + integration + '"]');
-        if (select && select.value !== access) {
-            selects.push(select);
-        }
-    });
-
-    if (selects.length === 0) {
-        return;
-    }
-
-    this.bulkInProgress = true;
-    this.elements.bulkProgress.style.display = 'inline';
-
-    var completed = 0, failed = 0;
-    var total = selects.length;
-
-    function updateProgress() {
-        self.elements.bulkProgressText.textContent = completed + '/' + total;
-    }
-
-    function processNext(index) {
-        if (index >= selects.length) {
-            self.bulkInProgress = false;
-            self.elements.bulkProgress.style.display = 'none';
-            // e.g. the cloud for devices Lua decides about: the page may only hide those
-            if (failed > 0) VCLU.showToast(failed + ' / ' + total + ' not changed', 'warning');
-            // Keep selection so user can apply another action (e.g., HomeKit after MQTT)
-            return;
-        }
-
-        var select = selects[index];
-        var row = select.closest('tr');
-
-        row.style.backgroundColor = 'rgba(102, 126, 234, 0.2)';
-        select.disabled = true;
-
-        fetch('/api/access', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                path: select.dataset.path,
-                integration: integration,
-                access: access
-            })
+        .catch(function(error) {
+            VCLU.showToast(self.t('error') + ': ' + error.message, 'danger');
+            self.loadObjects();
         })
-        .then(function(response) {
-            return response.json();
-        })
-        .then(function(result) {
-            if (!result.error) {
-                select.value = access;
-                self._flashSuccess(select);
-            } else {
-                failed++;
-            }
-        })
-        .catch(function() { failed++; })
         .finally(function() {
             select.disabled = false;
-            row.style.backgroundColor = '';
-            completed++;
-            updateProgress();
-            setTimeout(function() {
-                processNext(index + 1);
-            }, 50);
         });
-    }
-
-    updateProgress();
-    processNext(0);
 };
 
-/**
- * Apply search and type filters
- */
+// --- Popover (outside the table, so .table-responsive does not clip it) ---
+
+AccessControl.prototype._openPopover = function(trigger, content, minWidth) {
+    var self = this;
+    this._closePopover();
+    var popover = document.createElement('div');
+    popover.className = 'access-popover card shadow';
+    popover.style.cssText = 'position: absolute; z-index: 1050; padding: 8px; min-width: ' + minWidth + 'px;';
+    popover.appendChild(content);
+    document.body.appendChild(popover);
+
+    var rect = trigger.getBoundingClientRect();
+    var left = rect.left + window.scrollX;
+    if (left + popover.getBoundingClientRect().width > window.innerWidth) {
+        left = rect.right + window.scrollX - popover.getBoundingClientRect().width;
+    }
+    popover.style.left = Math.max(0, left) + 'px';
+    popover.style.top = (rect.bottom + window.scrollY + 4) + 'px';
+    this._popover = popover;
+
+    var close = function(e) {
+        if (e.type === 'keydown' && e.key !== 'Escape') return;
+        if (e.type === 'click' && (popover.contains(e.target) || trigger.contains(e.target))) return;
+        self._closePopover();
+    };
+    setTimeout(function() {
+        document.addEventListener('click', close);
+        document.addEventListener('keydown', close);
+    }, 0);
+    this._popoverClose = close;
+};
+
+AccessControl.prototype._closePopover = function() {
+    if (this._popover) {
+        this._popover.remove();
+        this._popover = null;
+    }
+    if (this._popoverClose) {
+        document.removeEventListener('click', this._popoverClose);
+        document.removeEventListener('keydown', this._popoverClose);
+        this._popoverClose = null;
+    }
+};
+
+// --- Filters and status ---
+
 AccessControl.prototype.applyFilters = function() {
-    var search = this.elements.searchInput ? this.elements.searchInput.value.toLowerCase() : '';
-    var typeFilter = this.elements.typeFilter ? this.elements.typeFilter.value : '';
+    var self = this;
+    var el = this.elements;
+    var search = el.search ? el.search.value.toLowerCase() : '';
+    var type = el.type ? el.type.value : '';
+    var visibility = el.visibility ? el.visibility.value : this.filter;
 
-    var rows = this.elements.tbody.querySelectorAll('tr');
-    rows.forEach(function(row) {
-        var matchSearch = !search ||
-            row.dataset.name.indexOf(search) !== -1 ||
-            row.dataset.path.toLowerCase().indexOf(search) !== -1;
-        var matchType = !typeFilter || row.dataset.type === typeFilter;
-
-        row.style.display = (matchSearch && matchType) ? '' : 'none';
+    el.tbody.querySelectorAll('tr').forEach(function(row) {
+        var obj = self.byPath[row.dataset.path] || {};
+        var show = (!search || row.dataset.name.indexOf(search) !== -1 || row.dataset.path.toLowerCase().indexOf(search) !== -1) &&
+            (!type || row.dataset.type === type) &&
+            AccessControl.matchesVisibility(obj, self.columns, visibility);
+        row.style.display = show ? '' : 'none';
     });
-
     this._updateCount();
     this._updateSelectionUI();
 };
 
-/**
- * Get icon class for device type
- */
 AccessControl.prototype._getTypeIcon = function(type) {
     var icons = {
         'RemoteSwitch': 'bi-toggle-on',
@@ -879,62 +794,52 @@ AccessControl.prototype._getTypeIcon = function(type) {
     return icons[type] || 'bi-device-hdd';
 };
 
-/**
- * Update object count badge
- */
 AccessControl.prototype._updateCount = function() {
-    if (!this.elements.countBadge) return;
-
-    var total = this.elements.tbody.querySelectorAll('tr').length;
-    var visible = this.elements.tbody.querySelectorAll('tr:not([style*="display: none"])').length;
-
-    if (visible === total) {
-        this.elements.countBadge.textContent = total + ' objects';
-    } else {
-        this.elements.countBadge.textContent = visible + ' / ' + total + ' objects';
-    }
+    if (!this.elements.count) return;
+    var total = this.objects.length;
+    var shown = this._visibleRows().length;
+    this.elements.count.textContent = shown === total ? this.t('count', { n: total }) : this.t('count_of', { shown: shown, n: total });
 };
 
 AccessControl.prototype._showLoading = function() {
-    this.elements.loading.style.display = 'block';
-    this.elements.empty.style.display = 'none';
-    this.elements.table.style.display = 'none';
-    if (this.elements.bulkActions) {
-        this.elements.bulkActions.style.display = 'none';
-    }
+    var el = this.elements;
+    el.loading.style.display = 'block';
+    el.empty.style.display = 'none';
+    el.table.style.display = 'none';
+    if (el.bulk) el.bulk.style.display = 'none';
 };
 
 AccessControl.prototype._showEmpty = function() {
-    this.elements.loading.style.display = 'none';
-    this.elements.empty.style.display = 'block';
-    this.elements.empty.className = 'alert alert-secondary';
-    this.elements.empty.innerHTML =
-        '<i class="bi bi-info-circle"></i> No objects found in registry. ' +
-        'Import OM files from the <a href="/grenton?tab=omfiles">OM Files</a> page first.';
-    this.elements.table.style.display = 'none';
-    this.elements.countBadge.textContent = '0 objects';
+    var el = this.elements;
+    el.loading.style.display = 'none';
+    el.empty.style.display = 'block';
+    el.empty.className = 'alert alert-secondary';
+    el.empty.innerHTML = this._emptyHTML;
+    el.table.style.display = 'none';
+    if (el.count) el.count.textContent = this.t('count', { n: 0 });
 };
 
 AccessControl.prototype._showError = function(message) {
-    this.elements.loading.style.display = 'none';
-    this.elements.empty.style.display = 'block';
-    this.elements.empty.className = 'alert alert-danger';
-    this.elements.empty.innerHTML =
-        '<i class="bi bi-exclamation-triangle"></i> ' + VCLU.esc(message);
-    this.elements.table.style.display = 'none';
+    var el = this.elements;
+    el.loading.style.display = 'none';
+    el.empty.style.display = 'block';
+    el.empty.className = 'alert alert-danger';
+    el.empty.innerHTML = '<i class="bi bi-exclamation-triangle"></i> ' + VCLU.esc(message);
+    el.table.style.display = 'none';
 };
 
 AccessControl.prototype._flashSuccess = function(element) {
-    element.style.borderColor = '#27C2A8';
-    setTimeout(function() {
-        element.style.borderColor = '';
-    }, 1000);
+    if (!element) return;
+    element.style.outline = '2px solid #27C2A8';
+    setTimeout(function() { element.style.outline = ''; }, 1000);
 };
 
-
-
-// Initialize on DOM ready
+// Every access table of the page starts by itself; its instance is root._accessControl.
 document.addEventListener('DOMContentLoaded', function() {
-    window.accessControl = new AccessControl();
-    window.accessControl.init();
+    document.querySelectorAll('[data-access-table]').forEach(function(root) {
+        if (root._accessControl) return;
+        var ac = new AccessControl({ el: root });
+        ac.init();
+        if (root.id === 'access-table') window.accessControl = ac;
+    });
 });

@@ -362,15 +362,15 @@
     function fetchJSON(url, opts) {
         return fetch(url, opts).then(learnClock).then(function(r) {
             if (r.status === 404) return { _notFound: true };
-            if (r.status === 409) {
-                return r.json().catch(function() { return {}; }).then(function(d) {
-                    var e = new Error('HTTP 409');
-                    e.expired = d.reason === 'expired';
-                    throw e;
-                });
-            }
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
+            if (r.ok) return r.json();
+            // a refusal keeps its status and JSON body; a 429 or 503 is text: body null
+            return r.json().catch(function() { return null; }).then(function(d) {
+                var e = new Error('HTTP ' + r.status);
+                e.status = r.status;
+                e.body = d;
+                e.expired = r.status === 409 && !!d && d.reason === 'expired';
+                throw e;
+            });
         });
     }
 
@@ -3667,7 +3667,7 @@
             if (res.error) {
                 el._listKey = null; // a poll draws the items again, without the change shown early
                 if (done) done(res.error);
-                else VCLU.showToast(res.error, 'danger');
+                else if (!res.expired) VCLU.showToast(res.error, 'danger'); // expired: toasted already
                 return;
             }
             if (done) done(null);
@@ -3780,13 +3780,26 @@
         el._esch = { run: run, editor: ed, open: false, sel: ESCH_WORKDAYS.slice(), time: '06:30' };
     }
 
-    // Any action's answer: a refusal is a toast; the add form shows its own input's (a 400)
+    // A refusal in the viewer's language: 403 readonly, a 400's known reason, else generic
+    function eschRefusal(res) {
+        var why = res.body && typeof res.body.error === 'string' ? res.body.error : '';
+        if (res.status === 403 && why === 'readonly') return T.eschReadOnlyRefused;
+        if (res.status !== 400) return res.error;
+        if (/^the scheduler is full/.test(why)) return T.eschFullRefused;
+        if (why === 'choose at least one day') return T.eschPickDay;
+        if (/^(hour|minute) is /.test(why)) return T.eschPickTime;
+        return T.eschRejected;
+    }
+
+    // Any action's answer: a refusal is one toast; the add form shows its own (a 400) inline
     function eschAction(el, w, action, value, done) {
         executeAction(w.id, action, value, null, false, false, function(res) {
-            if (done && (!res.error || res.status === 400)) return done(res.error || null);
+            var raw = res.body && res.body.error;
+            if (res.status === 400 && raw) console.warn('event scheduler ' + w.id + ' refused ' + action + ': ' + raw);
+            if (done && (!res.error || res.status === 400)) return done(res.error ? eschRefusal(res) : null, false, raw);
             if (done) done(null, true);
             if (res.error) {
-                VCLU.showToast(res.error === 'readonly' ? T.eschReadOnly : res.error, 'danger');
+                if (!res.expired) VCLU.showToast(eschRefusal(res), 'danger'); // expired: toasted already
                 el._eschKey = null;
                 live.poll();
             }
@@ -3838,28 +3851,29 @@
 
         if (st.err) {
             var err = calEl('div', 'dash-esch-err', st.err);
+            if (st.errRaw) err.title = st.errRaw;
             err.setAttribute('role', 'alert');
             ed.appendChild(err);
         }
         var acts = calEl('div', 'dash-esch-acts');
         var cancel = calEl('button', 'dash-esch-btn', T.schedCancel);
         cancel.type = 'button';
-        cancel.addEventListener('click', function() { st.open = false; st.err = ''; eschDraw(el, w); });
+        cancel.addEventListener('click', function() { st.open = false; st.err = st.errRaw = ''; eschDraw(el, w); });
         var save = calEl('button', 'dash-esch-btn pri', T.eschSave);
         save.type = 'button';
         save.addEventListener('click', function() {
             var m = /^(\d{1,2}):(\d{2})/.exec(st.time || '');
-            if (!m) { st.err = T.eschPickTime; return eschEditor(el, w); }
-            if (!st.sel.length) { st.err = T.eschPickDay; return eschEditor(el, w); }
+            if (!m) { st.err = T.eschPickTime; st.errRaw = ''; return eschEditor(el, w); }
+            if (!st.sel.length) { st.err = T.eschPickDay; st.errRaw = ''; return eschEditor(el, w); }
             save.disabled = true;
             var value = { hour: +m[1], minute: +m[2] };
             if (st.sel.length < 7) value.days = st.sel.slice();
-            eschAction(el, w, 'add', value, function(error, toasted) {
+            eschAction(el, w, 'add', value, function(error, toasted, raw) {
                 save.disabled = false;
                 if (toasted) return;
-                if (error) { st.err = error; return eschEditor(el, w); }
+                if (error) { st.err = error; st.errRaw = raw || ''; return eschEditor(el, w); }
                 st.open = false;
-                st.err = '';
+                st.err = st.errRaw = '';
                 eschDraw(el, w);
             });
         });
@@ -3925,6 +3939,7 @@
         var count = T.eschCount.replace('{n}', rules.length).replace('{max}', d.max || 16);
         if (ro) {
             foot.className = 'dash-esch-foot ro';
+            foot.hidden = false; // hidden while the rules were loading
             foot.appendChild(calEl('span', 'dash-esch-pill', T.eschReadOnly));
             if (full) foot.appendChild(calEl('span', 'dash-esch-pill', count));
         } else {
@@ -3936,7 +3951,7 @@
             } else {
                 var add = calEl('button', 'dash-esch-btn', T.eschAdd);
                 add.type = 'button';
-                add.addEventListener('click', function() { st.open = true; st.err = ''; eschDraw(el, w); });
+                add.addEventListener('click', function() { st.open = true; st.err = st.errRaw = ''; eschDraw(el, w); });
                 foot.appendChild(add);
             }
         }
@@ -5513,8 +5528,13 @@
                 VCLU.showToast(result.message, 'success');
             }
         }).catch(function(e) {
-            if (e && e.expired) VCLU.showToast(T.expired, 'warning');
-            if (onAnswer) onAnswer({ error: e && e.expired ? T.expired : T.notSent }, !latest());
+            var expired = !!(e && e.expired);
+            if (expired) VCLU.showToast(T.expired, 'warning');
+            // status and body (the server's JSON) let a widget tell its refusals apart
+            if (onAnswer) {
+                onAnswer({ error: expired ? T.expired : T.notSent, expired: expired,
+                    status: e && e.status, body: e && e.body }, !latest());
+            }
             if (!latest()) return;
             revert();
         });

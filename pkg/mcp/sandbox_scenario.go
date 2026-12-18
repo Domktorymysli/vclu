@@ -194,7 +194,7 @@ func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor, canRead func(
 	if run.se.objectSource == nil {
 		return nil
 	}
-	raw, err := run.se.objectSource()
+	raw, err := run.liveObjects()
 	if err != nil {
 		run.warn("live object snapshot unavailable: %v", err)
 		return nil

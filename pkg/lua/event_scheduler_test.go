@@ -224,6 +224,28 @@ func TestEventSchedulerReads(t *testing.T) {
 	}
 }
 
+// A refused timer (nil or a negative id, at the timer limit) leaves no read pending forever.
+func TestEventSchedulerRefusedTimer(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	mustExec(t, engine, `
+CLU212345678 = CLU_REMOTE:new(212345678, 0xC0A80003, EventBus:getShared())
+SCH = RemoteEventScheduler:new(CLU212345678, "SCH0001", "harmonogram")`)
+	for _, id := range []string{"-1", "nil"} {
+		got := mustExec(t, engine, `
+			EventBus:getShared().setTimeout = function() return `+id+` end
+			SCH:refresh()
+			local first = SCH._reading
+			EventBus:getShared().setTimeout = nil
+			SCH:refresh()
+			return tostring(first) .. "," .. tostring(SCH._reading)`)
+		if got != "false,true" {
+			t.Errorf("setTimeout returning %s: %s", id, got)
+		}
+		mustExec(t, engine, `SCH._reading = false`)
+	}
+}
+
 // The rule that has just fired (CurrentRule, feature 1) is read with the others; N\A is none.
 func TestEventSchedulerCurrentRule(t *testing.T) {
 	engine, clu, _ := newSchedulerEngine(t)
