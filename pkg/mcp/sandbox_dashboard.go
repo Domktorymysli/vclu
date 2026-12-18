@@ -13,7 +13,7 @@ func (run *sandboxRun) checkDashboard(L *lua.LState, want DashboardExpect) []str
 	read := func(fn string) (map[string]any, error) {
 		api, _ := L.GetField(L.GetGlobal("Dashboard"), "API").(*lua.LTable)
 		if api == nil {
-			return nil, fmt.Errorf("Dashboard is not loaded")
+			return nil, fmt.Errorf("the Dashboard module is not loaded")
 		}
 		if err := L.CallByParam(lua.P{Fn: L.GetField(api, fn), NRet: 1, Protect: true}, lua.LString(want.ID)); err != nil {
 			return nil, fmt.Errorf("%s: %v", fn, err)
