@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -102,7 +103,7 @@ type CommandSender func(targetIP string, script string) (string, error)
 // Used for clientRegister (re-registration) and clientDestroy where blocking is unnecessary.
 type CommandNoReplySender func(targetIP string, script string) error
 
-// HomeKitStateHandler is a callback for HomeKit state changes
+// HomeKitStateHandler is a callback for HomeKit state changes; value is NaN when unknown
 type HomeKitStateHandler func(path string, value float64, objType string)
 
 // ClientPushHandler is a callback to signal immediate client report send
@@ -134,6 +135,7 @@ type LuaEngine struct {
 	clientPushHandler      ClientPushHandler
 	automationStateHandler AutomationStateHandler
 	cloud                  *CloudBridge
+	matter                 *MatterBridge
 	customGlobals          map[string]interface{}    // Globals to restore after Reinitialize
 	scriptCache            map[string]*lua.LFunction // compiled script cache (cleared on Reinitialize)
 	mu                     sync.RWMutex              // protects state in stateInit; unused in stateRunning
@@ -300,6 +302,7 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 		le.cameraManager.Clear()
 	}
 	registerCloudFunctions(L, le.cloud)
+	registerMatterFunctions(L, le.matter)
 	le.registerGateAlarmFunctions(L)
 
 	// Load the Go-compatible bootstrap (this loads SYSTEM, GATE, OBJECT, CLU, etc.)
@@ -404,16 +407,26 @@ func registerTimerFunctions(L *lua.LState, tm *TimerManager) {
 		return 0
 	}))
 
-	// __go_state_change_id() -> process-unique id, survives Lua reloads
-	L.SetGlobal("__go_state_change_id", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LString(fmt.Sprintf("%s-%d", stateChangeIDPrefix, stateChangeSeq.Add(1))))
-		return 1
-	}))
+	RegisterStateChangeID(L)
 
 	// __go_time_ms() -> current wall clock time in milliseconds
 	L.SetGlobal("__go_time_ms", L.NewFunction(func(L *lua.LState) int {
 		ms := clockNow(L).UnixMilli()
 		L.Push(lua.LNumber(ms))
+		return 1
+	}))
+
+	// __go_mono_ms() -> ms on a clock that NTP does not move (the virtual clock when one is set)
+	L.SetGlobal("__go_mono_ms", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(monoMs(L)))
+		return 1
+	}))
+}
+
+// RegisterStateChangeID registers __go_state_change_id() -> process-unique id, survives Lua reloads.
+func RegisterStateChangeID(L *lua.LState) {
+	L.SetGlobal("__go_state_change_id", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LString(fmt.Sprintf("%s-%d", stateChangeIDPrefix, stateChangeSeq.Add(1))))
 		return 1
 	}))
 }
@@ -647,6 +660,20 @@ func (le *LuaEngine) SetModuleLoadHandler(fn func([]ModuleLoadResult)) {
 // Returns one result per attempted file. The result is also retained and readable
 // via LastModuleLoad() so a reload can report failures to its caller.
 func (le *LuaEngine) LoadUserModules(serverDir string) []ModuleLoadResult {
+	results := le.loadUserModules(serverDir)
+	for _, r := range results {
+		if !r.OK {
+			return results // a failed module's maxOn guards are missing, not removed
+		}
+	}
+	// the maxOn starts of paths no module guards any more, after a delay (#417)
+	if _, err := le.Execute("OutputGuard.prune()"); err != nil {
+		log.Printf("[LUA] OutputGuard.prune: %v", err)
+	}
+	return results
+}
+
+func (le *LuaEngine) loadUserModules(serverDir string) []ModuleLoadResult {
 	modulesDir := filepath.Join(serverDir, "modules")
 
 	// Check if modules directory exists
@@ -1918,10 +1945,7 @@ func (le *LuaEngine) reinitializeInner(cluName string) error {
 	if le.homeKitStateHandler != nil {
 		handler := le.homeKitStateHandler
 		le.state.SetGlobal("__go_homekit_notify", le.state.NewFunction(func(L *lua.LState) int {
-			path := L.CheckString(1)
-			value := L.CheckNumber(2)
-			objType := L.OptString(3, "")
-			handler(path, float64(value), objType)
+			handler(L.CheckString(1), homeKitValue(L), L.OptString(3, ""))
 			return 0
 		}))
 	}
@@ -2094,18 +2118,22 @@ func (le *LuaEngine) SetCommandNoReplySender(sender CommandNoReplySender) {
 	})
 }
 
+// homeKitValue is the second argument of __go_homekit_notify: a number, or NaN for nil (unknown).
+func homeKitValue(L *lua.LState) float64 {
+	if L.Get(2) == lua.LNil {
+		return math.NaN()
+	}
+	return float64(L.CheckNumber(2))
+}
+
 // SetHomeKitStateHandler sets the callback for HomeKit state change notifications.
 func (le *LuaEngine) SetHomeKitStateHandler(handler HomeKitStateHandler) {
 	le.executeFast("SetHomeKitStateHandler", func(L *lua.LState) (string, error) {
 		le.homeKitStateHandler = handler
 
 		L.SetGlobal("__go_homekit_notify", L.NewFunction(func(L *lua.LState) int {
-			path := L.CheckString(1)
-			value := L.CheckNumber(2)
-			objType := L.OptString(3, "")
-
 			if le.homeKitStateHandler != nil {
-				le.homeKitStateHandler(path, float64(value), objType)
+				le.homeKitStateHandler(L.CheckString(1), homeKitValue(L), L.OptString(3, ""))
 			}
 			return 0
 		}))

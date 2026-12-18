@@ -227,8 +227,9 @@ func TestLoad_MissingFile(t *testing.T) {
 func TestAllIntegrations(t *testing.T) {
 	integrations := AllIntegrations()
 
-	if len(integrations) != 5 || integrations[3] != IntegrationCloud || integrations[4] != IntegrationAutomations {
-		t.Errorf("expected mqtt, homekit, mcp, cloud and automations, got %v", integrations)
+	if len(integrations) != 6 || integrations[3] != IntegrationCloud || integrations[4] != IntegrationAutomations ||
+		integrations[5] != IntegrationMatter {
+		t.Errorf("expected mqtt, homekit, mcp, cloud, automations and matter, got %v", integrations)
 	}
 
 	hasMQTT := false
@@ -684,6 +685,31 @@ func TestLoad_MalformedConfigDeniesAccess(t *testing.T) {
 		if m.CanControl(intg, "CLU.BOILER") {
 			t.Errorf("%s: CanControl allowed after a failed load", intg)
 		}
+	}
+}
+
+// A file saved before Matter existed gives Matter full-access, as HomeKit has; what the file
+// sets for the other integrations stays.
+func TestLoad_MatterFullAfterUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	yml := "profiles:\n  no-lamp:\n    default: full\n    objects:\n      CLU212345678.DOU0001: hidden\n" +
+		"assignments:\n  homekit: [no-lamp]\n  mqtt: [full-access]\n"
+	if err := os.WriteFile(filepath.Join(dir, "access_control.yaml"), []byte(yml), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(dir)
+	if err := m.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GetAssignment(IntegrationMatter); len(got) != 1 || got[0] != BuiltinProfileFullAccess {
+		t.Errorf("matter assignment %v", got)
+	}
+	if m.GetAccess(IntegrationMatter, "CLU212345678.DOU0001") != AccessFull || !m.IsHidden(IntegrationHomeKit, "CLU212345678.DOU0001") {
+		t.Error("matter must not take HomeKit's profile")
+	}
+	m.SetAccess(IntegrationMatter, "CLU212345678.DOU0002", AccessReadonly)
+	if !m.IsReadonly(IntegrationMatter, "CLU212345678.DOU0002") || m.IsReadonly(IntegrationHomeKit, "CLU212345678.DOU0002") {
+		t.Error("a Matter level reached another integration")
 	}
 }
 

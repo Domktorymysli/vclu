@@ -147,6 +147,21 @@
                         </div>
                     </div>
 
+                    <div id="homekitTexts" hidden data-restart-confirm="{{index .t "homekit.restart_confirm"}}"
+                         data-restarting="{{index .t "homekit.restarting"}}" data-restarted="{{index .t "homekit.restarted"}}"
+                         data-error="{{index .t "common.error"}}"></div>
+                    <div class="alert alert-warning" id="homekitAccessNotice" style="display: none;" data-text="{{index .t "homekit.access_changed"}}">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-arrow-repeat"></i> <span class="flex-grow-1" id="homekitAccessNoticeText"></span>
+                            {{if .homekit.enabled}}
+                            <button type="button" class="btn btn-sm btn-warning" id="homekitAccessRestart">
+                                <i class="bi bi-arrow-clockwise"></i> {{index .t "homekit.restart"}}
+                            </button>
+                            {{end}}
+                        </div>
+                    </div>
+                    {{with .accessTable}}{{template "access_table" .}}{{end}}
+
                     <!-- How to Use Card -->
                     <div class="card mb-3">
                         <div class="card-header">
@@ -192,6 +207,7 @@
     <script src="/static/js/csrf.js"></script>
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/sidebar.js"></script>
-    <script src="/static/js/homekit.js"></script>
+    <script src="/static/js/access.js?v={{.v}}"></script>
+    <script src="/static/js/homekit.js?v={{.v}}"></script>
 </body>
 </html>

@@ -67,6 +67,7 @@ func (h *timerHeap) Pop() any {
 type sandboxTimers struct {
 	ctx    context.Context // stops advance when the scenario times out
 	budget *int            // callbacks left for the whole scenario
+	seq    *uint64         // counts top-level callbacks (__go_callback_seq)
 	clock  *sandboxClock
 	queue  timerHeap
 	byID   map[int]*sandboxTimer
@@ -102,6 +103,11 @@ func (st *sandboxTimers) install(L *lua.LState) error {
 		return 0
 	}))
 	L.SetGlobal("__go_time_ms", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(st.clock.now.UnixMilli()))
+		return 1
+	}))
+	// the virtual clock only moves forward, so it serves as the monotonic one too
+	L.SetGlobal("__go_mono_ms", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LNumber(st.clock.now.UnixMilli()))
 		return 1
 	}))
@@ -163,6 +169,9 @@ func (st *sandboxTimers) advance(L *lua.LState, d time.Duration, onErr func(erro
 			delete(st.byID, t.id)
 		}
 		fired++
+		if st.seq != nil {
+			*st.seq++
+		}
 		if err := L.CallByParam(lua.P{Fn: t.fn, NRet: 0, Protect: true}); err != nil {
 			onErr(fmt.Errorf("timer %d: %w", t.id, err))
 		}

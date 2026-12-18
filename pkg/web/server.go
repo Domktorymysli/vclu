@@ -180,6 +180,9 @@ type Server struct {
 	pluginController PluginController
 	accessManager    *accesscontrol.Manager
 	homekitServer    *homekit.Server
+	homekitSyncMu    sync.Mutex
+	homekitSyncTimer *time.Timer // a pending bridge rebuild (scheduleHomeKitSync)
+	matter           MatterBridge
 	onAccessChange   func()
 	automations      *automation.Engine
 	automationViewer func(actor, path string) bool // see SetAutomationViewer
@@ -203,6 +206,7 @@ type Server struct {
 	sessions         *sessionStore
 	restart          func()       // nil: scheduleRestart exits the process; tests record the call
 	calendarLimiter  *rateLimiter // calendar widget requests that miss the cache, per IP
+	seesLimit        seesLimits   // the "what vclu sees" route (sees.go)
 	live             *liveFeeds   // dashboards watched over WebSockets
 	omImport         sync.Mutex   // one OM import at a time: imports/, .vclu.json and ai/om
 
@@ -329,19 +333,39 @@ func (s *Server) syncAccessControlToLua() {
 }
 
 // applyAccessChange applies an access change made in the panel: Lua, HA and
-// the HomeKit bridge (a hidden object leaves it, a visible one joins).
+// the HomeKit and Matter bridges (a hidden object leaves them, a visible one joins).
 func (s *Server) applyAccessChange() {
 	s.syncAccessControlToLua()
 	if s.onAccessChange != nil {
 		go s.onAccessChange()
 	}
 	if s.homekitServer != nil {
+		s.scheduleHomeKitSync()
+	}
+	if s.matter != nil {
 		go func() {
-			if err := s.homekitServer.Sync(); err != nil {
-				log.Printf("[HomeKit] bridge not updated after access change: %v", err)
+			if err := s.matter.Sync(); err != nil {
+				log.Printf("[Matter] bridge not updated after access change: %v", err)
 			}
 		}()
 	}
+}
+
+// homekitSyncDelay groups a bulk change (one request per object) into one bridge rebuild.
+var homekitSyncDelay = 2 * time.Second
+
+// scheduleHomeKitSync rebuilds the HomeKit bridge once changes stop for homekitSyncDelay.
+func (s *Server) scheduleHomeKitSync() {
+	s.homekitSyncMu.Lock()
+	defer s.homekitSyncMu.Unlock()
+	if s.homekitSyncTimer != nil {
+		s.homekitSyncTimer.Stop()
+	}
+	s.homekitSyncTimer = time.AfterFunc(homekitSyncDelay, func() {
+		if err := s.homekitServer.Sync(); err != nil {
+			log.Printf("[HomeKit] bridge not updated after access change: %v", err)
+		}
+	})
 }
 
 // syncProfilesToLua sends profile and assignment data to the Lua AccessControl module.
@@ -826,6 +850,9 @@ func (s *Server) setupRoutes() {
 	s.router.GET("/homekit", s.handleHomeKit)
 	s.router.POST("/homekit", s.handleHomeKitPost)
 
+	// Matter page
+	s.router.GET("/matter", s.handleMatter)
+
 	// Access Control pages
 	s.router.GET("/access", s.handleAccess)
 	s.router.GET("/access/profiles", s.handleAccessProfiles)
@@ -950,6 +977,12 @@ func (s *Server) setupRoutes() {
 		api.POST("/homekit/save", s.handleAPIHomeKitSave)
 		api.POST("/homekit/restart", s.handleAPIHomeKitRestart)
 
+		// Matter bridge
+		api.GET("/matter/status", s.handleAPIMatterStatus)
+		api.POST("/matter/save", s.handleAPIMatterSave)
+		api.POST("/matter/window", s.handleAPIMatterWindow)
+		api.POST("/matter/fabrics/:index/remove", s.handleAPIMatterRemoveFabric)
+
 		// MCP endpoints
 		api.GET("/cloud/status", s.handleAPICloudStatus)
 		api.POST("/cloud/pair", s.handleAPICloudPair)
@@ -1010,6 +1043,7 @@ func (s *Server) setupRoutes() {
 		api.POST("/access", s.handleAPIAccessSet)
 		api.POST("/access/bot", s.handleAPIAccessBotSet)
 		api.GET("/access/integrations", s.handleAPIAccessIntegrations)
+		api.GET("/access/sees", s.handleAPIAccessSees)
 
 		// Access Control Profile endpoints
 		api.GET("/access/profiles", s.handleAPIAccessProfiles)

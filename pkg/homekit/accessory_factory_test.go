@@ -1,6 +1,7 @@
 package homekit
 
 import (
+	"math"
 	"net/http/httptest"
 	"testing"
 
@@ -153,5 +154,86 @@ func TestSwitchUnknownValueNoResponse(t *testing.T) {
 	w.UpdateFunc(0)
 	if v, code := on.ValueRequest(req); code != 0 || v != false {
 		t.Errorf("disarmed: %v, code %d", v, code)
+	}
+}
+
+// A value vCLU does not know (nil, NaN from __go_homekit_notify, or its CLU offline) is
+// "not responding", never hap's default off, 0, closed or 0 °C; a value clears it.
+func TestNilValueNoResponse(t *testing.T) {
+	req := httptest.NewRequest("GET", "/characteristics", nil)
+	off := false
+	cases := []struct {
+		obj  ExposedObject
+		char string
+		set  float64
+	}{
+		{ExposedObject{Type: "switch"}, characteristic.TypeOn, 1},
+		{ExposedObject{Type: "light"}, characteristic.TypeOn, 1},
+		{ExposedObject{Type: "dimmer", Dimmable: true}, characteristic.TypeBrightness, 0.5},
+		{ExposedObject{Type: "cover"}, characteristic.TypeCurrentPosition, 40},
+		{ExposedObject{Type: "cover", HasPos: true}, characteristic.TypeCurrentPosition, 40},
+		{ExposedObject{Type: "sensor"}, characteristic.TypeMotionDetected, 1},
+		{ExposedObject{Type: "motion"}, characteristic.TypeMotionDetected, 0},
+		{ExposedObject{Type: "occupancy"}, characteristic.TypeOccupancyDetected, 1},
+		{ExposedObject{Type: "temperature"}, characteristic.TypeCurrentTemperature, -4.5},
+		{ExposedObject{Type: "humidity"}, characteristic.TypeCurrentRelativeHumidity, 40},
+		{ExposedObject{Type: "fan"}, characteristic.TypeActive, 2},
+		{ExposedObject{Type: "illuminance"}, characteristic.TypeCurrentAmbientLightLevel, 300},
+		{ExposedObject{Type: "binary_sensor"}, characteristic.TypeContactSensorState, 0},
+		// a known value whose CLU does not answer
+		{ExposedObject{Type: "switch", Value: float64(1), Available: &off}, characteristic.TypeOn, 0},
+	}
+	s := &Server{}
+	for _, c := range cases {
+		c.obj.Path, c.obj.Name = "p", "P"
+		w := s.createExposedAccessory(c.obj, false)
+		ch := findChar(w.Accessory, c.char)
+		if _, code := ch.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+			t.Errorf("%s: unknown at start answers %d", c.obj.Type, code)
+		}
+		w.UpdateFunc(c.set)
+		if _, code := ch.ValueRequest(req); code != 0 {
+			t.Errorf("%s: after %v answers %d", c.obj.Type, c.set, code)
+		}
+		w.UpdateFunc(math.NaN())
+		if _, code := ch.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+			t.Errorf("%s: unknown again answers %d", c.obj.Type, code)
+		}
+	}
+
+	// a thermostat: unknown while its temperature is
+	w := s.createExposedAccessory(ExposedObject{Path: "th", Name: "T", Type: "climate",
+		Climate: &ExposedClimate{Min: 5, Max: 30, Active: "heat"}}, false)
+	cur := findChar(w.Accessory, characteristic.TypeCurrentTemperature)
+	if _, code := cur.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+		t.Errorf("climate: unknown at start answers %d", code)
+	}
+	temp := 21.5
+	w.ClimateFunc(ExposedClimate{Min: 5, Max: 30, Active: "heat", Current: &temp})
+	if v, code := cur.ValueRequest(req); code != 0 || v != 21.5 {
+		t.Errorf("climate: %v, code %d", v, code)
+	}
+	w.ClimateFunc(ExposedClimate{Min: 5, Max: 30, Active: "heat"})
+	if _, code := cur.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+		t.Errorf("climate: unknown again answers %d", code)
+	}
+	// its target alone is known; its CLU not answering makes all of it unknown
+	target, mode := findChar(w.Accessory, characteristic.TypeTargetTemperature), findChar(w.Accessory, characteristic.TypeTargetHeatingCoolingState)
+	point := 22.0
+	w.ClimateFunc(ExposedClimate{Min: 5, Max: 30, Active: "heat", Mode: "heat", Target: &point})
+	if v, code := target.ValueRequest(req); code != 0 || v != 22.0 {
+		t.Errorf("climate target: %v, code %d", v, code)
+	}
+	w.ClimateFunc(ExposedClimate{Min: 5, Max: 30, Active: "heat", Mode: "heat", Target: &point, Available: &off})
+	for _, c := range []*characteristic.C{target, mode} {
+		if _, code := c.ValueRequest(req); code != hap.JsonStatusServiceCommunicationFailure {
+			t.Errorf("climate, CLU down: %s answers %d", c.Type, code)
+		}
+	}
+
+	// a roller without a position is known by its movement
+	w = s.createExposedAccessory(ExposedObject{Path: "r", Name: "R", Type: "cover", HasPos: true, Value: float64(0)}, false)
+	if _, code := findChar(w.Accessory, characteristic.TypeCurrentPosition).ValueRequest(req); code != 0 {
+		t.Errorf("roller without position answers %d", code)
 	}
 }

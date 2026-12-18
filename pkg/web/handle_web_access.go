@@ -9,6 +9,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
+	"github.com/Domktorymysli/vclu/pkg/i18n"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,7 +25,11 @@ func (s *Server) handleAccess(c *gin.Context) {
 		"lang":            trans["lang"],
 		"t":               trans["t"],
 		"langs":           trans["langs"],
-		"integrations":    []string{"mqtt", "homekit", "mcp"},
+		"accessTable": accessTableData(s.getLang(c), accessTable{
+			ID: "access-table", Title: "access.object_access", Link: "/access/profiles", LinkText: "access.profiles_link",
+			Columns: accessColumnKeys(), Cell: "badge", Filter: "all", Bots: true,
+		}),
+		"seesCard": seesCardData(trans["t"], "devices"),
 	}
 
 	s.renderHTML(c, http.StatusOK, "access.html", data)
@@ -42,6 +47,7 @@ func (s *Server) handleAccessProfiles(c *gin.Context) {
 		"lang":            trans["lang"],
 		"t":               trans["t"],
 		"langs":           trans["langs"],
+		"texts":           i18n.GetSection(s.getLang(c), "access"),
 	}
 
 	s.renderHTML(c, http.StatusOK, "access-profiles.html", data)
@@ -68,10 +74,10 @@ func (s *Server) handleAccessProfileEdit(c *gin.Context) {
 // handleAPIAccessList returns all objects with their access levels
 //
 //	@Summary		List objects with access levels
-//	@Description	Returns all exposed objects from the Lua registry together with their per-integration access levels (mqtt, homekit, cloud, automations), what Lua's :remote() says about the cloud (cloudLua: false or {access, roles}; it decides over access.cloud) and the resolved access level for each MCP bot. Returns an empty object list when the Lua engine is unavailable.
+//	@Description	Returns all exposed objects from the Lua registry together with their per-integration access levels (mqtt, homekit, matter, cloud, automations), what Lua's :remote() says about the cloud (cloudLua: false or {access, roles}; it decides over access.cloud) and the resolved access level for each MCP bot. Returns an empty object list when the Lua engine is unavailable.
 //	@Tags			access
 //	@Produce		json
-//	@Success		200	{object}	map[string]interface{}	"objects [{path, name, type, cluId, access {mqtt, homekit, cloud, automations}, cloudLua, botAccess {botId: level}}], integrations []string, bots [{id, name}]"
+//	@Success		200	{object}	map[string]interface{}	"objects [{path, name, type, cluId, access {mqtt, homekit, matter, cloud, automations}, cloudLua, automationsLua, botAccess {botId: level}}], integrations []string, columns [{key, icon, label, hint, lua}], bots [{id, name}]"
 //	@Security		ApiKeyAuth
 //	@Router			/api/access [get]
 func (s *Server) handleAPIAccessList(c *gin.Context) {
@@ -113,19 +119,13 @@ func (s *Server) handleAPIAccessList(c *gin.Context) {
 	// Build response with access levels from manager
 	var response []map[string]interface{}
 	for _, obj := range objects {
-		accessMap := make(map[string]string)
-
-		if s.accessManager != nil {
-			// Only include MQTT and HomeKit as integration columns
-			accessMap["mqtt"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationMQTT, obj.Path))
-			accessMap["homekit"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationHomeKit, obj.Path))
-			accessMap["cloud"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationCloud, obj.Path))
-			accessMap["automations"] = string(s.accessManager.GetAccess(accesscontrol.IntegrationAutomations, obj.Path))
-		} else {
-			accessMap["mqtt"] = "full"
-			accessMap["homekit"] = "full"
-			accessMap["cloud"] = "hidden"
-			accessMap["automations"] = "hidden"
+		accessMap := make(map[string]string, len(accessColumns))
+		for _, col := range accessColumns {
+			level := accesscontrol.DefaultLevel(col.Key)
+			if s.accessManager != nil {
+				level = s.accessManager.GetAccess(col.Key, obj.Path)
+			}
+			accessMap[string(col.Key)] = string(level)
 		}
 
 		// Per-bot resolved access
@@ -174,9 +174,14 @@ func (s *Server) handleAPIAccessList(c *gin.Context) {
 		})
 	}
 
+	var integrations []string
+	for _, k := range accessColumnKeys() {
+		integrations = append(integrations, string(k))
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"objects":      response,
-		"integrations": []string{"mqtt", "homekit", "cloud", "automations"},
+		"integrations": integrations,
+		"columns":      accessColumnsJSON(s.getLang(c)),
 		"bots":         botsMeta,
 	})
 }
@@ -227,7 +232,7 @@ func (s *Server) luaAccess() (cloud map[string]any, automations map[string]strin
 // handleAPIAccessSet sets access level for an object and integration
 //
 //	@Summary		Set object access level
-//	@Description	Sets the access level (full, readonly or hidden) for a single object path and integration (mqtt, homekit, mcp, cloud or automations). Persists the change to the access control file and syncs it to the Lua runtime.
+//	@Description	Sets the access level (full, readonly or hidden) for a single object path and integration (mqtt, homekit, matter, mcp, cloud or automations). Persists the change to the access control file and syncs it to the Lua runtime.
 //	@Tags			access
 //	@Accept			json
 //	@Produce		json
@@ -253,7 +258,7 @@ func (s *Server) handleAPIAccessSet(c *gin.Context) {
 	// Validate integration
 	integration := accesscontrol.Integration(req.Integration)
 	if !slices.Contains(accesscontrol.AllIntegrations(), integration) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid integration. Must be: mqtt, homekit, mcp, cloud or automations"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid integration. Must be: mqtt, homekit, matter, mcp, cloud or automations"})
 		return
 	}
 
@@ -306,7 +311,7 @@ func (s *Server) handleAPIAccessSet(c *gin.Context) {
 // handleAPIAccessIntegrations returns list of available integrations
 //
 //	@Summary		List available integrations
-//	@Description	Returns the static list of integrations that support access control (mqtt, homekit, mcp, cloud, automations) with display names and icons.
+//	@Description	Returns the static list of integrations that support access control (mqtt, homekit, matter, mcp, cloud, automations) with display names and icons.
 //	@Tags			access
 //	@Produce		json
 //	@Success		200	{object}	map[string]interface{}	"integrations [{id, name, icon}]"
@@ -316,6 +321,7 @@ func (s *Server) handleAPIAccessIntegrations(c *gin.Context) {
 	integrations := []map[string]string{
 		{"id": "mqtt", "name": "MQTT / Home Assistant", "icon": "bi-house-heart"},
 		{"id": "homekit", "name": "Apple HomeKit", "icon": "bi-apple"},
+		{"id": "matter", "name": "Matter", "icon": "bi-diagram-3"},
 		{"id": "mcp", "name": "MCP (AI Bots)", "icon": "bi-robot"},
 		{"id": "cloud", "name": "vclu cloud", "icon": "bi-cloud"},
 		{"id": "automations", "name": "Automations", "icon": "bi-lightning-charge"},

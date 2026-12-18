@@ -35,3 +35,14 @@ An exposed `click` is a StatelessProgrammableSwitch with no `UpdateFunc`: state 
 periodic refresh never touch it. Its clicks come as `__go_homekit_notify(path, code, "click")`
 from the `clicked` hook in `bootstrap_go.lua` and are queued in order (`NotifyStateChange`), not
 merged per path as values are; the same kind twice is sent twice (`TestClickReachesHomeKit`).
+
+## Unknown is "not responding", never hap's default
+hap has no unknown value: a characteristic never set reads off, 0 or closed. `answerUnknown`
+(`accessory_factory.go`) wraps every accessory but a scene or click: NaN through `UpdateFunc`
+(nil from `__go_homekit_notify`, `readState`'s unknown) makes its characteristics answer
+`JsonStatusServiceCommunicationFailure`. A thermostat's temperature and target are unknown each
+on its own (a VirtualThermostat has a target before its first reading); `available: false` in its
+climate JSON makes all of it unknown. Read state with `readState`:
+`GetCurrentState`'s false mixes unknown with nothing to show (a roller without a position).
+Contract: `TestNilValueNoResponse`, `TestCluOfflineNotResponding`,
+`TestVirtualThermostatTargetBeforeReading`.

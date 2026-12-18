@@ -35,6 +35,8 @@ const (
 	Slider     = "slider"
 	Button     = "button"
 	Thermostat = "thermostat"
+	// EventScheduler is a CLU's event scheduler, section:eventScheduler on its object
+	EventScheduler = "eventScheduler"
 )
 
 // Widget is one dashboard widget. Which fields it uses depends on its Kind:
@@ -45,6 +47,7 @@ const (
 //	slider      Label, Read, Set (with Input), Min, Max, Unit, Percent
 //	button      Label, Do
 //	thermostat  Label, Current, Target, Set (with Input), State, Min, Max
+//	eventScheduler  Label, Read (the scheduler's object, feature 0: its rule list)
 type Widget struct {
 	Kind     string   `json:"kind"`
 	ID       string   `json:"id,omitempty"` // unique on its page; group has none
@@ -320,6 +323,14 @@ func (w *Widget) Check() error {
 			}
 		}
 		return input(w.Set, "set")
+	case EventScheduler:
+		if err := need(w.Read, "read"); err != nil {
+			return err
+		}
+		if w.Read.Object == "" || w.Read.Variable != "" || *w.Read.Feature != 0 {
+			return fmt.Errorf("an event scheduler reads its object's feature 0")
+		}
+		return nil
 	}
 	return fmt.Errorf("kind %q unknown", w.Kind)
 }

@@ -60,6 +60,9 @@ end
 
 local function command(h, call)
 	if not h then return "missing" end
+	-- a PIN or a confirmation added after the bridge was built: still read-only
+	local pin, confirm = ExposedObjects._guards(h)
+	if pin or confirm then error("read-only") end
 	call(h)
 	return "ok"
 end
