@@ -126,6 +126,7 @@ type SandboxEngine struct {
 	runtimePath string               // Lua runtime path (bootstrap_go.lua etc.)
 	cluDataPath string               // CLU data path (a/ directory with om.lua, user.lua)
 	serverDir   string               // server dir (for modules, proxy files, imports)
+	live        liveSnapshot         // the last live object snapshot, for a busy runtime
 	ws          *workspace.Workspace // workspace for reading drafts
 	// objectSource returns SandboxObjects.export() of the live runtime
 	objectSource func() (string, error)
