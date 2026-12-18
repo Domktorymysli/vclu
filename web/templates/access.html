@@ -38,7 +38,24 @@
             <div class="page-content">
                 <div class="content-wrapper wide">
 
-                    {{template "access_table" .accessTable}}
+                    <div class="nav nav-segmented" role="tablist">
+                        <button class="nav-link active" id="tab-objects" data-bs-toggle="tab" data-bs-target="#pane-objects" type="button" role="tab" aria-controls="pane-objects" aria-selected="true">
+                            <i class="bi bi-shield-lock"></i> {{index .t "access.tab_objects"}}
+                        </button>
+                        <button class="nav-link" id="tab-sees" data-bs-toggle="tab" data-bs-target="#pane-sees" type="button" role="tab" aria-controls="pane-sees" aria-selected="false">
+                            <i class="bi bi-person-check"></i> {{index .t "access.tab_sees"}}
+                        </button>
+                    </div>
+
+                    <div class="tab-content">
+                        <div class="tab-pane fade show active" id="pane-objects" role="tabpanel" aria-labelledby="tab-objects">
+                        {{template "access_table" .accessTable}}
+
+                        </div>
+                        <div class="tab-pane fade" id="pane-sees" role="tabpanel" aria-labelledby="tab-sees">
+                            {{template "sees_card" .seesCard}}
+                        </div>
+                    </div>
 
                 </div>
             </div>

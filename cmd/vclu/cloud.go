@@ -191,8 +191,9 @@ func cloudDashboards(engine *lua.LuaEngine) func() []proto.DashboardInfo {
 }
 
 // cloudAppActions lists the plugin actions the user lets the cloud call (PluginSandbox in Lua),
-// then the actions of calendars with :remote() ("calendar/<id>", Calendar._remoteActions).
-func cloudAppActions(engine *lua.LuaEngine) func() []proto.AppActionInfo {
+// then the actions of calendars with :remote() ("calendar/<id>", Calendar._remoteActions);
+// pluginName, when set, names each plugin from its manifest.
+func cloudAppActions(engine *lua.LuaEngine, pluginName func(id string) any) func() []proto.AppActionInfo {
 	return func() []proto.AppActionInfo {
 		list := []proto.AppActionInfo{} // nil only when it could not be made
 		for _, script := range []string{"PluginSandbox:remoteActions()", "return Calendar._remoteActions()"} {
@@ -206,6 +207,11 @@ func cloudAppActions(engine *lua.LuaEngine) func() []proto.AppActionInfo {
 				return nil
 			}
 			list = append(list, some...)
+		}
+		if pluginName != nil {
+			for i := range list {
+				list[i].PluginName = pluginName(list[i].Plugin)
+			}
 		}
 		return list
 	}

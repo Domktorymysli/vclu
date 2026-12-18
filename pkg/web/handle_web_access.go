@@ -9,6 +9,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/config"
+	"github.com/Domktorymysli/vclu/pkg/i18n"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,6 +29,7 @@ func (s *Server) handleAccess(c *gin.Context) {
 			ID: "access-table", Title: "access.object_access", Link: "/access/profiles", LinkText: "access.profiles_link",
 			Columns: accessColumnKeys(), Cell: "badge", Filter: "all", Bots: true,
 		}),
+		"seesCard": seesCardData(trans["t"], "devices"),
 	}
 
 	s.renderHTML(c, http.StatusOK, "access.html", data)
@@ -45,6 +47,7 @@ func (s *Server) handleAccessProfiles(c *gin.Context) {
 		"lang":            trans["lang"],
 		"t":               trans["t"],
 		"langs":           trans["langs"],
+		"texts":           i18n.GetSection(s.getLang(c), "access"),
 	}
 
 	s.renderHTML(c, http.StatusOK, "access-profiles.html", data)

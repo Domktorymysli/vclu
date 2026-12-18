@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -158,7 +159,7 @@ func TestCloudAppActions(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	list := cloudAppActions(engine)
+	list := cloudAppActions(engine, nil)
 	if l := list(); len(l) != 0 {
 		t.Fatalf("listed without a grant: %+v", l)
 	}
@@ -176,6 +177,22 @@ func TestCloudAppActions(t *testing.T) {
 	if len(l) != 3 || l[0].Name != "add" || l[0].Params["item"].Type != "string" || !l[0].Params["item"].Required ||
 		l[1].Name != "clear_all" || !l[1].Confirm || len(l[1].Roles) != 0 {
 		t.Fatalf("list = %+v", l)
+	}
+	if l[0].PluginName != nil {
+		t.Errorf("a plugin name without a loader: %v", l[0].PluginName)
+	}
+	// the apps show the plugin's name from its manifest, never its id
+	named := cloudAppActions(engine, func(id string) any {
+		if id == "@vclu/zakupy" {
+			return "Zakupy"
+		}
+		return nil
+	})()
+	if len(named) != 3 || named[0].PluginName != "Zakupy" {
+		t.Errorf("plugin name = %+v", named)
+	}
+	if b, _ := json.Marshal(named[0]); !strings.Contains(string(b), `"plugin_name":"Zakupy"`) {
+		t.Errorf("encoded = %s", b)
 	}
 	if r := run(a, time.Now().Add(time.Minute)); !r.OK || r.Result.(map[string]any)["text"] != "Dodano mleko" {
 		t.Errorf("add = %+v", r)
@@ -262,7 +279,7 @@ func TestCloudCalendarActions(t *testing.T) {
 	if _, err := engine.Execute(`Calendar.new('Duzy'):remote()`); err == nil || !strings.Contains(err.Error(), "small letters") {
 		t.Errorf("remote() on an id with a capital = %v", err)
 	}
-	l := cloudAppActions(engine)()
+	l := cloudAppActions(engine, nil)()
 	if len(l) != 3 || l[0].Plugin != "calendar/rodzina" || l[0].Name != "list" || l[0].Params["date"].Type != "date" ||
 		l[1].Name != "add" || !l[1].Confirm || len(l[1].Roles) != 1 || l[1].Roles[0] != "rodzice" ||
 		l[1].Params["time"].Type != "time" || !l[1].Params["title"].Required || l[1].Params["time"].Required ||
@@ -383,7 +400,7 @@ func TestCloudCalendarActions(t *testing.T) {
 	if _, err := engine.Execute(`Calendar.new('szkola'):clock({ wait = false }):build()`); err != nil {
 		t.Fatal(err)
 	}
-	if l := cloudAppActions(engine)(); len(l) != 2 || l[0].Plugin != "calendar/rodzina" {
+	if l := cloudAppActions(engine, nil)(); len(l) != 2 || l[0].Plugin != "calendar/rodzina" {
 		t.Errorf("after szkola lost :remote() = %+v", l)
 	}
 	if r := call("calendar/szkola", "list", nil, false, child); r.Reason != proto.ReasonForbidden {

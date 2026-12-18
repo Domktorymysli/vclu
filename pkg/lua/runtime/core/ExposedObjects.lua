@@ -747,6 +747,29 @@ local function haKey(path)
     return (string.lower(base .. "_" .. id):gsub("[^%w]", "_"))
 end
 
+-- The runtime's directory: its frames are not the module that exposed a device
+local RUNTIME_DIR = (function()
+    local info = debug and debug.getinfo and debug.getinfo(1, 'S')
+    local src = info and tostring(info.source or '') or ''
+    return src:match('^@?(.*[/\\])core[/\\][^/\\]*$')
+end)()
+
+-- Where a module called expose(): {file, line} of the first frame outside the runtime, nil when
+-- not known. Only the panel's "What each person sees" shows it.
+local function exposedFrom()
+    if not RUNTIME_DIR or not (debug and debug.getinfo) then return nil end
+    for level = 2, 16 do
+        local info = debug.getinfo(level, 'Sl')
+        if not info then return nil end
+        local raw = tostring(info.source or '')
+        local src = raw:sub(1, 1) == '@' and raw:sub(2) or raw
+        if src:sub(1, #RUNTIME_DIR) ~= RUNTIME_DIR and src:match('%.lua$') and (info.currentline or -1) > 0 then
+            return { file = src, line = info.currentline }
+        end
+    end
+    return nil
+end
+
 --- Generate a stable path for an object
 -- @param obj table Object to expose
 -- @param objType string Object type
@@ -871,6 +894,9 @@ function ExposedObjects:expose(obj, objType, options)
                 end
             end
             keepOutOfHomekit(existing)
+            -- the module's expose() is where its options are changed, also for a registry object
+            -- a bare expose() only to get the handle leaves it where the options were set
+            if not self._inRegistry and next(options) ~= nil then existing._from = exposedFrom() or existing._from end
             if options.filter ~= nil then StateChange.setFilter(obj, options.filter or nil) end
             changed()
             -- new options reach Home Assistant, as handle:update() does
@@ -922,6 +948,7 @@ function ExposedObjects:expose(obj, objType, options)
     -- Create handle
     local handle = ExposedHandle:new(path, obj, objType, options)
     handle._pathFrom = pathFrom
+    if not self._inRegistry then handle._from = exposedFrom() end
     if pluginId then
         handle._plugin = pluginId
         local s = self._pluginMaxOn[path]
@@ -1702,18 +1729,8 @@ function ExposedObjects:defaults(path, opts)
     self._defaults[path] = merged
 end
 
---- Auto-expose all objects from _registry, respecting AccessControl.
--- Objects already exposed via manual expose() are skipped (user overrides win).
--- AccessControl determines per-integration visibility for remaining objects:
---   "hidden" from both mqtt+homekit → skipped entirely
---   "hidden" from one → that integration disabled (mqtt=false or homekit=false)
---   "readonly" → exposed as readonly
--- Temperature, humidity and illuminance sensors get REGISTRY_FILTERS; ExposedObjects:defaults()
--- sets an object's own options.
--- @param options table Optional default options for all objects
--- @param newOnly boolean Only expose objects without a handle (accessChanged)
--- @return number Count of newly exposed objects
-function ExposedObjects:exposeRegistry(options, newOnly)
+-- The body of exposeRegistry()
+function ExposedObjects:_exposeRegistry(options, newOnly)
     if not _registry then
         if Logger then
             Logger:getShared():warn("[ExposedObjects] _registry not available")
@@ -1726,7 +1743,6 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     self._registryOptions = options
     local count = 0
     local skipped = 0
-
     for path, obj in pairs(_registry) do
         -- Skip plugins (they manage their own exposure)
         if obj._isPlugin then
@@ -1834,6 +1850,26 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     return count
 end
 
+--- Auto-expose all objects from _registry, respecting AccessControl.
+-- Objects already exposed via manual expose() are skipped (user overrides win).
+-- AccessControl determines per-integration visibility for remaining objects:
+--   "hidden" from both mqtt+homekit → skipped entirely
+--   "hidden" from one → that integration disabled (mqtt=false or homekit=false)
+--   "readonly" → exposed as readonly
+-- Temperature, humidity and illuminance sensors get REGISTRY_FILTERS; ExposedObjects:defaults()
+-- sets an object's own options.
+-- @param options table Optional default options for all objects
+-- @param newOnly boolean Only expose objects without a handle (accessChanged)
+-- @return number Count of newly exposed objects
+function ExposedObjects:exposeRegistry(options, newOnly)
+    local was = self._inRegistry
+    self._inRegistry = true -- no module line for what it exposes, even when it fails half-way
+    local ok, res = pcall(self._exposeRegistry, self, options, newOnly)
+    self._inRegistry = was
+    if not ok then error(res, 0) end
+    return res
+end
+
 --- Objects imported from Object Manager that nothing exposes (a thermostat, or all when
 -- exposeRegistry() is not called), by path. Left out: those a module hid or unexposed and
 -- those the panel's access closes for every integration.
@@ -1855,6 +1891,75 @@ function ExposedObjects:notExposed()
     end
     table.sort(result, function(a, b) return a.path < b.path end)
     return result
+end
+
+-- A device's level on a house integration (homekit, mqtt): its options and the Access page
+local function integrationLevel(h, integration)
+    local o = h.options or {}
+    if o[integration] == false or (integration == 'homekit' and noHomekit(h.object)) then return 'hidden' end
+    local level = AccessControl and AccessControl.get(integration, h.path) or 'full'
+    if level ~= 'full' and level ~= 'readonly' then return 'hidden' end
+    if o.readonly then return 'readonly' end
+    return level
+end
+
+--- What the house knows about each device for "what each person sees" (pkg/web/sees.go applies
+-- the person's roles): every exposed device, and the Object Manager's objects the Access page
+-- closes on every column. Never the PIN.
+-- @param integrationsJSON string JSON array of the house integrations to give levels for
+-- @return string JSON array
+function ExposedObjects:_seesFacts(integrationsJSON)
+    local ok, integrations = pcall(JSON.decode, integrationsJSON or '[]')
+    if not ok or type(integrations) ~= 'table' then integrations = {} end
+    local out = {}
+    for path, h in pairs(self._objects) do
+        if h._exposed and not h._hidden then
+            local o, obj = h.options or {}, h.object
+            local pin, confirm = ExposedObjects._guards(h)
+            local remote = 'page'
+            if h._remote == false then remote = 'off' elseif h._remote then remote = 'lua' end
+            local omName = type(obj) == 'table' and plainString(obj._name) or nil
+            local e = { path = tostring(path), type = tostring(h.type), name = plainString(o.name) or omName,
+                omName = omName, area = plainString(o.area),
+                registry = (_registry ~= nil and _registry[path] == obj and not h._addedToRegistry),
+                remote = remote, offered = self:_remoteHandle(path) ~= nil,
+                pinMissing = (h._remote and h._remote.pin and not h._pin) and true or false,
+                cloud = panelCloud(path), cloudNamed = AccessControl ~= nil and AccessControl.named('cloud', path),
+                access = ExposedObjects._remoteAccess(h), pin = pin, confirm = confirm,
+                automations = h._automations, levels = {}, from = h._from }
+            -- only what the cloud reads too: no reads of devices it never gets
+            if e.offered and Cloud and Cloud._readable then e.readable = Cloud._readable(path, h) end
+            local roles = ExposedObjects._remoteRoles(h)
+            if #roles > 0 then
+                e.roles = {}
+                for i = 1, #roles do e.roles[i] = roles[i] end
+            end
+            for i = 1, #integrations do e.levels[integrations[i]] = integrationLevel(h, integrations[i]) end
+            if next(e.levels) == nil then e.levels = nil end -- {} would encode as []
+            out[#out + 1] = e
+        end
+    end
+    -- objects notExposed() leaves out as closed by the page
+    for path, obj in pairs(_registry or {}) do
+        if type(path) == "string" and type(obj) == "table" and not obj._isPlugin
+            and obj._clu ~= nil and obj._objId ~= nil
+            and not self:_handleOf(obj) and not self._hidden[obj] and not self._dropped[obj] then
+            local objType = registryType(obj)
+            if objType ~= nil and not explicitOnly(obj) and AccessControl ~= nil
+                and AccessControl.isHidden("mqtt", path) and AccessControl.isHidden("homekit", path)
+                and panelCloud(path) == 'hidden' then
+                out[#out + 1] = { path = path, type = tostring(objType), name = plainString(obj._name),
+                    omName = plainString(obj._name), registry = true, remote = 'page', closed = true,
+                    cloud = 'hidden' }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.path < b.path end)
+    -- one entry at a time, joined in chunks: thousands at once overflow gopher-lua's registry
+    for i = 1, #out do out[i] = JSON.encode(out[i]) end
+    local chunks = {}
+    for i = 1, #out, 200 do chunks[#chunks + 1] = table.concat(out, ',', i, math.min(i + 199, #out)) end
+    return '[' .. table.concat(chunks, ',') .. ']'
 end
 
 -- ==========================================================================

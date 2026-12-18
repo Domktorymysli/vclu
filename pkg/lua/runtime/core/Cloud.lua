@@ -550,6 +550,12 @@ local function remoteState(path, h)
     return { path = path, on = v == true or (n ~= nil and n > 0) }
 end
 
+--- Whether h's state can be read now, as the cloud's states read it: nil for a type without one
+function Cloud._readable(path, h)
+    if h.type ~= 'cover' and not ON_TYPES[h.type] and not READING_TYPES[h.type] then return nil end
+    return remoteState(path, h) ~= nil
+end
+
 --- What remote devices are doing, for the cloud's states (called by Go, as nobody: reading
 -- changes nothing): those the cloud reaches (:remote() or the Access page) whose roles reach the
 -- person's. Others, and devices that cannot be read, are left out.

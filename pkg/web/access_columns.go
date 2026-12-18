@@ -63,11 +63,14 @@ type accessTable struct {
 // left out.
 func accessTableData(lang string, tbl accessTable) gin.H {
 	var shown []string
+	lua := false
 	for _, col := range accessColumns {
 		if slices.Contains(tbl.Columns, col.Key) {
 			shown = append(shown, string(col.Key))
+			lua = lua || col.Lua
 		}
 	}
+	t := i18n.GetAll(lang)
 	return gin.H{
 		"id":           tbl.ID,
 		"title":        tbl.Title,
@@ -77,7 +80,20 @@ func accessTableData(lang string, tbl accessTable) gin.H {
 		"cell":         tbl.Cell,
 		"filter":       tbl.Filter,
 		"bots":         tbl.Bots,
-		"t":            i18n.GetAll(lang),
+		"t":            t,
 		"texts":        i18n.GetSection(lang, "access"),
+		// letters only where cells are badges (a select shows the word); LUA only for a Lua column
+		"legend": accessLegend(t, tbl.Cell == "badge", lua),
 	}
+}
+
+// accessLegend is what {{template "access_legend"}} gets: the F/R/H letters, the LUA badge, or both.
+func accessLegend(t any, letters, lua bool) gin.H {
+	return gin.H{"t": t, "letters": letters, "lua": lua}
+}
+
+// seesCardData is what {{template "sees_card"}} gets: the devices part shows levels and LUA, the
+// cloud part only LUA (in its fixes).
+func seesCardData(t any, parts string) gin.H {
+	return gin.H{"t": t, "parts": parts, "legend": accessLegend(t, parts == "devices", true)}
 }
