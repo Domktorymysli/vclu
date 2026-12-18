@@ -13,13 +13,20 @@ func (le *LuaEngine) SetMediaResolver(r MediaResolver) {
 
 // registerMediaFunction: __go_media_url(name) -> the picture's address, or nil.
 func (le *LuaEngine) registerMediaFunction(L *lua.LState) {
-	L.SetGlobal("__go_media_url", L.NewFunction(func(L *lua.LState) int {
-		name := L.CheckString(1)
+	RegisterMediaURL(L, func(name string) (string, bool) {
 		if r := le.mediaResolver.Load(); r != nil && *r != nil {
-			if url, ok := (*r)(name); ok {
-				L.Push(lua.LString(url))
-				return 1
-			}
+			return (*r)(name)
+		}
+		return "", false
+	})
+}
+
+// RegisterMediaURL registers __go_media_url(name) -> the address resolve gives, or nil.
+func RegisterMediaURL(L *lua.LState, resolve MediaResolver) {
+	L.SetGlobal("__go_media_url", L.NewFunction(func(L *lua.LState) int {
+		if url, ok := resolve(L.CheckString(1)); ok {
+			L.Push(lua.LString(url))
+			return 1
 		}
 		L.Push(lua.LNil)
 		return 1

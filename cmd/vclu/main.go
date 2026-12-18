@@ -412,7 +412,7 @@ func main() {
 		Objects:      cloudObjects(luaEngine, automationsLevel(webSrv.GetAccessManager())),
 		Command:      cloudCommand(luaEngine, localAccess.NoteApp),
 		States:       cloudStates(luaEngine),
-		AppActions:   cloudAppActions(luaEngine),
+		AppActions:   cloudAppActions(luaEngine, pluginLoader.PluginName),
 		AppAction:    cloudAppAction(luaEngine, localAccess.NoteApp),
 		Metrics:      metricsCollector,
 		Automations:  func() bool { e := automationsRef.Load(); return e != nil && e.On() },

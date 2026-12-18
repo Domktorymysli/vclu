@@ -217,6 +217,21 @@ function AccessControl.resolveAccess(profileNames, path)
     return best
 end
 
+--- Whether the page names path for integration itself: a level of its own in a profile assigned
+-- to it, or a legacy level; false when only a default applies
+-- @param integration string The integration
+-- @param path string Object path
+-- @return boolean
+function AccessControl.named(integration, path)
+    local legacy = AccessControl._access[path]
+    if legacy and legacy[integration] then return true end
+    for _, name in ipairs(AccessControl._assignments[integration] or {}) do
+        local p = AccessControl._profiles[name]
+        if p and p.objects and p.objects[path] then return true end
+    end
+    return false
+end
+
 --- Get the profiles assigned to an integration
 -- @param integration string The integration name
 -- @return table List of profile names

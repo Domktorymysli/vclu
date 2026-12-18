@@ -369,6 +369,7 @@ type AppActions struct {
 
 type AppActionInfo struct {
 	Plugin      string                    `json:"plugin"`
+	PluginName  any                       `json:"plugin_name,omitempty"` // the plugin's name from its manifest: a text or {"pl": ..., "en": ...}
 	Name        string                    `json:"name"`
 	Description any                       `json:"description"` // a text or {"pl": ..., "en": ...}
 	Params      map[string]AppActionParam `json:"params,omitempty"`

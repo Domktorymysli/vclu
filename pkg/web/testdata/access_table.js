@@ -18,7 +18,7 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nthis.AccessControl
 const AC = ctx.AccessControl;
 
 const cols = {
-    mqtt: { key: 'mqtt', lua: false },
+    mqtt: { key: 'mqtt', label: 'MQTT', lua: false },
     homekit: { key: 'homekit', lua: false },
     cloud: { key: 'cloud', lua: true },
     automations: { key: 'automations', lua: true }
@@ -66,4 +66,14 @@ for (const mode of ['badge', 'select']) {
         }
     }
 }
+// the head and a row: labelled checkboxes, bulk headers reachable by keyboard
+const ac = Object.create(AC.prototype);
+ac.cell = 'badge';
+ac.texts = { select_all: 'Select all shown', select_row: 'Select {name}' };
+ac.columns = [cols.mqtt, cols.cloud];
+ac.bots = [];
+ac.elements = { head: { innerHTML: '' } };
+ac._renderHead();
+out.head = ac.elements.head.innerHTML;
+out.row = ac._rowHTML(objs.plain, 'Lampa');
 process.stdout.write(JSON.stringify(out));
