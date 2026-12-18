@@ -1538,6 +1538,11 @@ function ExposedObjects:toJSON(filter)
             if handle.object and handle.object._satel then
                 table.insert(fields, '"satel":true')
             end
+            local pin, confirm = ExposedObjects._guards(handle)
+            if pin or confirm then
+                -- HomeKit: read-only, the Home app cannot ask for the PIN or a confirmation
+                table.insert(fields, '"guarded":true')
+            end
             -- HomeKit: brightness only for objects that have it (a DOUT
             -- exposed as "light" is on/off); covers report their position
             local o = handle.object

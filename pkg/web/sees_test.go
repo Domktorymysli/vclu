@@ -656,6 +656,27 @@ func TestSeesChannelsOnePlace(t *testing.T) {
 	}
 }
 
+// A device with a PIN or a confirmation is read-only in HomeKit, as the bridge makes it.
+func TestSeesGuardedHomeKitReadonly(t *testing.T) {
+	e := newSeesEnv(t, `
+		expose({ get = function() return 0 end }, 'switch', { id = 'p', name = 'P', area = 'A' }):pin(1234):remote({ pin = true })
+		expose({ get = function() return 0 end }, 'switch', { id = 'c', name = 'C', area = 'A' }):confirm():remote()
+		expose({ get = function() return 0 end }, 'switch', { id = 'x', name = 'X', area = 'A' }):remote()`)
+	r := decodeSees(t, e.viaTunnel("cloud:12", PathSees))
+	want := map[string]string{"P": "readonly", "C": "readonly", "X": "full"}
+	for _, d := range r.Devices {
+		if w, ok := want[d.Name]; ok {
+			if d.Channels["homekit"] != w {
+				t.Errorf("%s: homekit %q, want %q", d.Name, d.Channels["homekit"], w)
+			}
+			delete(want, d.Name)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("not in the report: %v", want)
+	}
+}
+
 // The apps' report for the fixture's member without roles, as the docs and the apps show it
 // (testdata/sees/example.json; generatedAt fixed).
 func TestSeesExample(t *testing.T) {

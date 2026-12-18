@@ -49,6 +49,7 @@ type ExposedObject struct {
 	Value     any             `json:"value"`
 	Readonly  bool            `json:"readonly"`
 	Satel     bool            `json:"satel,omitempty"`       // alarm objects: read-only in HomeKit
+	Guarded   bool            `json:"guarded,omitempty"`     // a PIN or confirmation: read-only in HomeKit
 	Dimmable  bool            `json:"dimmable,omitempty"`    // has brightness (value 0..1)
 	Position  *float64        `json:"position,omitempty"`    // covers: 0 = closed, 100 = open
 	HasPos    bool            `json:"hasPosition,omitempty"` // cover with getPosition (value is not a position)
@@ -645,13 +646,14 @@ func (s *Server) fetchExposed() ([]ExposedObject, error) {
 	return objects, nil
 }
 
-// effectiveAccess applies the HomeKit access profile and the Satel rule.
+// effectiveAccess applies the HomeKit access profile, the Satel rule and the PIN and
+// confirmation guards.
 func (s *Server) effectiveAccess(obj ExposedObject) (hidden, readonly bool) {
 	if s.accessManager != nil {
 		hidden = s.accessManager.IsHidden(accesscontrol.IntegrationHomeKit, obj.Path)
 		readonly = s.accessManager.IsReadonly(accesscontrol.IntegrationHomeKit, obj.Path)
 	}
-	return hidden, readonly || obj.Readonly || obj.Satel
+	return hidden, readonly || obj.Readonly || obj.Satel || obj.Guarded
 }
 
 // signatureOf describes what the bridge would contain; equal signatures need

@@ -476,6 +476,9 @@ func seesDeviceOf(f seesFact, in seesInput, v seesViewer) SeesDevice {
 		if l := f.Levels[c.integration]; l == "full" || l == "readonly" {
 			ch[c.name] = l
 		}
+		if c.integration == string(accesscontrol.IntegrationHomeKit) && ch[c.name] == "full" && (f.Pin || f.Confirm) {
+			ch[c.name] = "readonly" // the Home app cannot ask for the PIN or a confirmation
+		}
 	}
 	return SeesDevice{ID: f.Path, Name: seesName(f), Area: optString(f.Area), Type: f.Type, Access: access,
 		Pin: f.Pin, Confirm: f.Confirm, Readable: f.Readable, Channels: ch, Automations: seesAutomationLevel(f, in),
