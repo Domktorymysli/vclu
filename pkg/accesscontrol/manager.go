@@ -22,11 +22,13 @@ const (
 	IntegrationCloud Integration = "cloud"
 	// IntegrationAutomations is sandboxed automations: closed until the owner opens objects.
 	IntegrationAutomations Integration = "automations"
+	// IntegrationMatter is the Matter bridge (pkg/matter): full by default, like HomeKit.
+	IntegrationMatter Integration = "matter"
 )
 
 // AllIntegrations returns all available integrations
 func AllIntegrations() []Integration {
-	return []Integration{IntegrationMQTT, IntegrationHomeKit, IntegrationMCP, IntegrationCloud, IntegrationAutomations}
+	return []Integration{IntegrationMQTT, IntegrationHomeKit, IntegrationMCP, IntegrationCloud, IntegrationAutomations, IntegrationMatter}
 }
 
 // defaultAssignment is what an integration gets when nothing is assigned: full-access, except

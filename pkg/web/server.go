@@ -182,6 +182,7 @@ type Server struct {
 	homekitServer    *homekit.Server
 	homekitSyncMu    sync.Mutex
 	homekitSyncTimer *time.Timer // a pending bridge rebuild (scheduleHomeKitSync)
+	matter           MatterBridge
 	onAccessChange   func()
 	automations      *automation.Engine
 	automationViewer func(actor, path string) bool // see SetAutomationViewer
@@ -329,7 +330,7 @@ func (s *Server) syncAccessControlToLua() {
 }
 
 // applyAccessChange applies an access change made in the panel: Lua, HA and
-// the HomeKit bridge (a hidden object leaves it, a visible one joins).
+// the HomeKit and Matter bridges (a hidden object leaves them, a visible one joins).
 func (s *Server) applyAccessChange() {
 	s.syncAccessControlToLua()
 	if s.onAccessChange != nil {
@@ -337,6 +338,13 @@ func (s *Server) applyAccessChange() {
 	}
 	if s.homekitServer != nil {
 		s.scheduleHomeKitSync()
+	}
+	if s.matter != nil {
+		go func() {
+			if err := s.matter.Sync(); err != nil {
+				log.Printf("[Matter] bridge not updated after access change: %v", err)
+			}
+		}()
 	}
 }
 
@@ -839,6 +847,9 @@ func (s *Server) setupRoutes() {
 	s.router.GET("/homekit", s.handleHomeKit)
 	s.router.POST("/homekit", s.handleHomeKitPost)
 
+	// Matter page
+	s.router.GET("/matter", s.handleMatter)
+
 	// Access Control pages
 	s.router.GET("/access", s.handleAccess)
 	s.router.GET("/access/profiles", s.handleAccessProfiles)
@@ -962,6 +973,12 @@ func (s *Server) setupRoutes() {
 		api.GET("/homekit/status", s.handleAPIHomeKitStatus)
 		api.POST("/homekit/save", s.handleAPIHomeKitSave)
 		api.POST("/homekit/restart", s.handleAPIHomeKitRestart)
+
+		// Matter bridge
+		api.GET("/matter/status", s.handleAPIMatterStatus)
+		api.POST("/matter/save", s.handleAPIMatterSave)
+		api.POST("/matter/window", s.handleAPIMatterWindow)
+		api.POST("/matter/fabrics/:index/remove", s.handleAPIMatterRemoveFabric)
 
 		// MCP endpoints
 		api.GET("/cloud/status", s.handleAPICloudStatus)

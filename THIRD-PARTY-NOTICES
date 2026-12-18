@@ -16,6 +16,15 @@ github.com/brutella/hap v0.0.35
   Copyright (c) Matthias Hochgatterer
   https://github.com/brutella/hap
 
+github.com/Domktorymysli/vclu-loom (Matter)
+  License: Apache-2.0
+  https://github.com/Domktorymysli/vclu-loom
+
+connectedhomeip development attestation credentials (embedded through vclu-loom/devcreds)
+  License: Apache-2.0
+  Copyright (c) Project CHIP Authors
+  https://github.com/project-chip/connectedhomeip (src/credentials/examples)
+
 github.com/eclipse/paho.mqtt.golang v1.5.1
   License: EDL-1.0 (Eclipse Distribution License v1.0, BSD-3-Clause equivalent)
   Dual-licensed under EPL-2.0 and EDL-1.0. This project elects EDL-1.0.

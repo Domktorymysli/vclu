@@ -65,7 +65,7 @@ func TestAccessListColumns(t *testing.T) {
 
 	for _, lang := range []string{"en", "pl"} {
 		resp := getAccessList(t, e, "/api/access?lang="+lang)
-		if !slices.Equal(resp.Integrations, []string{"mqtt", "homekit", "cloud", "automations"}) {
+		if !slices.Equal(resp.Integrations, []string{"mqtt", "homekit", "matter", "cloud", "automations"}) {
 			t.Errorf("integrations = %v", resp.Integrations)
 		}
 		if len(resp.Columns) != len(accessColumns) {
@@ -103,7 +103,7 @@ func TestAccessListColumns(t *testing.T) {
 func TestAccessListWithoutManager(t *testing.T) {
 	e := accessListEnv(t)
 	e.s.accessManager = nil
-	want := map[string]string{"mqtt": "full", "homekit": "full", "cloud": "hidden", "automations": "hidden"}
+	want := map[string]string{"mqtt": "full", "homekit": "full", "matter": "full", "cloud": "hidden", "automations": "hidden"}
 	for _, obj := range getAccessList(t, e, "/api/access").Objects {
 		if len(obj.Access) != len(want) {
 			t.Errorf("%s access = %v, want %v", obj.Path, obj.Access, want)
@@ -142,7 +142,7 @@ func TestAccessTableOnPages(t *testing.T) {
 	cases := []struct {
 		url, id, integrations, cell, filter, bots, link string
 	}{
-		{"/access", "access-table", "mqtt,homekit,cloud,automations", "badge", "all", "true", "/access/profiles"},
+		{"/access", "access-table", "mqtt,homekit,matter,cloud,automations", "badge", "all", "true", "/access/profiles"},
 		{"/homekit", "homekit-objects", "homekit", "select", "visible", "false", `href="/access"`},
 		{"/mqtt", "mqtt-objects", "mqtt", "select", "visible", "false", `href="/access"`},
 	}

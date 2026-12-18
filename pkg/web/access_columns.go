@@ -23,6 +23,7 @@ type accessColumn struct {
 var accessColumns = []accessColumn{
 	{Key: accesscontrol.IntegrationMQTT, Icon: "bi-house-heart", Text: "access.col_mqtt"},
 	{Key: accesscontrol.IntegrationHomeKit, Icon: "bi-apple", Text: "access.col_homekit"},
+	{Key: accesscontrol.IntegrationMatter, Icon: "bi-diagram-3", Text: "access.col_matter"},
 	{Key: accesscontrol.IntegrationCloud, Icon: "bi-cloud", Text: "access.cloud", Hint: "access.cloud_hint", Lua: true},
 	{Key: accesscontrol.IntegrationAutomations, Icon: "bi-lightning-charge", Text: "access.automations", Hint: "access.automations_hint", Lua: true},
 }

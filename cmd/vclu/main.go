@@ -23,12 +23,15 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/history"
 	"github.com/Domktorymysli/vclu/pkg/homekit"
 	"github.com/Domktorymysli/vclu/pkg/logstream"
+	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/matter"
 	"github.com/Domktorymysli/vclu/pkg/mcp"
 	"github.com/Domktorymysli/vclu/pkg/media"
 	"github.com/Domktorymysli/vclu/pkg/metrics"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 	"github.com/Domktorymysli/vclu/pkg/selfupdate"
 	"github.com/Domktorymysli/vclu/pkg/server"
+	"github.com/Domktorymysli/vclu/pkg/stats"
 	"github.com/Domktorymysli/vclu/pkg/storage"
 	"github.com/Domktorymysli/vclu/pkg/updatecheck"
 	"github.com/Domktorymysli/vclu/pkg/web"
@@ -298,6 +301,26 @@ func main() {
 	// Wire up HomeKit server to web interface
 	webSrv.SetHomeKitServer(homekitSrv)
 
+	// The Matter bridge: always made, started after the first load when turned on (panel or Matter.bridge():name)
+	matterSrv := matter.New(matter.Options{Dir: cluDir, Lua: luaEngine, Access: webSrv.GetAccessManager(), Version: version})
+	if am := webSrv.GetAccessManager(); am != nil {
+		if n, err := matter.MigrateExcluded(cluDir, am); err != nil {
+			log.Printf("[Matter] old leave-out list not moved to access: %v", err)
+		} else if n > 0 {
+			log.Printf("[Matter] %d objects left out of Matter are now hidden in its access", n)
+		}
+	}
+	luaEngine.PluginIO().ReserveUDPPorts(matterSrv.Config().Port)
+	luaEngine.SetMatter(lua.MatterBridge{
+		Notify:  matterSrv.NotifyStateChange,
+		State:   matterSrv.NotifyState,
+		Enable:  matterSrv.LuaEnable,
+		Reset:   matterSrv.LuaReset,
+		Status:  matterSrv.LuaStatus,
+		Fabrics: matterSrv.LuaFabrics,
+	})
+	webSrv.SetMatterServer(matterSrv)
+
 	// Start MCP server (always created, enabled flag gates requests at runtime)
 	mcpDevices := mcp.NewDeviceProvider(luaEngine)
 	mcpConfig := mcp.NewConfigProvider(cluDir)
@@ -323,6 +346,7 @@ func main() {
 	if masterConfig != nil && masterConfig.MCP != nil && masterConfig.MCP.Enabled {
 		mcpSrv.SetEnabled(true)
 	}
+	mcpSrv.SetMatter(matterSrv)
 	webSrv.SetMCPServer(mcpSrv)
 
 	// Register pre-reset callback to block HomeKit callbacks BEFORE Lua reload
@@ -382,6 +406,12 @@ func main() {
 				homekitSrv.ResumeGen(gen, 3*time.Second)
 			}()
 		}
+		// the load is complete: Matter.bridge():name() from code takes effect now, never mid-load
+		go func() {
+			if err := matterSrv.Loaded(); err != nil {
+				log.Printf("[Matter] bridge not updated after Lua reload: %v", err)
+			}
+		}()
 		if cloudClient != nil {
 			go cloudClient.DashboardsChanged()
 			go cloudClient.AppActionsChanged()
@@ -448,6 +478,11 @@ func main() {
 		}
 	}
 
+	// after the first load: Matter.bridge():name() in code, the panel's switch, then the objects
+	if err := matterSrv.Loaded(); err != nil {
+		log.Printf("Warning: Matter bridge not started: %v", err)
+	}
+
 	// New-version check; the setting is read before every check, so the switch needs no restart
 	updateChecker := updatecheck.New(updatecheck.Options{
 		Dir:      cluDir,
@@ -470,6 +505,7 @@ func main() {
 	webSrv.SetStorageMonitor(storageMonitor)
 	go storageMonitor.Run(context.Background())
 	go metricsCollector.RunRuntime(context.Background())
+	go metricsCollector.RunMatter(context.Background(), func() stats.MatterSnapshot { return matterSrv.Status().Snapshot() })
 
 	if err := webSrv.Start(); err != nil {
 		log.Fatalf("Failed to start web server: %v", err)
@@ -495,6 +531,8 @@ func main() {
 	cloudClient.Shutdown("shutdown", 2*time.Minute)
 	go historyStore.Flush() // early write in case a slow stop below runs into the systemd kill; Close bounds the wait
 	metricsCollector.Stop() // final flush before exit
+	// Matter before HomeKit: its CloseSession lets the controllers reconnect at once after the restart
+	matterSrv.Stop()
 	if homekitSrv != nil {
 		if err := homekitSrv.Stop(); err != nil {
 			log.Printf("Error stopping HomeKit server: %v", err)

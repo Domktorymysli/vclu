@@ -115,6 +115,7 @@ type MCPServer struct {
 	promoteLimiter   *rateLimiter
 	automations      *automation.Engine
 	media            *media.Store
+	matter           MatterBridge
 	enabled          atomic.Bool
 }
 

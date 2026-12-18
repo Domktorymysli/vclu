@@ -1439,6 +1439,17 @@ function ExposedObjects.hasColor(handle)
         and type(o.getColor) == "function" and type(o.setColor) == "function"
 end
 
+-- A colour light's colour as JSON ('"color":{...}'), nil until the CLU reports it
+local function colorField(handle)
+    local o = handle.object
+    local ok, r, g, b = pcall(o.getColor, o)
+    if not ok or type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number"
+        or r - r ~= 0 or g - g ~= 0 or b - b ~= 0 then -- NaN or infinite
+        return nil
+    end
+    return string.format('"color":{"r":%d,"g":%d,"b":%d}', math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5))
+end
+
 local function callOpt(obj, name)
     if type(obj) ~= "table" or type(obj[name]) ~= "function" then return nil end
     local ok, v = pcall(obj[name], obj)
@@ -1475,6 +1486,56 @@ function ExposedObjects._climateJSON(handle)
         JSON.encode(min), JSON.encode(max), JSON.encode(tonumber(handle.options.step) or 0.5), active,
         JSON.encode(mode), JSON.encode(available and tonumber(handle:getValue()) or nil),
         JSON.encode(tonumber(target)), available and "" or ',"available":false')
+end
+
+--- A cover's JSON fields: hasPosition and position (a Grenton roller without a position,
+-- class 11, has its movement as the value), movement (getState: 0 stopped, 1 up, 2 down) and,
+-- for a roller with slats, hasTilt and tilt in degrees (0 = open, 90 = closed).
+-- @param handle ExposedHandle
+-- @return table JSON fields ('"name":value'), empty for anything but a cover
+function ExposedObjects._coverFields(handle)
+    local o, fields = handle.object, {}
+    if handle.type ~= "cover" or type(o) ~= "table" then return fields end
+    local function num(name)
+        local v = tonumber(callOpt(o, name))
+        if v and v - v == 0 then return v end
+    end
+    if type(o.getPosition) == "function" then
+        table.insert(fields, '"hasPosition":true')
+        local pos = num("getPosition")
+        if pos then table.insert(fields, '"position":' .. JSON.encode(pos)) end
+    end
+    local movement = num("getState")
+    if movement then table.insert(fields, '"movement":' .. JSON.encode(movement)) end
+    if o._hasTilt == true and o._hasPosition == true and type(o.setTilt) == "function" then
+        table.insert(fields, '"hasTilt":true')
+        local tilt = num("getTilt")
+        if tilt then table.insert(fields, '"tilt":' .. JSON.encode(tilt)) end
+    end
+    return fields
+end
+
+--- A cover's, a thermostat's or a colour light's whole state for Matter: JSON fields as toJSON
+-- gives them, available false while its CLU does not answer. A colour light's colour asked from
+-- Matter while it is off (mt.color) is the one shown until it is on.
+-- @param handle ExposedHandle
+-- @return string|nil JSON object, nil for other types
+function ExposedObjects._matterState(handle)
+    local tail = handle:isAvailable() and "" or ',"available":false'
+    if ExposedObjects.hasColor(handle) then
+        local v = tail == "" and tonumber(handle:_cachedValue()) or nil
+        local c = handle._mtColor
+        local color = c and string.format('"color":{"r":%d,"g":%d,"b":%d}', c[1], c[2], c[3]) or colorField(handle)
+        return '{"value":' .. JSON.encode(v) .. (color and "," .. color or "") .. tail .. "}"
+    end
+    if handle.type == "cover" then
+        local fields = ExposedObjects._coverFields(handle)
+        if tail ~= "" then table.insert(fields, '"available":false') end
+        return "{" .. table.concat(fields, ",") .. "}"
+    end
+    if handle.type == "climate" then
+        return '{"climate":' .. ExposedObjects._climateJSON(handle) .. tail .. "}"
+    end
 end
 
 --- Capabilities of one exposed object (the type's, with brightness from the object)
@@ -1540,7 +1601,7 @@ function ExposedObjects:toJSON(filter)
             end
             local pin, confirm = ExposedObjects._guards(handle)
             if pin or confirm then
-                -- HomeKit: read-only, the Home app cannot ask for the PIN or a confirmation
+                -- HomeKit and Matter: read-only, neither can ask for the PIN or a confirmation
                 table.insert(fields, '"guarded":true')
             end
             -- HomeKit: brightness only for objects that have it (a DOUT
@@ -1552,20 +1613,10 @@ function ExposedObjects:toJSON(filter)
             if ExposedObjects.hasColor(handle) then
                 -- HomeKit: Hue and Saturation; the colour is unknown until the CLU reports it
                 table.insert(fields, '"hasColor":true')
-                local ok, r, g, b = pcall(o.getColor, o)
-                if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then
-                    table.insert(fields, string.format('"color":{"r":%d,"g":%d,"b":%d}',
-                        math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5)))
-                end
+                local color = colorField(handle)
+                if color then table.insert(fields, color) end
             end
-            if handle.type == "cover" and type(o) == "table" and type(o.getPosition) == "function" then
-                -- a Grenton roller without a position (class 11) has its movement as the value
-                table.insert(fields, '"hasPosition":true')
-                local ok, pos = pcall(o.getPosition, o)
-                if ok and type(pos) == "number" then
-                    table.insert(fields, '"position":' .. JSON.encode(pos))
-                end
-            end
+            for _, f in ipairs(ExposedObjects._coverFields(handle)) do table.insert(fields, f) end
             if handle.type == "click" then
                 -- HomeKit: the valid values of its ProgrammableSwitchEvent
                 local kinds = {}

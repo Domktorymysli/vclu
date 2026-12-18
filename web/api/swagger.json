@@ -15,7 +15,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns all exposed objects from the Lua registry together with their per-integration access levels (mqtt, homekit, cloud, automations), what Lua's :remote() says about the cloud (cloudLua: false or {access, roles}; it decides over access.cloud) and the resolved access level for each MCP bot. Returns an empty object list when the Lua engine is unavailable.",
+                "description": "Returns all exposed objects from the Lua registry together with their per-integration access levels (mqtt, homekit, matter, cloud, automations), what Lua's :remote() says about the cloud (cloudLua: false or {access, roles}; it decides over access.cloud) and the resolved access level for each MCP bot. Returns an empty object list when the Lua engine is unavailable.",
                 "produces": [
                     "application/json"
                 ],
@@ -25,7 +25,7 @@
                 "summary": "List objects with access levels",
                 "responses": {
                     "200": {
-                        "description": "objects [{path, name, type, cluId, access {mqtt, homekit, cloud, automations}, cloudLua, botAccess {botId: level}}], integrations []string, bots [{id, name}]",
+                        "description": "objects [{path, name, type, cluId, access {mqtt, homekit, matter, cloud, automations}, cloudLua, automationsLua, botAccess {botId: level}}], integrations []string, columns [{key, icon, label, hint, lua}], bots [{id, name}]",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -39,7 +39,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Sets the access level (full, readonly or hidden) for a single object path and integration (mqtt, homekit, mcp, cloud or automations). Persists the change to the access control file and syncs it to the Lua runtime.",
+                "description": "Sets the access level (full, readonly or hidden) for a single object path and integration (mqtt, homekit, matter, mcp, cloud or automations). Persists the change to the access control file and syncs it to the Lua runtime.",
                 "consumes": [
                     "application/json"
                 ],
@@ -248,7 +248,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the static list of integrations that support access control (mqtt, homekit, mcp, cloud, automations) with display names and icons.",
+                "description": "Returns the static list of integrations that support access control (mqtt, homekit, matter, mcp, cloud, automations) with display names and icons.",
                 "produces": [
                     "application/json"
                 ],
@@ -1834,6 +1834,177 @@
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/fabrics/{index}/remove": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Removes the fabric with this index: its keys and access go, the other ecosystems keep working. Needs a web session.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Remove a paired Matter ecosystem",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "fabric index",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIOK"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/save": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Stores the Matter section of .vclu.json and applies it: off stops the bridge, on starts it (and opens the pairing window when nothing is paired); a restart only when on/off, name or port changed. Port 0 means 5540; others must be 1024-65535. Pairings are kept. Needs a web session; switching on a bridge not paired yet needs one of a panel with a password.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Save the Matter bridge",
+                "parameters": [
+                    {
+                        "description": "{enabled, name, port}",
+                        "name": "config",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/matter.Status"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/status": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "On/off, name, UDP port, whether it runs, the number of devices and paired ecosystems, and whether the pairing window is open. Never the pairing code or keys.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Matter bridge status",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/matter.Status"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/window": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Opens the commissioning window for 15 minutes, to add another ecosystem with the code on the Matter page; every window has a new code. Needs a web session.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Open the Matter pairing window",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIOK"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
                         }
@@ -3508,7 +3679,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Current application metrics snapshot (uptime, HTTP, Lua, MQTT, HomeKit, protocol sections), enriched with live MQTT broker counters, HomeKit status and Lua runtime busy/lag gauges when available.",
+                "description": "Current application metrics snapshot (uptime, HTTP, Lua, MQTT, HomeKit, Matter, protocol sections), enriched with live MQTT broker counters, HomeKit status, the Matter bridge (running, devices, paired ecosystems, sessions, commands and failed commands) and Lua runtime busy/lag gauges when available.",
                 "produces": [
                     "application/json"
                 ],
@@ -4034,7 +4205,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Application metrics in Prometheus text exposition format (version 0.0.4), for scraping. Returns a comment line with status 503 when metrics are not available.",
+                "description": "Application metrics in Prometheus text exposition format (version 0.0.4), for scraping, including the Matter bridge (vclu_matter_*). Returns a comment line with status 503 when metrics are not available.",
                 "produces": [
                     "text/plain"
                 ],
@@ -4401,6 +4572,57 @@
                 }
             }
         },
+        "matter.Status": {
+            "type": "object",
+            "properties": {
+                "commands": {
+                    "description": "Commands from the ecosystems since vclu started; Failures: refused, failed or timed out.",
+                    "type": "integer"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "fabrics": {
+                    "type": "integer"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "keptOff": {
+                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.",
+                    "type": "boolean"
+                },
+                "lastCommand": {
+                    "description": "unix seconds",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "running": {
+                    "type": "boolean"
+                },
+                "sessions": {
+                    "description": "Sessions: established CASE sessions of the ecosystems' controllers.",
+                    "type": "integer"
+                },
+                "windowEnds": {
+                    "type": "string"
+                },
+                "windowOpen": {
+                    "type": "boolean"
+                }
+            }
+        },
         "metrics.MetricInfo": {
             "type": "object",
             "properties": {
@@ -4761,6 +4983,9 @@
                 "lua": {
                     "$ref": "#/definitions/stats.LuaSnapshot"
                 },
+                "matter": {
+                    "$ref": "#/definitions/stats.MatterSnapshot"
+                },
                 "mcp": {
                     "$ref": "#/definitions/stats.MCPSnapshot"
                 },
@@ -4939,6 +5164,29 @@
                     "type": "integer"
                 },
                 "reconnects": {
+                    "type": "integer"
+                }
+            }
+        },
+        "stats.MatterSnapshot": {
+            "type": "object",
+            "properties": {
+                "commands": {
+                    "type": "integer"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "fabrics": {
+                    "type": "integer"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "running": {
+                    "type": "boolean"
+                },
+                "sessions": {
                     "type": "integer"
                 }
             }
@@ -5171,6 +5419,18 @@
                 1000,
                 1000000,
                 1000000000,
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -5183,6 +5443,18 @@
                 "Microsecond",
                 "Millisecond",
                 "Second",
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
