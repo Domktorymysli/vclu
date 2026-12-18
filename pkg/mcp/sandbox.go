@@ -521,7 +521,9 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 			return L, fmt.Errorf("draft %s load failed: %w", dp, err)
 		}
 	}
-	// what production runs once every module loaded (LoadUserModules, the post-load hook)
+	// what production runs once every module loaded (LoadUserModules, the post-load hook);
+	// its lines are the runtime's, as at start-up (exposeRegistry logs every object)
+	run.startup = true
 	if err := L.DoString(sandboxAfterModules); err != nil {
 		return L, fmt.Errorf("after the modules loaded: %w", err)
 	}

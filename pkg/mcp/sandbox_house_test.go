@@ -159,6 +159,11 @@ func TestSandboxDrafts_ExposeRegistryAfterLoad(t *testing.T) {
 	if !strings.Contains(logsOf(res), "exposed") {
 		t.Errorf("timer did not run: %v", res.Logs)
 	}
+	// the runtime's line per object stays out of logs, as its start-up does (500 lines with a
+	// house's objects, which crowded out the drafts' own)
+	if strings.Contains(logsOf(res), "[ExposedObjects] Exposed:") {
+		t.Errorf("exposeRegistry's lines in logs: %v", res.Logs)
+	}
 }
 
 // expect_dashboard reads the dashboard as the panel does: values by widget id, a tile's error fails.
