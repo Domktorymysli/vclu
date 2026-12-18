@@ -9,7 +9,7 @@ import (
 
 // MatterBridge connects the Matter module (runtime/core/Matter.lua) and the state hooks of
 // bootstrap_go.lua to the bridge (pkg/matter). Every function runs on the Lua loop: none may
-// wait for it, and none hands out keys or the passcode verifier.
+// wait for it, and none hands out keys or the pairing code (only the panel's session sees it).
 type MatterBridge struct {
 	// Notify queues a state change, NaN when the value is unknown (or a click: objType "click", value its code).
 	Notify func(path string, value float64, objType string)
@@ -19,9 +19,8 @@ type MatterBridge struct {
 	Enable func(name string)
 	// Reset: a new Lua state is made (a reload); what code asked for before is forgotten.
 	Reset func()
-	// Status, Pairing and Fabrics return JSON (pkg/matter's Status, Pairing, []Fabric).
+	// Status and Fabrics return JSON (pkg/matter's Status, []Fabric).
 	Status  func() string
-	Pairing func() (string, error)
 	Fabrics func() (string, error)
 }
 
@@ -39,9 +38,7 @@ func (le *LuaEngine) SetMatter(b MatterBridge) {
 }
 
 // registerMatterFunctions registers __go_matter_notify(path, value|nil, type), __go_matter_state(path, json),
-// __go_matter_enable(name),
-// __go_matter_status() -> json, __go_matter_pairing() -> json | nil, err and
-// __go_matter_fabrics() -> json | nil, err.
+// __go_matter_enable(name), __go_matter_status() -> json and __go_matter_fabrics() -> json | nil, err.
 func registerMatterFunctions(L *lua.LState, b *MatterBridge) {
 	if b == nil {
 		return
@@ -80,12 +77,6 @@ func registerMatterFunctions(L *lua.LState, b *MatterBridge) {
 		L.SetGlobal("__go_matter_status", L.NewFunction(func(L *lua.LState) int {
 			L.Push(lua.LString(b.Status()))
 			return 1
-		}))
-	}
-	if b.Pairing != nil {
-		L.SetGlobal("__go_matter_pairing", L.NewFunction(func(L *lua.LState) int {
-			s, err := b.Pairing()
-			return pushResult(L, s, err)
 		}))
 	}
 	if b.Fabrics != nil {

@@ -261,18 +261,22 @@ func TestOffByDefault(t *testing.T) {
 	}
 }
 
-// Configure and Enable save the section and start or stop the bridge; pairing state stays.
+// Configure and Enable save the section and start or stop the bridge; pairing state stays,
+// every start without a fabric opens a window with a new code.
 func TestConfigureAndEnable(t *testing.T) {
 	dir := t.TempDir()
 	lua := &fakeLua{objs: []ExposedObject{{Path: "CLU212345678.DOU0001", Type: "switch"}}}
 	s := New(Options{Dir: dir, Lua: lua, Listen: mustAddr("[::1]:0"), NoMDNS: true})
 	t.Cleanup(s.Stop)
-	if err := s.Enable("Dom"); err != nil {
+	if err := s.Enable("Dom"); err != nil || s.Status().Running { // not paired: the panel's
+		t.Fatalf("Enable before pairing: %v %+v", err, s.Status())
+	}
+	if err := s.Configure(true, "Dom", 0); err != nil {
 		t.Fatal(err)
 	}
 	st := s.Status()
 	if !st.Running || st.Name != "Dom" {
-		t.Fatalf("after Enable: %+v", st)
+		t.Fatalf("after Configure: %+v", st)
 	}
 	p1, _ := s.Pairing()
 	if err := s.Enable("Dom"); err != nil { // the same: nothing restarts
@@ -292,8 +296,8 @@ func TestConfigureAndEnable(t *testing.T) {
 		t.Fatal(err)
 	}
 	p2, _ := s.Pairing()
-	if p1.Manual == "" || p1.Manual != p2.Manual || s.Status().Name != DefaultName {
-		t.Fatalf("pairing code changed or name not defaulted: %q %q %+v", p1.Manual, p2.Manual, s.Status())
+	if p1.Manual == "" || p2.Manual == "" || p1.Manual == p2.Manual || s.Status().Name != DefaultName {
+		t.Fatalf("the same pairing code in a new window or name not defaulted: %q %q %+v", p1.Manual, p2.Manual, s.Status())
 	}
 	if err := s.Configure(true, "x", 80); err == nil {
 		t.Fatal("port 80 accepted")
@@ -301,8 +305,11 @@ func TestConfigureAndEnable(t *testing.T) {
 	if p, err := s.Pairing(); err != nil || !strings.HasPrefix(p.QR, "MT:") {
 		t.Fatalf("pairing %+v %v", p, err)
 	}
-	if err := s.OpenWindow(); err != nil { // already open: no error
+	if err := s.OpenWindow(); err != nil { // already open: no error, the same code
 		t.Fatal(err)
+	}
+	if p, _ := s.Pairing(); p.Manual != p2.Manual {
+		t.Fatalf("an open window changed its code: %q %q", p.Manual, p2.Manual)
 	}
 }
 
@@ -459,7 +466,7 @@ func TestAccessProfile(t *testing.T) {
 // Switched off on the panel, the bridge stays off whatever Matter.bridge() in code asks,
 // across restarts, until it is switched on on the panel; the panel shows that code asks.
 func TestPanelOffWinsOverCode(t *testing.T) {
-	dir := t.TempDir()
+	dir := pairedDir(t)
 	lua := &fakeLua{objs: []ExposedObject{{Path: "CLU212345678.DOU0001", Type: "switch"}}}
 	s := New(Options{Dir: dir, Lua: lua, Listen: mustAddr("[::1]:0"), NoMDNS: true})
 	t.Cleanup(s.Stop)

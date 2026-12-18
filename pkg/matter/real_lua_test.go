@@ -56,7 +56,7 @@ func TestBridgeOnRealLua(t *testing.T) {
 		expose(syrena, "switch", { name = "Syrena", path = "CLU212345678.DOU0002", readonly = true })
 	`)
 	s := New(Options{Dir: enabledDir(t), Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
-	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus, Fabrics: s.LuaFabrics})
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +67,13 @@ func TestBridgeOnRealLua(t *testing.T) {
 		!st.Running || st.Devices != 3 {
 		t.Fatalf("Matter.bridge():status() = %+v %v", st, err)
 	}
-	if got := luaRun(t, e, `local p = Matter.bridge():pairing(); return p.qr:sub(1, 3) .. tostring(p.windowOpen)`); got != "MT:true" {
-		t.Fatalf("Matter.bridge():pairing() = %q", got)
+	// the code is the panel's: no way to it from Lua, also with the window open
+	p, err := s.Pairing()
+	if err != nil || p.Manual == "" || !st.WindowOpen {
+		t.Fatalf("pairing %+v %v, status %+v", p, err, st)
+	}
+	if got := luaRun(t, e, `return tostring(Matter.bridge().pairing) .. tostring(__go_matter_pairing) .. JSON:encode(Matter.bridge():status())`); !strings.HasPrefix(got, "nilnil") || strings.Contains(got, p.Manual) {
+		t.Fatalf("the pairing code reaches Lua: %q", got)
 	}
 
 	c := newController(t, storage.NewMemory())
@@ -134,12 +139,12 @@ func TestPanelOffSurvivesReload(t *testing.T) {
 		expose(lampa, "light", { name = "Sufit", path = "CLU212345678.DOU0001" })
 		Matter.bridge():name("Dom")
 	`
-	dir := t.TempDir()
+	dir := pairedDir(t)
 	e := lua.NewLuaEngine()
 	t.Cleanup(e.Close)
 	connect := func(s *Server) {
 		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Enable: s.LuaEnable, Reset: s.LuaReset,
-			Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+			Status: s.LuaStatus, Fabrics: s.LuaFabrics})
 	}
 	s := New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
 	t.Cleanup(s.Stop)
@@ -217,7 +222,7 @@ func TestNewTypesOnRealLua(t *testing.T) {
 	start := func() *Server {
 		s := New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
 		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus,
-			Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+			Fabrics: s.LuaFabrics})
 		if err := s.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -368,12 +373,12 @@ func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(
 // complete, so nothing exposed later is pruned and every object keeps its endpoint. The same
 // at a restart of vclu and at a reload that changes the name.
 func TestNameMidLoadPrunesNothing(t *testing.T) {
-	dir := t.TempDir()
+	dir := pairedDir(t)
 	e := lua.NewLuaEngine()
 	t.Cleanup(e.Close)
 	connect := func(s *Server) {
 		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Enable: s.LuaEnable, Reset: s.LuaReset,
-			Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+			Status: s.LuaStatus, Fabrics: s.LuaFabrics})
 	}
 	const first = `
 		lampa = VirtualSwitch:new("lampa")

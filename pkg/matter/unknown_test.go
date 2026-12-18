@@ -165,7 +165,7 @@ func TestCluOfflineOnRealLua(t *testing.T) {
 	`)
 	s := New(Options{Dir: enabledDir(t), Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
 	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Enable: s.LuaEnable, Reset: s.LuaReset,
-		Status: s.LuaStatus, Pairing: s.LuaPairing, Fabrics: s.LuaFabrics})
+		Status: s.LuaStatus, Fabrics: s.LuaFabrics})
 	loaded(t, s)
 	t.Cleanup(s.Stop)
 	values := []string{pathUnkLight, pathUnkPlug, pathUnkPIR, pathUnkDoor}

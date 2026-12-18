@@ -7,12 +7,14 @@ package matter
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"math"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	"github.com/Domktorymysli/vclu-loom/bridge"
 	"github.com/Domktorymysli/vclu-loom/clock"
 	"github.com/Domktorymysli/vclu-loom/devcreds"
+	"github.com/Domktorymysli/vclu-loom/fabric"
 	"github.com/Domktorymysli/vclu-loom/mdns"
 	"github.com/Domktorymysli/vclu-loom/node"
 	"github.com/Domktorymysli/vclu-loom/storage"
@@ -108,6 +111,7 @@ type running struct {
 	cfg     config.VCLUMatterConfig
 	store   storage.Store
 	setup   setup
+	code    pairingCode // this run's; offered in one window at most
 	n       *node.Node
 	br      *bridge.Bridge
 	conn    *transport.UDPConn
@@ -122,6 +126,7 @@ type running struct {
 	mu         sync.Mutex
 	devices    map[string]*device // path -> device on the bridge
 	windowEnds time.Time
+	codeUsed   bool // a window was opened with code: the next one needs a restart
 	// values and states of paths not on the bridge (yet): a device added by Sync takes them
 	late      map[string]float64
 	lateState map[string]string
@@ -192,7 +197,7 @@ func (s *Server) Configure(enabled bool, name string, port int) error {
 }
 
 // Enable is Matter.bridge():name(name) applied: on with that name; nothing when already so,
-// or when the bridge was switched off on the panel.
+// when the bridge was switched off on the panel, or when it is off and not paired.
 func (s *Server) Enable(name string) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -201,12 +206,22 @@ func (s *Server) Enable(name string) error {
 }
 
 // enableLocked turns the bridge on with name; false when there was nothing to do (off on the
-// panel, or running so already). syncMu held.
+// panel, off and not paired, or running so already). syncMu held.
 func (s *Server) enableLocked(name string) (bool, error) {
 	cfg := s.Config()
 	if cfg.PanelOff {
 		logf("Matter.bridge() in code: the bridge stays off (switched off on the Matter page)")
 		return false, nil
+	}
+	if !cfg.Enabled { // a start without a fabric opens pairing: that is the panel's
+		paired, err := s.pairedLocked()
+		if err != nil {
+			return false, err
+		}
+		if !paired {
+			logf("Matter.bridge() in code: the bridge stays off until switched on on the Matter page (not paired)")
+			return false, nil
+		}
 	}
 	name = cmp.Or(cut(strings.TrimSpace(name), 32), DefaultName)
 	if cfg.Enabled && cfg.Name == name && s.running() {
@@ -256,6 +271,36 @@ func (s *Server) Loaded() error {
 		return s.startLocked(cfg)
 	}
 	return nil
+}
+
+// Paired reports whether an ecosystem is paired, also while the bridge is off.
+func (s *Server) Paired() (bool, error) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	return s.pairedLocked()
+}
+
+// pairedLocked is Paired; syncMu held, so no node starts meanwhile.
+func (s *Server) pairedLocked() (bool, error) {
+	var n int
+	if err := s.with(func(r *running) error {
+		return r.n.Do(func() error { n = r.n.Fabrics().Len(); return nil })
+	}); !errors.Is(err, ErrNotRunning) {
+		return n > 0, err
+	}
+	dir := filepath.Join(s.opts.Dir, "matter")
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	st, err := storage.Dir(dir)
+	if err != nil {
+		return false, err
+	}
+	t, err := fabric.New(fabric.Config{Store: st}) // no build time: reads, writes nothing
+	if err != nil {
+		return false, err
+	}
+	return t.Len() > 0, nil
 }
 
 func (s *Server) running() bool {
@@ -336,6 +381,9 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 	if r.setup, err = loadSetup(r.store); err != nil {
 		return err
 	}
+	if r.code, err = newPairingCode(rand.Reader); err != nil {
+		return err
+	}
 	post := func(f func()) {
 		select {
 		case r.loop <- f:
@@ -366,7 +414,7 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 		return e
 	}
 	n, err := node.New(node.Config{Store: r.store, Clock: clock.Real(), Post: post, Advertiser: adv,
-		Passcode: r.setup.Passcode, Discriminator: r.setup.Discriminator,
+		Passcode: r.code.Passcode, Discriminator: r.code.Discriminator,
 		Info: root.BasicInfo{VendorName: "vclu", VendorID: devcreds.VendorID, ProductName: cfg.Name, ProductID: devcreds.ProductID,
 			HardwareVersionString: "1", SoftwareVersion: 1, SoftwareVersionString: cut(cmp.Or(s.opts.Version, "dev"), 64),
 			UniqueID: r.setup.UniqueID},
@@ -408,8 +456,8 @@ func (s *Server) startLocked(cfg config.VCLUMatterConfig) (err error) {
 		r.close()
 		return fail(err)
 	}
-	if n.WindowOpen() {
-		r.windowEnds = time.Now().Add(node.DefaultWindowTimeout)
+	if n.WindowOpen() { // nothing paired: the node opened it with this run's code
+		r.windowEnds, r.codeUsed = time.Now().Add(node.DefaultWindowTimeout), true
 	}
 	s.use.Lock()
 	s.run = r

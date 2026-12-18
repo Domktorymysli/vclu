@@ -58,7 +58,6 @@ the library persists in `data/`, with 0600 and never logged, exported or exposed
 expose(CLU212345678.DOU0001, "light")        -- in HA, HomeKit and, when the bridge is on, Matter
 
 Matter.bridge():name("vclu")                  -- turns the bridge on from code (or the panel), unless switched off on the panel
-Matter.bridge():pairing()                     -- QR and manual code for the panel or an agent
 Matter.bridge():fabrics()                     -- who is paired (Apple, Google...), remove one
 ```
 

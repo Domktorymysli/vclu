@@ -4,18 +4,18 @@
 --   Matter.bridge():name("vclu")           -- turns the bridge on (or the Matter page does)
 --   local s = Matter.bridge():status()      -- { enabled, running, name, port, devices, fabrics, windowOpen, keptOff,
 --                                           --   sessions, commands, failures, lastCommand }
---   local p = Matter.bridge():pairing()     -- { qr = "MT:...", manual = "...", windowOpen = true }
 --   for _, f in ipairs(Matter.bridge():fabrics()) do print(f.name, f.added) end
 --
 -- The bridge is off until turned on. :name() turns it on at every load of the script that calls
 -- it, once the load is complete (every module and auto-expose done), unless it was switched off
--- on the Matter page: off there stays off (across reloads and restarts) until switched on there,
--- and status().keptOff says so. Removing :name() from code does not turn the bridge off: it stays
+-- on the Matter page or was never paired: off there stays off (across reloads and restarts) until
+-- switched on there, a bridge not paired yet is first switched on there (that opens pairing), and
+-- status().keptOff says so. Removing :name() from code does not turn the bridge off: it stays
 -- on with its pairings until switched off on the Matter page. Which objects go in is decided
 -- by expose() and the Matter access level (hidden: not in Matter; readonly: in Matter,
--- commands refused). Pairing (open the window for
--- another ecosystem, remove one) is done on the Matter page. Keys and the passcode verifier never
--- reach Lua.
+-- commands refused). Pairing (the codes, a new one for every window, opening the window for
+-- another ecosystem, removing one) is done on the Matter page only. Keys and the pairing codes
+-- never reach Lua.
 -- @module core.Matter
 
 local Matter = {}
@@ -33,7 +33,7 @@ function Matter.bridge()
 end
 
 --- Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes) once the load
--- is complete; nothing when it was switched off on the Matter page. Removing the call does not
+-- is complete; nothing when it was switched off on the Matter page or is not paired yet. Removing the call does not
 -- turn the bridge off: that is the Matter page's switch.
 -- @param n string
 -- @return Bridge self
@@ -55,16 +55,6 @@ end
 function Bridge:status()
     if not __go_matter_status then return { enabled = false, running = false } end
     return JSON:decode(__go_matter_status())
-end
-
---- The pairing codes (QR and manual); they pair only while the window is open.
--- @return table|nil, string error
--- @api public
-function Bridge:pairing()
-    if not __go_matter_pairing then return nil, "Matter is not available" end
-    local s, err = __go_matter_pairing()
-    if not s then return nil, err end
-    return JSON:decode(s)
 end
 
 --- The paired ecosystems: { index, name, vendorId, added } each.

@@ -27,7 +27,8 @@ type Status struct {
 	WindowOpen bool      `json:"windowOpen"`
 	WindowEnds time.Time `json:"windowEnds,omitzero"`
 	Error      string    `json:"error,omitempty"`
-	// KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.
+	// KeptOff: Matter.bridge() in code asks for the bridge, but it is off: switched off on the
+	// panel, or never paired (the first start is the panel's).
 	KeptOff bool `json:"keptOff,omitempty"`
 	// Sessions: established CASE sessions of the ecosystems' controllers.
 	Sessions int `json:"sessions"`
@@ -43,7 +44,7 @@ func (st Status) Snapshot() stats.MatterSnapshot {
 		Commands: st.Commands, Failures: st.Failures}
 }
 
-// Pairing holds the codes of the bridge's commissioning window.
+// Pairing holds the codes of the bridge's commissioning window; empty while it is closed.
 type Pairing struct {
 	QR         string    `json:"qr"`
 	Manual     string    `json:"manual"`
@@ -70,7 +71,7 @@ type Device struct {
 	Reachable  bool     `json:"reachable"`
 	Hidden     bool     `json:"hidden,omitempty"` // hidden by the Matter access profile
 	Readonly   bool     `json:"readonly,omitempty"`
-	ReadonlyBy string   `json:"readonlyBy,omitempty"` // "code" (expose), "satel" or "profile"
+	ReadonlyBy string   `json:"readonlyBy,omitempty"` // "code" (expose), "satel", "guard" (PIN or confirm) or "profile"
 }
 
 // with runs f on the running bridge, holding it against Stop.
@@ -99,7 +100,7 @@ func (s *Server) status(with func(func(*running) error) error) Status {
 	cfg := s.Config()
 	st := Status{Enabled: cfg.Enabled, Name: cfg.Name, Port: cfg.Port}
 	s.mu.Lock()
-	st.KeptOff = cfg.PanelOff && s.code != ""
+	st.KeptOff = !cfg.Enabled && s.code != ""
 	s.mu.Unlock()
 	_ = with(func(r *running) error {
 		st.Running = true
@@ -136,36 +137,62 @@ func (r *running) window() (bool, time.Time) {
 	return open, r.windowEnds
 }
 
-func (s *Server) pairing(with func(func(*running) error) error) (Pairing, error) {
+// Pairing returns the QR and manual codes while vclu's window is open (not one an ecosystem
+// opened with its own code). Only the panel's web session gets them: never Lua, MCP or the API key.
+func (s *Server) Pairing() (Pairing, error) {
 	var p Pairing
-	err := with(func(r *running) error {
-		var err error
-		if p.QR, p.Manual, err = r.setup.codes(); err != nil {
-			return err
-		}
+	err := s.with(func(r *running) error {
 		p.WindowOpen, p.WindowEnds = r.window()
-		return nil
+		if p.WindowEnds.IsZero() {
+			return nil
+		}
+		var err error
+		p.QR, p.Manual, err = r.code.codes()
+		return err
 	})
 	return p, err
 }
 
-// Pairing returns the QR and manual codes; they pair only while the window is open.
-func (s *Server) Pairing() (Pairing, error) { return s.pairing(s.with) }
+// errCodeUsed: this run's code was offered in a window already.
+var errCodeUsed = errors.New("matter: pairing code used")
 
-// OpenWindow opens the commissioning window for WindowTimeout, to add another ecosystem.
+// OpenWindow opens the commissioning window for WindowTimeout, to add another ecosystem, with
+// a new code: a run's code is offered once, the next window restarts the node with another.
 func (s *Server) OpenWindow() error {
-	return s.with(func(r *running) error {
-		err := r.n.OpenCommissioningWindow(WindowTimeout)
-		if errors.Is(err, node.ErrWindowOpen) {
-			err = nil
-		}
-		if err == nil {
-			r.mu.Lock()
-			r.windowEnds = time.Now().Add(WindowTimeout)
-			r.mu.Unlock()
-		}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	err := s.with(s.openWindow)
+	if !errors.Is(err, errCodeUsed) {
 		return err
-	})
+	}
+	s.stopLocked()
+	if err := s.startLocked(s.Config()); err != nil {
+		return err
+	}
+	return s.with(s.openWindow)
+}
+
+// openWindow opens the window with this run's code unless it was offered already; one open stays.
+func (s *Server) openWindow(r *running) error {
+	if r.n.WindowOpen() {
+		return nil
+	}
+	r.mu.Lock()
+	used := r.codeUsed
+	r.mu.Unlock()
+	if used {
+		return errCodeUsed
+	}
+	switch err := r.n.OpenCommissioningWindow(WindowTimeout); {
+	case errors.Is(err, node.ErrWindowOpen):
+		return nil // an ecosystem opened one meanwhile, with its own code
+	case err != nil:
+		return err
+	}
+	r.mu.Lock()
+	r.windowEnds, r.codeUsed = time.Now().Add(WindowTimeout), true
+	r.mu.Unlock()
+	return nil
 }
 
 // keyFabricsAdded stores when vclu first saw each fabric (the library keeps no date).
@@ -286,19 +313,11 @@ func (s *Server) Devices() ([]Device, error) {
 	return out, nil
 }
 
-// LuaStatus, LuaPairing and LuaFabrics are Status, Pairing and Fabrics for the Lua loop, as JSON.
+// LuaStatus and LuaFabrics are Status and Fabrics for the Lua loop, as JSON; the pairing code
+// never reaches Lua.
 func (s *Server) LuaStatus() string {
 	b, _ := json.Marshal(s.status(s.withTry))
 	return string(b)
-}
-
-func (s *Server) LuaPairing() (string, error) {
-	p, err := s.pairing(s.withTry)
-	if err != nil {
-		return "", err
-	}
-	b, err := json.Marshal(p)
-	return string(b), err
 }
 
 func (s *Server) LuaFabrics() (string, error) {

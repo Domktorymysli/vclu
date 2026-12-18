@@ -116,10 +116,12 @@
                             {{if .pairing}}
                             <div class="d-flex flex-wrap gap-4 align-items-center">
                                 {{if .pairing.qr}}<img src="{{.pairing.qr}}" alt="QR" width="180" height="180" id="matterQR"
-                                     style="background:#fff;padding:6px;border-radius:6px;{{if not .pairing.windowOpen}}opacity:.35;{{end}}">{{end}}
+                                     style="background:#fff;padding:6px;border-radius:6px;">{{end}}
                                 <div>
+                                    {{if .pairing.manual}}
                                     <div class="text-muted small">{{index .t "matter.manual_code"}}</div>
                                     <code class="fs-4" id="matterManual">{{.pairing.manual}}</code>
+                                    {{end}}
                                     <p class="text-muted small mt-2 mb-3">{{index .t "matter.pairing_hint"}}</p>
                                     <button type="button" class="btn btn-primary" id="matterWindow">
                                         <i class="bi bi-unlock"></i> {{index .t "matter.open_window"}}

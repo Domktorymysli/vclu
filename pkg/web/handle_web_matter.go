@@ -25,6 +25,7 @@ type MatterBridge interface {
 	RemoveFabric(index uint8) error
 	Devices() ([]matter.Device, error)
 	Configure(enabled bool, name string, port int) error
+	Paired() (bool, error)
 	Sync() error // after an access change: hidden devices leave, read-only ones refuse commands
 }
 
@@ -58,8 +59,11 @@ func (s *Server) handleMatter(c *gin.Context) {
 		if !s.matterSession(c) {
 			data["pairingHidden"] = true
 		} else if p, err := s.matter.Pairing(); err == nil {
-			data["pairing"] = gin.H{"manual": p.Manual, "windowOpen": p.WindowOpen,
-				"windowEnds": p.WindowEnds.UnixMilli(), "qr": qrDataURI(p.QR)}
+			pairing := gin.H{"manual": p.Manual, "windowOpen": p.WindowOpen, "windowEnds": p.WindowEnds.UnixMilli()}
+			if p.QR != "" { // only while vclu's window is open
+				pairing["qr"] = qrDataURI(p.QR)
+			}
+			data["pairing"] = pairing
 		}
 		if f, err := s.matter.Fabrics(); err == nil {
 			data["fabrics"] = f
@@ -104,6 +108,7 @@ func (s *Server) matterSession(c *gin.Context) bool {
 // matterAdmin: pairing (the code, the window, removing an ecosystem) and the bridge's
 // settings (on/off opens the window) are for a person in the panel,
 // never the API key: the code lets a controller drive every device on the bridge.
+// Switching on a bridge not paired yet needs a logged-in person: see matterFirstStart.
 func (s *Server) matterAdmin(c *gin.Context) bool {
 	if !s.matterReady(c) {
 		return false
@@ -113,6 +118,31 @@ func (s *Server) matterAdmin(c *gin.Context) bool {
 	}
 	c.JSON(http.StatusForbidden, gin.H{"error": "Matter pairing needs a web session"})
 	return false
+}
+
+// matterFirstStart: switching on a bridge that is off and not paired opens pairing, so it
+// needs a person logged in to a panel with a password (as cloud pairing), never auth off.
+func (s *Server) matterFirstStart(c *gin.Context, enabled bool) bool {
+	if !enabled || s.matter.Config().Enabled {
+		return true
+	}
+	paired, err := s.matter.Paired()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return false
+	}
+	if paired {
+		return true
+	}
+	if !config.IsAuthEnabled(s.serverDir) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Set a panel password first", "code": "auth_required"})
+		return false
+	}
+	if c.GetString("auth_method") != "session" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Matter pairing needs a web session"})
+		return false
+	}
+	return true
 }
 
 // handleAPIMatterStatus returns the bridge's status.
@@ -135,7 +165,7 @@ func (s *Server) handleAPIMatterStatus(c *gin.Context) {
 // handleAPIMatterSave turns the bridge on or off and sets its name and port.
 //
 //	@Summary		Save the Matter bridge
-//	@Description	Stores the Matter section of .vclu.json and applies it: off stops the bridge, on starts it (and opens the pairing window when nothing is paired); a restart only when on/off, name or port changed. Port 0 means 5540; others must be 1024-65535. Pairings are kept. Needs a web session.
+//	@Description	Stores the Matter section of .vclu.json and applies it: off stops the bridge, on starts it (and opens the pairing window when nothing is paired); a restart only when on/off, name or port changed. Port 0 means 5540; others must be 1024-65535. Pairings are kept. Needs a web session; switching on a bridge not paired yet needs one of a panel with a password.
 //	@Tags			matter
 //	@Accept			json
 //	@Produce		json
@@ -163,6 +193,9 @@ func (s *Server) handleAPIMatterSave(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Port: 1024 to 65535"})
 		return
 	}
+	if !s.matterFirstStart(c, req.Enabled) {
+		return
+	}
 	if err := s.matter.Configure(req.Enabled, req.Name, req.Port); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "status": s.matter.Status()})
 		return
@@ -173,7 +206,7 @@ func (s *Server) handleAPIMatterSave(c *gin.Context) {
 // handleAPIMatterWindow opens the pairing window for 15 minutes.
 //
 //	@Summary		Open the Matter pairing window
-//	@Description	Opens the commissioning window for 15 minutes, to add another ecosystem with the code on the Matter page. Needs a web session.
+//	@Description	Opens the commissioning window for 15 minutes, to add another ecosystem with the code on the Matter page; every window has a new code. Needs a web session.
 //	@Tags			matter
 //	@Produce		json
 //	@Success		200	{object}	web.APIOK

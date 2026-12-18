@@ -1559,6 +1559,11 @@ function ExposedObjects:toJSON(filter)
             if handle.object and handle.object._satel then
                 table.insert(fields, '"satel":true')
             end
+            local pin, confirm = ExposedObjects._guards(handle)
+            if pin or confirm then
+                -- Matter: read-only, it has no way to ask for the PIN or a confirmation
+                table.insert(fields, '"guarded":true')
+            end
             if handle.type == "sensor" and grentonDin(handle.object) then
                 -- HomeKit and Matter: a contact sensor; "motion" or "occupancy" by expose() stays
                 table.insert(fields, '"din":true')

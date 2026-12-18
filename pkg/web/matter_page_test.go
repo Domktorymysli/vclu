@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,6 +24,7 @@ type fakeMatter struct {
 	removed  []uint8
 	keptOff  bool
 	unpaired bool // no ecosystem left, the window closed
+	never    bool // never paired: switching it on opens pairing
 	syncs    atomic.Int32
 }
 
@@ -39,8 +41,8 @@ func (f *fakeMatter) Pairing() (matter.Pairing, error) {
 	if !f.running {
 		return matter.Pairing{}, matter.ErrNotRunning
 	}
-	if f.unpaired {
-		return matter.Pairing{QR: "MT:Y.K90AFN00KA0648G00", Manual: "34970112332"}, nil
+	if f.unpaired { // the window is closed: no code
+		return matter.Pairing{}, nil
 	}
 	return matter.Pairing{QR: "MT:Y.K90AFN00KA0648G00", Manual: "34970112332", WindowOpen: true,
 		WindowEnds: time.Now().Add(10 * time.Minute)}, nil
@@ -82,7 +84,8 @@ func (f *fakeMatter) Configure(enabled bool, name string, port int) error {
 	f.running = enabled
 	return nil
 }
-func (f *fakeMatter) Sync() error { f.syncs.Add(1); return nil }
+func (f *fakeMatter) Sync() error           { f.syncs.Add(1); return nil }
+func (f *fakeMatter) Paired() (bool, error) { return !f.never, nil }
 
 func TestMatterPage(t *testing.T) {
 	e := newHistoryEnv(t)
@@ -156,7 +159,7 @@ func TestMatterPage(t *testing.T) {
 	}
 	f.keptOff = true
 	if body = e.do(t, "GET", "/matter?lang=en", "", "session").Body.String(); !strings.Contains(body, `id="matterKeptOff"`) ||
-		!strings.Contains(body, "stays off because it was switched off here") {
+		!strings.Contains(body, "it was switched off here, or it is not paired yet") {
 		t.Error("no hint that code asks for the bridge the panel keeps off")
 	}
 }
@@ -167,10 +170,14 @@ func TestMatterPageAfterLastEcosystem(t *testing.T) {
 	f := &fakeMatter{cfg: config.VCLUMatterConfig{Enabled: true, Name: "vclu", Port: 5540}, running: true, unpaired: true}
 	e.s.SetMatterServer(f)
 	body := e.do(t, "GET", "/matter?lang=en", "", "session").Body.String()
-	for _, want := range []string{`id="matterWindow"`, "pairing off", "Nothing paired yet.", `id="matterQR"`} {
+	for _, want := range []string{`id="matterWindow"`, "pairing off", "Nothing paired yet."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
+	}
+	// a closed window shows no code: the next one has a new code
+	if strings.Contains(body, `id="matterQR"`) || strings.Contains(body, `id="matterManual"`) {
+		t.Error("the page shows a code while the window is closed")
 	}
 	if w := e.do(t, "POST", "/api/matter/window", "", "session"); w.Code != http.StatusOK || f.windows != 1 {
 		t.Errorf("window: %d %s", w.Code, w.Body)
@@ -279,5 +286,42 @@ func TestMatterAPIKeyNoPairing(t *testing.T) {
 	}
 	if w := e.do(t, "GET", "/api/matter/status", "", "apikey"); w.Code != http.StatusOK {
 		t.Errorf("status with the API key: %d", w.Code)
+	}
+}
+
+// Switching on a bridge never paired opens pairing: only a person logged in to a panel with a
+// password does that, never the API key or a panel without one. Once paired, the switch is as before.
+func TestMatterFirstStartNeedsLogin(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatter{cfg: config.VCLUMatterConfig{Name: "vclu", Port: 5540}, never: true}
+	e.s.SetMatterServer(f)
+	on := `{"enabled":true,"name":"vclu","port":5540}`
+	if w := e.do(t, "POST", "/api/matter/save", on, "apikey"); w.Code != http.StatusForbidden || f.cfg.Enabled {
+		t.Errorf("first start with the API key: %d %+v", w.Code, f.cfg)
+	}
+	if w := e.do(t, "POST", "/api/matter/save", on, "session"); w.Code != http.StatusOK || !f.cfg.Enabled {
+		t.Errorf("first start in a session: %d %s", w.Code, w.Body)
+	}
+
+	dir := t.TempDir() // a panel without a password
+	if err := writeTestConfig(dir, &config.VCLUConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(0, "../../web", dir, nil, nil, nil)
+	g := &fakeMatter{cfg: config.VCLUMatterConfig{Name: "vclu", Port: 5540}, never: true}
+	s.SetMatterServer(g)
+	save := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/api/matter/save", strings.NewReader(on))
+		req.Header.Set("Content-Type", "application/json")
+		s.router.ServeHTTP(w, req)
+		return w
+	}
+	if w := save(); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"auth_required"`) || g.cfg.Enabled {
+		t.Errorf("first start without a password: %d %s", w.Code, w.Body)
+	}
+	g.never = false // paired before: switching it back on opens nothing
+	if w := save(); w.Code != http.StatusOK || !g.cfg.Enabled {
+		t.Errorf("a paired bridge switched on: %d %s", w.Code, w.Body)
 	}
 }

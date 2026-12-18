@@ -30,6 +30,7 @@ type ExposedObject struct {
 	Value    any      `json:"value"`
 	Readonly bool     `json:"readonly"`
 	Satel    bool     `json:"satel,omitempty"`
+	Guarded  bool     `json:"guarded,omitempty"` // each command needs a PIN or a confirmation
 	DIN      bool     `json:"din,omitempty"` // a Grenton DIN exposed as sensor: a contact
 	Dimmable bool     `json:"dimmable,omitempty"`
 	Kinds    []string `json:"kinds,omitempty"`
@@ -127,16 +128,19 @@ func (o ExposedObject) variant() string {
 	return ""
 }
 
-// readonly: Satel stays read-only here, as in HomeKit; so does what the access profile makes so.
+// readonly: Satel stays read-only here, as in HomeKit; so does what the access profile makes
+// so, and a device guarded by a PIN or a confirmation (Matter cannot ask for either).
 func (o ExposedObject) readonly() bool { return o.readonlyBy() != "" }
 
-// readonlyBy says why an object is read-only: "code" (expose), "satel", "profile" or "".
+// readonlyBy says why an object is read-only: "code" (expose), "satel", "guard", "profile" or "".
 func (o ExposedObject) readonlyBy() string {
 	switch {
 	case o.Readonly:
 		return "code"
 	case o.Satel:
 		return "satel"
+	case o.Guarded:
+		return "guard"
 	case o.access == accesscontrol.AccessReadonly:
 		return "profile"
 	}

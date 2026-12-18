@@ -32,7 +32,7 @@ Only public API is listed — internal/private functions are omitted.
 - [Wire](#wire) (13 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
-- [core.Matter](#corematter) (5 functions)
+- [core.Matter](#corematter) (4 functions)
 - [core.Notifications](#corenotifications) (1 functions)
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
@@ -3117,7 +3117,7 @@ The bridge (there is one).
 
 ### `Bridge:name(n) → Bridge self`
 
-Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes) once the load is complete; nothing when it was switched off on the Matter page. Removing the call does not turn the bridge off: that is the Matter page's switch.
+Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes) once the load is complete; nothing when it was switched off on the Matter page or is not paired yet. Removing the call does not turn the bridge off: that is the Matter page's switch.
 
 - `n` (string)
 
@@ -3128,12 +3128,6 @@ Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes) o
 The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error, keptOff (code asks for the bridge, the Matter page keeps it off), sessions (the ecosystems' secure sessions), commands and failures (from the ecosystems since vclu started; failures are refused, failed or timed out) and lastCommand (unix seconds, nil before the first).
 
 **Returns:** table The state, with sessions, commands, failures and lastCommand
-
-### `Bridge:pairing() → table|nil, string error`
-
-The pairing codes (QR and manual); they pair only while the window is open.
-
-**Returns:** table|nil, string error
 
 ### `Bridge:fabrics() → table`
 

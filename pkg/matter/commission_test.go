@@ -290,7 +290,7 @@ func TestStatusHasNoSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.use.RLock()
-	pass := s.run.setup.Passcode
+	pass := s.run.code.Passcode
 	s.use.RUnlock()
 	digits := strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(p.Manual, "-", ""), " ", ""), "0")
 	for name, out := range map[string]string{"status": s.LuaStatus(), "fabrics": mustLua(s.LuaFabrics())} {

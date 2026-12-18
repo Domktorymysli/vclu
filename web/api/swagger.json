@@ -1848,7 +1848,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Stores the Matter section of .vclu.json and applies it: off stops the bridge, on starts it (and opens the pairing window when nothing is paired); a restart only when on/off, name or port changed. Port 0 means 5540; others must be 1024-65535. Pairings are kept. Needs a web session.",
+                "description": "Stores the Matter section of .vclu.json and applies it: off stops the bridge, on starts it (and opens the pairing window when nothing is paired); a restart only when on/off, name or port changed. Port 0 means 5540; others must be 1024-65535. Pairings are kept. Needs a web session; switching on a bridge not paired yet needs one of a panel with a password.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1936,7 +1936,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Opens the commissioning window for 15 minutes, to add another ecosystem with the code on the Matter page. Needs a web session.",
+                "description": "Opens the commissioning window for 15 minutes, to add another ecosystem with the code on the Matter page; every window has a new code. Needs a web session.",
                 "produces": [
                     "application/json"
                 ],

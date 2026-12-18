@@ -28,8 +28,8 @@ func TestMatterHooks(t *testing.T) {
 	if out := luaOut(t, engine, `local s = Matter.bridge():status(); return tostring(s.enabled) .. tostring(s.running)`); out != "falsefalse" {
 		t.Fatalf("status without the bridge: %q", out)
 	}
-	if out := luaOut(t, engine, `local p, err = Matter.bridge():pairing(); return tostring(p) .. " " .. err`); out != "nil Matter is not available" {
-		t.Fatalf("pairing without the bridge: %q", out)
+	if out := luaOut(t, engine, `return tostring(Matter.bridge().pairing) .. tostring(__go_matter_pairing)`); out != "nilnil" {
+		t.Fatalf("the pairing code is readable from Lua: %q", out)
 	}
 	luaOK(t, engine, `assert(#Matter.bridge():fabrics() == 0); assert(Matter.bridge():name("vclu") == Matter.bridge())`)
 

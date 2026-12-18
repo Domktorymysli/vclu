@@ -317,7 +317,6 @@ func main() {
 		Enable:  matterSrv.LuaEnable,
 		Reset:   matterSrv.LuaReset,
 		Status:  matterSrv.LuaStatus,
-		Pairing: matterSrv.LuaPairing,
 		Fabrics: matterSrv.LuaFabrics,
 	})
 	webSrv.SetMatterServer(matterSrv)

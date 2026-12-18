@@ -30,14 +30,18 @@ going offline and back (`TestUnknownIsUnreachable`, `TestCluOfflineOnRealLua`).
 
 ## Panel off wins over code
 `Configure(false)` stores `matter.panelOff`; `Enable` (`Matter.bridge():name()`) then does
-nothing until the page switches it on. `LuaEnable` notes the request for the page's hint and
+nothing until the page switches it on. Nor does it turn on a bridge never paired: a start without
+a fabric opens pairing, and the first start is the page's, in a logged-in session of a panel with
+a password (`matterFirstStart`; `Paired` reads the fabrics also while off; `TestCodeDoesNotStartUnpaired`). `LuaEnable` notes the request for the page's hint and
 `LuaReset` (a new Lua state) forgets it (`TestPanelOffSurvivesReload`). Removing the call from
 code does not turn the bridge off: off is the page's switch. A save that changes nothing (on, name,
 port, interface) does not restart the node (`TestSaveWithoutChangeKeepsNode`).
 
 ## Access profiles
 `fetchExposed` stamps each object with its `matter` level; hidden ones are removed (that is how
-an object is left out of Matter, no list of its own), readonly ones are built read-only. `command`
+an object is left out of Matter, no list of its own), readonly ones are built read-only. So is
+one guarded by a PIN or a confirmation (`guarded` in toJSON; `command.lua` checks it again):
+Matter cannot ask for either (`TestGuardedIsReadOnly`, `TestGuardedOnRealLua`). `command`
 reads the level again before Lua, since the profile may change between Syncs (`TestAccessProfile`).
 An access change in the panel calls `Sync`. The old `.vclu.json` `matter.excluded` list is moved
 to Hidden once at start (`MigrateExcluded`, `TestMigrateExcluded`).
@@ -86,9 +90,12 @@ bridge after a reload, as in HomeKit; it goes when hidden for Matter or at the n
 start (`Prune`), and keeps its number for when it comes back (`TestEndpointsForever`).
 
 ## Secrets
-`data/matter/` (0700, files 0600) holds the library's state and `vclu.setup` (the passcode);
-backups leave it out (restored elsewhere, the bridge is paired again).
-The QR and manual codes are shown on the Matter page in a web session (never to the API key,
-which also cannot save, open the window or remove an ecosystem), to Lua and to
-MCP bots with Dev Mode;
-keys, the verifier and the passcode alone are never logged or returned (`TestStatusHasNoSecrets`).
+`data/matter/` (0700, files 0600) holds the library's state and `vclu.setup` (UniqueID, mDNS
+host); backups leave it out (restored elsewhere, the bridge is paired again).
+The pairing code (passcode and discriminator) is drawn for each run and kept in memory only, and
+offered in one window at most: `OpenWindow` after a window that offered it restarts the node with
+a new one (the library has no window with another passcode), so every window has a new code
+(`TestNewCodeEveryWindow`). The QR and manual codes are shown only on the Matter page in a web
+session while vclu's window is open; never to the API key (which also cannot save, open the
+window or remove an ecosystem), Lua or MCP, also with Dev Mode. Keys, the verifier and the
+passcode are never logged or returned (`TestStatusHasNoSecrets`).

@@ -4,6 +4,9 @@ local mt = {}
 
 local function writable(h)
 	if h.options.readonly then error("read-only") end
+	-- a PIN or a confirmation guards it (:pin(), :confirm()): Matter cannot give either
+	local pin, confirm = ExposedObjects._guards(h)
+	if pin or confirm then error("needs a PIN or a confirmation") end
 end
 
 function mt.set(h, v)
