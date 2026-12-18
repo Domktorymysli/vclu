@@ -3939,6 +3939,7 @@
         var count = T.eschCount.replace('{n}', rules.length).replace('{max}', d.max || 16);
         if (ro) {
             foot.className = 'dash-esch-foot ro';
+            foot.hidden = false; // hidden while the rules were loading
             foot.appendChild(calEl('span', 'dash-esch-pill', T.eschReadOnly));
             if (full) foot.appendChild(calEl('span', 'dash-esch-pill', count));
         } else {
