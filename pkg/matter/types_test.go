@@ -3,15 +3,22 @@ package matter
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/colorcontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
+	"github.com/Domktorymysli/vclu-loom/behaviors/measurement"
 	"github.com/Domktorymysli/vclu-loom/client"
+	cc "github.com/Domktorymysli/vclu-loom/clusters/colorcontrol"
 	fc "github.com/Domktorymysli/vclu-loom/clusters/fancontrol"
+	il "github.com/Domktorymysli/vclu-loom/clusters/illuminancemeasurement"
 	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	wc "github.com/Domktorymysli/vclu-loom/clusters/windowcovering"
+	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/im"
 	"github.com/Domktorymysli/vclu-loom/storage"
@@ -49,10 +56,10 @@ func TestScales(t *testing.T) {
 	if fanLevel(sp(3)) != 3 || fanLevel(fancontrol.Setting{Percent: dm.NonNull[uint8](40)}) != 2 {
 		t.Error("fanLevel")
 	}
-	if lo, hi := heatLimits(Climate{Min: 15, Max: 25.5}); lo != 1500 || hi != 2550 {
+	if lo, hi := climateLimits(Climate{Min: 15, Max: 25.5}); lo != 1500 || hi != 2550 {
 		t.Errorf("heatLimits %d %d", lo, hi)
 	}
-	if lo, hi := heatLimits(Climate{}); lo != 500 || hi != 3500 {
+	if lo, hi := climateLimits(Climate{}); lo != 500 || hi != 3500 {
 		t.Errorf("heatLimits without min/max %d %d", lo, hi)
 	}
 }
@@ -243,11 +250,11 @@ func TestCoverThermostatFanScene(t *testing.T) {
 	if err := write(therm, tc.ID, uint32(tc.AttributeSystemMode), int64(tc.SystemModeHeat), true); err != nil {
 		t.Fatal(err)
 	}
-	lua.tookAfter(t, before, pathTherm+" mt.heat(h, true)")
+	lua.tookAfter(t, before, pathTherm+" mt.active(h, true)")
 	if err := write(therm, tc.ID, uint32(tc.AttributeSystemMode), int64(tc.SystemModeOff), true); err != nil {
 		t.Fatal(err)
 	}
-	lua.tookAfter(t, before, pathTherm+" mt.heat(h, false)")
+	lua.tookAfter(t, before, pathTherm+" mt.active(h, false)")
 	// a failed write is answered at once and reverted
 	lua.setFail(errors.New("CLU busy"))
 	before = len(lua.took())
@@ -379,5 +386,225 @@ func TestSceneOffAfterFailure(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if !off() {
 		t.Fatal("the scene went back on after a failed run")
+	}
+}
+
+const (
+	pathColor   = "CLU212345678.LED0001"
+	pathColorRO = "CLU212345678.LED0002"
+	pathCool    = "CLU212345678.THE0003"
+	pathCoolRO  = "CLU212345678.THE0004"
+	pathLux     = "CLU212345678.ANA0010"
+)
+
+func colorCoolingLux() []ExposedObject {
+	return []ExposedObject{
+		{Path: pathColor, Type: "light", Name: "Taśma", Dimmable: true, HasColor: true, Value: 0.5, Color: &RGB{0, 255, 0}},
+		{Path: pathColorRO, Type: "light", Name: "Taras", Dimmable: true, HasColor: true, Value: 1.0},
+		{Path: pathCool, Type: "climate", Name: "Klima", Climate: &Climate{Min: 16, Max: 30, Active: "cool", Mode: "cool",
+			Current: ptr(26.5), Target: ptr(24.0)}},
+		{Path: pathCoolRO, Type: "climate", Name: "Klima biuro", Guarded: true,
+			Climate: &Climate{Min: 16, Max: 30, Active: "cool", Mode: "cool", Current: ptr(25.0), Target: ptr(23.0)}},
+		{Path: pathLux, Type: "illuminance", Name: "Jasność", Value: 300.0},
+	}
+}
+
+// A colour light, an air conditioner and a light sensor over a controller: vclu's state
+// reaches the attributes, hue/saturation and colour temperature reach Lua as RGB, Cool and
+// Off start and stop, Heat is refused, a failure is reverted, read-only refuses without Lua.
+func TestColorCoolingLightSensor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	lua := &fakeLua{objs: colorCoolingLux()}
+	acc := &fakeAccess{}
+	acc.set(pathColorRO, accesscontrol.AccessReadonly)
+	s := startServer(t, Options{Dir: enabledDir(t), Lua: lua, Access: acc})
+	n := commission(t, s, newController(t, storage.NewMemory()))
+	ctx := ctx10(t)
+	light, lightRO := s.endpointOf(pathColor), s.endpointOf(pathColorRO)
+	cool, coolRO, lux := s.endpointOf(pathCool), s.endpointOf(pathCoolRO), s.endpointOf(pathLux)
+	if light == 0 || lightRO == 0 || cool == 0 || coolRO == 0 || lux == 0 {
+		t.Fatalf("not on the bridge: %d %d %d %d %d", light, lightRO, cool, coolRO, lux)
+	}
+	ccRead := func(ep uint16, attr cc.AttributeID) uint8 {
+		v := readU8(t, ctx, n, ep, cc.ID, uint32(attr))
+		x, _ := v.Get()
+		return x
+	}
+	cmd := func(ep uint16, cl, c uint32, fields im.Encoder) error {
+		_, err := n.Invoke(ctx, client.Command{Endpoint: ep, Cluster: cl, Command: c, Fields: fields})
+		return err
+	}
+	hueSat := func(ep uint16, hue, sat uint8) error {
+		return cmd(ep, cc.ID, uint32(cc.CommandMoveToHueAndSaturation), &cc.MoveToHueAndSaturationRequest{Hue: hue, Saturation: sat})
+	}
+	rgbCall := func(r, g, b uint8) string { return fmt.Sprintf("%s mt.color(h, %d, %d, %d)", pathColor, r, g, b) }
+
+	// colour light: green at half brightness at the start; red from vclu
+	if h, sv := ccRead(light, cc.AttributeCurrentHue), ccRead(light, cc.AttributeCurrentSaturation); h != 85 || sv != 254 {
+		t.Fatalf("hue %d saturation %d at start, want 85 254 (green)", h, sv)
+	}
+	if v, err := n.CurrentLevel(ctx, light); err != nil || v != dm.NonNull[uint8](127) {
+		t.Fatalf("level %v %v", v, err)
+	}
+	s.NotifyState(pathColor, `{"value":0.5,"color":{"r":255,"g":0,"b":0}}`)
+	eventually(t, "red from vclu", func() bool { return ccRead(light, cc.AttributeCurrentHue) == 0 })
+	// commands: a hue and saturation, a colour temperature, both as RGB at full brightness
+	before := len(lua.took())
+	if err := hueSat(light, 170, 254); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, rgbCall(colorcontrol.HSToRGB(170, 254)))
+	if err := cmd(light, cc.ID, uint32(cc.CommandMoveToColorTemperature), &cc.MoveToColorTemperatureRequest{ColorTemperatureMireds: 370}); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, rgbCall(colorcontrol.MiredsToRGB(370)))
+	if err := n.Off(ctx, light); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, pathColor+" mt.off(h)")
+	// off: a colour with ExecuteIfOff goes to Lua (kept there for the next on)
+	if err := cmd(light, cc.ID, uint32(cc.CommandMoveToHueAndSaturation), &cc.MoveToHueAndSaturationRequest{Hue: 42, Saturation: 254,
+		OptionsMask: cc.OptionsExecuteIfOff, OptionsOverride: cc.OptionsExecuteIfOff}); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, rgbCall(colorcontrol.HSToRGB(42, 254)))
+	if err := n.On(ctx, light); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, pathColor+" mt.on(h)")
+	// a failure: FAILURE, the colour back
+	lua.setFail(errors.New("CLU busy"))
+	if err := hueSat(light, 200, 100); err == nil {
+		t.Fatal("a failed colour answered success")
+	}
+	lua.setFail(nil)
+	eventually(t, "colour reverted", func() bool {
+		return ccRead(light, cc.AttributeCurrentHue) == 42 && ccRead(light, cc.AttributeCurrentSaturation) == 254
+	})
+	// read-only in the Matter access profile: no Lua, the colour stays
+	before = len(lua.took())
+	if err := hueSat(lightRO, 100, 200); err == nil {
+		t.Fatal("a read-only colour light took a colour")
+	}
+	if err := n.Off(ctx, lightRO); err == nil {
+		t.Fatal("a read-only colour light was switched off")
+	}
+	if got := lua.took()[before:]; len(got) != 0 {
+		t.Fatalf("a read-only colour light reached vclu: %q", got)
+	}
+
+	// air conditioner: cooling limits from min/max, the reading, target and Cool
+	if lo, hi := readI16(t, ctx, n, cool, tc.AttributeAbsMinCoolSetpointLimit), readI16(t, ctx, n, cool, tc.AttributeAbsMaxCoolSetpointLimit); lo != dm.NonNull[int16](1600) || hi != dm.NonNull[int16](3000) {
+		t.Fatalf("cooling limits %v %v", lo, hi)
+	}
+	if v := readI16(t, ctx, n, cool, tc.AttributeOccupiedCoolingSetpoint); v != dm.NonNull[int16](2400) {
+		t.Fatalf("cooling setpoint %v", v)
+	}
+	mode := func(ep uint16) uint8 {
+		v := readU8(t, ctx, n, ep, tc.ID, uint32(tc.AttributeSystemMode))
+		x, _ := v.Get()
+		return x
+	}
+	if mode(cool) != uint8(tc.SystemModeCool) || readI16(t, ctx, n, cool, tc.AttributeLocalTemperature) != dm.NonNull[int16](2650) {
+		t.Fatalf("mode %d, temperature %v", mode(cool), readI16(t, ctx, n, cool, tc.AttributeLocalTemperature))
+	}
+	s.NotifyState(pathCool, `{"climate":{"min":16,"max":30,"active":"cool","mode":"off","current":27,"target":25}}`)
+	eventually(t, "off, 25 from vclu", func() bool {
+		return mode(cool) == uint8(tc.SystemModeOff) && readI16(t, ctx, n, cool, tc.AttributeOccupiedCoolingSetpoint) == dm.NonNull[int16](2500)
+	})
+	write := func(ep uint16, attr tc.AttributeID, v int64, unsigned bool) error {
+		e := client.IntValue(v)
+		if unsigned {
+			e = client.UintValue(uint64(v))
+		}
+		return client.WriteAttribute(ctx, n, ep, tc.ID, uint32(attr), e, 0)
+	}
+	before = len(lua.took())
+	if err := write(cool, tc.AttributeOccupiedCoolingSetpoint, 2250, false); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, pathCool+" mt.target(h, 22.5)")
+	if err := write(cool, tc.AttributeSystemMode, int64(tc.SystemModeCool), true); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, pathCool+" mt.active(h, true)")
+	if err := write(cool, tc.AttributeSystemMode, int64(tc.SystemModeOff), true); err != nil {
+		t.Fatal(err)
+	}
+	lua.tookAfter(t, before, pathCool+" mt.active(h, false)")
+	n1 := len(lua.took())
+	if err := write(cool, tc.AttributeSystemMode, int64(tc.SystemModeHeat), true); err == nil {
+		t.Fatal("an air conditioner took Heat")
+	}
+	if got := lua.took()[n1:]; len(got) != 0 {
+		t.Fatalf("Heat reached vclu: %q", got)
+	}
+	lua.setFail(errors.New("CLU busy"))
+	before = len(lua.took())
+	_ = write(cool, tc.AttributeOccupiedCoolingSetpoint, 2000, false)
+	lua.tookAfter(t, before, pathCool+" mt.target(h, 20)")
+	eventually(t, "cooling setpoint reverted", func() bool {
+		return readI16(t, ctx, n, cool, tc.AttributeOccupiedCoolingSetpoint) == dm.NonNull[int16](2250)
+	})
+	lua.setFail(nil)
+	// guarded (a PIN or a confirmation): read-only, no Lua
+	before = len(lua.took())
+	_ = write(coolRO, tc.AttributeOccupiedCoolingSetpoint, 2100, false)
+	_ = write(coolRO, tc.AttributeSystemMode, int64(tc.SystemModeOff), true)
+	eventually(t, "guarded back", func() bool {
+		return readI16(t, ctx, n, coolRO, tc.AttributeOccupiedCoolingSetpoint) == dm.NonNull[int16](2300) && mode(coolRO) == uint8(tc.SystemModeCool)
+	})
+	if got := lua.took()[before:]; len(got) != 0 {
+		t.Fatalf("a guarded air conditioner reached vclu: %q", got)
+	}
+
+	// light sensor: lux as Matter's log scale; below 1 lx is 0, a negative value unknown
+	measured := func() dm.Nullable[uint16] { return readU16(t, ctx, n, lux, il.ID, uint32(il.AttributeMeasuredValue)) }
+	want, _ := measurement.LuxValue(300)
+	if v := measured(); v != dm.NonNull(want) {
+		t.Fatalf("300 lx is %v, want %d", v, want)
+	}
+	s.NotifyStateChange(pathLux, 0.5, "illuminance")
+	eventually(t, "0.5 lx", func() bool { return measured() == dm.NonNull[uint16](0) })
+	s.NotifyStateChange(pathLux, -1, "illuminance")
+	eventually(t, "unknown", func() bool { return measured().IsNull() })
+	s.NotifyStateChange(pathLux, math.NaN(), "illuminance")
+	s.reachableAll(t, false, pathLux)
+	s.NotifyStateChange(pathLux, 12000, "illuminance")
+	s.reachableAll(t, true, pathLux)
+	want, _ = measurement.LuxValue(12000)
+	eventually(t, "12000 lx", func() bool { return measured() == dm.NonNull(want) })
+}
+
+// A dimmable light that gains a colour (an RGB module in OM) keeps its endpoint: the device is
+// built again on it as an Extended Color Light. A heating thermostat that becomes a cooling one
+// alike.
+func TestColorKeepsEndpoint(t *testing.T) {
+	objs := []ExposedObject{
+		{Path: pathColor, Type: "light", Dimmable: true, Value: 0.5},
+		{Path: pathCool, Type: "climate", Climate: &Climate{Min: 16, Max: 30, Active: "heat", Mode: "heat"}},
+	}
+	lua := &fakeLua{objs: objs}
+	s := newTestServer(t, enabledDir(t), lua)
+	light, therm := s.endpointOf(pathColor), s.endpointOf(pathCool)
+	if light == 0 || therm == 0 {
+		t.Fatal("not on the bridge")
+	}
+	objs = colorCoolingLux()[:3]
+	objs = append(objs[:1], objs[2])
+	lua.set(objs...)
+	if err := s.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.device(pathColor); d == nil || d.ep != light || d.kind != kindColor || !d.e.HasDeviceType(devices.TypeExtendedColorLight.ID) {
+		t.Fatalf("the colour light: %+v, was endpoint %d", d, light)
+	}
+	if d := s.device(pathCool); d == nil || d.ep != therm || !d.obj.Climate.cools() {
+		t.Fatalf("the air conditioner: %+v, was endpoint %d", d, therm)
+	}
+	if got := lua.took(); len(got) != 0 {
+		t.Fatalf("a rebuild sent %q", got)
 	}
 }

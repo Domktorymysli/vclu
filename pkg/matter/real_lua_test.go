@@ -11,8 +11,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/colorcontrol"
+	"github.com/Domktorymysli/vclu-loom/behaviors/measurement"
 	"github.com/Domktorymysli/vclu-loom/client"
+	cc "github.com/Domktorymysli/vclu-loom/clusters/colorcontrol"
 	fc "github.com/Domktorymysli/vclu-loom/clusters/fancontrol"
+	il "github.com/Domktorymysli/vclu-loom/clusters/illuminancemeasurement"
 	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	wc "github.com/Domktorymysli/vclu-loom/clusters/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/dm"
@@ -454,5 +458,181 @@ func TestLevelWhileOffOnRealLua(t *testing.T) {
 	}
 	if got := luaRun(t, e, `return tostring(K:getBrightness())`); got == "30" {
 		t.Fatal("mt.on used a level asked before the light went on at the wall")
+	}
+}
+
+// A Grenton RGB light, a cooling virtual thermostat and a light sensor on vclu's real Lua:
+// a colour from the CLU (OnColorChange) reaches Matter, a colour from Matter goes to the CLU
+// scaled by the brightness, one asked while off waits for the next on and is forgotten when
+// the light goes on at the wall; Cool and Off start and stop the air conditioner; no start
+// sends the CLU anything.
+func TestColorCoolingLightSensorOnRealLua(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		SENT = {}
+		local clu = { executeNoReply = function(self, n, s) SENT[#SENT + 1] = s end }
+		LED = RemoteRGBLight:new(clu, "LED0001", "tasma")
+		LED:updateState(0.5)
+		LED:_setColor(0, 255, 0)
+		expose(LED, "light", { name = "Taśma", path = "CLU212345678.LED0001" })
+		LEDRO = RemoteRGBLight:new(clu, "LED0002", "taras")
+		LEDRO:updateState(1)
+		expose(LEDRO, "light", { name = "Taras", path = "CLU212345678.LED0002", readonly = true })
+		TEMP = VirtualNumber:new("t_biuro")
+		AC = VirtualThermostat:new("klima", { source = TEMP, output = VirtualSwitch:new("sprezarka"), setpoint = 24,
+			direction = "cool" })
+		expose(AC, "climate", { name = "Klima", path = "CLU212345678.THE0003", min = 16, max = 30 })
+		LUX = VirtualNumber:new("jasnosc")
+		LUX:setValue(300)
+		expose(LUX, "illuminance", { name = "Jasność", path = "CLU212345678.ANA0010" })
+	`)
+	dir := enabledDir(t)
+	start := func() *Server {
+		s := New(Options{Dir: dir, Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+		e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus,
+			Fabrics: s.LuaFabrics})
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Stop)
+		return s
+	}
+	s := start()
+	if got := luaRun(t, e, `return tostring(#SENT)`); got != "0" {
+		t.Fatalf("the start sent the CLU %s commands", got)
+	}
+	n := commission(t, s, newController(t, storage.NewMemory()))
+	ctx := ctx10(t)
+	const pLED, pRO, pAC, pLux = "CLU212345678.LED0001", "CLU212345678.LED0002", "CLU212345678.THE0003", "CLU212345678.ANA0010"
+	led, ro, ac, lux := s.endpointOf(pLED), s.endpointOf(pRO), s.endpointOf(pAC), s.endpointOf(pLux)
+	if d := s.device(pLED); d == nil || d.kind != kindColor || ac == 0 || lux == 0 || ro == 0 {
+		t.Fatalf("not on the bridge: %+v %d %d %d", d, ac, lux, ro)
+	}
+	hue := func() uint8 {
+		v := readU8(t, ctx, n, led, cc.ID, uint32(cc.AttributeCurrentHue))
+		x, _ := v.Get()
+		return x
+	}
+	color := func() string { return luaRun(t, e, `return table.concat({ LED:getColor() }, ",")`) }
+	hs := func(hue, sat uint8) error {
+		_, err := n.Invoke(ctx, client.Command{Endpoint: led, Cluster: cc.ID, Command: uint32(cc.CommandMoveToHueAndSaturation),
+			Fields: &cc.MoveToHueAndSaturationRequest{Hue: hue, Saturation: sat, OptionsMask: cc.OptionsExecuteIfOff,
+				OptionsOverride: cc.OptionsExecuteIfOff}})
+		return err
+	}
+	rgb := func(hue, sat uint8) string {
+		r, g, b := colorcontrol.HSToRGB(hue, sat)
+		return fmt.Sprintf("%d,%d,%d", r, g, b)
+	}
+	if h := hue(); h != 85 {
+		t.Fatalf("hue %d at start, want 85 (green)", h)
+	}
+	// from the CLU: red at half brightness (#800000) is red
+	luaRun(t, e, `LED:fromFeature(6, "#800000")`)
+	eventually(t, "red from the CLU", func() bool { return hue() == 0 })
+
+	// a colour from Matter: the CLU gets it at the light's brightness
+	luaRun(t, e, `SENT = {}`)
+	if err := hs(170, 254); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := color(), rgb(170, 254); got != want {
+		t.Fatalf("colour %s, want %s", got, want)
+	}
+	if got := luaRun(t, e, `return table.concat(SENT, " ")`); !strings.HasPrefix(got, `LED0001:execute(6, "#`) {
+		t.Fatalf("the CLU got %q", got)
+	}
+	// off, a colour asked: nothing to the CLU until On, then the colour at the old brightness
+	if err := n.Off(ctx, led); err != nil {
+		t.Fatal(err)
+	}
+	luaRun(t, e, `SENT = {}`)
+	if err := hs(42, 254); err != nil {
+		t.Fatal(err)
+	}
+	if got := luaRun(t, e, `return #SENT .. " " .. tostring(LED:getValue())`); got != "0 0" {
+		t.Fatalf("a colour while off reached the CLU or lit the light: %s", got)
+	}
+	if h := hue(); h != 42 {
+		t.Fatalf("Matter shows hue %d while off, want the asked 42", h)
+	}
+	if err := n.On(ctx, led); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "on in the asked colour", func() bool {
+		return color() == rgb(42, 254) && luaRun(t, e, `return tostring(LED:getValue() > 0)`) == "true"
+	})
+	// a colour asked while off, then on at the wall: forgotten
+	luaRun(t, e, `LED:updateState(0)`)
+	eventually(t, "off from the CLU", func() bool { on, err := n.OnOff(ctx, led); return err == nil && !on })
+	if err := s.command(pLED, "mt.color(h, 0, 0, 255)"); err != nil {
+		t.Fatal(err)
+	}
+	luaRun(t, e, `LED:updateState(0.8)`)
+	if got := luaRun(t, e, `return tostring(ExposedObjects:get("CLU212345678.LED0001")._mtColor)`); got != "nil" {
+		t.Fatalf("the colour kept after an on at the wall: %s", got)
+	}
+	// read-only: refused before Lua, and by command.lua
+	luaRun(t, e, `SENT = {}`)
+	if _, err := n.Invoke(ctx, client.Command{Endpoint: ro, Cluster: cc.ID, Command: uint32(cc.CommandMoveToHueAndSaturation),
+		Fields: &cc.MoveToHueAndSaturationRequest{Hue: 10, Saturation: 254}}); err == nil {
+		t.Fatal("a read-only colour light took a colour")
+	}
+	if err := s.command(pRO, "mt.color(h, 255, 0, 0)"); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("command.lua let a read-only colour through: %v", err)
+	}
+	if got := luaRun(t, e, `return tostring(#SENT)`); got != "0" {
+		t.Fatalf("a read-only colour light sent the CLU %s commands", got)
+	}
+
+	// air conditioner: cooling limits, the reading, a target from vclu and from Matter, Off and Cool
+	if lo, hi := readI16(t, ctx, n, ac, tc.AttributeAbsMinCoolSetpointLimit), readI16(t, ctx, n, ac, tc.AttributeAbsMaxCoolSetpointLimit); lo != dm.NonNull[int16](1600) || hi != dm.NonNull[int16](3000) {
+		t.Fatalf("cooling limits %v %v", lo, hi)
+	}
+	luaRun(t, e, `TEMP:setValue(27.5); AC:setSetpoint(23)`)
+	eventually(t, "27.5 °C, target 23", func() bool {
+		return readI16(t, ctx, n, ac, tc.AttributeLocalTemperature) == dm.NonNull[int16](2750) &&
+			readI16(t, ctx, n, ac, tc.AttributeOccupiedCoolingSetpoint) == dm.NonNull[int16](2300)
+	})
+	if err := client.WriteAttribute(ctx, n, ac, tc.ID, uint32(tc.AttributeOccupiedCoolingSetpoint), client.IntValue(2150), 0); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "setpoint in vclu", func() bool { return luaRun(t, e, `return tostring(AC:getSetpoint())`) == "21.5" })
+	if err := client.WriteAttribute(ctx, n, ac, tc.ID, uint32(tc.AttributeSystemMode), client.UintValue(uint64(tc.SystemModeOff)), 0); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "stopped in vclu", func() bool { return luaRun(t, e, `return tostring(AC:getState())`) == "0" })
+	if err := client.WriteAttribute(ctx, n, ac, tc.ID, uint32(tc.AttributeSystemMode), client.UintValue(uint64(tc.SystemModeCool)), 0); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "started in vclu", func() bool { return luaRun(t, e, `return tostring(AC:getState() ~= 0)`) == "true" })
+	luaRun(t, e, `AC:stop()`)
+	eventually(t, "Off from vclu", func() bool {
+		return readU8(t, ctx, n, ac, tc.ID, uint32(tc.AttributeSystemMode)) == dm.NonNull(uint8(tc.SystemModeOff))
+	})
+
+	// light sensor: lux on Matter's log scale
+	measured := func() dm.Nullable[uint16] { return readU16(t, ctx, n, lux, il.ID, uint32(il.AttributeMeasuredValue)) }
+	want, _ := measurement.LuxValue(300)
+	if v := measured(); v != dm.NonNull(want) {
+		t.Fatalf("300 lx is %v, want %d", v, want)
+	}
+	luaRun(t, e, `LUX:setValue(1500)`)
+	want, _ = measurement.LuxValue(1500)
+	eventually(t, "1500 lx", func() bool { return measured() == dm.NonNull(want) })
+
+	// a restart sends the CLU nothing, the endpoints stay
+	luaRun(t, e, `SENT = {}`)
+	s.Stop()
+	s = start()
+	if got := luaRun(t, e, `return tostring(#SENT)`); got != "0" {
+		t.Fatalf("a restart sent the CLU %s commands", got)
+	}
+	if s.endpointOf(pLED) != led || s.endpointOf(pAC) != ac || s.endpointOf(pLux) != lux || s.endpointOf(pRO) != ro {
+		t.Fatal("an endpoint moved at the restart")
 	}
 }

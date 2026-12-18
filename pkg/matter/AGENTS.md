@@ -52,18 +52,26 @@ controller when it returns (FAILURE and the old value back on an error, TIMEOUT 
 `InvokeTimeout`, 10 s). A Grenton write is fire-and-forget (`RemoteObject:set`), so "confirmed"
 means vclu accepted and sent it, not that the CLU acknowledged it.
 
-## Covers, thermostats, fans, scenes
-- A cover or a thermostat reaches the bridge whole: `__go_matter_state(path, json)` with the
-  fields of `ExposedObjects:toJSON` (`_matterState`), from `state_changed` and the object's
-  `CHANGE_EVENTS` (movement, slats, target, mode). `command.lua` returns the same after a
+## Covers, thermostats, colour lights, fans, scenes
+- A cover, a thermostat or a colour light reaches the bridge whole: `__go_matter_state(path,
+  json)` with the fields of `ExposedObjects:toJSON` (`_matterState`), from `state_changed` and
+  the object's `CHANGE_EVENTS` (movement, slats, target, mode) or `OnColorChange`. `command.lua` returns the same after a
   command (`ok {json}`); it is queued, so it is reported after the callback returned.
 - Matter's lift is inverted: percent100ths 0 = open, 10000 = closed; vclu's position 0 = closed.
   Slats: Grenton 0..90° = open..closed.
 - A roller's movement is reported only when it changes. A Stopped reported right after a
   command makes the library settle the target where the cover still is, before the CLU
   reports it moving (a command's own motion stays until then).
-- A thermostat only heats (a cooling one stays out); Off and Heat are the object's stop and
-  start, one without stop refuses Off. A fan's value is its speed 0..4, as in HomeKit.
+- A thermostat heats, or cools when `getDirection` says so (Cooling only; no vclu thermostat
+  does both, so no Auto); Off and Heat (or Cool) are the object's stop and start (`mt.active`),
+  one without stop refuses Off. Heating and cooling are different variants: a change rebuilds
+  the device on its endpoint.
+- An RGB light (`ExposedObjects.hasColor`, as HomeKit) is an Extended Color Light: hue,
+  saturation, xy and colour temperature reach `mt.color` as RGB at full brightness, and the
+  colour comes back as hue and saturation. A colour asked while off waits in `h._mtColor` for
+  the next `mt.on`, as a level does, and `_matterState` shows it meanwhile. A dimmable light
+  that gains a colour keeps its endpoint, but its device type changes (0x0101 to 0x010D).
+- `illuminance` is a Light Sensor: lux on Matter's log scale, a negative value unknown. A fan's value is its speed 0..4, as in HomeKit.
 - A scene is a plug that runs it on On and reports Off after a run, queued on the device's
   Driver: after the library took the outcome, so a failed run reverts to Off (`TestSceneOffAfterFailure`).
 
@@ -77,6 +85,7 @@ Matter sends a level with Off (the level to restore) and a CLU dimmer lights at 
 it is given: `mt.level` keeps a level asked while the light is off for the next `mt.on`
 (`TestBridgeOnRealLua`). It reads the cached value (never a get from the CLU on the Lua loop),
 and the level is forgotten when the light goes on some other way (`TestLevelWhileOffOnRealLua`).
+`mt.color` does the same with a colour (`TestColorCoolingLightSensorOnRealLua`).
 
 ## Changes while devices are added
 The start queues changes from before it reads the objects; a Sync keeps the values of paths not

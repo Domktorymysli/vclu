@@ -18,13 +18,13 @@ local function brightness(h, pct)
 	if h.object.setBrightness then h.object:setBrightness(pct) else mt.set(h, pct / 100) end
 end
 
--- a dimmer keeps its last brightness when switched on or off; a level asked while it was
--- off (Matter sends one with Off and with MoveToLevel) waits for the next on (bootstrap_go.lua
--- forgets it when the light goes on some other way)
+-- a dimmer keeps its last brightness when switched on or off; a level or a colour asked while
+-- it was off (Matter sends a level with Off and with MoveToLevel) waits for the next on
+-- (bootstrap_go.lua forgets both when the light goes on some other way)
 function mt.on(h)
 	writable(h)
-	local pct = h._mtLevel
-	h._mtLevel = nil
+	local pct, c = h._mtLevel, h._mtColor
+	h._mtLevel, h._mtColor = nil, nil
 	if pct then
 		brightness(h, pct)
 	elseif h.object.switchOn then
@@ -32,6 +32,7 @@ function mt.on(h)
 	else
 		mt.set(h, 1)
 	end
+	if c then h.object:setColor(c[1], c[2], c[3]) end -- after the brightness: scaled by it
 end
 
 function mt.off(h)
@@ -47,6 +48,20 @@ function mt.level(h, pct)
 		return
 	end
 	brightness(h, pct)
+end
+
+-- a colour light's colour (brightest channel 255) keeps its brightness; asked while it is off
+-- it waits for the next mt.on, so a colour alone does not light it
+function mt.color(h, r, g, b)
+	writable(h)
+	if not ExposedObjects.hasColor(h) then error("no colour") end
+	local v = tonumber(h:_cachedValue())
+	if not v or v <= 0 then
+		h._mtColor = { r, g, b }
+		return
+	end
+	h._mtColor = nil
+	h.object:setColor(r, g, b)
 end
 
 -- a cover: 0 = closed .. 100 = open; a roller without a position opens or closes
@@ -75,8 +90,8 @@ function mt.target(h, v)
 	if not h:setValue(v) then error("target not set") end
 end
 
--- Heat starts and Off stops a thermostat that can; one without stop only heats
-function mt.heat(h, on)
+-- Heat (or Cool) starts and Off stops a thermostat that can; one without stop is always on
+function mt.active(h, on)
 	writable(h)
 	local o = h.object
 	if on then
@@ -97,7 +112,7 @@ function mt.scene(h)
 	h:executeScene() -- false within the echo cooldown: already run
 end
 
--- "ok", then a cover's or a thermostat's whole state for Matter to report
+-- "ok", then a cover's, a thermostat's or a colour light's whole state for Matter to report
 local function command(h, call)
 	if not h then return "missing" end
 	call(h)

@@ -1406,6 +1406,17 @@ function ExposedObjects.hasColor(handle)
         and type(o.getColor) == "function" and type(o.setColor) == "function"
 end
 
+-- A colour light's colour as JSON ('"color":{...}'), nil until the CLU reports it
+local function colorField(handle)
+    local o = handle.object
+    local ok, r, g, b = pcall(o.getColor, o)
+    if not ok or type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number"
+        or r - r ~= 0 or g - g ~= 0 or b - b ~= 0 then -- NaN or infinite
+        return nil
+    end
+    return string.format('"color":{"r":%d,"g":%d,"b":%d}', math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5))
+end
+
 local function callOpt(obj, name)
     if type(obj) ~= "table" or type(obj[name]) ~= "function" then return nil end
     local ok, v = pcall(obj[name], obj)
@@ -1471,12 +1482,19 @@ function ExposedObjects._coverFields(handle)
     return fields
 end
 
---- A cover's or a thermostat's whole state for Matter: JSON fields as toJSON gives them,
--- available false while its CLU does not answer.
+--- A cover's, a thermostat's or a colour light's whole state for Matter: JSON fields as toJSON
+-- gives them, available false while its CLU does not answer. A colour light's colour asked from
+-- Matter while it is off (mt.color) is the one shown until it is on.
 -- @param handle ExposedHandle
 -- @return string|nil JSON object, nil for other types
 function ExposedObjects._matterState(handle)
     local tail = handle:isAvailable() and "" or ',"available":false'
+    if ExposedObjects.hasColor(handle) then
+        local v = tail == "" and tonumber(handle:_cachedValue()) or nil
+        local c = handle._mtColor
+        local color = c and string.format('"color":{"r":%d,"g":%d,"b":%d}', c[1], c[2], c[3]) or colorField(handle)
+        return '{"value":' .. JSON.encode(v) .. (color and "," .. color or "") .. tail .. "}"
+    end
     if handle.type == "cover" then
         local fields = ExposedObjects._coverFields(handle)
         if tail ~= "" then table.insert(fields, '"available":false') end
@@ -1562,11 +1580,8 @@ function ExposedObjects:toJSON(filter)
             if ExposedObjects.hasColor(handle) then
                 -- HomeKit: Hue and Saturation; the colour is unknown until the CLU reports it
                 table.insert(fields, '"hasColor":true')
-                local ok, r, g, b = pcall(o.getColor, o)
-                if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then
-                    table.insert(fields, string.format('"color":{"r":%d,"g":%d,"b":%d}',
-                        math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5)))
-                end
+                local color = colorField(handle)
+                if color then table.insert(fields, color) end
             end
             for _, f in ipairs(ExposedObjects._coverFields(handle)) do table.insert(fields, f) end
             if handle.type == "click" then

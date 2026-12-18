@@ -10,9 +10,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/colorcontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
+	cc "github.com/Domktorymysli/vclu-loom/clusters/colorcontrol"
 	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
@@ -32,6 +34,8 @@ type ExposedObject struct {
 	Satel    bool     `json:"satel,omitempty"`
 	Guarded  bool     `json:"guarded,omitempty"` // each command needs a PIN or a confirmation
 	Dimmable bool     `json:"dimmable,omitempty"`
+	HasColor bool     `json:"hasColor,omitempty"` // an RGB light (RemoteRGBLight)
+	Color    *RGB     `json:"color,omitempty"`    // its colour, brightest channel 255; nil until reported
 	Kinds    []string `json:"kinds,omitempty"`
 	// covers: position 0 = closed .. 100 = open, movement 0 stopped, 1 up, 2 down; slats in
 	// degrees, 0 = open .. 90 = closed
@@ -46,6 +50,27 @@ type ExposedObject struct {
 	Available *bool `json:"available,omitempty"`
 
 	access accesscontrol.AccessLevel // the Matter access profile's level, set by fetchExposed
+}
+
+// RGB is a colour light's colour as toJSON gives it (0..255).
+type RGB struct {
+	R int `json:"r"`
+	G int `json:"g"`
+	B int `json:"b"`
+}
+
+// hueSat is the colour as Matter's hue and saturation (0..254); false for black.
+func (c *RGB) hueSat() (hue, sat uint8, ok bool) {
+	if c == nil {
+		return 0, 0, false
+	}
+	ch := func(v int) uint8 { return uint8(min(max(v, 0), 255)) }
+	r, g, b := ch(c.R), ch(c.G), ch(c.B)
+	if max(r, g, b) == 0 {
+		return 0, 0, false
+	}
+	hue, sat, _ = colorcontrol.FromRGB(r, g, b)
+	return hue, sat, true
 }
 
 // Climate is a thermostat as ExposedObjects._climateJSON gives it (°C).
@@ -65,9 +90,11 @@ const (
 	kindNone        kind = ""
 	kindOnOffLight  kind = "onoff_light"
 	kindDimmable    kind = "dimmable_light"
+	kindColor       kind = "color_light" // Extended Color Light
 	kindPlug        kind = "plug"
 	kindTemperature kind = "temperature"
 	kindHumidity    kind = "humidity"
+	kindIlluminance kind = "light_sensor"
 	kindContact     kind = "contact"
 	kindOccupancy   kind = "occupancy"
 	kindButton      kind = "button"
@@ -78,13 +105,16 @@ const (
 )
 
 // kindOf maps an exposed type as pkg/homekit/accessory_factory.go does. A thermostat needs
-// getTarget and setSetpoint, and only heats: a cooling one stays out.
+// getTarget and setSetpoint; it heats or cools (getDirection), as in HomeKit.
 func kindOf(o ExposedObject) kind {
 	switch o.Type {
 	case "switch":
 		return kindPlug
 	case "light", "dimmer":
-		if o.Dimmable {
+		switch {
+		case o.HasColor:
+			return kindColor
+		case o.Dimmable:
 			return kindDimmable
 		}
 		return kindOnOffLight
@@ -92,6 +122,8 @@ func kindOf(o ExposedObject) kind {
 		return kindTemperature
 	case "humidity":
 		return kindHumidity
+	case "illuminance":
+		return kindIlluminance
 	case "binary_sensor":
 		return kindContact
 	case "sensor", "motion", "occupancy":
@@ -101,7 +133,7 @@ func kindOf(o ExposedObject) kind {
 	case "cover":
 		return kindCover
 	case "climate":
-		if o.Climate != nil && o.Climate.Active != "cool" {
+		if o.Climate != nil {
 			return kindThermostat
 		}
 	case "fan":
@@ -118,7 +150,10 @@ func (o ExposedObject) variant() string {
 	case o.Type == "cover" && o.HasTilt:
 		return "tilt"
 	case o.Climate != nil:
-		lo, hi := heatLimits(*o.Climate)
+		lo, hi := climateLimits(*o.Climate)
+		if o.Climate.cools() {
+			return fmt.Sprintf("%d..%d cool", lo, hi)
+		}
 		return fmt.Sprintf("%d..%d", lo, hi)
 	}
 	return ""
@@ -225,8 +260,8 @@ type device struct {
 	bd     *bridge.Bridged
 	report func(v float64) error // a state from vclu
 	click  func(code int) error  // a click: 0 single, 1 double, 2 long
-	// state takes a cover's or a thermostat's whole state; it returns the value the Matter
-	// page shows (the position, the temperature). Called by one goroutine at a time.
+	// state takes a cover's, a thermostat's or a colour light's whole state; it returns the
+	// value the Matter page shows (the position, the temperature). Called by one goroutine at a time.
 	state     func(st ExposedObject) (shown float64, known bool, err error)
 	last      float64
 	known     bool
@@ -279,8 +314,12 @@ func toCenti(c float64) int16 { return int16(math.Round(clampf(c, -273.15, 327.6
 
 func centiString(c int16) string { return strconv.FormatFloat(float64(c)/100, 'f', -1, 64) }
 
-// heatLimits are the expose min/max (default vclu's 5..35 °C) as the thermostat's absolute limits.
-func heatLimits(c Climate) (lo, hi int16) {
+// cools: the thermostat cools when on (getDirection "cool"); otherwise it heats.
+func (c Climate) cools() bool { return c.Active == "cool" }
+
+// climateLimits are the expose min/max (default vclu's 5..35 °C) as the thermostat's absolute
+// limits, heating or cooling.
+func climateLimits(c Climate) (lo, hi int16) {
 	lo, hi = toCenti(c.Min), toCenti(c.Max)
 	if lo >= hi {
 		lo, hi = 500, 3500
@@ -321,28 +360,15 @@ func build(env *endpoint.Env, o ExposedObject, k kind, run func(call string) err
 		d.report = func(v float64) error { return x.OnOff.Report(v > 0) }
 		return d, x.Endpoint, nil
 	case kindDimmable:
-		cfg := devices.LightConfig{On: ok && start > 0,
-			SetOn: func(on bool) error {
-				if on {
-					return run("mt.on(h)")
-				}
-				return run("mt.off(h)")
-			},
-			SetLevel: func(level uint8) error { return run(fmt.Sprintf("mt.level(h, %d)", toPercent(level))) },
-		}
+		cfg := devices.LightConfig{On: ok && start > 0, SetOn: lightOn(run), SetLevel: lightLevel(run)}
 		if ok && start > 0 {
 			cfg.Level = toLevel(start)
 		}
 		x := devices.NewDimmableLight(env, cfg)
-		d.report = func(v float64) error {
-			if v > 0 {
-				if err := x.Level.Report(toLevel(v)); err != nil {
-					return err
-				}
-			}
-			return x.OnOff.Report(v > 0)
-		}
+		d.report = levelReport(x.OnOff, x.Level)
 		return d, x.Endpoint, nil
+	case kindColor:
+		return buildColorLight(d, env, o, run)
 	case kindTemperature, kindHumidity:
 		newFn, lo, hi := devices.NewTemperatureSensor, int32(-4000), int32(12500)
 		if k == kindHumidity {
@@ -358,6 +384,18 @@ func build(env *endpoint.Env, o ExposedObject, k kind, run func(call string) err
 				return x.Measurement.ReportUnknown()
 			}
 			return x.Measurement.Report(c)
+		}
+		return d, x.Endpoint, nil
+	case kindIlluminance:
+		x, err := devices.NewLightSensor(env, devices.LightSensorConfig{})
+		if err != nil {
+			return nil, nil, err
+		}
+		d.report = func(v float64) error {
+			if v < 0 || math.IsInf(v, 0) {
+				return x.Illuminance.ReportUnknown()
+			}
+			return x.Illuminance.ReportLux(v)
 		}
 		return d, x.Endpoint, nil
 	case kindContact:
@@ -422,6 +460,66 @@ func build(env *endpoint.Env, o ExposedObject, k kind, run func(call string) err
 	return nil, nil, fmt.Errorf("matter: %s (%s) has no Matter device", o.Path, o.Type)
 }
 
+// lightOn and lightLevel are a dimmable light's commands: on and off keep the last brightness,
+// a level asked while off waits for the next on (lua/command.lua).
+func lightOn(run func(string) error) func(bool) error {
+	return func(on bool) error {
+		if on {
+			return run("mt.on(h)")
+		}
+		return run("mt.off(h)")
+	}
+}
+
+func lightLevel(run func(string) error) func(uint8) error {
+	return func(level uint8) error { return run(fmt.Sprintf("mt.level(h, %d)", toPercent(level))) }
+}
+
+// levelReport shows a light's brightness (0..1): on at its level, or off keeping the level.
+func levelReport(on interface{ Report(bool) error }, level interface{ Report(uint8) error }) func(float64) error {
+	return func(v float64) error {
+		if v > 0 {
+			if err := level.Report(toLevel(v)); err != nil {
+				return err
+			}
+		}
+		return on.Report(v > 0)
+	}
+}
+
+// buildColorLight makes an Extended Color Light of an RGB light: on and level as a dimmable
+// light, the colour at full brightness through setColor (mt.color); hue, saturation, xy and
+// colour temperature all become RGB. Its state comes whole (value and colour, _matterState).
+func buildColorLight(d *device, env *endpoint.Env, o ExposedObject, run func(string) error) (*device, *endpoint.Endpoint, error) {
+	start, ok := value(o.Value)
+	cfg := devices.ColorLightConfig{On: ok && start > 0, SetOn: lightOn(run), SetLevel: lightLevel(run),
+		SetColor: func(c colorcontrol.Color) error {
+			r, g, b := c.RGB()
+			return run(fmt.Sprintf("mt.color(h, %d, %d, %d)", r, g, b))
+		},
+	}
+	if ok && start > 0 {
+		cfg.Level = toLevel(start)
+	}
+	if hue, sat, ok := o.Color.hueSat(); ok {
+		cfg.Color = dm.Some(colorcontrol.Color{Mode: cc.ColorModeCurrentHueAndCurrentSaturation, Hue: hue, Saturation: sat})
+	}
+	x := devices.NewExtendedColorLight(env, cfg)
+	d.report = levelReport(x.OnOff, x.Level)
+	d.state = func(st ExposedObject) (float64, bool, error) {
+		var errs []error
+		if hue, sat, ok := st.Color.hueSat(); ok { // black or unknown: the colour stays
+			errs = append(errs, x.Color.ReportHueSat(hue, sat))
+		}
+		v, ok := value(st.Value)
+		if !ok {
+			return 0, false, errors.Join(errs...)
+		}
+		return v, true, errors.Join(append(errs, d.report(v))...)
+	}
+	return d, x.Endpoint, nil
+}
+
 // buildCover makes a Window Covering: lift always, tilt with slats. A known movement is reported
 // when it changes (a command's own motion stays until the CLU reports one); without one the
 // cover is at rest wherever it is reported.
@@ -466,17 +564,40 @@ func buildCover(d *device, env *endpoint.Env, o ExposedObject, run func(string) 
 	return d, x.Endpoint, nil
 }
 
-// buildThermostat makes a heating Thermostat: limits from the expose min/max, the setpoint
-// through setSetpoint, Off and Heat through the object's stop and start (lua/command.lua).
+// buildThermostat makes a Thermostat that heats, or cools when getDirection says so (as in
+// HomeKit; no vclu thermostat does both, so no Auto): limits from the expose min/max, the
+// setpoint through setSetpoint, Off and Heat (or Cool) through the object's stop and start
+// (lua/command.lua).
 func buildThermostat(d *device, env *endpoint.Env, o ExposedObject, run func(string) error) (*device, *endpoint.Endpoint, error) {
 	c := *o.Climate
-	lo, hi := heatLimits(c)
-	cfg := devices.ThermostatConfig{AbsMinHeat: lo, AbsMaxHeat: hi, SystemMode: tc.SystemModeHeat,
-		SetHeatingSetpoint: func(v int16) error { return run("mt.target(h, " + centiString(v) + ")") },
-		SetSystemMode:      func(m tc.SystemModeEnum) error { return run(fmt.Sprintf("mt.heat(h, %t)", m == tc.SystemModeHeat)) },
+	lo, hi := climateLimits(c)
+	active := tc.SystemModeHeat
+	if c.cools() {
+		active = tc.SystemModeCool
+	}
+	target := func(v int16) error { return run("mt.target(h, " + centiString(v) + ")") }
+	cfg := devices.ThermostatConfig{SystemMode: active,
+		SetSystemMode: func(m tc.SystemModeEnum) error {
+			switch m {
+			case tc.SystemModeOff:
+				return run("mt.active(h, false)")
+			case active:
+				return run("mt.active(h, true)")
+			}
+			return fmt.Errorf("system mode %d not served", m)
+		},
+	}
+	if c.cools() {
+		cfg.CoolingOnly, cfg.AbsMinCool, cfg.AbsMaxCool, cfg.SetCoolingSetpoint = true, lo, hi, target
+	} else {
+		cfg.AbsMinHeat, cfg.AbsMaxHeat, cfg.SetHeatingSetpoint = lo, hi, target
 	}
 	if c.Target != nil { // the defaults until something is stored; the state follows at once
-		cfg.HeatingSetpoint = min(max(toCenti(*c.Target), lo), hi)
+		if sp := min(max(toCenti(*c.Target), lo), hi); c.cools() {
+			cfg.CoolingSetpoint = sp
+		} else {
+			cfg.HeatingSetpoint = sp
+		}
 	}
 	if c.Mode == "off" {
 		cfg.SystemMode = tc.SystemModeOff
@@ -486,6 +607,10 @@ func buildThermostat(d *device, env *endpoint.Env, o ExposedObject, run func(str
 		return nil, nil, err
 	}
 	th := x.Thermostat
+	report := th.ReportHeatingSetpoint
+	if c.cools() {
+		report = th.ReportCoolingSetpoint
+	}
 	d.state = func(st ExposedObject) (float64, bool, error) {
 		cl := st.Climate
 		if cl == nil {
@@ -493,13 +618,15 @@ func buildThermostat(d *device, env *endpoint.Env, o ExposedObject, run func(str
 		}
 		var errs []error
 		if cl.Target != nil {
-			errs = append(errs, th.ReportHeatingSetpoint(toCenti(*cl.Target)))
+			errs = append(errs, report(toCenti(*cl.Target)))
 		}
 		switch cl.Mode {
 		case "off":
 			errs = append(errs, th.ReportSystemMode(tc.SystemModeOff))
 		case "heat":
 			errs = append(errs, th.ReportSystemMode(tc.SystemModeHeat))
+		case "cool":
+			errs = append(errs, th.ReportSystemMode(tc.SystemModeCool))
 		}
 		if cl.Current == nil { // no reading, or its CLU does not answer: not 0 °C
 			return 0, false, errors.Join(append(errs, th.ReportLocalTemperatureUnknown())...)

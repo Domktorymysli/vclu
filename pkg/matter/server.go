@@ -92,7 +92,7 @@ type Server struct {
 	lastErr  string
 	lastAddr netip.AddrPort // where the node listened last
 	pending  map[string]float64
-	states   map[string]string // a cover's or a thermostat's whole state, JSON
+	states   map[string]string // a cover's, a thermostat's or a colour light's whole state, JSON
 	clicks   []click
 	wake     chan struct{}
 	code     string // the name Matter.bridge():name() asked for since the last Lua reset
@@ -764,8 +764,9 @@ func (s *Server) show(r *running, d *device, v float64) {
 }
 
 // command runs a command from a controller on the object; the library answers the
-// controller with its result (FAILURE and the old value back on an error). A cover's or a
-// thermostat's state as vclu has it then is queued: it is reported after the callback returns.
+// controller with its result (FAILURE and the old value back on an error). A cover's, a
+// thermostat's or a colour light's state as vclu has it then is queued: it is reported after
+// the callback returns.
 func (s *Server) command(path, call string) (err error) {
 	defer func(start time.Time) { _ = s.counted(start, err) }(time.Now())
 	// read again: the profile may have changed since the device was built
@@ -828,8 +829,9 @@ func (s *Server) NotifyStateChange(path string, value float64, objType string) {
 	}
 }
 
-// NotifyState is called on the Lua loop (__go_matter_state): it queues a cover's or a
-// thermostat's whole state (JSON fields as ExposedObjects:toJSON gives them), the latest per object.
+// NotifyState is called on the Lua loop (__go_matter_state): it queues a cover's, a
+// thermostat's or a colour light's whole state (JSON fields as ExposedObjects:toJSON gives
+// them), the latest per object.
 func (s *Server) NotifyState(path, state string) {
 	s.mu.Lock()
 	if s.wake == nil {

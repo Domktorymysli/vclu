@@ -197,3 +197,27 @@ func TestCluOfflineOnRealLua(t *testing.T) {
 		t.Errorf("the occupancy sensor back at %v, want 1", last)
 	}
 }
+
+// Unknown is not off for a colour light, an air conditioner and a light sensor too: no value
+// (or no mode) is unreachable, a value makes them reachable, available false unreachable again.
+func TestColorCoolingLightSensorUnknown(t *testing.T) {
+	const pLED, pAC, pLux = "CLU212345678.LED0001", "CLU212345678.THE0003", "CLU212345678.ANA0010"
+	lua := &fakeLua{objs: []ExposedObject{
+		{Path: pLED, Type: "light", Dimmable: true, HasColor: true},
+		{Path: pAC, Type: "climate", Climate: &Climate{Min: 16, Max: 30, Active: "cool"}},
+		{Path: pLux, Type: "illuminance"},
+	}}
+	s := newTestServer(t, enabledDir(t), lua)
+	s.reachableAll(t, false, pLED, pAC, pLux)
+	s.NotifyState(pLED, `{"value":0,"color":{"r":255,"g":0,"b":0}}`)
+	s.NotifyState(pAC, `{"climate":{"min":16,"max":30,"active":"cool","mode":"cool","current":26,"target":24}}`)
+	s.NotifyStateChange(pLux, 120, "illuminance")
+	s.reachableAll(t, true, pLED, pAC, pLux)
+	s.NotifyState(pLED, `{"value":null,"color":{"r":255,"g":0,"b":0},"available":false}`)
+	s.NotifyState(pAC, `{"climate":{"min":16,"max":30,"active":"cool","mode":"cool","current":null,"target":24},"available":false}`)
+	s.NotifyStateChange(pLux, math.NaN(), "illuminance")
+	s.reachableAll(t, false, pLED, pAC, pLux)
+	if d := s.device(pLED); d == nil || d.known {
+		t.Fatalf("the colour light's value is known: %+v", d)
+	}
+}

@@ -257,8 +257,8 @@ end)
 -- ============================================
 -- Matter Integration Hook
 -- ============================================
--- A cover or a thermostat goes to Matter whole (position, slats and movement; temperature,
--- target and mode), as JSON fields of ExposedObjects:toJSON
+-- A cover, a thermostat or a colour light goes to Matter whole (position, slats and movement;
+-- temperature, target and mode; brightness and colour), as JSON fields of ExposedObjects:toJSON
 local function matterState(path)
     local h = ExposedObjects:get(path)
     local st = __go_matter_state and h and ExposedObjects._matterState(h)
@@ -269,14 +269,15 @@ end
 -- State changes and clicks reach the Matter bridge (pkg/matter), queued there. nil is unknown
 -- (no reading, or its CLU does not answer): the device shows no response, not off or 0 °C.
 StateBus:getShared():on("state_changed", function(data)
+    local h = data.path and ExposedObjects:get(data.path)
+    -- a level or a colour asked while off waits for mt.on only until the light is on some other way
+    local on = h and homekitValue(data.value)
+    if on and on > 0 then h._mtLevel, h._mtColor = nil, nil end
     if data.path and matterState(data.path) then return end
     if __go_matter_notify and data.type ~= "click" then
-        local h = ExposedObjects:get(data.path)
         local value = homekitValue(data.value)
         if value == nil and data.value ~= nil then return end -- a text: no Matter value
         if value ~= value or (h and not h:isAvailable()) then value = nil end
-        -- a level asked while off waits for mt.on only until the light is on some other way
-        if h and value and value > 0 then h._mtLevel = nil end
         __go_matter_notify(data.path, value, data.type or "")
     end
 end)
@@ -294,16 +295,18 @@ StateBus:getShared():on("availability_changed", function(data)
     end
 end)
 
--- A roller's movement and slats, a thermostat's target and mode change without a value change
+-- A roller's movement and slats, a thermostat's target and mode, a light's colour change
+-- without a value change
 StateBus:getShared():on("object_exposed", function(data)
     local h = ExposedObjects:get(data.path)
     local o = h and h.object
-    if not h or (h.type ~= "cover" and h.type ~= "climate") or type(o) ~= "table" or o._mtHook
+    local color = h and ExposedObjects.hasColor(h)
+    if not h or (h.type ~= "cover" and h.type ~= "climate" and not color) or type(o) ~= "table" or o._mtHook
         or type(o.onEvent) ~= "function" then
         return
     end
     o._mtHook = true
-    for _, event in ipairs(o.CHANGE_EVENTS or {}) do
+    for _, event in ipairs(color and { "OnColorChange" } or o.CHANGE_EVENTS or {}) do
         o:onEvent(event, function()
             local path = StateChange.pathOf(o)
             if path then matterState(path) end
