@@ -223,37 +223,9 @@ func TestSeesContract(t *testing.T) {
 					t.Errorf("%s not seen", id)
 				}
 			}
-			notSeen := findingsByID(r.NotSeen)
-			for id, where := range map[string]string{
-				"not_exposed:vclu:gniazdko":     whereAccessPage,
-				"roles:vclu:biurko":             whereModule,
-				"pin_missing:vclu:brama":        whereModule,
-				"kept_home:vclu:piec":           whereModule,
-				"hidden_access_page:vclu:pompa": whereAccessPage,
-			} {
-				f, ok := notSeen[id]
-				if !ok {
-					t.Errorf("%s not listed: %+v", id, r.NotSeen)
-					continue
-				}
-				if f.Fix.Where != where || f.Fix.Field == "" || f.Fix.Hint.Code == "" || f.Fix.Hint.Text == "" {
-					t.Errorf("%s fix = %+v", id, f.Fix)
-				}
-				if f.Suggestion != nil || f.Fixable || f.Severity == "" || f.Device == nil || f.Device.ID != f.ID[strings.Index(f.ID, ":")+1:] {
-					t.Errorf("%s = %+v", id, f)
-				}
-				if f.Fix.File != "" || f.Fix.Line != 0 {
-					t.Errorf("%s: the module's file in the apps' report: %+v", id, f.Fix)
-				}
-			}
-			if f := notSeen["roles:vclu:biurko"]; !reflect.DeepEqual(f.Roles, []string{"gosia"}) || f.Fix.Field != "roles" {
-				t.Errorf("roles finding = %+v", f)
-			}
-			if f := notSeen["pin_missing:vclu:brama"]; f.Fix.Field != "pin" || f.Severity != sevBlocking {
-				t.Errorf("pin finding = %+v", f)
-			}
-			if len(r.NotSeen) != 5 {
-				t.Errorf("not seen = %+v", r.NotSeen)
+			// what the person does not get: counted, never named
+			if len(r.NotSeen) != 0 || len(r.Dashboards.NotSeen) != 0 || r.Counts.NotSeen != 5 || r.Counts.DashboardsNotSeen != 1 {
+				t.Errorf("not seen = %+v %+v, counts %+v", r.NotSeen, r.Dashboards.NotSeen, r.Counts)
 			}
 
 			// access, PIN and confirmation, readable, channels
@@ -302,18 +274,82 @@ func TestSeesContract(t *testing.T) {
 			if len(r.Dashboards.Seen) != 1 || r.Dashboards.Seen[0].ID != "dom" {
 				t.Errorf("dashboards seen = %+v", r.Dashboards.Seen)
 			}
-			if d := findingsByID(r.Dashboards.NotSeen)["dashboard_roles:alarm"]; d.Dashboard == nil || d.Fix.Where != whereModule ||
-				!reflect.DeepEqual(d.Roles, []string{"gosia"}) {
-				t.Errorf("dashboards not seen = %+v", r.Dashboards.NotSeen)
-			}
 			if len(r.Actions) != 1 || r.Actions[0].Plugin != "@vclu/zakupy" || !r.Actions[0].Pin ||
 				!reflect.DeepEqual(r.Actions[0].PluginName, map[string]any{"pl": "Zakupy", "en": "Shopping"}) {
 				t.Errorf("actions = %+v", r.Actions)
 			}
-			if r.Counts.Devices != len(r.Devices) || r.Counts.NotSeen != 5 || r.Truncated {
+			if r.Counts.Devices != len(r.Devices) || r.Truncated {
 				t.Errorf("counts = %+v", r.Counts)
 			}
 		})
+	}
+
+	// the panel's view says why and where to fix it
+	r := decodeSees(t, e.do(t, "GET", "/api/access/sees?lang=en&role=everyone", "", "session"))
+	notSeen := findingsByID(r.NotSeen)
+	for id, where := range map[string]string{
+		"not_exposed:vclu:gniazdko":     whereAccessPage,
+		"roles:vclu:biurko":             whereModule,
+		"pin_missing:vclu:brama":        whereModule,
+		"kept_home:vclu:piec":           whereModule,
+		"hidden_access_page:vclu:pompa": whereAccessPage,
+	} {
+		f, ok := notSeen[id]
+		if !ok {
+			t.Errorf("%s not listed: %+v", id, r.NotSeen)
+			continue
+		}
+		if f.Fix.Where != where || f.Fix.Field == "" || f.Fix.Hint.Code == "" || f.Fix.Hint.Text == "" {
+			t.Errorf("%s fix = %+v", id, f.Fix)
+		}
+		if f.Suggestion != nil || f.Fixable || f.Severity == "" || f.Device == nil || f.Device.ID != f.ID[strings.Index(f.ID, ":")+1:] {
+			t.Errorf("%s = %+v", id, f)
+		}
+	}
+	if f := notSeen["roles:vclu:biurko"]; !reflect.DeepEqual(f.Roles, []string{"gosia"}) || f.Fix.Field != "roles" {
+		t.Errorf("roles finding = %+v", f)
+	}
+	if f := notSeen["pin_missing:vclu:brama"]; f.Fix.Field != "pin" || f.Severity != sevBlocking {
+		t.Errorf("pin finding = %+v", f)
+	}
+	if len(r.NotSeen) != 5 || r.Counts.NotSeen != 5 {
+		t.Errorf("not seen = %+v", r.NotSeen)
+	}
+	if d := findingsByID(r.Dashboards.NotSeen)["dashboard_roles:alarm"]; d.Dashboard == nil || d.Fix.Where != whereModule ||
+		!reflect.DeepEqual(d.Roles, []string{"gosia"}) {
+		t.Errorf("dashboards not seen = %+v", r.Dashboards.NotSeen)
+	}
+}
+
+// A person's report names only what they get: of the rest, through the tunnel and on the LAN
+// alike, only the counts (#442).
+func TestSeesOthersOnlyCounted(t *testing.T) {
+	e := newSeesEnv(t, seesModule)
+	others := []string{ // what Anna does not get: names, ids, the roles that would open them
+		"Gniazdko", "gniazdko", "Biurko", "biurko", "Brama", "brama", "Piec", "piec", "Pompa", "pompa",
+		"Alarm", "alarm", "gosia", "Kotłownia", "Garaż", "Biuro",
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"tunnel": e.viaTunnel("cloud:12", PathSees), "lan": e.viaLAN(e.token, PathSees),
+	} {
+		body := w.Body.String()
+		for _, s := range others {
+			if strings.Contains(body, s) {
+				t.Errorf("%s: Anna's report names %q", name, s)
+			}
+		}
+		r := decodeSees(t, w)
+		if r.Counts.NotSeen != 5 || r.Counts.DashboardsNotSeen != 1 {
+			t.Errorf("%s: counts = %+v", name, r.Counts)
+		}
+	}
+	// Gosia gets Biurko and the Alarm; what she does not get stays a number
+	r := decodeSees(t, e.viaTunnel("cloud:13", PathSees))
+	if _, ok := seenIDs(r)["vclu:biurko"]; !ok || len(r.NotSeen) != 0 || r.Counts.NotSeen != 4 || r.Counts.DashboardsNotSeen != 0 {
+		t.Errorf("Gosia: devices %v, not seen %+v, counts %+v", seenIDs(r), r.NotSeen, r.Counts)
+	}
+	if strings.Contains(e.viaTunnel("cloud:13", PathSees).Body.String(), "Gniazdko") {
+		t.Errorf("Gosia's report names a device she does not get")
 	}
 }
 
@@ -447,12 +483,13 @@ func TestSeesNoSecrets(t *testing.T) {
 	}
 }
 
-// The panel's view for a role is the report a member with that role gets, plus the module's
-// place; only the panel's own session sees it.
+// The panel's view for a role is the report a member with that role gets, plus what they do
+// not get and the module's place; only the panel's own session sees it.
 func TestSeesPanelMatchesReport(t *testing.T) {
 	e := newSeesEnv(t, seesModule)
 	norm := func(r SeesReport) SeesReport {
 		r.GeneratedAt, r.AvailableRoles = "", nil
+		r.NotSeen, r.Dashboards.NotSeen = []SeesFinding{}, []SeesFinding{}
 		for _, list := range [][]SeesFinding{r.NotSeen, r.Warnings, r.Automations, r.Dashboards.NotSeen} {
 			for i := range list {
 				list[i].Fix.File, list[i].Fix.Line = "", 0
@@ -539,7 +576,7 @@ for i = 1, 1000 do
 end
 expose({ get = function() return 0 end }, 'switch', { id = 'widac', name = 'Widać', area = 'Salon' }):remote()
 `)
-	w := e.viaLAN(e.token, PathSees)
+	w := e.do(t, "GET", "/api/access/sees?role=everyone", "", "session")
 	if w.Body.Len() > seesBytesMax {
 		t.Fatalf("%d bytes", w.Body.Len())
 	}
@@ -549,6 +586,24 @@ expose({ get = function() return 0 end }, 'switch', { id = 'widac', name = 'Wida
 	}
 	if _, ok := seenIDs(r)["vclu:widac"]; !ok || r.Counts.Devices != 1 {
 		t.Errorf("devices = %+v", r.Devices)
+	}
+}
+
+// A person's own report over 512 KB is cut too.
+func TestSeesOversizeApp(t *testing.T) {
+	e := newSeesEnv(t, `
+for i = 1, 1000 do
+    expose({ get = function() return 0 end }, 'switch',
+        { id = 'd' .. i, name = string.rep('Gniazdko ', 60) .. i, area = 'Kuchnia' }):remote()
+end
+`)
+	w := e.viaLAN(e.token, PathSees)
+	if w.Body.Len() > seesBytesMax {
+		t.Fatalf("%d bytes", w.Body.Len())
+	}
+	r := decodeSees(t, w)
+	if !r.Truncated || r.Counts.Devices != 1000 || len(r.Devices) >= 1000 || len(r.Devices) == 0 {
+		t.Errorf("truncated %v, %d of %d", r.Truncated, len(r.Devices), r.Counts.Devices)
 	}
 }
 
@@ -696,15 +751,16 @@ func TestSeesRolesUnknown(t *testing.T) {
 	if r.RolesKnown {
 		t.Errorf("roles known without a members list")
 	}
-	if f, ok := findingsByID(r.NotSeen)["roles_unknown:vclu:biurko"]; !ok || !reflect.DeepEqual(f.Roles, []string{"gosia"}) {
-		t.Errorf("not seen = %+v", r.NotSeen)
+	if _, ok := seenIDs(r)["vclu:biurko"]; ok || r.Counts.NotSeen != 5 || r.Counts.DashboardsNotSeen != 1 {
+		t.Errorf("devices %v, counts %+v", seenIDs(r), r.Counts)
 	}
-	if _, ok := findingsByID(r.Dashboards.NotSeen)["roles_unknown:alarm"]; !ok {
-		t.Errorf("dashboards = %+v", r.Dashboards.NotSeen)
+	in := seesInput{facts: []seesFact{{Path: "vclu:biurko", Offered: true, Roles: []string{"gosia"}}},
+		dashboards: []proto.DashboardInfo{{ID: "alarm", Roles: []string{"gosia"}}}, column: func(string) string { return "hidden" }}
+	p := seesBuild(in, seesViewer{panel: true, lang: "en"}, time.Now())
+	if f, ok := findingsByID(p.NotSeen)["roles_unknown:vclu:biurko"]; !ok || !reflect.DeepEqual(f.Roles, []string{"gosia"}) {
+		t.Errorf("not seen = %+v", p.NotSeen)
 	}
-	for _, f := range append(r.NotSeen, r.Dashboards.NotSeen...) {
-		if f.Code == "roles" || f.Code == "dashboard_roles" {
-			t.Errorf("%s claims the person lacks the roles", f.ID)
-		}
+	if _, ok := findingsByID(p.Dashboards.NotSeen)["roles_unknown:alarm"]; !ok {
+		t.Errorf("dashboards = %+v", p.Dashboards.NotSeen)
 	}
 }

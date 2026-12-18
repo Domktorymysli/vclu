@@ -408,7 +408,7 @@ var CLOUD_ROLES_SHOWN = 2;
 // Role badges for the cloud cell: the first CLOUD_ROLES_SHOWN, the rest behind a "+N" toggle.
 AccessControl.prototype._roleBadges = function(roles) {
     var tag = function(extra) {
-        return function(r) { return '<span class="badge text-bg-secondary' + extra + '">' + VCLU.esc(r) + '</span>'; };
+        return function(r) { return '<span class="lvl lvl-role' + extra + '">' + VCLU.esc(r) + '</span>'; };
     };
     var html = roles.slice(0, CLOUD_ROLES_SHOWN).map(tag('')).join('');
     var rest = roles.slice(CLOUD_ROLES_SHOWN);

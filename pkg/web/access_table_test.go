@@ -440,7 +440,7 @@ func TestWhatSeesRendering(t *testing.T) {
 		t.Errorf("PIN badge = %s", got.Pinned)
 	}
 	if !strings.Contains(got.Roles, `class="badge bg-transparent border text-body-secondary cloud-roles-toggle" data-more="+2" aria-expanded="false"`) ||
-		!strings.HasPrefix(got.Roles, `<span class="cloud-roles">`) {
+		!strings.HasPrefix(got.Roles, `<span class="cloud-roles"><span class="lvl lvl-role">a</span>`) || strings.Contains(got.Roles, "text-bg-") {
 		t.Errorf("roles = %s", got.Roles)
 	}
 	if strings.Contains(got.Cloud+got.Pinned, `sees-table"`) && !strings.Contains(got.Pinned, "table-card-edge") {

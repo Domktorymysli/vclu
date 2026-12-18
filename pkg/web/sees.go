@@ -21,7 +21,8 @@ import (
 // "What vclu sees" (#442): for one person, the devices and dashboards they get from the house,
 // the ones they do not and why, and names that are hard to tell apart. It describes the house's
 // rules only. The apps get it for the person asking (PathSees, through the tunnel and the LAN
-// listener); the panel's Access page for any role, with the module's file and line.
+// listener), of the rest only the counts; the panel's Access page for any role, with the reasons
+// and the module's file and line.
 
 // PathSees is the report's remote route, GET only.
 const PathSees = "/api/sees"
@@ -416,6 +417,10 @@ func seesBuild(in seesInput, v seesViewer, now time.Time) SeesReport {
 	}
 	r.Counts = SeesCounts{Devices: len(r.Devices), NotSeen: len(r.NotSeen), Dashboards: len(r.Dashboards.Seen),
 		DashboardsNotSeen: len(r.Dashboards.NotSeen), Actions: len(r.Actions), Warnings: len(r.Warnings), Automations: len(r.Automations)}
+	if !v.panel {
+		// a person learns only how many others there are, not what they are (#442)
+		r.NotSeen, r.Dashboards.NotSeen = []SeesFinding{}, []SeesFinding{}
+	}
 	return r
 }
 

@@ -30,13 +30,16 @@ automation from the app does not reach a device.
 ## Acceptance criteria
 - [ ] `GET /api/sees` through the tunnel and the LAN listener answers the report for the person
       asking only; the query, the body and other headers are not used (`TestSeesOwnReportOnly`).
+- [ ] A person's report lists only what they get; of the devices and dashboards they do not get,
+      only the counts, no name, id or role (`TestSeesOthersOnlyCounted`). The reasons are the
+      panel's view.
 - [ ] Each reason, flag and name warning of the issue's "Done when" (`TestSeesContract`,
       `TestSeesRegistry`), the automations' three reasons (`TestSeesAutomations`).
 - [ ] No PIN, token, password, address, MAC, serial number, plugin secret or file path in the
       apps' report (`TestSeesNoSecrets`); the module's file and line only in the panel's view.
 - [ ] 10 a minute per person, 60 per home, 429 at the edge (`TestSeesRateLimits`); at most
-      512 KB with whole counts (`TestSeesOversize`); `Cache-Control: private, no-store`.
-- [ ] The panel's view for a role equals the report of a member with it (`TestSeesPanelMatchesReport`).
+      512 KB with whole counts (`TestSeesOversize`, `TestSeesOversizeApp`); `Cache-Control: private, no-store`.
+- [ ] The panel's view for a role equals the report of a member with it, plus the reasons (`TestSeesPanelMatchesReport`).
 - [ ] Codes and hints in English and Polish in `pkg/web/testdata/sees/codes.json` (`TestSeesCodesFixture`).
 - [ ] `go test ./...` and `go test -race ./...` pass; `changelog.d/0442-what-vclu-sees.md`.
 
