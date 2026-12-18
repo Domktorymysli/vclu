@@ -1,0 +1,186 @@
+{
+  "codes": {
+    "automations_app_off": {
+      "severity": "warning",
+      "field": "app",
+      "where": "automations_page",
+      "hint": "turn_on_app_automations",
+      "en": "Automations from the app are turned off for this home.",
+      "pl": "Automatyzacje z aplikacji są wyłączone w tym domu."
+    },
+    "automations_hidden": {
+      "severity": "info",
+      "field": "access",
+      "where": "access_page",
+      "hint": "set_automations_column",
+      "en": "Hidden in the Automations column on the Access page.",
+      "pl": "Ukryte w kolumnie Automatyzacje na stronie Access."
+    },
+    "automations_module": {
+      "severity": "info",
+      "field": "access",
+      "where": "module",
+      "hint": "change_automations_module",
+      "en": "Its module keeps automations away with :automations(false).",
+      "pl": "Moduł nie dopuszcza automatyzacji przez :automations(false)."
+    },
+    "automations_off": {
+      "severity": "warning",
+      "field": "enabled",
+      "where": "automations_page",
+      "hint": "turn_on_automations",
+      "en": "Automations are turned off for this home.",
+      "pl": "Automatyzacje są wyłączone w tym domu."
+    },
+    "dashboard_roles": {
+      "severity": "info",
+      "field": "roles",
+      "where": "module",
+      "hint": "add_role_dashboard",
+      "en": "This dashboard is only for roles this person does not have.",
+      "pl": "Ten dashboard jest tylko dla ról, których ta osoba nie ma."
+    },
+    "hidden_access_page": {
+      "severity": "info",
+      "field": "access",
+      "where": "access_page",
+      "hint": "set_cloud_column",
+      "en": "Hidden on the Access page.",
+      "pl": "Ukryte na stronie Access."
+    },
+    "kept_home": {
+      "severity": "info",
+      "field": "remote",
+      "where": "module",
+      "hint": "remove_remote_false",
+      "en": "Its module keeps it at home with :remote(false).",
+      "pl": "Moduł zostawia je w domu przez :remote(false)."
+    },
+    "name_duplicate": {
+      "severity": "warning",
+      "field": "name",
+      "where": "module",
+      "hint": "name_unique_in_area",
+      "en": "Two devices in one area have the same name.",
+      "pl": "Dwa urządzenia w jednym pomieszczeniu mają tę samą nazwę."
+    },
+    "name_id_only": {
+      "severity": "warning",
+      "field": "name",
+      "where": "module",
+      "hint": "name_people_say",
+      "en": "Its name is empty or only an object id.",
+      "pl": "Nazwa jest pusta albo to tylko identyfikator obiektu."
+    },
+    "no_area": {
+      "severity": "warning",
+      "field": "area",
+      "where": "module",
+      "hint": "set_area",
+      "en": "It has no area.",
+      "pl": "Nie ma pomieszczenia."
+    },
+    "not_exposed": {
+      "severity": "info",
+      "field": "access",
+      "where": "access_page",
+      "hint": "open_cloud_column",
+      "en": "Not shared with the cloud.",
+      "pl": "Nie jest udostępnione w chmurze."
+    },
+    "pin_missing": {
+      "severity": "blocking",
+      "field": "pin",
+      "where": "module",
+      "hint": "set_pin",
+      "en": "It needs a PIN that is not set, so no one gets it.",
+      "pl": "Wymaga PIN-u, którego nie ustawiono, więc nikt go nie dostaje."
+    },
+    "roles": {
+      "severity": "info",
+      "field": "roles",
+      "where": "module",
+      "hint": "add_role",
+      "en": "Only for roles this person does not have.",
+      "pl": "Tylko dla ról, których ta osoba nie ma."
+    },
+    "roles_unknown": {
+      "severity": "info",
+      "field": "roles",
+      "where": "module",
+      "hint": "members_list",
+      "en": "Only for some roles, and vclu does not know this person's roles yet.",
+      "pl": "Tylko dla niektórych ról, a vclu nie zna jeszcze ról tej osoby."
+    },
+    "state_unreadable": {
+      "severity": "warning",
+      "field": "state",
+      "where": "module",
+      "hint": "check_device",
+      "en": "Its state cannot be read now.",
+      "pl": "Nie da się teraz odczytać jego stanu."
+    }
+  },
+  "hints": {
+    "add_role": {
+      "en": "Give the person one of these roles in the cloud, or add their role to :roles() in its module.",
+      "pl": "Daj tej osobie jedną z tych ról w chmurze albo dodaj jej rolę do :roles() w module."
+    },
+    "add_role_dashboard": {
+      "en": "Give the person one of these roles in the cloud, or add their role to the dashboard's :roles().",
+      "pl": "Daj tej osobie jedną z tych ról w chmurze albo dodaj jej rolę do :roles() dashboardu."
+    },
+    "change_automations_module": {
+      "en": "Change :automations(false) in its module.",
+      "pl": "Zmień :automations(false) w jego module."
+    },
+    "check_device": {
+      "en": "Check that the device works and is connected.",
+      "pl": "Sprawdź, czy urządzenie działa i jest połączone."
+    },
+    "members_list": {
+      "en": "vclu learns each person's roles from the cloud with the app on the LAN; turn it on on the Cloud page.",
+      "pl": "vclu poznaje role osób z chmury razem z aplikacją w sieci domowej; włącz ją na stronie Chmura."
+    },
+    "name_people_say": {
+      "en": "Give it a name people say, with the room.",
+      "pl": "Nadaj mu nazwę, jaką mówią domownicy, z pomieszczeniem."
+    },
+    "name_unique_in_area": {
+      "en": "Give each device in the area its own name.",
+      "pl": "Nadaj każdemu urządzeniu w pomieszczeniu inną nazwę."
+    },
+    "open_cloud_column": {
+      "en": "Set Full or Readonly in the Cloud column on the Access page, or add :remote() in its module.",
+      "pl": "Ustaw Full albo Readonly w kolumnie Chmura na stronie Access albo dodaj :remote() w jego module."
+    },
+    "remove_remote_false": {
+      "en": "Change :remote(false) in its module to :remote().",
+      "pl": "Zmień :remote(false) w jego module na :remote()."
+    },
+    "set_area": {
+      "en": "Give it the area it is in.",
+      "pl": "Przypisz mu pomieszczenie, w którym jest."
+    },
+    "set_automations_column": {
+      "en": "Set Full or Readonly in the Automations column on the Access page.",
+      "pl": "Ustaw Full albo Readonly w kolumnie Automatyzacje na stronie Access."
+    },
+    "set_cloud_column": {
+      "en": "Set Full or Readonly in the Cloud column on the Access page.",
+      "pl": "Ustaw Full albo Readonly w kolumnie Chmura na stronie Access."
+    },
+    "set_pin": {
+      "en": "Set the PIN with :pin(...) in its module, or drop pin = true from :remote().",
+      "pl": "Ustaw PIN przez :pin(...) w module albo usuń pin = true z :remote()."
+    },
+    "turn_on_app_automations": {
+      "en": "On the Automations page, let members create automations in the app.",
+      "pl": "Na stronie Automatyzacje pozwól domownikom tworzyć je w aplikacji."
+    },
+    "turn_on_automations": {
+      "en": "Turn automations on on the Automations page.",
+      "pl": "Włącz automatyzacje na stronie Automatyzacje."
+    }
+  }
+}

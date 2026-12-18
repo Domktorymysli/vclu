@@ -7,12 +7,7 @@
         <span class="d-flex align-items-center gap-2"><span><i class="bi bi-shield-lock"></i> {{index .t .title}}</span>
             <span data-ac="count" class="badge rounded-pill text-bg-secondary fw-normal">...</span></span>
         <div class="d-flex align-items-center gap-3 small flex-wrap">
-            <span class="access-legend">
-                <span class="text-nowrap" title="{{index .t "access.full_desc"}}"><span class="lvl lvl-f">F</span> {{index .t "access.level_full"}}</span>
-                <span class="text-nowrap" title="{{index .t "access.readonly_desc"}}"><span class="lvl lvl-r">R</span> {{index .t "access.level_readonly"}}</span>
-                <span class="text-nowrap" title="{{index .t "access.hidden_desc"}}"><span class="lvl lvl-h">H</span> {{index .t "access.level_hidden"}}</span>
-                <span class="text-nowrap"><span class="lvl lvl-lua">LUA</span> {{index .t "access.legend_lua"}}</span>
-            </span>
+            {{template "access_legend" .legend}}
             {{if .link}}<a href="{{.link}}" class="text-muted text-nowrap">{{index .t .linkText}}</a>{{end}}
         </div>
     </div>
@@ -20,17 +15,19 @@
         <div class="row mb-3 g-2">
             <div class="col-md-5">
                 <div class="input-group input-group-sm">
-                    <span class="input-group-text"><i class="bi bi-search"></i></span>
-                    <input type="text" class="form-control" data-ac="search" placeholder="{{index .t "access.search_placeholder"}}">
+                    <label class="input-group-text" for="{{.id}}-search"><i class="bi bi-search"></i><span class="visually-hidden">{{index .t "access.search_label"}}</span></label>
+                    <input type="text" class="form-control" id="{{.id}}-search" data-ac="search" placeholder="{{index .t "access.search_placeholder"}}">
                 </div>
             </div>
             <div class="col-md-2">
-                <select class="form-select form-select-sm" data-ac="type">
+                <label class="visually-hidden" for="{{.id}}-type">{{index .t "access.type"}}</label>
+                <select class="form-select form-select-sm" id="{{.id}}-type" data-ac="type">
                     <option value="">{{index .t "access.all_types"}}</option>
                 </select>
             </div>
             <div class="col-md-3">
-                <select class="form-select form-select-sm" data-ac="visibility">
+                <label class="visually-hidden" for="{{.id}}-visibility">{{index .t "access.visibility_label"}}</label>
+                <select class="form-select form-select-sm" id="{{.id}}-visibility" data-ac="visibility">
                     <option value="all">{{index .t "access.filter_all"}}</option>
                     <option value="visible">{{index .t "access.filter_visible"}}</option>
                     <option value="hidden">{{index .t "access.filter_hidden"}}</option>
@@ -83,4 +80,18 @@
         </div>
     </div>
 </div>
+{{end}}
+
+{{define "access_legend"}}
+{{- /* the symbols a view shows: .letters F/R/H, .lua the LUA badge; nothing when neither */ -}}
+{{if or .letters .lua}}<span class="access-legend">
+    {{- if .letters}}
+    <span class="text-nowrap" title="{{index .t "access.full_desc"}}"><span class="lvl lvl-f">F</span> {{index .t "access.level_full"}}</span>
+    <span class="text-nowrap" title="{{index .t "access.readonly_desc"}}"><span class="lvl lvl-r">R</span> {{index .t "access.level_readonly"}}</span>
+    <span class="text-nowrap" title="{{index .t "access.hidden_desc"}}"><span class="lvl lvl-h">H</span> {{index .t "access.level_hidden"}}</span>
+    {{- end}}
+    {{- if .lua}}
+    <span class="text-nowrap"><span class="lvl lvl-lua">LUA</span> {{index .t "access.legend_lua"}}</span>
+    {{- end}}
+</span>{{end}}
 {{end}}

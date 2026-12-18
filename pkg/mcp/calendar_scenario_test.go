@@ -31,9 +31,9 @@ func runCalendar(t *testing.T, at, module, steps string) []string {
 func runCalendarResult(t *testing.T, at, module, steps string) *SandboxResult {
 	t.Helper()
 	se, ws, _ := newTestSandbox(t)
-	writeDraft(t, ws, "modules/tz.lua", `datetime.setTimezone("Europe/Warsaw")`+calendarLog)
+	writeDraft(t, ws, "modules/init.lua", `datetime.setTimezone("Europe/Warsaw")`+calendarLog)
 	writeDraft(t, ws, "modules/kal.lua", module)
-	res := runScenario(t, se, []string{"modules/tz.lua", "modules/kal.lua"}, at, steps)
+	res := runScenario(t, se, []string{"modules/init.lua", "modules/kal.lua"}, at, steps)
 	requireSuccess(t, res)
 	return res
 }

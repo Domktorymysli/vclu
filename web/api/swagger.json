@@ -444,6 +444,52 @@
                 }
             }
         },
+        "/api/access/sees": {
+            "get": {
+                "description": "The report the vclu app gets for a member with the given home role (none or \"everyone\": a member without roles), with the module's file and line in each fix. Needs the panel's session, not an API key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "access"
+                ],
+                "summary": "What each person sees",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "A home role, or everyone",
+                        "name": "role",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.SeesReport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/backup/create": {
             "post": {
                 "security": [
@@ -5369,8 +5415,6 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -5395,8 +5439,6 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5803,6 +5845,293 @@
                 "success": {
                     "type": "boolean",
                     "example": true
+                }
+            }
+        },
+        "web.SeesAction": {
+            "type": "object",
+            "properties": {
+                "confirm": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pin": {
+                    "type": "boolean"
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "pluginName": {
+                    "description": "from the plugin's manifest: a text or {\"pl\", \"en\"}; null for a calendar"
+                }
+            }
+        },
+        "web.SeesCounts": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "integer"
+                },
+                "automations": {
+                    "type": "integer"
+                },
+                "dashboards": {
+                    "type": "integer"
+                },
+                "dashboardsNotSeen": {
+                    "type": "integer"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "notSeen": {
+                    "type": "integer"
+                },
+                "warnings": {
+                    "type": "integer"
+                }
+            }
+        },
+        "web.SeesDashboard": {
+            "type": "object",
+            "properties": {
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pin": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "web.SeesDashboards": {
+            "type": "object",
+            "properties": {
+                "notSeen": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
+                },
+                "seen": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesDashboard"
+                    }
+                }
+            }
+        },
+        "web.SeesDevice": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "description": "full or readonly",
+                    "type": "string"
+                },
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "area": {
+                    "type": "string"
+                },
+                "automations": {
+                    "description": "what this person's automations from the app reach",
+                    "type": "string"
+                },
+                "channels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "confirm": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pin": {
+                    "type": "boolean"
+                },
+                "readable": {
+                    "description": "null: the type has no state to read",
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesFinding": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "dashboard": {
+                    "$ref": "#/definitions/web.SeesRef"
+                },
+                "device": {
+                    "$ref": "#/definitions/web.SeesRef"
+                },
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesRef"
+                    }
+                },
+                "docs": {
+                    "type": "string"
+                },
+                "fix": {
+                    "$ref": "#/definitions/web.SeesFix"
+                },
+                "fixable": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "suggestion": {},
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesFix": {
+            "type": "object",
+            "properties": {
+                "current": {},
+                "field": {
+                    "type": "string"
+                },
+                "file": {
+                    "type": "string"
+                },
+                "hint": {
+                    "$ref": "#/definitions/web.SeesHint"
+                },
+                "line": {
+                    "type": "integer"
+                },
+                "where": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesHint": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesRef": {
+            "type": "object",
+            "properties": {
+                "area": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.SeesReport": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesAction"
+                    }
+                },
+                "automations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
+                },
+                "availableRoles": {
+                    "description": "AvailableRoles are the roles the panel's picker offers (panel only).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "counts": {
+                    "$ref": "#/definitions/web.SeesCounts"
+                },
+                "dashboards": {
+                    "$ref": "#/definitions/web.SeesDashboards"
+                },
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesDevice"
+                    }
+                },
+                "generatedAt": {
+                    "type": "string"
+                },
+                "notSeen": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "rolesKnown": {
+                    "type": "boolean"
+                },
+                "truncated": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.SeesFinding"
+                    }
                 }
             }
         },

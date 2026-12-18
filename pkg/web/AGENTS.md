@@ -62,3 +62,14 @@ function-built dashboard showed once stays reachable by its viewers until the ne
   `holdPress`/`bindHold` and the texts; scene.js has no texts of its own (`TestDashboardJSHasNoTexts`).
 - A tile draws frames only while it is on screen, the tab is visible and something moves; with
   reduced motion only tweens run. Regions are hit-tested on its own geometry, not the canvas.
+
+## What each person sees (`sees.go`, #442)
+- One report for the apps (`PathSees` on `TunnelHandler` and `LocalHandler`, GET only) and the
+  panel (`/api/access/sees`, session only). Who it is for comes from `tunnelViewer`/`localViewer`;
+  the handler never reads the query or the body. Module file and line only with `panel`.
+- Lua gives the facts (`ExposedObjects:_seesFacts`, one JSON entry at a time: thousands in one
+  `JSON.encode` overflow gopher-lua's registry); Go applies the person's roles with the rule of
+  `remoteList()` and `rolesAllow`. A new way in is one line in `seesChannels`.
+- Codes and hints live in `seesCodes`/`seesHints`; `testdata/sees/codes.json` and `example.json`
+  are what the apps copy (`UPDATE_SEES=1 go test -run 'TestSeesCodesFixture|TestSeesExample' ./pkg/web`).
+  Tests: `sees_test.go`.

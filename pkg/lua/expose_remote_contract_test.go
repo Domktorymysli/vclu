@@ -2,6 +2,8 @@ package lua
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -284,5 +286,31 @@ return tostring(err)`)
 		return table.concat(s, " ") .. "|" .. Automations.luaLevel("vclu:a4") .. "|" .. Automations.luaLevel("vclu:a2")`)
 	if out != "vclu:a1=full/- vclu:a2=readonly/full vclu:a3=hidden/off||readonly" {
 		t.Errorf("luaRemoteList = %s", out)
+	}
+}
+
+// A failing exposeRegistry() leaves later expose() calls their module line.
+func TestExposeRegistryFailureKeepsModuleLine(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	mustExec(t, engine, `
+		_registry['CLU212345678.DOU0001'] = { _clu = 'CLU212345678', _objId = 'DOU0001', _type = 'DOUT',
+			get = function() return 0 end }
+		local isHidden = AccessControl.isHidden
+		AccessControl.isHidden = function() error('broken') end
+		local ok = pcall(exposeRegistry)
+		AccessControl.isHidden = isHidden
+		assert(not ok, 'exposeRegistry did not fail')
+		assert(ExposedObjects._inRegistry == nil, 'the flag stayed')`)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "m.lua")
+	if err := os.WriteFile(p, []byte("\nexpose({ get = function() return 0 end }, 'switch', { id = 'm' })\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.doFile(p); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustExec(t, engine, `local f = ExposedObjects:get('vclu:m')._from return f and (f.file .. ':' .. f.line) or 'none'`); got != p+":2" {
+		t.Errorf("from = %s", got)
 	}
 }

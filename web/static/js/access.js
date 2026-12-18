@@ -154,6 +154,12 @@ AccessControl.prototype.init = function() {
             if (e.target.dataset.ac === 'select-all') self.toggleSelectAll(e.target.checked);
         });
         el.head.addEventListener('click', function(e) { self._onHeadClick(e); });
+        el.head.addEventListener('keydown', function(e) {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            if (!e.target.closest || !e.target.closest('th.access-col')) return;
+            e.preventDefault();
+            self._onHeadClick(e);
+        });
     }
 
     this.loadObjects();
@@ -222,11 +228,12 @@ AccessControl.prototype._render = function() {
 
 AccessControl.prototype._renderHead = function() {
     var self = this;
-    var html = '<th style="width: 30px;"><input type="checkbox" class="form-check-input" data-ac="select-all"></th>' +
+    var html = '<th style="width: 30px;"><input type="checkbox" class="form-check-input" data-ac="select-all" aria-label="' +
+        VCLU.esc(this.t('select_all')) + '"></th>' +
         '<th>' + VCLU.esc(this.t('name')) + '</th><th>' + VCLU.esc(this.t('type')) + '</th>';
     this.columns.forEach(function(col) {
         var hint = col.hint ? ' <i class="bi bi-info-circle text-muted"></i>' : '';
-        var bulk = self.cell === 'badge' ? ' role="button"' : '';
+        var bulk = self.cell === 'badge' ? ' role="button" tabindex="0"' : '';
         html += '<th class="text-center text-nowrap access-col" data-integration="' + VCLU.esc(col.key) + '"' + bulk +
             (col.hint ? ' title="' + VCLU.esc(col.hint) + '"' : '') + '>' +
             '<i class="bi ' + VCLU.esc(col.icon) + '"></i> ' + VCLU.esc(col.label) + hint + '</th>';
@@ -304,7 +311,8 @@ AccessControl.prototype._createRow = function(obj) {
 AccessControl.prototype._rowHTML = function(obj, displayName) {
     var self = this;
     var html =
-        '<td><input type="checkbox" class="form-check-input row-checkbox"></td>' +
+        '<td><input type="checkbox" class="form-check-input row-checkbox" aria-label="' +
+            VCLU.esc(this.t('select_row', { name: displayName })) + '"></td>' +
         '<td class="access-name"><i class="bi ' + this._getTypeIcon(obj.type) + '"></i>&nbsp;' + VCLU.escWrap(displayName) +
             '<br><code class="small text-muted">' + VCLU.escWrap(obj.path) + '</code></td>' +
         '<td><small>' + VCLU.esc(obj.type) + '</small></td>';
@@ -345,11 +353,11 @@ AccessControl.prototype._rowByPath = function(path) {
 AccessControl.prototype._cellHTML = function(obj, col) {
     var st = AccessControl.cellState(obj, col);
     if (st.lua === null) {
-        return this._levelControl(obj.path, col.key, st.kept, st.settable);
+        return this._levelControl(obj.path, col, st.kept, st.settable);
     }
     var kept = st.kept === 'hidden' ? '' :
         '<div class="small text-warning mt-1" title="' + VCLU.esc(this.t(col.key + '_page_kept')) + '">' +
-        '<i class="bi bi-exclamation-triangle"></i> ' + this._levelControl(obj.path, col.key, st.kept, [st.kept].concat(st.settable)) + '</div>';
+        '<i class="bi bi-exclamation-triangle"></i> ' + this._levelControl(obj.path, col, st.kept, [st.kept].concat(st.settable)) + '</div>';
     if (st.lua === false || st.lua === 'hidden') {
         return luaBadge(this.t(col.key + '_lua_off'), 'text-bg-secondary') + kept;
     }
@@ -369,16 +377,19 @@ AccessControl.prototype._cellHTML = function(obj, col) {
  * The page's control of one level: a select, or a badge that opens a menu. options are the levels
  * it offers, current first when it is not one of them.
  */
-AccessControl.prototype._levelControl = function(path, key, current, options) {
+AccessControl.prototype._levelControl = function(path, col, current, options) {
     var self = this;
-    var attrs = ' data-path="' + VCLU.esc(path) + '" data-integration="' + VCLU.esc(key) + '"' +
+    var label = col.label || col.key;
+    var attrs = ' data-path="' + VCLU.esc(path) + '" data-integration="' + VCLU.esc(col.key) + '"' +
         ' data-level="' + VCLU.esc(current) + '" data-options="' + VCLU.esc(options.join(',')) + '"';
     if (this.cell === 'badge') {
         var b = ACCESS_BADGE[current] || ACCESS_BADGE.hidden;
-        return '<button type="button" class="' + b.cls + ' access-badge"' + attrs +
-            ' title="' + VCLU.esc(this._levelLabel(current)) + '">' + b.letter + '</button>';
+        return '<button type="button" class="' + b.cls + ' access-badge"' + attrs + ' aria-haspopup="true"' +
+            ' aria-label="' + VCLU.esc(label + ': ' + this._levelLabel(current)) + '" title="' + VCLU.esc(this._levelLabel(current)) + '">' +
+            b.letter + '</button>';
     }
-    var html = '<select class="form-select form-select-sm access-select" style="width: auto; margin: 0 auto;"' + attrs + '>';
+    var html = '<select class="form-select form-select-sm access-select" style="width: auto; margin: 0 auto;"' + attrs +
+        ' aria-label="' + VCLU.esc(label) + '">';
     options.forEach(function(opt) {
         html += '<option value="' + opt + '"' + (opt === current ? ' selected' : '') + '>' + VCLU.esc(self._levelLabel(opt)) + '</option>';
     });
@@ -397,17 +408,25 @@ var CLOUD_ROLES_SHOWN = 2;
 // Role badges for the cloud cell: the first CLOUD_ROLES_SHOWN, the rest behind a "+N" toggle.
 AccessControl.prototype._roleBadges = function(roles) {
     var tag = function(extra) {
-        return function(r) { return '<span class="badge text-bg-secondary' + extra + '">' + VCLU.esc(r) + '</span>'; };
+        return function(r) { return '<span class="lvl lvl-role' + extra + '">' + VCLU.esc(r) + '</span>'; };
     };
     var html = roles.slice(0, CLOUD_ROLES_SHOWN).map(tag('')).join('');
     var rest = roles.slice(CLOUD_ROLES_SHOWN);
     if (rest.length) {
         html += rest.map(tag(' cloud-role-extra d-none')).join('') +
-            '<button type="button" class="badge text-bg-light border-0 cloud-roles-toggle" data-more="+' + rest.length +
-            '" title="' + VCLU.esc(rest.join(', ')) + '">+' + rest.length + '</button>';
+            '<button type="button" class="badge bg-transparent border text-body-secondary cloud-roles-toggle" data-more="+' + rest.length +
+            '" aria-expanded="false" title="' + VCLU.esc(rest.join(', ')) + '">+' + rest.length + '</button>';
     }
-    return html;
+    return '<span class="cloud-roles">' + html + '</span>';
 };
+
+// The "+N" toggle shows or folds the roles past the first ones, in the table and in the report.
+function toggleRoleBadges(btn) {
+    var open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.closest('.cloud-roles').querySelectorAll('.cloud-role-extra').forEach(function(el) { el.classList.toggle('d-none', !open); });
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? '−' : btn.dataset.more;
+}
 
 AccessControl.prototype._onBodyClick = function(e) {
     var t = e.target.closest ? e.target.closest('button') : null;
@@ -421,9 +440,7 @@ AccessControl.prototype._onBodyClick = function(e) {
             if (level !== t.dataset.level) self.setAccess(path, key, level, t);
         });
     } else if (t.classList.contains('cloud-roles-toggle')) {
-        var open = t.textContent === t.dataset.more;
-        row.querySelectorAll('.cloud-role-extra').forEach(function(el) { el.classList.toggle('d-none', !open); });
-        t.textContent = open ? '−' : t.dataset.more;
+        toggleRoleBadges(t);
     } else if (t.classList.contains('bot-popover-trigger')) {
         e.stopPropagation();
         this._showBotPopover(t, row.dataset.path);
@@ -789,7 +806,17 @@ AccessControl.prototype._getTypeIcon = function(type) {
         'RemoteSensor': 'bi-thermometer-half',
         'SENSOR': 'bi-thermometer-half',
         'RemoteValue': 'bi-123',
-        'CLU': 'bi-cpu'
+        'CLU': 'bi-cpu',
+        // the types devices are exposed as ("What each person sees")
+        'light': 'bi-lightbulb',
+        'dimmer': 'bi-lightbulb',
+        'switch': 'bi-toggle-on',
+        'cover': 'bi-border-width',
+        'temperature': 'bi-thermometer-half',
+        'humidity': 'bi-thermometer-half',
+        'illuminance': 'bi-thermometer-half',
+        'sensor': 'bi-thermometer-half',
+        'number': 'bi-123'
     };
     return icons[type] || 'bi-device-hdd';
 };
@@ -834,6 +861,276 @@ AccessControl.prototype._flashSuccess = function(element) {
     setTimeout(function() { element.style.outline = ''; }, 1000);
 };
 
+// --- What each person sees (#442) ---
+
+// The channels' icons, as the Access page's columns; voice and the app go through the cloud.
+var SEES_CHANNEL_ICONS = { app: 'bi-cloud', voice: 'bi-cloud', assistant: 'bi-robot', homekit: 'bi-apple',
+    mqtt: 'bi-house-heart', automations: 'bi-lightning-charge' };
+var SEES_CHANNELS = ['app', 'voice', 'assistant', 'homekit', 'mqtt'];
+// Findings where Lua turns access off: their LUA badge is grey, as on the page
+var SEES_LUA_OFF = { kept_home: true, automations_module: true };
+
+// The data-* texts of an element, by key (the key itself when missing).
+function dataText(el) {
+    return function(key) { return (el && el.dataset[key]) || key; };
+}
+
+// The role last chosen, shared by /access and /cloud; storage may be blocked
+var SEES_ROLE_KEY = 'vclu.seesRole';
+// a stored role is used only when it is one the server can take (a tampered one would stick)
+function seesRoleGet() {
+    try {
+        var r = localStorage.getItem(SEES_ROLE_KEY);
+        return r && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(r) ? r : 'everyone';
+    } catch (e) { return 'everyone'; }
+}
+function seesRoleSet(r) { try { localStorage.setItem(SEES_ROLE_KEY, r); } catch (e) { /* not kept */ } }
+
+/**
+ * "What a role sees": the report for a role, drawn with the access page's own symbols. data-parts
+ * picks its parts: "devices" (/access) or "cloud" (dashboards and app actions, /cloud)
+ * @param {HTMLElement} root - the card ([data-what-sees])
+ */
+function WhatSees(root) {
+    this.root = root;
+    this.parts = root.dataset.parts || 'devices';
+    this.page = AccessControl.prototype; // role badges and type icons
+    var q = function(name) { return root.querySelector('[data-sees="' + name + '"]'); };
+    this.t = dataText(q('texts'));
+    this.select = q('role');
+    this.out = q('output');
+    this.refresh = q('refresh');
+    this.loaded = false;
+}
+
+WhatSees.prototype.init = function() {
+    var self = this;
+    if (!this.select || !this.out) return;
+    // the roles come with the first report: ask for the remembered one, pick it when they are in
+    this.wanted = seesRoleGet();
+    this.select.addEventListener('change', function() { self.wanted = self.select.value; seesRoleSet(self.select.value); self.load(); });
+    if (this.refresh) this.refresh.addEventListener('click', function() { self.load(); });
+    // asked once the card is shown, and again after a level changed on the page
+    var maybe = function() { if (!self.loaded && self.root.offsetParent !== null) self.load(); };
+    document.addEventListener('shown.bs.tab', maybe);
+    document.addEventListener('access-change', function() { self.loaded = false; });
+    maybe();
+};
+
+WhatSees.prototype.load = function() {
+    var self = this;
+    this.loaded = true;
+    var seq = this._seq = (this._seq || 0) + 1; // only the newest answer is drawn
+    this.out.innerHTML = '<div class="text-center py-2"><span class="spinner-border spinner-border-sm text-primary"></span></div>';
+    fetch('/api/access/sees?role=' + encodeURIComponent(this.wanted || this.select.value || 'everyone'))
+        .then(function(r) {
+            if (!r.ok) return r.json().then(function(d) { throw new Error(d.error || r.statusText); });
+            return r.json();
+        })
+        .then(function(report) {
+            if (seq !== self._seq) return;
+            self._roles(report.availableRoles || []);
+            self.out.innerHTML = self.parts === 'cloud' ? self._renderCloud(report) : self._renderDevices(report);
+            self.out.querySelectorAll('.sees-head').forEach(function(h) {
+                h.addEventListener('click', function() {
+                    var open = h.getAttribute('aria-expanded') !== 'true';
+                    h.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    self.out.querySelector('#' + h.getAttribute('aria-controls')).hidden = !open;
+                });
+            });
+            self.out.querySelectorAll('.cloud-roles-toggle').forEach(function(b) {
+                b.addEventListener('click', function() { toggleRoleBadges(b); });
+            });
+        })
+        .catch(function(err) {
+            if (seq !== self._seq) return;
+            self.out.innerHTML = '<div class="alert alert-danger mb-0"><i class="bi bi-exclamation-triangle"></i> ' + VCLU.esc(err.message) + '</div>';
+        });
+};
+
+// Fills the picker with the roles the house knows, keeping the choice
+WhatSees.prototype._roles = function(roles) {
+    var current = this.wanted || this.select.value;
+    var self = this;
+    this.select.querySelectorAll('option.sees-role').forEach(function(o) { o.remove(); });
+    roles.forEach(function(r) {
+        var o = document.createElement('option');
+        o.className = 'sees-role';
+        o.value = r;
+        o.textContent = r;
+        self.select.appendChild(o);
+    });
+    this.select.value = roles.indexOf(current) >= 0 ? current : 'everyone';
+    if (this.select.value !== current) { this.wanted = this.select.value; seesRoleSet(this.wanted); }
+};
+
+// A level as the page shows it: the F/R/H badge, the word in its tooltip
+WhatSees.prototype._level = function(level) {
+    var b = ACCESS_BADGE[level] || ACCESS_BADGE.hidden;
+    return '<span class="' + b.cls + '" title="' + VCLU.esc(this.t(level)) + '">' + b.letter + '</span>';
+};
+
+WhatSees.prototype._channel = function(name, level) {
+    var label = { app: this.t('cloud'), voice: this.t('voice'), assistant: this.t('assistant'), homekit: 'HomeKit',
+        mqtt: 'MQTT/HA', automations: this.t('automations') }[name] || name;
+    return '<span class="text-nowrap me-2" title="' + VCLU.esc(label) + '"><i class="bi ' + (SEES_CHANNEL_ICONS[name] || 'bi-question-circle') +
+        '"></i>&nbsp;' + this._level(level) + '</span>';
+};
+
+WhatSees.prototype._name = function(ref) {
+    var html = '<i class="bi ' + this.page._getTypeIcon(ref.type) + '"></i>&nbsp;' + VCLU.escWrap(ref.name || ref.id) +
+        '<br><code class="small text-muted">' + VCLU.escWrap(ref.id) + '</code>';
+    if (ref.area) html += ' <span class="small text-muted">' + VCLU.esc(ref.area) + '</span>';
+    return html;
+};
+
+// How to fix a finding: the hint, where (a LUA badge for the module) and the module's line
+WhatSees.prototype._fix = function(f, noFile) {
+    var fix = f.fix || {};
+    var where = { module: 'whereModule', access_page: 'whereAccessPage', object_manager: 'whereObjectManager',
+        automations_page: 'whereAutomationsPage' }[fix.where];
+    var html = '';
+    if (fix.where === 'module') {
+        html += luaBadge(this.t(where), SEES_LUA_OFF[f.code] ? 'text-bg-secondary' : 'text-bg-warning') + ' ';
+    } else if (where) {
+        html += '<span class="small text-muted">' + VCLU.esc(this.t(where)) + '</span> ';
+    }
+    html += VCLU.esc((fix.hint && fix.hint.text) || '');
+    if (fix.file && !noFile) html += ' <code class="small text-muted">' + VCLU.esc(fix.file + ':' + fix.line) + '</code>';
+    return html;
+};
+
+// Findings with the same reason, roles and fix are one row: what they are about, then the
+// reason and the fix once (the module's line in each name's tooltip)
+WhatSees.prototype._findings = function(list) {
+    var self = this;
+    if (!list.length) return this._none();
+    var sev = { blocking: 'text-danger', warning: 'text-warning', info: 'text-muted' };
+    var groups = [], byKey = {};
+    list.forEach(function(f) {
+        var fix = f.fix || {};
+        var key = [f.code, f.text, f.severity, (f.roles || []).join(','), fix.where, fix.hint && fix.hint.text].join('\u0000');
+        if (!byKey[key]) groups.push(byKey[key] = { f: f, items: [] });
+        byKey[key].items.push(f);
+    });
+    return this._table(groups.map(function(g) {
+        var f = g.f;
+        var names = g.items.map(function(x) { return self._names(x); }).join(', ');
+        var roles = f.roles && f.roles.length ? ' ' + self.page._roleBadges(f.roles) : '';
+        return '<tr><td class="c-what">' + names + '</td><td><i class="bi bi-circle-fill small ' + (sev[f.severity] || '') + '"></i> ' +
+            VCLU.esc(f.text) + roles + '<div class="small text-muted mt-1">' + self._fix(f, !self._oneFile(g.items)) + '</div></td></tr>';
+    }));
+};
+
+// Whether the findings of a group point at one module line (then it is shown, not only hovered)
+WhatSees.prototype._oneFile = function(items) {
+    var at = function(x) { return x.fix && x.fix.file ? x.fix.file + ':' + x.fix.line : ''; };
+    var first = at(items[0]);
+    return first !== '' && items.every(function(x) { return at(x) === first; });
+};
+
+// The names one finding is about: a dashboard (a link to it) or devices, each with its icon
+WhatSees.prototype._names = function(f) {
+    var self = this;
+    var where = f.fix && f.fix.file ? f.fix.file + ':' + f.fix.line : '';
+    if (f.dashboard) return this._dashboard(f.dashboard, where);
+    var devs = f.device ? [f.device] : (f.devices || []);
+    return devs.map(function(d) {
+        return '<span class="text-nowrap" title="' + VCLU.esc([d.id, d.area, where].filter(Boolean).join(' · ')) + '"><i class="bi ' +
+            self.page._getTypeIcon(d.type) + ' sees-icon"></i>' + VCLU.esc(d.name || d.id) + '</span>';
+    }).join(', ');
+};
+
+WhatSees.prototype._dashboard = function(d, where) {
+    return '<span class="text-nowrap" title="' + VCLU.esc(['/d/' + d.id, where].filter(Boolean).join(' · ')) + '"><i class="bi bi-' +
+        (/^[a-z0-9-]+$/.test(d.icon || '') ? d.icon : 'grid') + ' sees-icon"></i><a href="/d/' + encodeURIComponent(d.id) + '">' + VCLU.esc(d.name || d.id) + '</a></span>';
+};
+
+WhatSees.prototype._table = function(rows) {
+    return '<table class="table table-sm mb-0 align-middle table-card-edge sees-table"><tbody>' + rows.join('') + '</tbody></table>';
+};
+
+WhatSees.prototype._none = function() {
+    return '<p class="small text-muted px-3 mb-2">' + VCLU.esc(this.t('none')) + '</p>';
+};
+
+// A findings part opens and is coloured only for a warning or worse: info is how it was set up
+WhatSees.prototype._findingsSection = function(title, list, count) {
+    var worst = list.some(function(f) { return f.severity === 'blocking'; }) ? 'blocking' :
+        list.some(function(f) { return f.severity === 'warning'; }) ? 'warning' : 'info';
+    return this._section(title, count, this._findings(list), worst !== 'info', worst);
+};
+
+// A part's count: neutral, outlined in the warning or danger colour when the part needs a look
+var SEES_COUNT_CLASS = {
+    info: 'badge rounded-pill text-bg-secondary fw-normal',
+    warning: 'badge rounded-pill bg-transparent border border-warning text-warning fw-normal',
+    blocking: 'badge rounded-pill bg-transparent border border-danger text-danger fw-normal'
+};
+
+// One part of the report: a header in the card (click folds it) and its table
+WhatSees.prototype._section = function(title, count, body, open, severity) {
+    var id = 'sees-' + (this._n = (this._n || 0) + 1);
+    return '<button type="button" class="sees-head d-flex align-items-center gap-2 w-100 px-3 py-2 border-0 border-top bg-transparent text-start" ' +
+        'aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="' + id + '"><i class="bi bi-chevron-right small"></i>' +
+        '<span class="fw-semibold">' + VCLU.esc(title) + '</span><span class="sees-count ' + (SEES_COUNT_CLASS[severity] || SEES_COUNT_CLASS.info) + '">' + count + '</span></button>' +
+        '<div id="' + id + '"' + (open ? '' : ' hidden') + '>' + body + '</div>';
+};
+
+WhatSees.prototype._renderDevices = function(r) {
+    var self = this;
+    var html = r.truncated ? '<div class="alert alert-warning py-1 small">' + VCLU.esc(this.t('truncated')) + '</div>' : '';
+    var devices = r.devices.length ? '<div class="table-responsive"><table class="table table-sm mb-0 align-middle table-card-edge sees-table"><tbody>' +
+        r.devices.map(function(d) {
+            var flags = (d.pin ? ' <span class="badge text-bg-secondary">PIN</span>' : '') +
+                (d.confirm ? ' <span class="badge text-bg-secondary">' + VCLU.esc(self.t('confirm')) + '</span>' : '') +
+                (d.readable === false ? ' <span class="badge text-bg-warning">' + VCLU.esc(self.t('unreadable')) + '</span>' : '');
+            // the known ones in the page's order, then any new one
+            var names = SEES_CHANNELS.filter(function(c) { return c in d.channels; })
+                .concat(Object.keys(d.channels).filter(function(c) { return SEES_CHANNELS.indexOf(c) < 0; }));
+            var channels = names.map(function(c) { return self._channel(c, d.channels[c]); }).join('') +
+                self._channel('automations', d.automations);
+            return '<tr><td class="access-name">' + self._name(d) + flags + '</td><td>' + channels + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : this._none();
+    var notes = r.warnings.concat(r.automations);
+    var notesCount = r.counts.warnings + r.counts.automations;
+    html += this._findingsSection(this.t('notSeen'), r.notSeen, r.counts.notSeen);
+    html += this._section(this.t('seen'), r.counts.devices, devices, false);
+    html += this._findingsSection(this.t('notes'), notes, notesCount);
+    return html;
+};
+
+WhatSees.prototype._renderCloud = function(r) {
+    var self = this;
+    var seen = r.dashboards.seen.length ? this._table(r.dashboards.seen.map(function(d) {
+        return '<tr><td>' + self._dashboard(d, '') + ' <span class="text-muted small">/d/' + VCLU.esc(d.id) + '</span></td>' +
+            '<td class="text-end">' + (d.pin ? '<span class="badge text-bg-secondary"><i class="bi bi-lock"></i> PIN</span>' : '') + '</td></tr>';
+    })) : this._none();
+    // the app actions by app
+    // by the plugin's id: two plugins with one name stay two rows
+    var apps = [], byApp = Object.create(null);
+    r.actions.forEach(function(a) {
+        var n = a.pluginName;
+        if (n && typeof n === 'object') n = n[document.documentElement.lang] || n.en || n.pl;
+        if (!byApp[a.plugin]) apps.push(byApp[a.plugin] = { id: a.plugin, name: n || a.plugin, actions: [] });
+        byApp[a.plugin].actions.push(a.name);
+    });
+    var actions = apps.length ? this._table(apps.map(function(g) {
+        return '<tr><td class="c-what" title="' + VCLU.esc(g.id) + '"><i class="bi bi-puzzle sees-icon"></i>' + VCLU.esc(g.name) +
+            (g.name !== g.id ? ' <span class="text-muted small">' + VCLU.esc(g.id) + '</span>' : '') + '</td><td>' +
+            g.actions.map(function(n) { return '<span class="badge text-bg-secondary me-1">' + VCLU.esc(n) + '</span>'; }).join('') + '</td></tr>';
+    })) : this._none();
+    var cut = r.dashboards.seen.length < r.counts.dashboards || r.dashboards.notSeen.length < r.counts.dashboardsNotSeen ||
+        r.actions.length < r.counts.actions;
+    var html = cut ? '<div class="alert alert-warning py-1 small mx-3">' + VCLU.esc(this.t('truncated')) + '</div>' : '';
+    html += this._section(this.t('dashboards'), r.counts.dashboards, seen, true);
+    if (r.counts.dashboardsNotSeen) {
+        html += this._findingsSection(this.t('notSeen'), r.dashboards.notSeen, r.counts.dashboardsNotSeen);
+    }
+    html += this._section(this.t('actions'), r.counts.actions, actions, true);
+    return html;
+};
+
 // Every access table of the page starts by itself; its instance is root._accessControl.
 document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('[data-access-table]').forEach(function(root) {
@@ -841,5 +1138,8 @@ document.addEventListener('DOMContentLoaded', function() {
         var ac = new AccessControl({ el: root });
         ac.init();
         if (root.id === 'access-table') window.accessControl = ac;
+    });
+    document.querySelectorAll('[data-what-sees]').forEach(function(root) {
+        new WhatSees(root).init();
     });
 });

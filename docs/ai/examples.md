@@ -247,6 +247,14 @@ expose(_:get("CLU1.LED0001"), "light", { id = "biuro_tasma", name = "Taśma LED"
 An automation written in the app gets no more than its author: a device behind `:roles()` only
 for those roles, a device with a PIN or a confirmation only as a trigger.
 
+To check the result, the Access page's "What each person sees" shows, for a role or everyone,
+the devices and dashboards a member gets, the ones left out with a reason code
+(`not_exposed`, `hidden_access_page`, `kept_home`, `roles`, `pin_missing`), name warnings
+(`name_id_only`, `name_duplicate`, `no_area`) and why automations from the app do not reach a
+device (`automations_hidden`, `automations_module`, `automations_app_off`). A fix marked LUA is
+made in the module, at the file and line shown. Give each remote device a name people say and
+an area, e.g. `expose(_:get("CLU212345678.DOU0001"), "light", { id = "salon_lampa", name = "Lampa", area = "Salon" })`.
+
 ## Plugin actions in the cloud app
 
 A plugin's actions (`plugin.json` "actions") reach the cloud app only when the user's module grants

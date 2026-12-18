@@ -407,11 +407,7 @@ func registerTimerFunctions(L *lua.LState, tm *TimerManager) {
 		return 0
 	}))
 
-	// __go_state_change_id() -> process-unique id, survives Lua reloads
-	L.SetGlobal("__go_state_change_id", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LString(fmt.Sprintf("%s-%d", stateChangeIDPrefix, stateChangeSeq.Add(1))))
-		return 1
-	}))
+	RegisterStateChangeID(L)
 
 	// __go_time_ms() -> current wall clock time in milliseconds
 	L.SetGlobal("__go_time_ms", L.NewFunction(func(L *lua.LState) int {
@@ -423,6 +419,14 @@ func registerTimerFunctions(L *lua.LState, tm *TimerManager) {
 	// __go_mono_ms() -> ms on a clock that NTP does not move (the virtual clock when one is set)
 	L.SetGlobal("__go_mono_ms", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LNumber(monoMs(L)))
+		return 1
+	}))
+}
+
+// RegisterStateChangeID registers __go_state_change_id() -> process-unique id, survives Lua reloads.
+func RegisterStateChangeID(L *lua.LState) {
+	L.SetGlobal("__go_state_change_id", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LString(fmt.Sprintf("%s-%d", stateChangeIDPrefix, stateChangeSeq.Add(1))))
 		return 1
 	}))
 }

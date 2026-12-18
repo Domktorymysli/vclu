@@ -147,6 +147,9 @@
                         </div>
                     </div>
 
+                    <div id="homekitTexts" hidden data-restart-confirm="{{index .t "homekit.restart_confirm"}}"
+                         data-restarting="{{index .t "homekit.restarting"}}" data-restarted="{{index .t "homekit.restarted"}}"
+                         data-error="{{index .t "common.error"}}"></div>
                     <div class="alert alert-warning" id="homekitAccessNotice" style="display: none;" data-text="{{index .t "homekit.access_changed"}}">
                         <div class="d-flex align-items-center gap-2">
                             <i class="bi bi-arrow-repeat"></i> <span class="flex-grow-1" id="homekitAccessNoticeText"></span>

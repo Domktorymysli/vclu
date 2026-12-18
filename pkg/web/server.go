@@ -206,6 +206,7 @@ type Server struct {
 	sessions         *sessionStore
 	restart          func()       // nil: scheduleRestart exits the process; tests record the call
 	calendarLimiter  *rateLimiter // calendar widget requests that miss the cache, per IP
+	seesLimit        seesLimits   // the "what vclu sees" route (sees.go)
 	live             *liveFeeds   // dashboards watched over WebSockets
 	omImport         sync.Mutex   // one OM import at a time: imports/, .vclu.json and ai/om
 
@@ -1039,6 +1040,7 @@ func (s *Server) setupRoutes() {
 		api.POST("/access", s.handleAPIAccessSet)
 		api.POST("/access/bot", s.handleAPIAccessBotSet)
 		api.GET("/access/integrations", s.handleAPIAccessIntegrations)
+		api.GET("/access/sees", s.handleAPIAccessSees)
 
 		// Access Control Profile endpoints
 		api.GET("/access/profiles", s.handleAPIAccessProfiles)

@@ -333,6 +333,7 @@
 
                         <!-- ==================== SHARED TAB ==================== -->
                         <div class="tab-pane fade" id="pane-shared" role="tabpanel">
+                            {{template "sees_card" .seesCard}}
                             <div class="card mb-3">
                                 <div class="card-header"><i class="bi bi-share"></i> {{index .t "cloud.shared_title"}}</div>
                                 {{if .cloudShared}}
@@ -344,7 +345,7 @@
                                             <tr>
                                                 <td class="ps-3"><i class="bi bi-{{or .Icon "grid"}} cloud-icon"></i> <a href="/d/{{.ID}}">{{.Name}}</a> <span class="text-muted small">/d/{{.ID}}</span></td>
                                                 <td>
-                                                    {{range .Roles}}<span class="badge text-bg-secondary me-1">{{.}}</span>{{else}}<span class="text-muted">{{index $.t "cloud.shared_everyone"}}</span>{{end}}
+                                                    {{range .Roles}}<span class="lvl lvl-role me-1">{{.}}</span>{{else}}<span class="text-muted">{{index $.t "cloud.shared_everyone"}}</span>{{end}}
                                                     {{range .Nobody}}<div class="small text-warning"><i class="bi bi-exclamation-triangle"></i> {{printf (index $.t "cloud.shared_nobody") .}}</div>{{end}}
                                                 </td>
                                                 <td class="text-end pe-3">{{if .Pin}}<span class="badge text-bg-dark"><i class="bi bi-lock"></i> PIN</span>{{end}}</td>
@@ -370,7 +371,7 @@
                                                 <td class="ps-3">{{.Name}}{{if .Area}} <span class="text-muted small">{{.Area}}</span>{{end}}</td>
                                                 <td class="text-muted small">{{or (index $.t (printf "cloud.type_%s" .Type)) .Type}}</td>
                                                 <td>
-                                                    {{range .Roles}}<span class="badge text-bg-secondary me-1">{{.}}</span>{{else}}<span class="text-muted">{{index $.t "cloud.shared_everyone"}}</span>{{end}}
+                                                    {{range .Roles}}<span class="lvl lvl-role me-1">{{.}}</span>{{else}}<span class="text-muted">{{index $.t "cloud.shared_everyone"}}</span>{{end}}
                                                     {{range .Nobody}}<div class="small text-warning"><i class="bi bi-exclamation-triangle"></i> {{printf (index $.t "cloud.shared_nobody") .}}</div>{{end}}
                                                 </td>
                                                 <td class="text-end pe-3">
@@ -410,7 +411,7 @@
                                             <tr>
                                                 <td class="ps-3">{{.Name}} <span class="text-muted small">{{.User}}</span></td>
                                                 <td>{{index $.t (printf "cloud.role_%s" .Role)}}</td>
-                                                <td>{{range .Roles}}<span class="badge text-bg-secondary me-1">{{.}}</span>{{else}}<span class="text-muted">—</span>{{end}}</td>
+                                                <td>{{range .Roles}}<span class="lvl lvl-role me-1">{{.}}</span>{{else}}<span class="text-muted">—</span>{{end}}</td>
                                                 <td class="pe-3">{{len .Apps}}</td>
                                             </tr>
                                         {{end}}
@@ -491,6 +492,7 @@
     {{if .available}}
     <script>window.CLOUD_PAGE = { i18n: {{.cloudI18n}}, status: {{.cloudStatus}} };</script>
     <script src="/static/js/cloud.js"></script>
+    <script src="/static/js/access.js?v={{.v}}"></script>
     {{end}}
 </body>
 </html>
