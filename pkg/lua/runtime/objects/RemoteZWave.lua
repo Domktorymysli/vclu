@@ -1,0 +1,70 @@
+--- Objects of Z-Wave devices behind a CLU Z-Wave whose numbers differ from TF-Bus (#440).
+-- From Object Manager's device-interfaces (module_*zwave*), not checked on hardware.
+-- The others use TF-Bus classes: relay (52) RemoteSwitch, input (53) and binary sensor (25)
+-- RemoteSensor, older roller (59) RemoteCover without a position, LED (71) RemoteLedChannel.
+-- @module objects.RemoteZWave
+
+--- Roller v2 (class 69): feature 2 State, 4 Position, 6 LamelPosition; execute 7 SetPosition
+-- (the position only) and 9 SetLamelPosition. Up, Down and Stop are 0, 1 and 3 as on TF-Bus.
+RemoteZWaveCover = setmetatable({}, {__index = RemoteCover})
+RemoteZWaveCover.__index = RemoteZWaveCover
+RemoteZWaveCover.FEATURE_STATE = 2
+RemoteZWaveCover.FEATURE_POSITION = 4
+RemoteZWaveCover.FEATURE_TILT = 6
+RemoteZWaveCover.METHOD_SET_POSITION = 7
+RemoteZWaveCover.METHOD_SET_TILT = 9
+
+function RemoteZWaveCover:new(clu, objId, name)
+    local obj = RemoteCover.new(self, clu, objId, name)
+    obj._hasPosition = true
+    return obj
+end
+
+--- Sets the cover to a position; SetPosition has no slat argument here.
+-- @param position number Target position (0 = closed, 100 = open)
+function RemoteZWaveCover:setPosition(position)
+    position = math.floor(math.max(0, math.min(100, position)) + 0.5)
+    self:execute(self.METHOD_SET_POSITION, position)
+end
+
+--- Dimmer (class 60): execute 0 Switch, 1 SwitchOn, 2 SwitchOff, 3 Hold; feature 0 Value,
+-- 2 MaxValue. The value is 0..1 or 0..100 by device and firmware, which the project does not
+-- tell: MaxValue (1 or 100 by default) does, so it is read first and the value waits for it.
+-- No ramp feature on every device: setValue takes none.
+RemoteZWaveDimmer = setmetatable({}, {__index = RemoteLight})
+RemoteZWaveDimmer.__index = RemoteZWaveDimmer
+RemoteZWaveDimmer.METHODS = { switch = 0, switchOn = 1, switchOff = 2, hold = 3 }
+RemoteZWaveDimmer.FEATURE_MAX = 2
+
+function RemoteZWaveDimmer:subscribeFeatures()
+    return {RemoteZWaveDimmer.FEATURE_MAX, 0}
+end
+
+--- A reported Value on vclu's dimmer scale (0..1); MaxValue only sets the scale.
+function RemoteZWaveDimmer:fromFeature(index, value)
+    local v = tonumber(value)
+    if index == RemoteZWaveDimmer.FEATURE_MAX then
+        if v then self._scale = v > 1 and 100 or 1 end
+        return nil
+    end
+    if index ~= 0 or not v then return value end
+    if not self._scale then return nil end
+    return v / self._scale
+end
+
+--- Sets the brightness (0.0 to 1.0) on the device's scale.
+-- @param value number Brightness value
+function RemoteZWaveDimmer:setValue(value)
+    if not self._scale then
+        error("setValue: " .. tostring(self._objId) .. " has not reported its MaxValue yet", 2)
+    end
+    value = math.max(0, math.min(1, tonumber(value) or 0))
+    local raw = value
+    if self._scale == 100 then raw = math.floor(value * 100 + 0.5) end
+    self:set(0, raw)
+end
+
+-- set(0) stores the value it sends: on vclu's scale
+function RemoteZWaveDimmer:_valueOfSet(raw)
+    return raw / (self._scale or 1)
+end
