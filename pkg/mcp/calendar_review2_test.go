@@ -30,9 +30,9 @@ end
 func runCal2(t *testing.T, at, module, steps string) *SandboxResult {
 	t.Helper()
 	se, ws, _ := newTestSandbox(t)
-	writeDraft(t, ws, "modules/tz.lua", `datetime.setTimezone("Europe/Warsaw")`+calendarLog+calendarLog2)
+	writeDraft(t, ws, "modules/init.lua", `datetime.setTimezone("Europe/Warsaw")`+calendarLog+calendarLog2)
 	writeDraft(t, ws, "modules/kal.lua", module)
-	return runScenario(t, se, []string{"modules/tz.lua", "modules/kal.lua"}, at, steps)
+	return runScenario(t, se, []string{"modules/init.lua", "modules/kal.lua"}, at, steps)
 }
 
 func runCal2OK(t *testing.T, at, module, steps string) []string {
@@ -474,11 +474,12 @@ local day = { n = 0 }
 day.step = function()
   day.n = day.n + 1
   if day.n < 399 then EventBus:getShared():setTimeout(day.step, 86400 * 1000); return end
-  print('CAL timers ' .. tc.n .. ' max<=3 ' .. tostring(tc.max <= 3) .. ' rolety ' .. cnt.rolety .. ' change>500 ' .. tostring(cnt.change > 500))
+  -- max: the calendar's, the day chain and OutputGuard.prune's after the load
+  print('CAL timers ' .. tc.n .. ' max<=4 ' .. tostring(tc.max <= 4) .. ' rolety ' .. cnt.rolety .. ' change>500 ' .. tostring(cnt.change > 500))
 end
 EventBus:getShared():setTimeout(day.step, 86400 * 1000)`, "["+strings.Join(steps, ",")+"]")
 	// 2027-03-28 02:00 does not exist in Warsaw: it fires at 03:00 CEST, once
-	expectLines(t, got, "2027-03-28 03:00:00 CEST start 2027-03-28", "timers 1 max<=3 true rolety 399 change>500 true")
+	expectLines(t, got, "2027-03-28 03:00:00 CEST start 2027-03-28", "timers 1 max<=4 true rolety 399 change>500 true")
 }
 
 // ---------- 6. clock trust ----------

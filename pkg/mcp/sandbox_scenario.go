@@ -32,6 +32,9 @@ type SandboxScenario struct {
 	Timezone string
 	// Verbose keeps what the runtime prints before the drafts load.
 	Verbose bool
+	// CanRead is the bot's read access: live objects it may not see stay out of the
+	// sandbox. Nil takes every object (tests).
+	CanRead func(path string) bool
 }
 
 // ObjectDescriptor rebuilds one integration object in the sandbox.
@@ -57,6 +60,16 @@ type SandboxStep struct {
 	ExpectState    map[string]any   `json:"expect_state,omitempty"`
 	ExpectCluCalls *[]CluCallExpect `json:"expect_clu_calls,omitempty"`
 	ExpectHistory  *HistoryExpect   `json:"expect_history,omitempty"`
+	ExpectDash     *DashboardExpect `json:"expect_dashboard,omitempty"`
+}
+
+// DashboardExpect reads a dashboard as the panel does (Dashboard.API.getDefinition and
+// getValues, as the house sees it): the step fails when the dashboard is missing or a tile
+// has an error, and for each widget id in Values whose value differs (an object checks
+// only the fields it names).
+type DashboardExpect struct {
+	ID     string         `json:"id"`
+	Values map[string]any `json:"values,omitempty"`
 }
 
 // HistoryExpect lists every recorded change of Path in the scenario, oldest
@@ -101,6 +114,9 @@ func (s SandboxStep) op() string {
 	if s.ExpectHistory != nil {
 		ops = append(ops, "expect_history")
 	}
+	if s.ExpectDash != nil {
+		ops = append(ops, "expect_dashboard")
+	}
 	if len(ops) != 1 {
 		return ""
 	}
@@ -128,7 +144,7 @@ func ParseSteps(raw []byte) ([]SandboxStep, error) {
 		op := s.op()
 		switch {
 		case op == "":
-			return nil, fmt.Errorf("step %d: needs exactly one of set, emit, advance, click, mqtt, reload, expect_state, expect_clu_calls, expect_history", i+1)
+			return nil, fmt.Errorf("step %d: needs exactly one of set, emit, advance, click, mqtt, reload, expect_state, expect_clu_calls, expect_history, expect_dashboard", i+1)
 		case op == "set" && (*s.Set == "" || len(s.Value) == 0):
 			return nil, fmt.Errorf("step %d: set needs a path and a value", i+1)
 		case op != "set" && len(s.Value) > 0:
@@ -151,6 +167,8 @@ func ParseSteps(raw []byte) ([]SandboxStep, error) {
 			return nil, fmt.Errorf("step %d: reload must be true", i+1)
 		case op == "expect_history" && (s.ExpectHistory.Path == "" || s.ExpectHistory.Changes == nil):
 			return nil, fmt.Errorf("step %d: expect_history needs path and changes", i+1)
+		case op == "expect_dashboard" && s.ExpectDash.ID == "":
+			return nil, fmt.Errorf("step %d: expect_dashboard needs an id", i+1)
 		}
 		steps = append(steps, s)
 	}
@@ -165,7 +183,7 @@ func (se *SandboxEngine) SetObjectSource(fn func() (string, error)) {
 
 // resolveObjects picks fixtures or the live snapshot once per scenario; the
 // live timezone is used either way.
-func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor) error {
+func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor, canRead func(string) bool) error {
 	if fixtures != nil {
 		data, err := json.Marshal(fixtures)
 		if err != nil {
@@ -185,12 +203,17 @@ func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor) error {
 		Version  int               `json:"version"`
 		Timezone string            `json:"timezone"`
 		Objects  []json.RawMessage `json:"objects"`
+		House    *sandboxHouse     `json:"house"`
 	}
 	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
 		run.warn("live object snapshot unreadable: %v", err)
 		return nil
 	}
 	run.timezone = snap.Timezone
+	if snap.House != nil {
+		run.house = *snap.House // plugins, features and offline CLUs, also with fixtures
+		run.house.hideObjects(canRead)
+	}
 	if fixtures != nil {
 		return nil
 	}
@@ -198,9 +221,26 @@ func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor) error {
 		run.warn("live object snapshot version %d, expected %d; integration objects skipped", snap.Version, sandboxObjectsVersion)
 		return nil
 	}
-	data, _ := json.Marshal(snap.Objects)
+	data, _ := json.Marshal(visibleObjects(snap.Objects, canRead))
 	run.objects = string(data)
 	return nil
+}
+
+// visibleObjects drops the live objects the bot may not read.
+func visibleObjects(list []json.RawMessage, canRead func(string) bool) []json.RawMessage {
+	if canRead == nil {
+		return list
+	}
+	out := list[:0:0]
+	for _, raw := range list {
+		var d struct {
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(raw, &d) == nil && d.Path != "" && canRead(d.Path) {
+			out = append(out, raw)
+		}
+	}
+	return out
 }
 
 func (run *sandboxRun) warn(format string, args ...any) {
@@ -245,6 +285,7 @@ func (run *sandboxRun) runSteps(L *lua.LState, steps []SandboxStep, cluMark int)
 			return L, err
 		}
 		op := s.op()
+		run.callbacks++
 		run.loggedErrors = run.loggedErrors[:0]
 		switch op {
 		case "set":
@@ -346,6 +387,11 @@ func (run *sandboxRun) runSteps(L *lua.LState, steps []SandboxStep, cluMark int)
 			entries := run.history.Query(history.Query{Path: path, Limit: history.MaxQueryLimit})
 			if msg := matchHistory(entries, s.ExpectHistory.Changes); msg != "" {
 				fail(i, op, "%s: %s", path, msg)
+			}
+
+		case "expect_dashboard":
+			for _, msg := range run.checkDashboard(L, *s.ExpectDash) {
+				fail(i, op, "%s", msg)
 			}
 
 		case "expect_clu_calls":

@@ -67,6 +67,7 @@ func (h *timerHeap) Pop() any {
 type sandboxTimers struct {
 	ctx    context.Context // stops advance when the scenario times out
 	budget *int            // callbacks left for the whole scenario
+	seq    *uint64         // counts top-level callbacks (__go_callback_seq)
 	clock  *sandboxClock
 	queue  timerHeap
 	byID   map[int]*sandboxTimer
@@ -168,6 +169,9 @@ func (st *sandboxTimers) advance(L *lua.LState, d time.Duration, onErr func(erro
 			delete(st.byID, t.id)
 		}
 		fired++
+		if st.seq != nil {
+			*st.seq++
+		}
 		if err := L.CallByParam(lua.P{Fn: t.fn, NRet: 0, Protect: true}); err != nil {
 			onErr(fmt.Errorf("timer %d: %w", t.id, err))
 		}

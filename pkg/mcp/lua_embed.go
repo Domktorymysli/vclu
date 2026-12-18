@@ -34,3 +34,6 @@ func runLuaChunk(L *lua.LState, src string, args ...lua.LValue) error {
 	}
 	return L.CallByParam(lua.P{Fn: fn, Protect: true}, args...)
 }
+
+//go:embed lua/plugins.lua
+var sandboxPluginsLua string

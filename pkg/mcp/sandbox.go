@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -130,6 +131,7 @@ type SandboxEngine struct {
 	ws          *workspace.Workspace // workspace for reading drafts
 	// objectSource returns SandboxObjects.export() of the live runtime
 	objectSource func() (string, error)
+	media        vclulua.MediaResolver // the media library, for "media:<name>"
 }
 
 // NewSandboxEngine creates a new sandbox engine.
@@ -245,8 +247,11 @@ type sandboxRun struct {
 	clock    *sandboxClock
 	kv       *sandboxKV
 	objects  string // JSON array of object descriptors
+	house    sandboxHouse
 	timezone string // datetime.setTimezone of the live runtime or the scenario
 	budget   int    // timer callbacks left for the scenario
+	// callbacks counts top-level calls into Lua (__go_callback_seq): loads, events, steps, timers
+	callbacks uint64
 	// loggedErrors are Logger:error messages; new ones during a step fail it
 	loggedErrors []string
 	timers       *sandboxTimers
@@ -269,7 +274,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, budget *sandboxBudget,
 		clocks:   budget,
 		budget:   maxCallbacksPerScenario,
 		se:       se,
-		drafts:   draftPaths,
+		drafts:   productionOrder(draftPaths),
 		result:   result,
 		clock:    &sandboxClock{now: at},
 		kv:       newSandboxKV(),
@@ -277,7 +282,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, budget *sandboxBudget,
 	}
 	run.history = history.New(history.DefaultConfig(), run.clock.Now)
 	run.clocks.enter(phaseObjects)
-	if err := run.resolveObjects(sc.Fixtures); err != nil {
+	if err := run.resolveObjects(sc.Fixtures, sc.CanRead); err != nil {
 		return err
 	}
 	if sc.Timezone != "" {
@@ -295,6 +300,7 @@ func (se *SandboxEngine) runScenario(ctx context.Context, budget *sandboxBudget,
 	// Inject events on EventBus
 	cluMark := len(result.CluCalls)
 	for _, evt := range sc.Events {
+		run.callbacks++
 		run.loggedErrors = run.loggedErrors[:0]
 		if err := se.injectEvent(L, evt); err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("event injection failed: %v", err))
@@ -354,17 +360,19 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 
 	// 3. Virtual clock and timers: time stands still, timers fire only on advance
 	run.timers = newSandboxTimers(run.clock)
-	run.timers.ctx, run.timers.budget = run.ctx, &run.budget
+	run.timers.ctx, run.timers.budget, run.timers.seq = run.ctx, &run.budget, &run.callbacks
 	if err := run.timers.install(L); err != nil {
 		return L, fmt.Errorf("sandbox clock: %w", err)
 	}
 
 	// Pure libraries (json, xml, datetime, color) as in production; no side effects
 	vclulua.RegisterParserFunctions(L)
+	vclulua.RegisterSceneFunctions(L) // :scene() on a dashboard checks its drawing in Go
 	vclulua.RegisterHistoryFunctions(L, run.history)
 
 	// 4. Register blocked stubs for side-effect systems
 	se.registerBlockedStubs(L, result, run.memLimit)
+	run.registerRuntime(L)
 
 	// 5. In-memory KV, shared by every load of this scenario
 	run.kv.install(L)
@@ -411,6 +419,13 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	if err := L.DoString(sandboxLoggerHookLua); err != nil {
 		return L, fmt.Errorf("sandbox logger: %w", err)
 	}
+	// production loads plugins before user.lua; here they are stand-ins
+	if err := run.installPlugins(L); err != nil {
+		return L, fmt.Errorf("sandbox plugins: %w", err)
+	}
+	if err := run.applyHouseBeforeOM(L); err != nil {
+		return L, fmt.Errorf("sandbox house: %w", err)
+	}
 
 	// 9. package.path, user.lua, then om.lua: the order of LoadCLUData, since
 	// om.lua event bindings may reference functions from user.lua
@@ -441,6 +456,9 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 		if err := L.DoFile(p); err != nil {
 			result.Logs = append(result.Logs, fmt.Sprintf("[WARN] %s skipped: %v", filepath.Base(p), err))
 		}
+	}
+	if err := run.applyHouseAfterProxies(L); err != nil {
+		return L, fmt.Errorf("sandbox house: %w", err)
 	}
 
 	// 11c. Integration objects (satel.zone.N...) from the live snapshot or fixtures
@@ -482,6 +500,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	}
 	before := vclulua.LoadedModules(L)
 	run.startup = false
+	run.callbacks++
 	run.clocks.enter(phaseDraft)
 	for _, dp := range run.drafts {
 		// as in LuaEngine.LoadUserModules: a module acts as itself
@@ -503,7 +522,41 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 			return L, fmt.Errorf("draft %s load failed: %w", dp, err)
 		}
 	}
+	// what production runs once every module loaded (LoadUserModules, the post-load hook);
+	// its lines are the runtime's, as at start-up (exposeRegistry logs every object)
+	run.startup = true
+	if err := L.DoString(sandboxAfterModules); err != nil {
+		return L, fmt.Errorf("after the modules loaded: %w", err)
+	}
 	return L, nil
+}
+
+// sandboxAfterModules mirrors LuaEngine.LoadUserModules (OutputGuard.prune after a load
+// without failures; a failed draft has returned above) and the post-load exposeRegistry().
+const sandboxAfterModules = `OutputGuard.prune()
+exposeRegistry()`
+
+// productionOrder sorts drafts as LoadUserModules loads modules: init.lua first, then the
+// files of modules/ by name; drafts in subdirectories (loaded by require there) come last.
+func productionOrder(paths []string) []string {
+	rank := func(p string) int {
+		switch {
+		case p == "modules/init.lua":
+			return 0
+		case strings.Count(p, "/") == 1:
+			return 1
+		default:
+			return 2
+		}
+	}
+	out := slices.Clone(paths)
+	slices.SortStableFunc(out, func(a, b string) int {
+		if ra, rb := rank(a), rank(b); ra != rb {
+			return ra - rb
+		}
+		return strings.Compare(a, b)
+	})
+	return out
 }
 
 // isLoggerWarning tells a Logger:warn or Logger:error line (LoggerGo's level tag), kept
@@ -570,12 +623,39 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 		return 1
 	}))
 
-	// HTTP client stubs
-	L.SetGlobal("__go_http_request", blocked("http.request"))
-	L.SetGlobal("__go_http_async_request", blocked("http.async_request"))
+	// HTTP: refused as an unreachable host is, status 0 and the error in production's shape;
+	// an async request's error arrives on its first poll
+	httpRefused := func(L *lua.LState) int {
+		L.Push(lua.LNumber(0))
+		L.Push(lua.LString(""))
+		L.Push(lua.LString("{}"))
+		L.Push(lua.LString("blocked: sandbox mode"))
+		L.Push(lua.LString("{}"))
+		return 5
+	}
+	httpRequest, httpAsync := blocked("http.request"), blocked("http.async_request")
+	L.SetGlobal("__go_http_request", L.NewFunction(func(L *lua.LState) int {
+		httpRequest.GFunction(L)
+		L.SetTop(0)
+		return httpRefused(L)
+	}))
+	httpPending := map[string]bool{}
+	L.SetGlobal("__go_http_async_request", L.NewFunction(func(L *lua.LState) int {
+		id := L.CheckString(2)
+		httpAsync.GFunction(L)
+		if len(httpPending) < maxBlockedCalls {
+			httpPending[id] = true
+		}
+		return 0
+	}))
 	L.SetGlobal("__go_http_get_async_response", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LNil)
-		return 1
+		id := L.CheckString(1)
+		if !httpPending[id] {
+			L.Push(lua.LNil)
+			return 1
+		}
+		delete(httpPending, id)
+		return httpRefused(L)
 	}))
 
 	// HTTP server stubs
@@ -599,6 +679,90 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 	L.SetGlobal("__go_http_server_get_callback", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LNil)
 		return 1
+	}))
+
+	// Modbus: the request is refused as a dead device would be, its error arrives on the next poll
+	var modbusRefused []string
+	modbusRequest := blocked("modbus.request")
+	L.SetGlobal("__go_modbus_request", L.NewFunction(func(L *lua.LState) int {
+		modbusRequest.GFunction(L)
+		modbusRefused = append(modbusRefused, L.CheckString(1))
+		L.Push(lua.LTrue)
+		L.Push(lua.LNil)
+		return 2
+	}))
+	L.SetGlobal("__go_modbus_poll_async", L.NewFunction(func(L *lua.LState) int {
+		id := ""
+		if len(modbusRefused) > 0 {
+			id, modbusRefused = modbusRefused[0], modbusRefused[1:]
+		}
+		L.Push(lua.LString(id))
+		return 1
+	}))
+	L.SetGlobal("__go_modbus_get_response", L.NewFunction(func(L *lua.LState) int {
+		L.CheckString(1)
+		L.Push(lua.LNil)
+		L.Push(lua.LString("blocked: sandbox mode"))
+		return 2
+	}))
+	L.SetGlobal("__go_modbus_stats", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LString(`{"requests":0,"errors":0,"targets":[],"open":0,"uncollected":0}`))
+		return 1
+	}))
+
+	// MQTT lifecycle events: nothing connects, so there are none
+	L.SetGlobal("__go_mqtt_poll_event", L.NewFunction(func(L *lua.LState) int { return 0 }))
+
+	// vclu cloud: notifications and the on/off switch are refused (nil, error as in production);
+	// no presence, not paired
+	for _, name := range []string{"notify", "set_enabled"} {
+		stub := blocked("cloud." + name)
+		L.SetGlobal("__go_cloud_"+name, L.NewFunction(func(L *lua.LState) int {
+			stub.GFunction(L)
+			L.Push(lua.LNil)
+			L.Push(lua.LString("blocked: sandbox mode"))
+			return 2
+		}))
+	}
+
+	// a plugin stand-in's method (lua/plugins.lua)
+	L.SetGlobal("__sandbox_plugin_call", L.NewFunction(func(L *lua.LState) int {
+		if len(result.BlockedCalls) < maxBlockedCalls {
+			args := make(map[string]any)
+			for i := 3; i <= L.GetTop(); i++ {
+				args[fmt.Sprintf("arg%d", i-2)] = luaValueToGo(L.Get(i))
+			}
+			result.BlockedCalls = append(result.BlockedCalls, BlockedCall{
+				Type: "plugin:" + L.CheckString(1) + ":" + L.CheckString(2),
+				Args: args,
+			})
+		}
+		return 0
+	}))
+	L.SetGlobal("__go_cloud_enabled", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LFalse)
+		return 1
+	}))
+	L.SetGlobal("__go_cloud_presence", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNil)
+		return 1
+	}))
+	L.SetGlobal("__go_cloud_objectsChanged", L.NewFunction(func(L *lua.LState) int { return 0 }))
+	L.SetGlobal("__go_cloud_pin_locked", L.NewFunction(func(L *lua.LState) int { return 0 }))
+
+	// Satel panel commands; the satel.* objects come from the live snapshot
+	for _, name := range []string{"arm", "force_arm", "disarm", "clear_alarm", "set_output"} {
+		L.SetGlobal("__go_satel_"+name, blocked("satel."+name))
+	}
+
+	// Metrics: arguments checked as in production, no series is kept
+	L.SetGlobal("__go_metric_register", L.NewFunction(func(L *lua.LState) int {
+		L.CheckString(1)
+		L.OptString(2, "")
+		L.OptInt(3, 60)
+		L.OptBool(4, false)
+		L.OptString(5, "")
+		return 0
 	}))
 
 	// HomeKit stub
@@ -638,7 +802,7 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 		}))
 	}
 
-	// Processes and file writes; reading files stays as in production
+	// Processes and file writes; reads only of files vclu_read_file shows and modules' data
 	if osT, ok := L.GetGlobal("os").(*lua.LTable); ok {
 		for _, name := range []string{"execute", "exit", "remove", "rename", "tmpname", "setenv"} {
 			osT.RawSetString(name, blocked("os."+name))
@@ -659,9 +823,49 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 				return L.GetTop()
 			}))
 		}
-		passThrough("open", func(L *lua.LState) bool { return strings.ContainsAny(L.OptString(2, "r"), "wa+") })
+		unreadable := func(L *lua.LState) bool {
+			name, ok := L.Get(1).(lua.LString)
+			return ok && !sandboxReadable(se.serverDir, string(name))
+		}
+		passThrough("open", func(L *lua.LState) bool {
+			return strings.ContainsAny(L.OptString(2, "r"), "wa+") || unreadable(L)
+		})
+		passThrough("lines", unreadable)
+		passThrough("input", unreadable)
 		passThrough("output", func(L *lua.LState) bool { _, name := L.Get(1).(lua.LString); return name })
 	}
+}
+
+// sandboxReadable: a draft reads what vclu_read_file shows (mcpAllowedPath) and the data files
+// of modules and drafts; never the secrets, nothing outside the data directory or behind a symlink.
+func sandboxReadable(serverDir, name string) bool {
+	root, err := filepath.EvalSymlinks(serverDir)
+	if err != nil {
+		return false
+	}
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return false
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	} else if dir, derr := filepath.EvalSymlinks(filepath.Dir(abs)); derr == nil {
+		abs = filepath.Join(dir, filepath.Base(abs)) // a missing file fails as in production
+	} else {
+		return false
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	if mcpAllowedPath(rel) {
+		return true
+	}
+	switch filepath.Base(rel) {
+	case ".vclu.json", "keys.json", "plugin_secrets.json":
+		return false
+	}
+	return strings.HasPrefix(rel, "modules/") || strings.HasPrefix(rel, "workspace/drafts/")
 }
 
 // takeStateSnapshot captures the current state of all registry objects.
