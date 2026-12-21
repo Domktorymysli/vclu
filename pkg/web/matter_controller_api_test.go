@@ -28,7 +28,9 @@ type fakeMatterCtl struct {
 	refuse   error
 }
 
-func (f *fakeMatterCtl) Status() mc.Status { return mc.Status{Running: true, Devices: 1, Online: 1, PAAs: 74} }
+func (f *fakeMatterCtl) Status() mc.Status {
+	return mc.Status{Running: true, Devices: 1, Online: 1, PAAs: 74}
+}
 func (f *fakeMatterCtl) Devices() []mc.DeviceStatus {
 	return []mc.DeviceStatus{{Device: mc.Device{ID: "gniazdko", Name: "Gniazdko", Area: "Salon",
 		Functions: []mc.Function{{Kind: mc.KindSwitch, Endpoint: 1}}}, Online: true}}

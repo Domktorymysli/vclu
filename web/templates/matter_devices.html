@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="{{.lang}}" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{index .t "matter_devices.title"}} - vclu</title>
+    <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
+    <style>
+        .mtd-name { min-width: 10rem; overflow-wrap: anywhere; }
+        .mtd-value { white-space: nowrap; }
+    </style>
+    <meta name="csrf-token" content="{{.csrfToken}}">
+</head>
+<body>
+    <div class="app-container">
+        {{template "sidebar" .}}
+
+        <main class="main-content">
+            <header class="topbar">
+                <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
+                <h1 class="page-title">{{index .t "matter_devices.title"}}</h1>
+                <div class="topbar-actions">
+                    <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+                        <i class="bi bi-moon-fill"></i>
+                        <i class="bi bi-sun-fill"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn-icon dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-globe"></i>
+                            <span class="lang-label">{{if eq .lang "pl"}}PL{{else}}EN{{end}}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item {{if eq .lang "pl"}}active{{end}}" href="?lang=pl">Polski</a></li>
+                            <li><a class="dropdown-item {{if eq .lang "en"}}active{{end}}" href="?lang=en">English</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <div class="page-content">
+                <div class="content-wrapper wide">
+                    {{if .status.Error}}
+                    <div class="alert alert-danger mb-3" id="mtdError">
+                        <i class="bi bi-exclamation-triangle"></i> {{.status.Error}}
+                    </div>
+                    {{end}}
+
+                    <!-- Controller -->
+                    <div class="card mb-3">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span><i class="bi bi-plug"></i> {{index .t "matter_devices.controller_title"}}</span>
+                            <span class="d-flex gap-2 flex-wrap">
+                                {{if .status.TestDevices}}
+                                <span class="badge bg-warning text-dark" id="mtdTestDevices"><i class="bi bi-exclamation-triangle"></i> {{index .t "matter_devices.test_devices"}}</span>
+                                {{end}}
+                                {{if .status.Pairing}}<span class="badge bg-info text-dark" id="mtdPairingBadge">{{index .t "matter_devices.pairing_now"}}</span>{{end}}
+                                <span id="mtdStatusBadge" class="badge {{if .status.Running}}bg-success{{else}}bg-secondary{{end}}">
+                                    {{if .status.Running}}<i class="bi bi-check-circle"></i> {{index .t "matter_devices.running"}}
+                                    {{else}}<i class="bi bi-power"></i> {{index .t "matter_devices.not_running"}}{{end}}
+                                </span>
+                            </span>
+                        </div>
+                        <div class="card-body">
+                            <div class="row text-center mb-3">
+                                <div class="col-4">
+                                    <div class="fs-4 fw-bold" id="mtdStatDevices">{{.status.Devices}}</div>
+                                    <small class="text-muted">{{index .t "matter_devices.devices"}}</small>
+                                </div>
+                                <div class="col-4">
+                                    <div class="fs-4 fw-bold" id="mtdStatOnline">{{.status.Online}}</div>
+                                    <small class="text-muted">{{index .t "matter_devices.online_count"}}</small>
+                                </div>
+                                <div class="col-4">
+                                    <div class="fs-4 fw-bold" id="mtdStatPAAs">{{.status.PAAs}}</div>
+                                    <small class="text-muted">{{index .t "matter_devices.paas"}}</small>
+                                </div>
+                            </div>
+                            <p class="text-muted small mb-2" id="mtdPAA">
+                                <i class="bi bi-patch-check"></i> {{index .t "matter_devices.paa_hint"}}
+                                {{if .status.PAASnapshot}}{{index .t "matter_devices.paa_snapshot"}} {{.status.PAASnapshot}}{{end}}{{if .status.PAARefresh}}, {{index .t "matter_devices.paa_refresh"}} {{.status.PAARefresh}}{{end}}.
+                            </p>
+                            {{if .status.TestDevices}}
+                            <p class="text-warning small mb-2">{{index .t "matter_devices.test_devices_hint"}}</p>
+                            {{end}}
+                            <p class="text-muted small mb-0">
+                                <i class="bi bi-diagram-3"></i> {{index .t "matter_devices.bridge_link_text"}}
+                                <a href="/matter" id="mtdBridgeLink">{{index .t "matter_devices.bridge_link"}}</a>
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Add a device -->
+                    {{if .session}}
+                    <div class="card mb-3" id="mtdAdd">
+                        <div class="card-header"><i class="bi bi-plus-circle"></i> {{index .t "matter_devices.add_title"}}</div>
+                        <div class="card-body">
+                            <p class="text-muted small">{{index .t "matter_devices.add_hint"}}</p>
+                            <form id="mtdAddForm" autocomplete="off" novalidate>
+                                <div class="row g-3 mb-3">
+                                    <div class="col-md-5">
+                                        <label for="mtdPayload" class="form-label">{{index .t "matter_devices.code"}}</label>
+                                        <input type="text" class="form-control font-monospace" id="mtdPayload" maxlength="256"
+                                               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text"
+                                               placeholder="MT:… / 3497-011-2332">
+                                        <div class="form-text">{{index .t "matter_devices.code_hint"}}</div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="mtdName" class="form-label">{{index .t "matter_devices.name"}}</label>
+                                        <input type="text" class="form-control" id="mtdName" maxlength="64" autocomplete="off"
+                                               placeholder="{{index .t "matter_devices.name_placeholder"}}">
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label for="mtdArea" class="form-label">{{index .t "matter_devices.area"}}</label>
+                                        <input type="text" class="form-control" id="mtdArea" maxlength="64" autocomplete="off" list="mtdAreas"
+                                               placeholder="{{index .t "matter_devices.area_placeholder"}}">
+                                        <div class="form-text">{{index .t "matter_devices.area_hint"}}</div>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn-primary" id="mtdPair" {{if not .status.Running}}disabled{{end}}>
+                                    <i class="bi bi-link-45deg"></i> {{index .t "matter_devices.pair"}}
+                                </button>
+                                {{if not .status.Running}}<span class="text-muted small ms-2">{{index .t "matter_devices.not_running_hint"}}</span>{{end}}
+                            </form>
+
+                            <div class="alert alert-info mt-3 mb-0 d-flex align-items-center gap-2 d-none" id="mtdProgress">
+                                <span class="spinner-border spinner-border-sm" role="status"></span>
+                                <span>{{index .t "matter_devices.pairing_progress"}}</span>
+                            </div>
+                            <div class="alert alert-success mt-3 mb-0 d-none" id="mtdSuccess">
+                                <i class="bi bi-check-circle"></i> {{index .t "matter_devices.paired"}} <strong data-mtd="device"></strong>.
+                                <a href="#mtdList">{{index .t "matter_devices.see_list"}}</a>
+                            </div>
+                            <div class="alert alert-danger mt-3 mb-0 d-none" id="mtdFailure">
+                                <div><i class="bi bi-exclamation-triangle"></i> <strong data-mtd="error"></strong></div>
+                                <div class="small mt-1" data-mtd="advice"></div>
+                            </div>
+                        </div>
+                    </div>
+                    {{else}}
+                    <div class="alert alert-secondary mb-3" id="mtdSessionHint">
+                        <i class="bi bi-lock"></i> {{index .t "matter_devices.session_hint"}}
+                    </div>
+                    {{end}}
+
+                    <!-- Devices -->
+                    <div class="card mb-3" id="mtdList">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-list-ul"></i> {{index .t "matter_devices.list_title"}}</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="mtdRefresh" title="{{index .t "matter_devices.refresh"}}">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                        </div>
+                        <div class="card-body p-0">
+                            <p class="text-muted m-3{{if .devices}} d-none{{end}}" id="mtdEmpty">{{index .t "matter_devices.empty"}}</p>
+                            <div class="table-responsive{{if not .devices}} d-none{{end}}" id="mtdTable">
+                                <table class="table table-sm table-hover mb-0 align-middle table-card-edge">
+                                    <thead><tr>
+                                        <th>{{index .t "matter_devices.col_name"}}</th>
+                                        <th>{{index .t "matter_devices.col_area"}}</th>
+                                        <th>{{index .t "matter_devices.col_vendor"}}</th>
+                                        <th>{{index .t "matter_devices.col_model"}}</th>
+                                        <th>{{index .t "matter_devices.col_state"}}</th>
+                                        <th title="{{index .t "matter_devices.controllers_hint"}}">{{index .t "matter_devices.col_controllers"}}</th>
+                                        <th>{{index .t "matter_devices.col_value"}}</th>
+                                        {{if .session}}<th></th>{{end}}
+                                    </tr></thead>
+                                    <tbody id="mtdBody">
+                                    {{range .devices}}
+                                    <tr data-id="{{.ID}}">
+                                        <td class="mtd-name"><strong>{{.Name}}</strong><br><small class="text-muted font-monospace">matter.{{.ID}}</small></td>
+                                        <td>{{.Area}}</td>
+                                        <td>{{.VendorName}}</td>
+                                        <td>{{.ProductName}}</td>
+                                        <td>{{if .Online}}<span class="badge bg-success">{{index $.t "matter_devices.online"}}</span>{{else}}<span class="badge bg-secondary">{{index $.t "matter_devices.offline"}}</span>{{end}}</td>
+                                        <td>{{if .Fabrics}}{{.Fabrics}}{{else}}—{{end}}</td>
+                                        <td class="mtd-value" data-mtd="value"></td>
+                                        {{if $.session}}<td class="text-end text-nowrap"></td>{{end}}
+                                    </tr>
+                                    {{end}}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    {{if .session}}
+    <datalist id="mtdAreas"></datalist>
+    <div class="modal fade" id="mtdEditModal" tabindex="-1" aria-labelledby="mtdEditTitle" aria-hidden="true">
+        <div class="modal-dialog">
+            <form class="modal-content" id="mtdEditForm" autocomplete="off">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="mtdEditTitle">{{index .t "matter_devices.edit_title"}}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{index .t "matter_devices.cancel"}}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted font-monospace mb-3" id="mtdEditPath"></p>
+                    <div class="mb-3">
+                        <label for="mtdEditName" class="form-label">{{index .t "matter_devices.name"}}</label>
+                        <input type="text" class="form-control" id="mtdEditName" maxlength="64" required>
+                    </div>
+                    <div class="mb-2">
+                        <label for="mtdEditArea" class="form-label">{{index .t "matter_devices.area"}}</label>
+                        <input type="text" class="form-control" id="mtdEditArea" maxlength="64" list="mtdAreas">
+                    </div>
+                    <div class="form-text">{{index .t "matter_devices.edit_hint"}}</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{index .t "matter_devices.cancel"}}</button>
+                    <button type="submit" class="btn btn-success" id="mtdEditSave"><i class="bi bi-save"></i> {{index .t "matter_devices.save"}}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {{end}}
+
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    <script type="application/json" id="mtdI18n">{{json (tprefix .t "matter_devices.")}}</script>
+    <script type="application/json" id="mtdData">{{json .devices}}</script>
+
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/utils.js"></script>
+    <script src="/static/js/csrf.js"></script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/sidebar.js"></script>
+    <script src="/static/js/matter-devices.js?v={{.v}}" data-session="{{if .session}}1{{end}}"></script>
+</body>
+</html>

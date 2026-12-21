@@ -47,7 +47,9 @@ func TestMatterTool(t *testing.T) {
 
 type fakeMatterDevices struct{}
 
-func (fakeMatterDevices) Status() mc.Status { return mc.Status{Running: true, Devices: 1, Online: 1, PAAs: 74} }
+func (fakeMatterDevices) Status() mc.Status {
+	return mc.Status{Running: true, Devices: 1, Online: 1, PAAs: 74}
+}
 func (fakeMatterDevices) Devices() []mc.DeviceStatus {
 	on := 1.0
 	return []mc.DeviceStatus{{Device: mc.Device{ID: "gniazdko_salon", Name: "Gniazdko", VendorName: "Shelly",
