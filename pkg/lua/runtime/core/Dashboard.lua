@@ -4917,8 +4917,8 @@ function DashboardAPI.getDefinition(id, role)
                 }
             end
 
-            -- an area widget of a CLU object: false while the CLU does not answer
-            if live and w._h and w._h:_clu() then widget.available = w._h:isAvailable() end
+            -- an area widget of a CLU object (or a Matter device): false while it does not answer
+            if live and w._h and w._h:_linkId() then widget.available = w._h:isAvailable() end
 
             -- Room tile: what is on, its climate, where a tap goes when not to the room
             if w.type == 'room' then
@@ -5331,8 +5331,8 @@ function DashboardAPI.getValues(id, role)
                 -- Button with disabled callback
                 result[w.id] = { disabled = safeDisabled(w.opts) }
             end
-            -- an area widget of a CLU object: false while the CLU does not answer
-            if w._h and type(result[w.id]) == 'table' and w._h:_clu() then
+            -- an area widget of a CLU object (or a Matter device): false while it does not answer
+            if w._h and type(result[w.id]) == 'table' and w._h:_linkId() then
                 result[w.id].available = w._h:isAvailable()
             end
             if role ~= nil and dash._readonly[w] and type(result[w.id]) == 'table' and w.type ~= 'scene'

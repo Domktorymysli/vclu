@@ -10,6 +10,7 @@ SandboxObjects = { VERSION = 1 }
 
 local factories = {
     satel_zone = SatelZone.fromDescriptor,
+    matter = MatterDevices.fromDescriptor,
 }
 
 --- Descriptors of all registry objects that can describe themselves.

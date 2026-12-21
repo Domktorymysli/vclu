@@ -587,6 +587,9 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 		})
 	}
 
+	// a paired Matter device's command (pkg/matter/controller)
+	L.SetGlobal("__go_matterctl_cmd", blocked("matter.command"))
+
 	// MQTT stubs
 	L.SetGlobal("__go_mqtt_connect", blocked("mqtt.connect"))
 	L.SetGlobal("__go_mqtt_disconnect", blocked("mqtt.disconnect"))

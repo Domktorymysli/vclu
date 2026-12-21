@@ -180,6 +180,9 @@ var gpioPollLua string
 //go:embed glue/satel_setup.lua
 var satelSetupLua string
 
+//go:embed glue/matter_devices_setup.lua
+var matterDevicesSetupLua string
+
 // runLuaChunk runs an embedded chunk with args as its `...`.
 func runLuaChunk(L *lua.LState, src string, args ...lua.LValue) error {
 	fn, err := L.LoadString(src)

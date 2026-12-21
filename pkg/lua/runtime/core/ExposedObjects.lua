@@ -421,7 +421,21 @@ end
 -- @return boolean
 function ExposedHandle:isAvailable()
     local clu = self:_clu()
-    return not (clu and clu._available == false)
+    if clu then return clu._available ~= false end
+    local o = self.object
+    return not (type(o) == "table" and type(rawget(o, "_link")) == "string" and rawget(o, "_offline") == true)
+end
+
+-- What the object's availability follows: its CLU's serial, or the link of an object behind
+-- another connection (a Matter device's "matter.<id>", false while _offline); nil for none.
+-- StateBus "availability_changed" names it as clu.
+function ExposedHandle:_linkId()
+    local clu = self:_clu()
+    if clu then return clu:_serial() end
+    local o = self.object
+    local link = type(o) == "table" and rawget(o, "_link")
+    if type(link) == "string" then return link end
+    return nil
 end
 
 -- The value as last reported, never asked from a CLU (getValue may fall back to a blocking get)
