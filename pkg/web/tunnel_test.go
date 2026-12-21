@@ -64,6 +64,9 @@ func do(h http.Handler, method, path, role, body string, cookies ...*http.Cookie
 	var req *http.Request
 	if body != "" {
 		req = httptest.NewRequest(method, path, strings.NewReader(body))
+		if strings.HasPrefix(body, "{") {
+			req.Header.Set("Content-Type", "application/json")
+		}
 	} else {
 		req = httptest.NewRequest(method, path, nil)
 	}

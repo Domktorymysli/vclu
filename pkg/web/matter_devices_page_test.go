@@ -22,7 +22,7 @@ const (
 type evilMatterCtl struct{}
 
 func (evilMatterCtl) Status() mc.Status {
-	return mc.Status{Running: true, Devices: 1, Online: 1, TestDevices: true, PAAs: 74, PAASnapshot: "2026-12-01"}
+	return mc.Status{Running: true, Ready: true, Devices: 1, Online: 1, TestDevices: true, PAAs: 74, PAASnapshot: "2026-12-01"}
 }
 func (evilMatterCtl) Devices() []mc.DeviceStatus {
 	w := 12.5

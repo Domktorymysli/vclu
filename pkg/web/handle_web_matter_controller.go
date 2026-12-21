@@ -210,6 +210,9 @@ func (s *Server) handleAPIMatterCtlCommission(c *gin.Context) {
 	if !s.matterCtlAllowed(c) {
 		return
 	}
+	if !jsonBody(c) {
+		return
+	}
 	var req struct {
 		Payload string `json:"payload"`
 		Name    string `json:"name"`
@@ -231,6 +234,16 @@ func (s *Server) handleAPIMatterCtlCommission(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusAccepted, j)
+}
+
+// jsonBody refuses a body that is not JSON: a cross-site form or text/plain post (no preflight)
+// cannot start a pairing on a panel without a password.
+func jsonBody(c *gin.Context) bool {
+	if c.ContentType() != "application/json" {
+		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "application/json required", "code": "invalid_request"})
+		return false
+	}
+	return true
 }
 
 func commissionStatus(code string) int {
@@ -284,6 +297,9 @@ func (s *Server) handleAPIMatterCtlJob(c *gin.Context) {
 //	@Router			/api/matter/controller/devices/{id} [patch]
 func (s *Server) handleAPIMatterCtlUpdate(c *gin.Context) {
 	if !s.matterCtlAllowed(c) {
+		return
+	}
+	if !jsonBody(c) {
 		return
 	}
 	var req struct {

@@ -118,10 +118,10 @@
                                         <div class="form-text">{{index .t "matter_devices.area_hint"}}</div>
                                     </div>
                                 </div>
-                                <button type="submit" class="btn btn-primary" id="mtdPair" {{if not .status.Running}}disabled{{end}}>
+                                <button type="submit" class="btn btn-primary" id="mtdPair" {{if not .status.Ready}}disabled{{end}}>
                                     <i class="bi bi-link-45deg"></i> {{index .t "matter_devices.pair"}}
                                 </button>
-                                {{if not .status.Running}}<span class="text-muted small ms-2">{{index .t "matter_devices.not_running_hint"}}</span>{{end}}
+                                {{if not .status.Ready}}<span class="text-muted small ms-2">{{index .t "matter_devices.not_running_hint"}}</span>{{end}}
                             </form>
 
                             <div class="alert alert-info mt-3 mb-0 d-flex align-items-center gap-2 d-none" id="mtdProgress">

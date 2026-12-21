@@ -161,11 +161,6 @@ func (m *Manager) Start() error {
 	if _, err := m.controller(); err != nil {
 		return err
 	}
-	m.mu.Lock()
-	for _, d := range m.devs {
-		m.watch(d)
-	}
-	m.mu.Unlock()
 	m.logf("%d devices", n)
 	return nil
 }
@@ -214,6 +209,11 @@ func (m *Manager) controller() (*loomctl.Controller, error) {
 	}
 	m.mu.Lock()
 	m.ctl, m.lastErr = ctl, ""
+	for _, d := range m.devs {
+		if d.stop == nil { // also those a failed start left unwatched
+			m.watch(d)
+		}
+	}
 	m.mu.Unlock()
 	return ctl, nil
 }
@@ -314,6 +314,7 @@ func (m *Manager) Device(id string) (DeviceStatus, bool) {
 // Status is the controller as a whole; never a code or a key.
 type Status struct {
 	Running     bool   `json:"running"`
+	Ready       bool   `json:"ready"` // pairing possible (the controller starts with the first one)
 	Devices     int    `json:"devices"`
 	Online      int    `json:"online"`
 	Pairing     bool   `json:"pairing"`              // a commissioning is running
@@ -327,7 +328,7 @@ type Status struct {
 // Status returns the controller's status.
 func (m *Manager) Status() Status {
 	m.mu.Lock()
-	s := Status{Running: m.ctl != nil, Devices: len(m.devs), Pairing: m.running != nil,
+	s := Status{Running: m.ctl != nil, Ready: m.store != nil && !m.closed, Devices: len(m.devs), Pairing: m.running != nil,
 		TestDevices: m.opts.AllowTestDevices, PAASnapshot: paa.SnapshotDate(), Error: m.lastErr}
 	for _, d := range m.devs {
 		if d.online {
@@ -380,11 +381,13 @@ func (m *Manager) Remove(ctx context.Context, id string, force bool) error {
 		return codeErr(CodeUnreachable, err)
 	}
 	m.mu.Lock()
-	if d.stop != nil {
-		d.stop()
+	if cur := m.devs[id]; cur != nil && cur.rec.NodeID == d.rec.NodeID {
+		if cur.stop != nil {
+			cur.stop()
+		}
+		delete(m.devs, id)
+		err = m.save()
 	}
-	delete(m.devs, id)
-	err = m.save()
 	m.mu.Unlock()
 	m.logf("device %s removed", id)
 	m.devicesChanged()
@@ -406,7 +409,8 @@ type trust struct {
 	extra   cert.PAAStore
 	refresh time.Time // of extra
 	missed  map[string]bool
-	asked   time.Time // last DCL download attempt
+	last    map[string]bool // what takeMissed last took
+	asked   time.Time       // last DCL download attempt
 	st      storage.Store
 }
 
@@ -467,7 +471,7 @@ func (t *trust) takeMissed() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n := len(t.missed)
-	t.missed = map[string]bool{}
+	t.last, t.missed = t.missed, map[string]bool{}
 	return n > 0
 }
 
@@ -478,9 +482,14 @@ func (t *trust) refreshFrom(ctx context.Context, fetch func(context.Context) ([]
 		t.mu.Unlock()
 		return false, nil
 	}
-	t.asked = now
+	missed := t.last
 	t.mu.Unlock()
 	ders, err := fetch(ctx)
+	if ctx.Err() == nil { // a fetch cut by the pairing's timeout may be tried again
+		t.mu.Lock()
+		t.asked = now
+		t.mu.Unlock()
+	}
 	if err != nil {
 		return false, err
 	}
@@ -497,10 +506,14 @@ func (t *trust) refreshFrom(ctx context.Context, fetch func(context.Context) ([]
 		return false, err
 	}
 	t.mu.Lock()
-	added := len(paa.Merge(s, t.base)) > len(paa.Merge(t.extra, t.base))
 	t.extra, t.refresh = s, now
 	t.mu.Unlock()
-	return added, nil
+	for skid := range missed { // pair again only when the unknown PAA is known now
+		if _, err := s.Lookup([]byte(skid)); err == nil {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func dclFetch(ctx context.Context) ([][]byte, error) {

@@ -46,6 +46,7 @@ var lightTypes = map[uint32]bool{0x0100: true, 0x0101: true, 0x010C: true, 0x010
 
 const (
 	deviceTypeAggregator = 0x000E
+	deviceTypeContact    = 0x0015
 	maxEndpoints         = 64 // a node with more is read up to here
 	maxFunctions         = 32
 	maxText              = 64 // runes of a name, an area or a string from the device
@@ -112,6 +113,10 @@ func functionsOf(eps []endpointInfo) []Function {
 		for _, t := range ep.types {
 			light = light || lightTypes[t]
 		}
+		// Boolean State is a contact only on a Contact Sensor: a leak or rain sensor's true is the alarm
+		if has[clusterBoolean] && contains(ep.types, deviceTypeContact) {
+			sens = append(sens, Function{Kind: KindContact, Endpoint: ep.id})
+		}
 		if has[clusterOnOff] {
 			switch {
 			case has[clusterLevel] && (light || has[clusterColor]):
@@ -126,7 +131,7 @@ func functionsOf(eps []endpointInfo) []Function {
 			cluster uint32
 			kind    string
 		}{
-			{clusterBoolean, KindContact}, {clusterOccupancy, KindMotion}, {clusterTemperature, KindTemperature},
+			{clusterOccupancy, KindMotion}, {clusterTemperature, KindTemperature},
 			{clusterHumidity, KindHumidity}, {clusterIlluminance, KindIlluminance}, {clusterPowerMeas, KindPower},
 			{clusterEnergyMeas, KindEnergy},
 		} {

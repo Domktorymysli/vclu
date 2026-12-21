@@ -413,9 +413,16 @@ function ExposedHandle:_clu()
     return nil
 end
 
+-- An object's link (only "matter.<id>" for now: it names an MQTT topic)
+local function linkOf(o)
+    local link = type(o) == "table" and rawget(o, "_link")
+    if type(link) == "string" and link:match("^matter%.[a-z0-9_]+$") then return link end
+    return nil
+end
+
 --- Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals,
 -- polls or firmware checks in a row and a minute without an answer), true again on its next
--- answer; true for an object on no CLU.
+-- answer; true for an object on no CLU. A Matter device's object: false while it does not answer.
 -- StateBus "availability_changed" {clu, available} tells when it changes.
 -- @api public
 -- @return boolean
@@ -423,7 +430,7 @@ function ExposedHandle:isAvailable()
     local clu = self:_clu()
     if clu then return clu._available ~= false end
     local o = self.object
-    return not (type(o) == "table" and type(rawget(o, "_link")) == "string" and rawget(o, "_offline") == true)
+    return not (linkOf(o) and rawget(o, "_offline") == true)
 end
 
 -- What the object's availability follows: its CLU's serial, or the link of an object behind
@@ -432,10 +439,7 @@ end
 function ExposedHandle:_linkId()
     local clu = self:_clu()
     if clu then return clu:_serial() end
-    local o = self.object
-    local link = type(o) == "table" and rawget(o, "_link")
-    if type(link) == "string" then return link end
-    return nil
+    return linkOf(self.object)
 end
 
 -- The value as last reported, never asked from a CLU (getValue may fall back to a blocking get)

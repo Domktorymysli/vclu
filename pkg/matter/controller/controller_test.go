@@ -426,6 +426,9 @@ func TestCommissionRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Stop()
+	if st := m.Status(); st.Running || !st.Ready {
+		t.Fatalf("a fresh install cannot pair: %+v", st)
+	}
 	for _, bad := range []string{"", "1234", "MT:garbage", "3497-0112-333", strings.Repeat("1", 600)} {
 		if _, err := m.Commission(CommissionRequest{Payload: bad}); CodeOf(err) != CodeInvalidPayload {
 			t.Errorf("%q: %v", bad, err)
@@ -475,6 +478,7 @@ func TestFunctionsOf(t *testing.T) {
 		{id: 4, types: []uint32{0x0302}, servers: []uint32{clusterTemperature}},
 		{id: 5, types: []uint32{0x000E}, servers: []uint32{clusterOnOff}},
 		{id: 6, types: []uint32{0x0015}, servers: []uint32{clusterBoolean}},
+		{id: 7, types: []uint32{0x0043}, servers: []uint32{clusterBoolean}}, // a leak sensor: not a contact
 	})
 	want := "[{ switch 1 false} {dimmer dimmer 3 true} {power power 1 false} {energy energy 1 false} " +
 		"{temperature temperature 2 false} {temperature_4 temperature 4 false} {contact contact 6 false}]"

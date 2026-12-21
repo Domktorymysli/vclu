@@ -235,12 +235,12 @@
 
     function remove(id, btn) {
         var d = byId(id);
-        if (!d || !confirm(tr('remove_confirm').replace('%s', d.name))) return;
+        if (!d || !confirm(tr('remove_confirm').split('%s').join(d.name))) return;
         btn.disabled = true;
         var url = API + '/devices/' + encodeURIComponent(id);
         send('DELETE', url).catch(function (err) {
             if (codeOf(err) !== 'unreachable') throw err;
-            if (!confirm(tr('remove_force_confirm').replace('%s', d.name))) return null;
+            if (!confirm(tr('remove_force_confirm').split('%s').join(d.name))) return null;
             return send('DELETE', url + '?force=1');
         }).then(function (res) {
             if (res) VCLU.showToast(tr('removed'), 'success');

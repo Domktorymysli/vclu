@@ -54,14 +54,14 @@ func attrsOf(f Function) []attr {
 }
 
 func subscribeRequest(rec Device) im.SubscribeRequest {
+	// one path per attribute on every endpoint: devices promise only 3 paths a subscription
 	paths := []im.AttributePath{client.Path(0, clusterOpCreds, 0x0003)} // CommissionedFabrics
-	seen := map[im.ConcretePath]bool{}
+	seen := map[attr]bool{}
 	for _, f := range rec.Functions {
 		for _, a := range attrsOf(f) {
-			p := im.ConcretePath{Endpoint: f.Endpoint, Cluster: a.cluster, Attribute: a.id}
-			if !seen[p] {
-				seen[p] = true
-				paths = append(paths, client.Path(f.Endpoint, a.cluster, a.id))
+			if !seen[a] {
+				seen[a] = true
+				paths = append(paths, im.AttributePath{Cluster: dm.Some(a.cluster), Attribute: dm.Some(a.id)})
 			}
 		}
 	}
@@ -107,10 +107,10 @@ func (m *Manager) subscribe(ctx context.Context, id string, rec Device) {
 		lost := make(chan struct{}, 1)
 		sctx, cancel := context.WithTimeout(ctx, subscribeTimeout)
 		sub, err := n.Subscribe(sctx, subscribeRequest(rec), client.SubscribeOptions{Resubscribe: true,
-			OnReport:      func(r client.Report) { m.report(id, r) },
-			OnEstablished: func(uint32, time.Duration) { m.setOnline(id, true) },
+			OnReport:      func(r client.Report) { m.report(id, rec.NodeID, r) },
+			OnEstablished: func(uint32, time.Duration) { m.setOnline(id, rec.NodeID, true) },
 			OnError: func(err error, retryIn time.Duration) {
-				m.setOnline(id, false)
+				m.setOnline(id, rec.NodeID, false)
 				if retryIn < 0 {
 					select {
 					case lost <- struct{}{}:
@@ -121,7 +121,7 @@ func (m *Manager) subscribe(ctx context.Context, id string, rec Device) {
 		cancel()
 		if err == nil {
 			wait = m.opts.Retry
-			m.setOnline(id, true)
+			m.setOnline(id, rec.NodeID, true)
 			select {
 			case <-ctx.Done():
 				sub.Close()
@@ -130,7 +130,7 @@ func (m *Manager) subscribe(ctx context.Context, id string, rec Device) {
 				sub.Close()
 			}
 		} else if ctx.Err() == nil {
-			m.setOnline(id, false)
+			m.setOnline(id, rec.NodeID, false)
 			m.logf("device %s: %v; again in %v", id, err, wait)
 		}
 		select {
@@ -142,11 +142,11 @@ func (m *Manager) subscribe(ctx context.Context, id string, rec Device) {
 	}
 }
 
-func (m *Manager) setOnline(id string, on bool) {
+func (m *Manager) setOnline(id string, node uint64, on bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.devs[id]
-	if !ok {
+	if !ok || d.rec.NodeID != node { // an old node's subscription after a pairing again
 		return
 	}
 	if on {
@@ -160,11 +160,11 @@ func (m *Manager) setOnline(id string, on bool) {
 }
 
 // report applies a subscription report: values to the functions, the fabric count.
-func (m *Manager) report(id string, r client.Report) {
+func (m *Manager) report(id string, node uint64, r client.Report) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.devs[id]
-	if !ok {
+	if !ok || d.rec.NodeID != node {
 		return
 	}
 	d.lastSeen = m.opts.Now()

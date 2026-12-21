@@ -107,6 +107,11 @@ function MatterSwitch:toggle()
     if self._state == 1 then self:switchOff() else self:switchOn() end
 end
 
+--- What ExposedHandle writes (HomeKit, Home Assistant, dashboards): a command too.
+function MatterSwitch:set(index, value)
+    if index == 0 then self:setValue(value) end
+end
+
 mix(MatterSwitch)
 
 -- ==========================================================================
@@ -178,6 +183,10 @@ end
 function MatterDimmer:setColorTemperature(kelvin)
     if not self._color then error("MatterDimmer:setColorTemperature: this light has no colour", 2) end
     send(self, "ct", tonumber(kelvin) or 4000)
+end
+
+function MatterDimmer:set(index, value)
+    if index == 0 then self:setValue(value) end
 end
 
 mix(MatterDimmer)

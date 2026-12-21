@@ -213,6 +213,7 @@ func TestMatterCtlRemoteAPI(t *testing.T) {
 	lan := func(method, p, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, p, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+g.Token)
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(proto.HeaderActor, "cloud:99") // believed only through the tunnel
 		req.Header.Set(proto.HeaderRole, "owner")
 		w := httptest.NewRecorder()
@@ -238,4 +239,25 @@ func TestMatterCtlRemoteAPI(t *testing.T) {
 	if w := lan(http.MethodPost, path, pairBody); w.Code != http.StatusForbidden {
 		t.Fatalf("LAN member: %d %s", w.Code, w.Body)
 	}
+}
+
+// A body that is not JSON (a cross-site form or text/plain post) starts nothing.
+func TestMatterCtlNeedsJSON(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatterCtl{}
+	e.s.SetMatterController(f)
+	req := httptest.NewRequest(http.MethodPost, "/api/matter/controller/commission", strings.NewReader(pairBody))
+	req.Header.Set("Content-Type", "text/plain")
+	w := httptest.NewRecorder()
+	e.s.handleAPIMatterCtlCommission(ginCtx(w, req))
+	if w.Code != http.StatusUnsupportedMediaType || f.calls() != 0 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func ginCtx(w http.ResponseWriter, r *http.Request) *gin.Context {
+	c, _ := gin.CreateTestContext(w)
+	c.Request = r
+	c.Set("auth_method", "session")
+	return c
 }

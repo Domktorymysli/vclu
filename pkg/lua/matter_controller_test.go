@@ -113,6 +113,13 @@ func TestMatterDevicesObjects(t *testing.T) {
 		t.Fatalf("reports %q", out)
 	}
 
+	// a write through the expose handle (HomeKit, Home Assistant, dashboards) is a command too
+	luaOK(t, engine, `local h = expose(Matter.device("gniazdko_salon"), "switch", { path = "t:plug" }) h:setValue(0)`)
+	if got := f.took(); got != "gniazdko_salon/ off []" {
+		t.Fatalf("a write through the handle sent %q", got)
+	}
+	luaOK(t, engine, `ExposedObjects:get("t:plug"):unexpose()`)
+
 	// a dimmer: level, colour; a sensor has no commands
 	luaOK(t, engine, `local l = Matter.device("lampa") l:setValue(0.4) l:setHueSaturation(120, 0.5) l:switchOff()`)
 	if got := f.took(); got != "lampa/ level [0.4]; lampa/ hs [120 0.5]; lampa/ off []" {
