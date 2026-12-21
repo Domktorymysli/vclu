@@ -3,6 +3,8 @@ package config
 import (
 	"crypto/rand"
 	"fmt"
+	"regexp"
+	"strconv"
 )
 
 type ModuleCategory string
@@ -144,4 +146,76 @@ func generateRandom4Digits() uint16 {
 		panic("crypto/rand failed: " + err.Error())
 	}
 	return (uint16(b[0])<<8 | uint16(b[1])) % 10000
+}
+
+// ProjectObject is an object of a module as an om.lua from the Object Manager names it.
+type ProjectObject struct {
+	ID     string // DOU5577
+	Module string // mm_331761139
+	Class  int    // Lua type: 4 DOUT, 3 DIN, 12 AnalogIN
+	Index  int
+}
+
+// IORename is an object of a virtual module that took the project's id.
+type IORename struct {
+	Module ModuleInstance
+	TypeID string
+	Index  int
+	Old    string
+	New    string
+}
+
+// reProjectID is an object id vCLU takes from om.lua: a Lua name, as OM writes DOU5577.
+var reProjectID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,31}$`)
+
+// TakeProjectIDs gives the objects of virtual modules the ids the project names them with,
+// matched by module serial, Lua type and index. An object the project does not name, or
+// names ambiguously, keeps its id, as does a module the project lacks.
+func (d *VCLUDeviceConfig) TakeProjectIDs(objs []ProjectObject) []IORename {
+	if d == nil || len(d.IOObjects) == 0 {
+		return nil
+	}
+	type slot struct {
+		module     string
+		class, idx int
+	}
+	ids := map[slot]string{}
+	bad := map[slot]bool{}
+	uses := map[string]int{}
+	for _, o := range objs {
+		if reProjectID.MatchString(o.ID) {
+			uses[o.ID]++
+		}
+	}
+	for _, o := range objs {
+		k := slot{o.Module, o.Class, o.Index}
+		// an id twice in om.lua or a slot named twice: Lua keeps the last, vCLU keeps its own
+		if !reProjectID.MatchString(o.ID) || uses[o.ID] > 1 || (ids[k] != "" && ids[k] != o.ID) {
+			bad[k] = true
+			continue
+		}
+		ids[k] = o.ID
+	}
+	modules := map[string]ModuleInstance{}
+	for _, m := range d.Modules {
+		if s := parseSerialToUint32(m.Serial); s != 0 && strconv.FormatUint(uint64(s), 10) == m.Serial {
+			modules[m.ID] = m
+		}
+	}
+	var out []IORename
+	for i := range d.IOObjects {
+		io := &d.IOObjects[i]
+		m, ok := modules[io.ModuleID]
+		if !ok {
+			continue
+		}
+		k := slot{"mm_" + m.Serial, io.LuaType, io.Index}
+		id := ids[k]
+		if bad[k] || id == "" || id == io.ID {
+			continue
+		}
+		out = append(out, IORename{Module: m, TypeID: io.TypeID, Index: io.Index, Old: io.ID, New: id})
+		io.ID = id
+	}
+	return out
 }
