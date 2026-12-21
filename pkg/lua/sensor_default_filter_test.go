@@ -319,3 +319,55 @@ func TestSensorDefaultFilter_ThermostatNaNNoReading(t *testing.T) {
 		t.Errorf("nan counted as a reading: fault = %s, want stale", got)
 	}
 }
+
+// A module's supply voltage from the import (RemoteSensor with a POW id) is a voltage with the
+// default filter { delta = 0.5, heartbeat = 600 } (#463); an analog input stays as it was.
+func TestSensorDefaultFilter_SupplyVoltage(t *testing.T) {
+	engine, store, clk := newSensorFilterEngine(t)
+	got := mustExec(t, engine, `(function()
+		V = RemoteSensor:new(_clu, "POW1626", "x281000021_PowerSupplyVoltage_01")
+		registerObject("CLU1.POW1626", V)
+		registerObject("CLU1.ANA4201", RemoteSensor:new(_clu, "ANA4201", "x330024812_AnalogIN1"))
+		exposeRegistry()
+		local h = ExposedObjects:get("CLU1.POW1626")
+		return h.type .. " " .. filterOf("CLU1.POW1626") .. " " .. ExposedObjects:get("CLU1.ANA4201").type .. " " .. filterOf("CLU1.ANA4201")
+	end)()`)
+	if got != "voltage 0.5/600 sensor nil" {
+		t.Fatalf("POW type and filter, ANA type and filter = %s", got)
+	}
+
+	luaOK(t, engine, `_:sync("CLU1.POW1626", 24.0); _pub = {}`)
+	before := historyCount(store, "CLU1.POW1626")
+	luaOK(t, engine, `
+		for i, v in ipairs({ 24.1, 24.2, 24.3, 24.1, 23.9 }) do _:sync("CLU1.POW1626", v) end
+		assert(V:getValue() == 23.9, "getValue must be raw: " .. tostring(V:getValue()))
+		assert(statePublishes("POW1626") == 0, "0.1 V steps published: " .. statePublishes("POW1626"))
+		_:sync("CLU1.POW1626", 23.4)
+		assert(statePublishes("POW1626") == 1, "0.6 V drop: " .. statePublishes("POW1626"))
+	`)
+	clk.t = clk.t.Add(600 * time.Second)
+	luaOK(t, engine, `
+		_:sync("CLU1.POW1626", 23.5)
+		assert(statePublishes("POW1626") == 2, "0.1 V after the heartbeat: " .. statePublishes("POW1626"))
+	`)
+	if n := historyCount(store, "CLU1.POW1626") - before; n != 2 {
+		t.Fatalf("supply voltage gave %d history entries, want 2", n)
+	}
+}
+
+// An explicit filter in a module overrides the supply voltage's default.
+func TestSensorDefaultFilter_SupplyVoltageOverride(t *testing.T) {
+	engine, _, _ := newSensorFilterEngine(t)
+	luaOK(t, engine, `
+		registerObject("CLU1.POW1", RemoteSensor:new(_clu, "POW1"))
+		registerObject("CLU1.POW2", RemoteSensor:new(_clu, "POW2"))
+		registerObject("CLU1.POW3", RemoteSensor:new(_clu, "POW3"))
+		ExposedObjects:defaults("CLU1.POW1", { filter = { delta = 1, heartbeat = 3600 } })
+		ExposedObjects:defaults("CLU1.POW2", { filter = false })
+		expose(_:get("CLU1.POW3"), "voltage", { filter = { delta = 0.2 } })
+		exposeRegistry()
+		assert(filterOf("CLU1.POW1") == "1/3600", "defaults(): " .. filterOf("CLU1.POW1"))
+		assert(filterOf("CLU1.POW2") == "false", "filter = false: " .. filterOf("CLU1.POW2"))
+		assert(filterOf("CLU1.POW3") == "0.2/nil", "expose(): " .. filterOf("CLU1.POW3"))
+	`)
+}

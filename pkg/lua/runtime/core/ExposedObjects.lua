@@ -1746,6 +1746,7 @@ local REGISTRY_FILTERS = {
     temperature = { delta = 0.2, heartbeat = 600 },
     humidity = { delta = 1, heartbeat = 600 },
     illuminance = { delta = 5, heartbeat = 600 },
+    voltage = { delta = 0.5, heartbeat = 600 }, -- a module's supply voltage (POW), reported by 0.1 V
 }
 
 ExposedObjects._defaults = {} -- registry path -> options from ExposedObjects:defaults()
@@ -2065,7 +2066,8 @@ end
 --- Global function to auto-expose all registry objects
 -- Call this after om.lua is loaded to expose all objects to MQTT/HomeKit.
 -- Objects can then be modified via their handles. Sensors get a filter: temperature
--- { delta = 0.2, heartbeat = 600 }, humidity { delta = 1, ... }, illuminance { delta = 5, ... };
+-- { delta = 0.2, heartbeat = 600 }, humidity { delta = 1, ... }, illuminance { delta = 5, ... },
+-- a module's supply voltage { delta = 0.5, ... };
 -- ExposedObjects:defaults(path, opts) sets one object's options, filter = false for none.
 -- @api public
 -- @param options table Optional default options

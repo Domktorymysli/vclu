@@ -59,7 +59,9 @@ func (s *MCPServer) registerDevTools() {
 		}, []string{"pattern"})
 
 	s.addTool("vclu_logs", "Get recent runtime logs, newest first. Without level DEBUG lines are left out: "+
-		"to see a module's Logger:debug pass level \"debug\" (with a filter). Identical lines in a row come as one entry with repeated.", s.handleLogs,
+		"vclu keeps them only on request. Level \"debug\" (with a filter) keeps them for 15 minutes from then; "+
+		"when there were none yet the answer says so (note): reproduce and call again. "+
+		"Identical lines in a row come as one entry with repeated.", s.handleLogs,
 		map[string]any{
 			"limit": map[string]any{
 				"type":        "number",
@@ -460,6 +462,15 @@ func (s *MCPServer) handleLogs(ctx context.Context, req mcplib.CallToolRequest) 
 		}
 		minRank = r
 	}
+	answer := map[string]any{"env": "runtime"}
+	if dk, ok := s.logs.(DebugKeeper); ok && minRank == logLevelRank["debug"] {
+		until, on := dk.KeepDebug()
+		answer["debug_until"] = until.Format(time.RFC3339)
+		if !on {
+			answer["note"] = "Debug lines were not kept until now: from now on they are, for 15 minutes (until " +
+				until.Format("15:04") + "). Reproduce the problem and call again."
+		}
+	}
 
 	history := s.logs.GetHistory()
 
@@ -503,11 +514,9 @@ func (s *MCPServer) handleLogs(ctx context.Context, req mcplib.CallToolRequest) 
 	}
 
 	s.recordActivity("vclu_logs", "", true, start, "", ctx)
-	return toolJSON(map[string]any{
-		"env":   "runtime",
-		"logs":  entries,
-		"count": len(entries),
-	})
+	answer["logs"] = entries
+	answer["count"] = len(entries)
+	return toolJSON(answer)
 }
 
 func (s *MCPServer) handleConfig(ctx context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {

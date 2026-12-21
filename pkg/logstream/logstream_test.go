@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 	"testing"
+	"time"
 )
 
 // lines logs each line through a LogStream at level and returns stdout and the buffered messages.
@@ -47,8 +48,8 @@ func TestLevelDefaultHidesDebugFromStdout(t *testing.T) {
 			t.Errorf("%q missing from stdout:\n%s", s, stdout)
 		}
 	}
-	if len(buffered) != len(sample) {
-		t.Errorf("ring buffer has %d lines, want all %d: %q", len(buffered), len(sample), buffered)
+	if len(buffered) != len(sample)-1 || strings.Contains(strings.Join(buffered, "\n"), "[DEBUG]") || strings.Contains(strings.Join(buffered, "\n"), "publish") {
+		t.Errorf("ring buffer at the default level %q, want all but the debug line", buffered)
 	}
 }
 
@@ -73,8 +74,13 @@ func TestLevelFiltersStdout(t *testing.T) {
 				t.Errorf("level %q: %q missing from stdout", c.level, s)
 			}
 		}
-		if len(buffered) != len(sample) {
-			t.Errorf("level %q: ring buffer has %d lines, want %d", c.level, len(buffered), len(sample))
+		// the buffer keeps info and above whatever the level; debug only at level debug
+		want := len(sample) - 1
+		if c.level == "debug" {
+			want = len(sample)
+		}
+		if len(buffered) != want {
+			t.Errorf("level %q: ring buffer has %d lines, want %d", c.level, len(buffered), want)
 		}
 	}
 }
@@ -145,10 +151,11 @@ func TestLevelUntaggedPanicPassesErrorLevel(t *testing.T) {
 	}
 }
 
-// A line kept off stdout still reaches the panel's live log.
+// A debug line kept off stdout still reaches the panel's live log while debug is kept.
 func TestLevelFilteredLineStillBroadcast(t *testing.T) {
 	var out bytes.Buffer
 	ls := NewLogStream(&out, 10)
+	ls.KeepDebug()
 	ch := ls.Subscribe()
 	defer ls.Unsubscribe(ch)
 	log.New(ls, "", log.Ldate|log.Ltime).Println("[DEBUG] quiet")
@@ -178,6 +185,7 @@ func TestLevelSetWhileWriting(t *testing.T) {
 	l := log.New(ls, "", 0)
 	for i := 0; i < 200; i++ {
 		l.Println("[DEBUG] x")
+		l.Println("[INFO] y")
 	}
 	<-done
 	if got := ls.EntryCount(); got != 50 {
@@ -199,4 +207,115 @@ func TestAddHook(t *testing.T) {
 	if len(a) != 1 || len(b) != 2 || b[0] != "error" || b[1] != "" {
 		t.Errorf("a %q b %q", a, b)
 	}
+}
+
+func withClock(ls *LogStream) *fakeClock {
+	c := &fakeClock{t: time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC)}
+	ls.now = c.now
+	return c
+}
+
+func messages(ls *LogStream) []string {
+	var out []string
+	for _, e := range ls.GetHistory() {
+		out = append(out, e.Message)
+	}
+	return out
+}
+
+// Without a request a debug line is neither buffered, broadcast, given to a hook nor on stdout.
+func TestDebugDroppedByDefault(t *testing.T) {
+	var out bytes.Buffer
+	ls := NewLogStream(&out, 10)
+	ch := ls.Subscribe()
+	defer ls.Unsubscribe(ch)
+	hooked := 0
+	ls.AddHook(func(LogEntry) { hooked++ })
+	l := log.New(ls, "", log.Ldate|log.Ltime)
+	l.Println("[DEBUG] MQTT[MQTT]:publish(x)")
+	l.Println("[DEBUG] retry after error")
+	if ls.EntryCount() != 0 || len(ls.GetSources()) != 0 || out.Len() != 0 || hooked != 0 || len(ch) != 0 {
+		t.Errorf("debug kept: buffer %q sources %v stdout %q hooks %d broadcast %d",
+			messages(ls), ls.GetSources(), out.String(), hooked, len(ch))
+	}
+}
+
+// KeepDebug keeps debug for 15 minutes, then it stops by itself; stdout stays at its level.
+func TestKeepDebugWindow(t *testing.T) {
+	var out bytes.Buffer
+	ls := NewLogStream(&out, 10)
+	clk := withClock(ls)
+	l := log.New(ls, "", 0)
+
+	if !ls.DebugUntil().IsZero() {
+		t.Fatal("a window open before KeepDebug")
+	}
+	until, on := ls.KeepDebug()
+	if on || !until.Equal(clk.t.Add(15*time.Minute)) || !ls.DebugUntil().Equal(until) {
+		t.Fatalf("KeepDebug = %v, %v; DebugUntil %v", until, on, ls.DebugUntil())
+	}
+	l.Println("[DEBUG] one")
+	clk.t = clk.t.Add(14*time.Minute + 59*time.Second)
+	l.Println("[DEBUG] two")
+	if _, on := ls.KeepDebug(); !on {
+		t.Error("second KeepDebug: on false inside the window")
+	}
+	clk.t = clk.t.Add(15 * time.Minute)
+	l.Println("[DEBUG] three")
+	if !ls.DebugUntil().IsZero() {
+		t.Errorf("window still open after 15 minutes: %v", ls.DebugUntil())
+	}
+	if _, on := ls.KeepDebug(); on {
+		t.Error("KeepDebug after the window: on true")
+	}
+	ls.StopDebug()
+	l.Println("[DEBUG] four")
+	l.Println("[INFO] five")
+
+	got := strings.Join(messages(ls), ",")
+	if got != "[DEBUG] one,[DEBUG] two,[INFO] five" {
+		t.Errorf("buffer %q", got)
+	}
+	if strings.Contains(out.String(), "DEBUG") || !strings.Contains(out.String(), "five") {
+		t.Errorf("stdout %q", out.String())
+	}
+}
+
+// At level debug every debug line is kept and KeepDebug says it was on.
+func TestKeepDebugAtLevelDebug(t *testing.T) {
+	ls := NewLogStream(io.Discard, 10)
+	_ = ls.SetLevel("debug")
+	if !ls.DebugAlways() {
+		t.Error("DebugAlways false at level debug")
+	}
+	if _, on := ls.KeepDebug(); !on {
+		t.Error("KeepDebug at level debug: on false")
+	}
+	ls.StopDebug()
+	log.New(ls, "", 0).Println("[DEBUG] kept")
+	if ls.EntryCount() != 1 {
+		t.Errorf("buffer %q", messages(ls))
+	}
+}
+
+// KeepDebug and StopDebug while lines are written (run with -race).
+func TestKeepDebugWhileWriting(t *testing.T) {
+	ls := NewLogStream(io.Discard, 50)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			if i%2 == 0 {
+				ls.KeepDebug()
+			} else {
+				ls.StopDebug()
+			}
+			_ = ls.DebugUntil()
+		}
+	}()
+	l := log.New(ls, "", 0)
+	for i := 0; i < 200; i++ {
+		l.Println("[DEBUG] x")
+	}
+	<-done
 }

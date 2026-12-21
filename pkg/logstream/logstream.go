@@ -30,8 +30,10 @@ type LogStream struct {
 	nextID    int64
 	mu        sync.RWMutex
 
-	original io.Writer
-	minLevel atomic.Int32 // lines below it are not written to original
+	original   io.Writer
+	minLevel   atomic.Int32 // lines below it are not written to original
+	debugUntil atomic.Int64 // unix nano: debug lines are kept until then (KeepDebug)
+	now        func() time.Time
 
 	clients   map[chan LogEntry]struct{}
 	clientsMu sync.RWMutex
@@ -45,7 +47,8 @@ type LogStream struct {
 	hooks   atomic.Pointer[[]*hook] // copied on change, read without a lock
 }
 
-// Levels for SetLevel; the ring buffer keeps every line.
+// Levels for SetLevel; the ring buffer keeps info and above, debug only at level debug or
+// while KeepDebug asked for it.
 const (
 	LevelDebug int32 = iota
 	LevelInfo
@@ -73,6 +76,37 @@ func (ls *LogStream) SetLevel(s string) error {
 	lvl, err := ParseLevel(s)
 	ls.minLevel.Store(lvl)
 	return err
+}
+
+// DebugWindow is how long KeepDebug keeps debug lines.
+const DebugWindow = 15 * time.Minute
+
+// KeepDebug keeps debug lines in the buffer for DebugWindow from now; on tells whether they
+// were kept already (an earlier window or level debug).
+func (ls *LogStream) KeepDebug() (until time.Time, on bool) {
+	on = ls.debugKept()
+	until = ls.now().Add(DebugWindow)
+	ls.debugUntil.Store(until.UnixNano())
+	return until, on
+}
+
+// StopDebug ends the window KeepDebug started.
+func (ls *LogStream) StopDebug() { ls.debugUntil.Store(0) }
+
+// DebugUntil is the end of the window KeepDebug started, zero when none is open.
+func (ls *LogStream) DebugUntil() time.Time {
+	u := ls.debugUntil.Load()
+	if u == 0 || ls.now().UnixNano() >= u {
+		return time.Time{}
+	}
+	return time.Unix(0, u)
+}
+
+// DebugAlways tells whether level debug keeps every debug line anyway.
+func (ls *LogStream) DebugAlways() bool { return ls.minLevel.Load() == LevelDebug }
+
+func (ls *LogStream) debugKept() bool {
+	return ls.DebugAlways() || ls.now().UnixNano() < ls.debugUntil.Load()
 }
 
 // levelTagRegex finds the first [TAG] after the timestamp and the optional file:line of log.Lshortfile.
@@ -129,6 +163,7 @@ func NewLogStream(original io.Writer, bufferSize int) *LogStream {
 		written:   written,
 		clients:   make(map[chan LogEntry]struct{}),
 		sources:   make(map[string]struct{}),
+		now:       time.Now,
 	}
 	ls.minLevel.Store(LevelInfo)
 	return ls
@@ -141,8 +176,13 @@ func (ls *LogStream) Write(p []byte) (n int, err error) {
 		return ls.original.Write(p)
 	}
 
+	tag := tagLevel(line)
+	// a debug line nobody asked for is dropped before it is parsed
+	if tag == LevelDebug && !ls.debugKept() {
+		return len(p), nil
+	}
 	entry := ls.parseLine(line)
-	entry.TagLevel = tagLevelNames[tagLevel(line)]
+	entry.TagLevel = tagLevelNames[tag]
 	n, err = len(p), nil
 	if lineLevel(line, entry) >= ls.minLevel.Load() {
 		n, err = ls.original.Write(p)
@@ -187,7 +227,7 @@ func (ls *LogStream) Write(p []byte) (n int, err error) {
 
 type hook struct{ fn func(LogEntry) }
 
-// AddHook calls fn with every entry, on the goroutine that logged it and under the log
+// AddHook calls fn with every entry kept, on the goroutine that logged it and under the log
 // package's lock: fn must not log or block. The func returned stops it.
 func (ls *LogStream) AddHook(fn func(LogEntry)) func() {
 	h := &hook{fn}

@@ -1156,6 +1156,8 @@ func (s *Server) setupRoutes() {
 		api.GET("/debug/sources", s.handleAPIDebugSources)
 		api.GET("/debug/history", s.handleAPIDebugHistory)
 		api.GET("/debug/stats", s.handleAPIDebugStats)
+		api.GET("/debug/keep", s.handleAPIDebugKeep)
+		api.POST("/debug/keep", s.handleAPIDebugKeep)
 
 		// Stats/metrics endpoints
 		api.GET("/stats", s.handleAPIStats)

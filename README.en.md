@@ -119,7 +119,7 @@ docker run -d --name vclu \
   ghcr.io/domktorymysli/vclu:latest
 ```
 
-`--log-opt` caps the container log at 3 files of 10 MB. vclu writes messages from info up; `"log": { "level": "debug" }` in `.vclu.json` adds debug ones (`warn`, `error`: only warnings and errors). The panel's log page and `vclu_logs` always have them.
+`--log-opt` caps the container log at 3 files of 10 MB. vclu writes messages from info up; `"log": { "level": "debug" }` in `.vclu.json` adds debug ones (`warn`, `error`: only warnings and errors). The panel's log page and `vclu_logs` have them on request: "Show debug" or `level: "debug"` keeps them for 15 minutes.
 
 `--restart unless-stopped` is needed because vclu ends its process at the end of the wizard to start again. `--network host` is needed for UDP broadcast (Grenton discovery) and mDNS (HomeKit).
 
