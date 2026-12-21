@@ -2049,7 +2049,7 @@ function Calendar._callRemote(plugin, name, paramsJSON, confirmed, rolesJSON, ro
     if p.time then opts.time, opts.duration = p.time, tostring(p.duration or 60) .. 'm' end
     local added, res = pcall(cal.add, cal, opts)
     if not added then
-        log():warn('[CALENDAR] ' .. cal._id .. ': an event from the cloud not added: ' .. tostring(res))
+        log():warn('[CALENDAR] ' .. cal.id .. ': an event from the cloud not added: ' .. tostring(res))
         return remoteAnswer('Nie udało się dodać wydarzenia.', 'failed')
     end
     cal:_markPage(res)
