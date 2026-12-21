@@ -322,6 +322,15 @@ func main() {
 	})
 	webSrv.SetMatterServer(matterSrv)
 
+	// The Matter controller: devices paired on the Matter devices page; their objects before the first load
+	matterCtl := newMatterController(cluDir, masterConfig, srv)
+	luaEngine.SetMatterController(lua.MatterControllerBridge{
+		Devices: matterCtl.LuaDevices,
+		Poll:    matterCtl.PollEvent,
+		Command: matterCtl.Command,
+	})
+	webSrv.SetMatterController(matterCtl)
+
 	// Start MCP server (always created, enabled flag gates requests at runtime)
 	mcpDevices := mcp.NewDeviceProvider(luaEngine)
 	mcpConfig := mcp.NewConfigProvider(cluDir)
@@ -348,6 +357,7 @@ func main() {
 		mcpSrv.SetEnabled(true)
 	}
 	mcpSrv.SetMatter(matterSrv)
+	mcpSrv.SetMatterController(matterCtl)
 	webSrv.SetMCPServer(mcpSrv)
 
 	// Register pre-reset callback to block HomeKit callbacks BEFORE Lua reload
@@ -533,6 +543,7 @@ func main() {
 	go historyStore.Flush() // early write in case a slow stop below runs into the systemd kill; Close bounds the wait
 	metricsCollector.Stop() // final flush before exit
 	// Matter before HomeKit: its CloseSession lets the controllers reconnect at once after the restart
+	matterCtl.Stop()
 	matterSrv.Stop()
 	if homekitSrv != nil {
 		if err := homekitSrv.Stop(); err != nil {

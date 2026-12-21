@@ -7,6 +7,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/matter"
+	mc "github.com/Domktorymysli/vclu/pkg/matter/controller"
 )
 
 type fakeMatter struct{}
@@ -41,5 +42,25 @@ func TestMatterTool(t *testing.T) {
 		if strings.Contains(strings.ToLower(text), "verifier") || strings.Contains(strings.ToLower(text), "passcode") {
 			t.Fatalf("a secret's name in %s", text)
 		}
+	}
+}
+
+type fakeMatterDevices struct{}
+
+func (fakeMatterDevices) Status() mc.Status { return mc.Status{Running: true, Devices: 1, Online: 1, PAAs: 74} }
+func (fakeMatterDevices) Devices() []mc.DeviceStatus {
+	on := 1.0
+	return []mc.DeviceStatus{{Device: mc.Device{ID: "gniazdko_salon", Name: "Gniazdko", VendorName: "Shelly",
+		Functions: []mc.Function{{Key: "", Kind: mc.KindSwitch, Endpoint: 1}}}, Online: true, Values: map[string]*float64{"": &on}}}
+}
+
+// vclu_matter lists the devices vclu paired, read only, and points to the panel for pairing.
+func TestMatterToolDevices(t *testing.T) {
+	srv := phase2Harness(&mockLuaExecutor{}, nil)
+	srv.SetMatter(fakeMatter{})
+	srv.SetMatterController(fakeMatterDevices{})
+	_, text := mediaCall(t, devBotCtx(false), srv.handleMatter, nil)
+	if !strings.Contains(text, `"gniazdko_salon"`) || !strings.Contains(text, `"online":true`) || !strings.Contains(text, "/matter/devices") {
+		t.Fatalf("%s", text)
 	}
 }

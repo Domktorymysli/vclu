@@ -165,6 +165,9 @@ type VCLUMatterConfig struct {
 	Port      int      `json:"port,omitempty"`      // UDP; default 5540
 	Interface string   `json:"interface,omitempty"` // mDNS only on this interface; empty: every LAN one
 	Excluded  []string `json:"excluded,omitempty"`  // old "leave out" switch: moved once to the Matter access Hidden (matter.MigrateExcluded)
+	// ControllerTestDevices: the Matter devices page also pairs CHIP test devices (test PAAs,
+	// development certification). For development only; set in this file, not in the panel.
+	ControllerTestDevices bool `json:"controllerTestDevices,omitempty"`
 }
 
 // VCLUMCPConfig contains MCP (Model Context Protocol) server settings

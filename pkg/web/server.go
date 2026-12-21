@@ -183,6 +183,7 @@ type Server struct {
 	homekitSyncMu    sync.Mutex
 	homekitSyncTimer *time.Timer // a pending bridge rebuild (scheduleHomeKitSync)
 	matter           MatterBridge
+	matterCtl        MatterController
 	onAccessChange   func()
 	automations      *automation.Engine
 	automationViewer func(actor, path string) bool // see SetAutomationViewer
@@ -852,6 +853,7 @@ func (s *Server) setupRoutes() {
 
 	// Matter page
 	s.router.GET("/matter", s.handleMatter)
+	s.router.GET("/matter/devices", s.handleMatterDevices)
 
 	// Access Control pages
 	s.router.GET("/access", s.handleAccess)
@@ -982,6 +984,8 @@ func (s *Server) setupRoutes() {
 		api.POST("/matter/save", s.handleAPIMatterSave)
 		api.POST("/matter/window", s.handleAPIMatterWindow)
 		api.POST("/matter/fabrics/:index/remove", s.handleAPIMatterRemoveFabric)
+		// Matter devices vclu pairs (also on the LAN listener and through the tunnel: remoteRoutes)
+		matterCtlRoutes(api, s, "/matter/controller")
 
 		// MCP endpoints
 		api.GET("/cloud/status", s.handleAPICloudStatus)

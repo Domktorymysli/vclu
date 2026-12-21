@@ -96,10 +96,13 @@ func TestBackupLeavesOutLANCertificate(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "matter"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{"matter", "matter-controller"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, f := range []string{localKeyFile, localCertFile, localStateFile, "init.lua", "matter/vclu.setup", "matter/node.fabrics"} {
+	for _, f := range []string{localKeyFile, localCertFile, localStateFile, "init.lua", "matter/vclu.setup", "matter/node.fabrics",
+		"matter-controller/ctrl-ca", "matter-controller/vclu-devices"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
