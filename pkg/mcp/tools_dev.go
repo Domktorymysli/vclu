@@ -462,6 +462,7 @@ func (s *MCPServer) handleLogs(ctx context.Context, req mcplib.CallToolRequest) 
 		}
 		minRank = r
 	}
+	// after every argument is checked: a refused call opens no window
 	answer := map[string]any{"env": "runtime"}
 	if dk, ok := s.logs.(DebugKeeper); ok && minRank == logLevelRank["debug"] {
 		until, on := dk.KeepDebug()

@@ -84,10 +84,11 @@ const DebugWindow = 15 * time.Minute
 // KeepDebug keeps debug lines in the buffer for DebugWindow from now; on tells whether they
 // were kept already (an earlier window or level debug).
 func (ls *LogStream) KeepDebug() (until time.Time, on bool) {
-	on = ls.debugKept()
-	until = ls.now().Add(DebugWindow)
-	ls.debugUntil.Store(until.UnixNano())
-	return until, on
+	now := ls.now()
+	until = now.Add(DebugWindow)
+	// one Swap: of two calls at once only one sees no window before it
+	old := ls.debugUntil.Swap(until.UnixNano())
+	return until, ls.DebugAlways() || now.UnixNano() < old
 }
 
 // StopDebug ends the window KeepDebug started.
@@ -100,6 +101,14 @@ func (ls *LogStream) DebugUntil() time.Time {
 		return time.Time{}
 	}
 	return time.Unix(0, u)
+}
+
+// Remaining is the time left of the window KeepDebug started, 0 when none is open.
+func (ls *LogStream) Remaining() time.Duration {
+	if u := ls.DebugUntil(); !u.IsZero() {
+		return u.Sub(ls.now())
+	}
+	return 0
 }
 
 // DebugAlways tells whether level debug keeps every debug line anyway.

@@ -5,6 +5,8 @@ import (
 	"io"
 	"log"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -318,4 +320,42 @@ func TestKeepDebugWhileWriting(t *testing.T) {
 		l.Println("[DEBUG] x")
 	}
 	<-done
+}
+
+// Remaining counts down on the stream's clock.
+func TestKeepDebugRemaining(t *testing.T) {
+	ls := NewLogStream(io.Discard, 10)
+	clk := withClock(ls)
+	if ls.Remaining() != 0 {
+		t.Fatal("time left without a window")
+	}
+	ls.KeepDebug()
+	clk.t = clk.t.Add(5 * time.Minute)
+	if got := ls.Remaining(); got != 10*time.Minute {
+		t.Errorf("Remaining after 5 min = %v", got)
+	}
+	clk.t = clk.t.Add(10 * time.Minute)
+	if got := ls.Remaining(); got != 0 {
+		t.Errorf("Remaining after the window = %v", got)
+	}
+}
+
+// Of calls at once only one finds no window before it.
+func TestKeepDebugConcurrentOnce(t *testing.T) {
+	ls := NewLogStream(io.Discard, 10)
+	var wg sync.WaitGroup
+	var first atomic.Int32
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, on := ls.KeepDebug(); !on {
+				first.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if first.Load() != 1 {
+		t.Errorf("%d calls saw no window before them, want 1", first.Load())
+	}
 }

@@ -118,7 +118,7 @@ func (s *Server) debugStatus() gin.H {
 	if until := s.logStream.DebugUntil(); !until.IsZero() {
 		out["on"] = true
 		out["until"] = until.Format(time.RFC3339)
-		out["left_s"] = int(time.Until(until).Seconds())
+		out["left_s"] = int(s.logStream.Remaining().Seconds())
 	}
 	return out
 }

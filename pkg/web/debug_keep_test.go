@@ -48,8 +48,8 @@ func TestDebugKeep_API(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: e.session})
 	w := httptest.NewRecorder()
 	e.s.router.ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("POST without CSRF: %d", w.Code)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "CSRF") {
+		t.Errorf("POST without CSRF: %d %s", w.Code, w.Body.String())
 	}
 	if w := e.do(t, "POST", "/api/debug/keep", `{"on":true}`, "apikey"); w.Code != http.StatusForbidden {
 		t.Errorf("POST by API key: %d", w.Code)

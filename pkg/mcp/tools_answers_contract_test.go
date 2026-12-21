@@ -88,6 +88,11 @@ func TestContract_MCPLogs_DefaultHidesDebug(t *testing.T) {
 		t.Errorf("an answer without level debug started the window: %v", plain)
 	}
 
+	// a refused call opens no window
+	if res, err := srv.handleLogs(devBotCtx(false), makeCallRequest(map[string]any{"level": "debug", "filter": "("})); err != nil || !res.IsError || !ls.DebugUntil().IsZero() {
+		t.Fatalf("invalid filter: %v, window %v", err, ls.DebugUntil())
+	}
+
 	// the first call with level debug has none yet and says it started them now
 	first := devCall(t, srv.handleLogs, map[string]any{"level": "debug"})
 	note, _ := first["note"].(string)
