@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -15,22 +16,28 @@ type sandboxHouse struct {
 	Plugins  []map[string]any
 	Firmware string
 	Access   map[string]any // AccessControl's rules, profiles and assignments
-	known    bool           // the live runtime answered
+	// Calendars are Calendar._export(): definitions and saved state, copied read-only
+	Calendars      []map[string]any
+	CalendarsError string // the export failed on the house
+	calendarsKnown bool   // the house sent its calendars (also none)
+	known          bool   // the live runtime answered
 }
 
 // UnmarshalJSON takes {} for an empty list: the Lua encoder cannot tell them apart.
 func (h *sandboxHouse) UnmarshalJSON(b []byte) error {
 	var raw struct {
-		Features json.RawMessage `json:"features"`
-		Offline  json.RawMessage `json:"offline"`
-		Plugins  json.RawMessage `json:"plugins"`
-		Firmware string          `json:"firmware"`
-		Access   map[string]any  `json:"access"`
+		Features       json.RawMessage `json:"features"`
+		Offline        json.RawMessage `json:"offline"`
+		Plugins        json.RawMessage `json:"plugins"`
+		Firmware       string          `json:"firmware"`
+		Access         map[string]any  `json:"access"`
+		Calendars      json.RawMessage `json:"calendars"`
+		CalendarsError string          `json:"calendarsError"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
 	}
-	h.Firmware, h.Access = raw.Firmware, raw.Access
+	h.Firmware, h.Access, h.CalendarsError = raw.Firmware, raw.Access, raw.CalendarsError
 	for _, f := range []struct {
 		src json.RawMessage
 		dst any
@@ -42,8 +49,31 @@ func (h *sandboxHouse) UnmarshalJSON(b []byte) error {
 			return err
 		}
 	}
+	h.readCalendars(raw.Calendars)
 	h.known = true
 	return nil
+}
+
+// readCalendars keeps the calendars of a well-formed id; one of another shape does not cost
+// the sandbox the rest of the house.
+func (h *sandboxHouse) readCalendars(src json.RawMessage) {
+	if len(src) == 0 || string(src) == "null" {
+		return
+	}
+	h.calendarsKnown = true
+	if string(src) == "{}" {
+		return
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(src, &list); err != nil {
+		h.CalendarsError = "calendars unreadable: " + err.Error()
+		return
+	}
+	for _, c := range list {
+		if id, _ := c["id"].(string); calendarIDRe.MatchString(id) {
+			h.Calendars = append(h.Calendars, c)
+		}
+	}
 }
 
 // hideObjects drops the plugin objects the bot may not read: their paths would name them.
@@ -108,6 +138,33 @@ func (run *sandboxRun) applyHouseAfterProxies(L *lua.LState) error {
 		}
 	}
 	return nil
+}
+
+// seedCalendars puts the saved state of the house's calendars where persist() finds it, once
+// per scenario: a reload step keeps what the draft changed, as on the house.
+func (run *sandboxRun) seedCalendars() {
+	for _, c := range run.house.Calendars {
+		id, _ := c["id"].(string)
+		if st, ok := c["state"].(map[string]any); ok {
+			run.kv.store("module:" + strings.ToLower("calendar."+id))["state"] = st
+		}
+		delete(c, "state")
+	}
+}
+
+// installCalendars builds read-only copies of the house's calendars (lua/calendars.lua) before
+// the drafts load.
+func (run *sandboxRun) installCalendars(L *lua.LState) error {
+	if err := L.DoString(sandboxCalendarsLua); err != nil {
+		return err
+	}
+	list := make([]any, len(run.house.Calendars))
+	for i, c := range run.house.Calendars {
+		list[i] = c
+	}
+	fn := L.GetGlobal("__sandbox_calendars")
+	return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, goToLua(L, list),
+		lua.LBool(run.house.calendarsKnown), lua.LString(run.house.CalendarsError))
 }
 
 // installPlugins gives Plugin.getPlugin stand-ins of the plugins installed on the house.
