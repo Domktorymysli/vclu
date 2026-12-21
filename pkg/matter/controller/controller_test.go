@@ -55,7 +55,7 @@ func newTestDevice(t *testing.T, serial string) *testDevice {
 		VendorID: devcreds.VendorID, ProductID: devcreds.ProductID, Capabilities: onboarding.CapOnNetwork, HasCapabilities: true}
 	n, err := node.New(node.Config{Store: storage.NewMemory(), Clock: clock.Real(), Post: post,
 		Passcode: d.code.Passcode, Discriminator: 3840,
-		Info: root.BasicInfo{VendorName: "Acme‮", VendorID: devcreds.VendorID, ProductName: "Plug <b>M</b>\n",
+		Info: root.BasicInfo{VendorName: "Acme\u202e", VendorID: devcreds.VendorID, ProductName: "Plug <b>M</b>\n",
 			ProductID: devcreds.ProductID, SoftwareVersion: 1, SoftwareVersionString: "1", SerialNumber: serial, UniqueID: serial},
 		Att: devcreds.Attestation(), Interface: "lo", BuildTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
 	if err != nil {
@@ -497,7 +497,7 @@ func TestSlugAndClean(t *testing.T) {
 			t.Errorf("Slug(%q) = %q", in, got)
 		}
 	}
-	if got := CleanText("  a‮b\x00c\n d  "); got != "abc d" {
+	if got := CleanText("  a\u202eb\x00c\n d  "); got != "abc d" {
 		t.Errorf("%q", got)
 	}
 	if got := CleanText(strings.Repeat("ż", 100)); len([]rune(got)) != maxText {

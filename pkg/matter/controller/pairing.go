@@ -83,7 +83,6 @@ func (m *Manager) pair(j *Job, p onboarding.Payload, name, area string) {
 	ctx, cancel := context.WithTimeout(m.ctx, CommissionTimeout)
 	defer cancel()
 	st, err := m.commission(ctx, p, name, area)
-	p = onboarding.Payload{}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	end := m.opts.Now()
