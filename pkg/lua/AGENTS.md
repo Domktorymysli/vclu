@@ -395,3 +395,8 @@ Contract: `pkg/lua/expose_click_test.go`, `pkg/homekit/click_test.go`.
 ### Scales
 Home Assistant sends brightness 0..100 (`brightness_scale`); a dimmer's value is 0..1; an on/off
 light has no brightness at all. See `runtime/integrations/homeassistant/Commands.lua`.
+
+## Notify: an empty Lua table encodes as `[]`
+`JSON.encode({})` gives `[]`, which Go refuses to read as an object: a request whose fields may
+all be nil needs one that is always set (`Notify.lua`'s `priority`) or a Go side that takes `[]`
+(`notify.RouteStore.PlanJSON`).

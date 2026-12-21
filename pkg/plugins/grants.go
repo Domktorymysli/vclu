@@ -200,6 +200,13 @@ func WithinRequest(g config.PluginGrants, requested Permissions) config.PluginGr
 		}
 		g.Actions = &out
 	}
+	// a permission plugin.json does not ask for is not kept for a later version
+	if !requested.Notify {
+		g.Notify = nil
+	}
+	if !requested.NotifyChannel {
+		g.NotifyChannel = nil
+	}
 	// what the user allows now is the actions as plugin.json declares them, confirmation too
 	confirmed := []string{}
 	if g.Actions != nil {

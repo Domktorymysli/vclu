@@ -1433,6 +1433,8 @@ function PluginSandbox:create(pluginId, permissions)
         clu = permissions.clu == true,
         tftp = permissions.tftp == true,
         serial = permissions.serial == true,
+        notify = permissions.notify == true,
+        notifyChannel = permissions.notifyChannel == true,
     }
     -- How the user narrowed them (grants in .vclu.json): lists of hosts and topic filters,
     -- nil allows any, an empty list none
@@ -1490,6 +1492,7 @@ function PluginSandbox:create(pluginId, permissions)
     end
 
     self.sandboxes[pluginId] = sandbox
+    if sandbox.permissions.notify and Notify then Notify._sender(pluginId) end
     Logger:info("[SANDBOX] Created sandbox for: " .. pluginId)
 
     return sandbox
@@ -2243,6 +2246,92 @@ function PluginSandbox:buildAPI(sandbox)
         local key = Draw._registerPlugin(pluginId, name, spec, wrap, view)
         sandbox.widgets[key] = true
         return key
+    end
+
+    -- A notification through Notify (permission notify): the user picks who gets it and how;
+    -- the plugin never names people or channels, its tag is kept under its id and open is one of
+    -- its own dashboards
+    local NOTIFY_FIELDS = { title = true, body = true, priority = true, tag = true, open = true }
+    api.notify = function(opts)
+        if not sandbox.permissions.notify then
+            error(missingPermission(sandbox, pluginId, "plugin:notify", "notify"), 0)
+        end
+        if not Notify then return nil, "notifications are not available" end
+        if type(opts) ~= "table" then error("plugin:notify: expects { title, body, priority, tag, open }", 0) end
+        for k in originalPairs(opts) do
+            if not NOTIFY_FIELDS[k] then
+                error("plugin:notify: unknown field " .. tostring(k)
+                    .. " (title, body, priority, tag, open; who gets it and how is the user's setting)", 0)
+            end
+        end
+        local title, body, priority = rawget(opts, "title"), rawget(opts, "body"), rawget(opts, "priority")
+        local tag, open = rawget(opts, "tag"), rawget(opts, "open")
+        if type(title) ~= "string" or title:match("^%s*$") or #title > Notify.MAX_TITLE then
+            error("plugin:notify: title is a string of 1 to " .. Notify.MAX_TITLE .. " bytes", 0)
+        end
+        if body ~= nil and (type(body) ~= "string" or #body > Notify.MAX_BODY) then
+            error("plugin:notify: body is a string of at most " .. Notify.MAX_BODY .. " bytes", 0)
+        end
+        if priority ~= nil and priority ~= "normal" and priority ~= "high" then
+            error('plugin:notify: priority is "normal" or "high"', 0)
+        end
+        if tag ~= nil and (type(tag) ~= "string" or #tag > 64) then
+            error("plugin:notify: tag is a string of at most 64 bytes", 0)
+        end
+        local n = { title = maskSecrets(sandbox, title), body = body and maskSecrets(sandbox, body) or nil,
+            priority = priority, tag = tag and ("plugin:" .. pluginId .. ":" .. maskSecrets(sandbox, tag)) or nil }
+        if open ~= nil then
+            -- a dashboard it built itself: a name another plugin or a module took does not count
+            local d = type(open) == "string" and _dashboards and _dashboards[dashPrefix .. "_" .. open]
+            if not sandbox.declaredDashboards[open] or not d or d._plugin ~= pluginId then
+                error("plugin:notify: open is a dashboard of the plugin's plugin.json \"dashboards\" it built", 0)
+            end
+            n.open = "/d/" .. dashPrefix .. "_" .. open
+        end
+        return Notify._plugin(pluginId, n)
+    end
+
+    -- A channel others' notifications reach (permission notifyChannel): send(msg, address) gets
+    -- only what the user routed to it, with the address set for that person
+    api.notifyChannel = function(name, spec)
+        if not sandbox.permissions.notifyChannel then
+            error(missingPermission(sandbox, pluginId, "plugin:notifyChannel", "notifyChannel"), 0)
+        end
+        if not Notify then error("plugin:notifyChannel: notifications are not available", 0) end
+        if type(name) ~= "string" or #name > 32 or not name:match("^[a-z][a-z0-9_]*$") then
+            error("plugin:notifyChannel: name is lower-case letters, digits and _ (at most 32)", 0)
+        end
+        if type(spec) ~= "table" then
+            error("plugin:notifyChannel(name, { label, send, address = { label, pattern } })", 0)
+        end
+        local label, send, address = rawget(spec, "label"), rawget(spec, "send"), rawget(spec, "address")
+        if type(label) ~= "string" or label:match("^%s*$") or #label > 40 then
+            error("plugin:notifyChannel: label is a string of 1 to 40 bytes", 0)
+        end
+        if type(send) ~= "function" then error("plugin:notifyChannel: send is function(msg, address)", 0) end
+        if type(address) ~= "table" then error("plugin:notifyChannel: address = { label, pattern }", 0) end
+        local alabel, pattern = rawget(address, "label"), rawget(address, "pattern")
+        if type(alabel) ~= "string" or alabel:match("^%s*$") or #alabel > 40 then
+            error("plugin:notifyChannel: address.label is a string of 1 to 40 bytes", 0)
+        end
+        if pattern ~= nil and (type(pattern) ~= "string" or #pattern > 200 or not pcall(string.find, "", pattern)) then
+            error("plugin:notifyChannel: address.pattern is a Lua pattern", 0)
+        end
+        -- the core matches it, outside the plugin's time budget: few repeats keep it quick
+        if pattern and select(2, pattern:gsub("%%.", ""):gsub("[%*%+%-]", "")) > 3 then
+            error("plugin:notifyChannel: address.pattern has at most 3 of * + -", 0)
+        end
+        local function deliver(msg, addr)
+            if sandbox.dead then return false, "plugin " .. pluginId .. " is stopped" end
+            local res = pack(pcall(send, msg, addr))
+            if not res[1] then error(maskSecrets(sandbox, tostring(res[2])), 0) end
+            local why = res[3]
+            if type(why) == "string" then why = maskSecrets(sandbox, why) end
+            return res[2], why
+        end
+        local id, err = Notify._register(pluginId, name, { label = label, addressLabel = alabel, pattern = pattern, send = deliver })
+        if not id then error("plugin:notifyChannel: " .. tostring(err), 0) end
+        return id
     end
 
     -- A disabled plugin's code may still be called (a sensor getter, a pending
@@ -3032,6 +3121,8 @@ function PluginSandbox:cleanup(pluginId)
     end
     sandbox.dashboards = {}
     sandbox.actions = {}
+    -- its notification channels and its place among senders
+    if Notify and Notify._dropPlugin then Notify._dropPlugin(pluginId) end
     -- its widget types: placed tiles say the widget is not available
     if Draw and Draw._unregisterPlugin then Draw._unregisterPlugin(pluginId) end
     sandbox.widgets = {}

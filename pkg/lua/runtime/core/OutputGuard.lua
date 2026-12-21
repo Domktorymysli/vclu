@@ -14,7 +14,7 @@
 -- stop on every promote. The new state reads the start and goes on.
 -- The off is checked CONFIRM_MS later (a Grenton output is read back). Not off: tried again with
 -- backoff; from the second failure on, logged at error level and sent as a notification
--- (Cloud.notify). Starts of paths no guard watches are dropped PRUNE_DELAY_MS after a load.
+-- (Notify, sender system:maxOn). Starts of paths no guard watches are dropped PRUNE_DELAY_MS after a load.
 -- A CLU drops a burst of packets: the guard's offs and reads go out one CLU at a time, spaced by
 -- RemoteSubscription's batchDelay (30-100 ms), without blocking; other objects at once.
 -- @module core.OutputGuard
@@ -109,8 +109,8 @@ local function since(g, e)
 end
 
 local function notify(g, title, body)
-    if not Cloud or not Cloud.notify then return end
-    local ok, err = pcall(Cloud.notify, { title = title, body = body, priority = "high", tag = "maxon:" .. g.path })
+    if not Notify then return end
+    local ok, err = pcall(Notify._system, "system:maxOn", { title = title, body = body, priority = "high", tag = "maxon:" .. g.path })
     if not ok then log():warn("[OutputGuard] %s: notification not sent: %s", g.path, tostring(err)) end
 end
 

@@ -334,3 +334,11 @@ containers and VPNs (`pkg/lanif`), so a plugin finds devices by id without guess
 A token a plugin refreshes itself goes to `kvSet(key, v, {secure = true})`; secrets are the user's.
 Only files listed in plugin.json `files` are installed; a module template the user copies by
 hand is documentation, not a plugin file.
+
+## Notifications: notify and notifyChannel (#363, decision 0006)
+Plain permissions allowed on install like `modbus`; an update adding one waits (`allowedBy`), and
+`WithinRequest` drops a grant plugin.json does not ask for. A plugin sends through `Notify._plugin`
+and never names people or channels; a channel's id is `<plugin id>:<name>`, so another plugin with
+the same name never gets its routes. Routes live in Go (`pkg/notify/routes.go`) and reach Lua only
+as a plan per notification; nothing of them is in a plugin's environment. Tests:
+`pkg/lua/notify_routes_test.go`, `pkg/plugins/notify_permission_test.go`.

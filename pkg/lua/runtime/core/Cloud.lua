@@ -18,6 +18,8 @@
 --
 --   Cloud.disable(); Cloud.enable(); if Cloud.enabled() then ... end
 --
+-- Cloud.notify goes through Notify (core/Notify.lua): the Powiadomienia page may route it to
+-- other channels too; with nothing set it is a push, as here.
 -- vCLU sends the notification to the cloud, which picks the people (to) and sends a push to
 -- their phones; the cloud never sees the buttons' code, only their labels. A pressed button
 -- comes back with who pressed it, and its run(who) runs here, as that person (origin "remote",
@@ -34,7 +36,6 @@
 local Cloud = { DEFAULT_EXPIRES = 3600, MAX_EXPIRES = 86400, MAX_ACTIONS = 3 }
 
 local sent = {}   -- notification id -> { expires = unix s, buttons = { id -> { run, roles } } }
-local seq = { n = 0 }
 
 local NOTIFY_KEYS = { id = true, title = true, body = true, priority = true, to = true, tag = true,
     open = true, actions = true, expires = true }
@@ -65,7 +66,7 @@ local function prune(t)
     end
 end
 
---- Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+--- Sends a notification, through Notify: to the members' phones unless the Powiadomienia page routes it elsewhere. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 -- @param opts table|string The options, or the title
 -- @param body string|nil The body, with a title
 -- @return string|nil The notification's id; nil and the reason when not sent
@@ -79,55 +80,65 @@ function Cloud.notify(opts, body)
     if type(opts.title) ~= 'string' or opts.title:match('^%s*$') then
         error('Cloud.notify: title is required', 2)
     end
-    local t = now()
-    seq.n = seq.n + 1
-    local id = opts.id or string.format('n%d-%d', math.floor(t), seq.n)
-    local msg = { type = 'notify', id = id, title = opts.title, body = opts.body, tag = opts.tag }
-
+    local n = { id = opts.id, title = opts.title, body = opts.body, tag = opts.tag, expires = opts.expires }
     if opts.priority ~= nil and opts.priority ~= 'normal' and opts.priority ~= 'high' then
         error('Cloud.notify: priority is "normal" or "high"', 2)
     end
-    msg.priority = opts.priority
+    n.priority = opts.priority
     if type(opts.to) == 'table' then
-        msg.to, msg.users = 'users', users(opts.to)
+        n.to, n.users = 'users', users(opts.to)
     elseif opts.to == nil or opts.to == 'all' or opts.to == 'admins' then
-        msg.to = opts.to
+        n.to = opts.to
     else
         error('Cloud.notify: to is "all", "admins" or a list of people', 2)
     end
     if opts.open ~= nil then
         local d = tostring(opts.open):gsub('^/d/', '')
-        msg.open = '/d/' .. d
+        n.open = '/d/' .. d
     end
+    if opts.actions ~= nil then n.actions = Cloud._checkActions(opts.actions, 'Cloud.notify', 3) end
+    return Notify._deliver('module', n)
+end
 
+--- Checks buttons as Cloud.notify and Notify's :actions take them: a list of { id, label, run, roles }.
+function Cloud._checkActions(list, who, level)
+    if type(list) ~= 'table' or #list > Cloud.MAX_ACTIONS then
+        error(who .. ': actions is a list of at most ' .. Cloud.MAX_ACTIONS .. ' buttons', level)
+    end
+    local out = {}
+    for i, a in ipairs(list) do
+        if type(a) ~= 'table' or type(a.label) ~= 'string' or type(a.run) ~= 'function' then
+            error(who .. ': action ' .. i .. ' needs a label and run = function(who)', level)
+        end
+        out[i] = { id = a.id or tostring(i), label = a.label, run = a.run, roles = a.roles }
+    end
+    return out
+end
+
+--- Sends n's push to the cloud (Notify._deliver, with the plan's push { to, users }): true, or nil and why.
+function Cloud._push(id, n, push)
+    local msg = { type = 'notify', id = id, title = n.title, body = n.body, tag = n.tag, priority = n.priority,
+        open = n.open }
+    if push.to ~= nil and push.to ~= '' then msg.to = push.to end
+    if msg.to == 'users' then msg.users = push.users end
     local buttons
-    if opts.actions ~= nil then
-        if type(opts.actions) ~= 'table' or #opts.actions > Cloud.MAX_ACTIONS then
-            error('Cloud.notify: actions is a list of at most ' .. Cloud.MAX_ACTIONS .. ' buttons', 2)
-        end
+    if n.actions then
         buttons, msg.actions = {}, {}
-        for i, a in ipairs(opts.actions) do
-            if type(a) ~= 'table' or type(a.label) ~= 'string' or type(a.run) ~= 'function' then
-                error('Cloud.notify: action ' .. i .. ' needs a label and run = function(who)', 2)
-            end
-            local aid = a.id or tostring(i)
-            buttons[aid] = { run = a.run, roles = a.roles }
-            msg.actions[i] = { id = aid, label = a.label }
+        for i, a in ipairs(n.actions) do
+            buttons[a.id] = { run = a.run, roles = a.roles }
+            msg.actions[i] = { id = a.id, label = a.label }
         end
     end
-
     if not __go_cloud_notify then return nil, 'vclu cloud is not available' end
     local ok, err = __go_cloud_notify(JSON.encode(msg))
-    if not ok then
-        log():warn('[CLOUD] notification not sent: %s', tostring(err))
-        return nil, err
-    end
+    if not ok then return nil, err end
+    local t = now()
     prune(t)
     if buttons then
-        local exp = math.min(tonumber(opts.expires) or Cloud.DEFAULT_EXPIRES, Cloud.MAX_EXPIRES)
+        local exp = math.min(tonumber(n.expires) or Cloud.DEFAULT_EXPIRES, Cloud.MAX_EXPIRES)
         sent[id] = { expires = t + exp, buttons = buttons }
     end
-    return id
+    return true
 end
 
 --- A channel for Calendar:notify and other code that takes an object with :send(e): each event becomes a notification with the event's title.
@@ -136,15 +147,11 @@ end
 -- @api public
 function Cloud.channel(opts)
     opts = opts or {}
-    local kinds = { reminder = 'Przypomnienie', start = 'Teraz', ['end'] = 'Koniec' }
     return {
         send = function(_self, e)
-            local when = e.at and os.date and os.date('%H:%M', math.floor(e.at)) or nil
-            local body = kinds[e.kind] or e.kind
-            if when and not e.allDay then body = (body and body .. ' · ' or '') .. when end
+            local title, body, tag = Notify._reminder(e)
             return Cloud.notify({
-                title = e.title or e.id or 'Kalendarz', body = body, to = opts.to, priority = opts.priority,
-                open = opts.open, tag = 'calendar:' .. tostring(e.calendar) .. ':' .. tostring(e.id),
+                title = title, body = body, to = opts.to, priority = opts.priority, open = opts.open, tag = tag,
             })
         end,
     }

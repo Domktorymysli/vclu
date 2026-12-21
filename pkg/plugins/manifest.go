@@ -24,6 +24,7 @@ import (
 //	  "tcp":      {"ports": [23]},
 //	  "mqtt":     {"subscribe": ["zigbee2mqtt/#"], "publish": ["zigbee2mqtt/+/set"]},
 //	  "modbus":   true,
+//	  "notify":   true, "notifyChannel": {"why": "..."},
 //	  "clu":      {"why": "..."}, "tftp": {"why": "..."}, "serial": {"why": "..."}
 //	}
 //
@@ -43,7 +44,7 @@ var tcpReservedPorts = map[int]string{1234: "clu", 69: "tftp", 502: "modbus", 18
 
 // ReservedPermissions: names kept for later versions of plugin API 2; today they refuse a
 // plugin as any unknown permission does.
-var ReservedPermissions = []string{"webhooks", "files", "notify", "gpio", "i2c", "onewire"}
+var ReservedPermissions = []string{"webhooks", "files", "gpio", "i2c", "onewire"}
 
 // knownManifestKeys: the top level of plugin.json this vclu reads or keeps for people and
 // agents; another key is logged, an "x-" one is the author's own.
@@ -276,7 +277,7 @@ func (p *Permissions) UnmarshalJSON(data []byte) error {
 			err = out.readTCP(where, v)
 		case "mqtt":
 			err = out.readMQTT(where, v)
-		case "modbus", "clu", "tftp", "serial":
+		case "modbus", "notify", "notifyChannel", "clu", "tftp", "serial":
 			err = out.readPlain(name, where, v)
 		default:
 			err = newerVclu(where)
@@ -469,7 +470,7 @@ func (p *Permissions) readMQTT(where string, v json.RawMessage) error {
 	return nil
 }
 
-// readPlain: modbus (true or {why}), clu, tftp and serial ({why}, required).
+// readPlain: modbus, notify and notifyChannel (true or {why}), clu, tftp and serial ({why}, required).
 func (p *Permissions) readPlain(name, where string, v json.RawMessage) error {
 	var o struct {
 		Why *LocalText `json:"why"`
@@ -482,12 +483,16 @@ func (p *Permissions) readPlain(name, where string, v json.RawMessage) error {
 	if err := checkWhy(where, o.Why); err != nil {
 		return err
 	}
-	if name != "modbus" && o.Why == nil {
+	if (name == "clu" || name == "tftp" || name == "serial") && o.Why == nil {
 		return fmt.Errorf(`%s: {"why": "..."}: the user allows it in the panel and reads why`, where)
 	}
 	switch name {
 	case "modbus":
 		p.Modbus = true
+	case "notify":
+		p.Notify = true
+	case "notifyChannel":
+		p.NotifyChannel = true
 	case "clu":
 		p.CLU = true
 	case "tftp":
@@ -541,7 +546,8 @@ func (p Permissions) MarshalJSON() ([]byte, error) {
 		}
 		out["mqtt"] = m
 	}
-	for name, on := range map[string]bool{"modbus": p.Modbus, "clu": p.CLU, "tftp": p.TFTP, "serial": p.Serial} {
+	for name, on := range map[string]bool{"modbus": p.Modbus, "notify": p.Notify, "notifyChannel": p.NotifyChannel,
+		"clu": p.CLU, "tftp": p.TFTP, "serial": p.Serial} {
 		if on {
 			out[name] = obj(name)
 		}
@@ -871,8 +877,8 @@ func checkFormFile(dir string, m PluginManifest) error {
 
 // Warnings name combinations the install dialog warns about: reading the house and reaching
 // the internet ("lan_internet", "mqtt_internet"), full control of a CLU ("clu_tftp"), a CLU
-// with the internet ("clu_internet"), and every device's Home Assistant announcements
-// ("mqtt_discovery_all").
+// with the internet ("clu_internet"), every device's Home Assistant announcements
+// ("mqtt_discovery_all"), and reading the notifications routed to its channel ("notify_channel").
 func (p Permissions) Warnings() []string {
 	out := []string{}
 	internet := len(p.Internet) > 0
@@ -890,6 +896,9 @@ func (p Permissions) Warnings() []string {
 	}
 	if p.CLU && internet {
 		out = append(out, "clu_internet")
+	}
+	if p.NotifyChannel {
+		out = append(out, "notify_channel")
 	}
 	return out
 }

@@ -2916,6 +2916,76 @@
                 }
             }
         },
+        "/api/notify/routes": {
+            "get": {
+                "description": "Who gets notifications (Notify, Cloud.notify, plugins) and through which channels: the people (members of vclu cloud and contacts), per person the channels for normal and high priority and an address per plugin channel, the channels (push and those plugins offer) and the plugins that send, with the people they reach (the owner by default). The panel's session only: an API key gets 403.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Notification routes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Replaces the routes with people and senders. An address must fit its channel's pattern (when the channel's plugin is running). The panel's session only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Save notification routes",
+                "parameters": [
+                    {
+                        "description": "The routes",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/notify.Routes"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/om/list": {
             "get": {
                 "security": [
@@ -4595,7 +4665,7 @@
                     "type": "integer"
                 },
                 "keptOff": {
-                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.",
+                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it is off: switched off on the\npanel, or never paired (the first start is the panel's).",
                     "type": "boolean"
                 },
                 "lastCommand": {
@@ -4716,6 +4786,59 @@
                 },
                 "until": {
                     "type": "string"
+                }
+            }
+        },
+        "notify.Person": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "description": "channel -\u003e address (Telegram chat id, phone)",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "high": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "description": "a contact's; a member's comes from the cloud",
+                    "type": "string"
+                },
+                "normal": {
+                    "description": "Normal and High: the channels per priority (\"push\" or \"\u003cplugin id\u003e:\u003cname\u003e\")",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "notify.Routes": {
+            "type": "object",
+            "properties": {
+                "people": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notify.Person"
+                    }
+                },
+                "senders": {
+                    "description": "Senders: plugin id -\u003e the people its notifications reach; a plugin not listed reaches the owner",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
                 }
             }
         },
@@ -5415,12 +5538,6 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
                 -9223372036854775808,
                 9223372036854775807,
                 1,
@@ -5431,6 +5548,12 @@
                 3600000000000,
                 -9223372036854775808,
                 9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
                 1,
                 1000,
                 1000000,
@@ -5439,12 +5562,6 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
                 "minDuration",
                 "maxDuration",
                 "Nanosecond",
@@ -5455,6 +5572,12 @@
                 "Hour",
                 "minDuration",
                 "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5787,6 +5910,125 @@
                     "type": "boolean"
                 },
                 "include_proxy": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "web.NotifyChannelView": {
+            "type": "object",
+            "properties": {
+                "addressLabel": {
+                    "type": "string"
+                },
+                "builtin": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "missing": {
+                    "description": "routed to, but its plugin is not running",
+                    "type": "boolean"
+                },
+                "plugin": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.NotifyPersonView": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "description": "channel -\u003e address (Telegram chat id, phone)",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "high": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "left": {
+                    "description": "a member with routes who is no longer in the home",
+                    "type": "boolean"
+                },
+                "member": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "a contact's; a member's comes from the cloud",
+                    "type": "string"
+                },
+                "normal": {
+                    "description": "Normal and High: the channels per priority (\"push\" or \"\u003cplugin id\u003e:\u003cname\u003e\")",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "role": {
+                    "description": "a member's: owner, admin, member",
+                    "type": "string"
+                },
+                "routed": {
+                    "description": "has routes of their own (else the default)",
+                    "type": "boolean"
+                }
+            }
+        },
+        "web.NotifyRoutesView": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifyChannelView"
+                    }
+                },
+                "membersKnown": {
+                    "description": "MembersKnown: false before the first members list from vclu cloud (not paired yet)",
+                    "type": "boolean"
+                },
+                "people": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifyPersonView"
+                    }
+                },
+                "senders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifySenderView"
+                    }
+                }
+            }
+        },
+        "web.NotifySenderView": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "description": "nothing set: the owner",
+                    "type": "boolean"
+                },
+                "people": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "running": {
                     "type": "boolean"
                 }
             }
