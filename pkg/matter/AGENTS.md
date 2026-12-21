@@ -155,9 +155,7 @@ fabric and controls them. Library: vclu-loom's `controller` and `client`.
 
 ## Who may pair
 Panel: a session (never the API key). Tunnel and LAN listener: owner and admin by the house's
-own members list (`LocalAccess.MemberRole`), not the cloud's role header. vclu-cloud passes only
-the paths in its `tunnelPaths` (internal/server/home_origin.go): `/api/matter/controller/` must be
-added there for clients through the cloud.
+own members list (`LocalAccess.MemberRole`), not the cloud's role header.
 
 ## Hardware notes
 Shelly Plug M Gen3 (VID 0x1490, PID 0x1865, fw 1.3.0): attests with the DCL roots; PASE over
