@@ -84,7 +84,7 @@ func (s *MCPServer) registerSandboxTools() {
 		"CLU objects come from imports/proxy_*.lua; integration objects (v1: Satel zones) from the live runtime or fixtures. "+
 		"Drafts load in production's order (modules/init.lua first, then by name); other production modules run only when required. "+
 		"Plugins do not run: Plugin.getPlugin gives a stand-in of one installed on the house, its calls listed in blocked_calls. "+
-		"Calendars other modules build are read-only copies of the house's (Calendar.get); a draft's changes to one stay in the sandbox, listed in blocked_calls. "+
+		"Calendars other modules build are read-only copies of the house's (Calendar.get); a draft's changes to one stay in the sandbox, listed in blocked_calls, and its reminders notify nobody. "+
 		"KV, persist (but those calendars' saved state) and history start empty. "+
 		"Failed expect_* steps are listed in errors and make success false. "+
 		fmt.Sprintf("The drafts and steps have %s; starting the test environment has its own %s (timing in the result shows where the time went).",

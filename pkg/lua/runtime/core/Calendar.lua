@@ -811,7 +811,8 @@ local EXPORT_WINDOW_KEYS = copy(RULE_KEYS)
 EXPORT_WINDOW_KEYS.value = true
 
 --- The calendars as the MCP sandbox copies them: what the module defined (no notify channels,
--- no handlers) and the saved state (who added an event without the actor). Read only.
+-- no handlers) and the saved state without who changed it (the actor of an added event or a
+-- saved week). Read only.
 function Calendar._export()
     local out = {}
     for _, id in ipairs(order) do
@@ -842,8 +843,10 @@ function Calendar._export()
         for k, w in pairs(type(st.who) == 'table' and st.who or {}) do
             if type(w) == 'table' then who[k] = { at = plain(w.at, 1), page = plain(w.page, 1) } end
         end
+        local weeks = plain(st.schedules, 7) or {}
+        for _, w in pairs(weeks) do if type(w) == 'table' then w.by = nil end end
         d.state = { events = plain(st.events, 6), skips = plain(st.skips, 2), pauses = plain(st.pauses, 4),
-            schedules = plain(st.schedules, 7), who = who, seq = plain(st.seq, 1) }
+            schedules = weeks, who = who, seq = plain(st.seq, 1) }
         out[#out + 1] = d
     end
     return out

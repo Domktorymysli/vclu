@@ -75,6 +75,23 @@ func TestSandboxCalendars_ExportLeavesOutChannelsAndActors(t *testing.T) {
 	}
 }
 
+// A week saved from a page keeps its actor on the house; the export leaves it out.
+func TestSandboxCalendars_ExportLeavesOutTheActorOfASavedWeek(t *testing.T) {
+	engine := houseEngine(t)
+	if _, err := engine.Execute(`StateContext.with({ origin = 'web', actor = 'user:week-secret' }, function()
+		Calendar.get('dom'):setWeek('temp', { tu = { { from = '06:00', to = '07:00', value = 21 } } })
+	end)`); err != nil {
+		t.Fatal(err)
+	}
+	out, err := engine.Execute(`return SandboxObjects.export()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "week-secret") {
+		t.Errorf("export has the actor of a saved week: %s", out)
+	}
+}
+
 // A draft reads the house's calendar as on the house: events (also one added from a page),
 // skips, pauses, saved weeks, location and holidays; on the scenario's clock.
 func TestSandboxCalendars_DraftReadsTheHousesCalendar(t *testing.T) {
