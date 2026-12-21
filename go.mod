@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/Domktorymysli/vclu-loom v0.1.0
+	github.com/Domktorymysli/vclu-loom v0.1.1-0.20261221221219-f1a6c41bb9e4
 	github.com/brutella/dnssd v1.2.14
 	github.com/brutella/hap v0.0.35
 	github.com/creack/pty v1.1.24
