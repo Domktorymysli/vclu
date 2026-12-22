@@ -1,8 +1,10 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -28,7 +30,7 @@ func (s *Server) handleStatsPage(c *gin.Context) {
 // handleAPIStats returns current metrics snapshot
 //
 //	@Summary		Metrics snapshot
-//	@Description	Current application metrics snapshot (uptime, HTTP, Lua, MQTT, HomeKit, protocol sections), enriched with live MQTT broker counters, HomeKit status and Lua runtime busy/lag gauges when available.
+//	@Description	Current application metrics snapshot (uptime, HTTP, Lua, MQTT, HomeKit, Matter, protocol sections), enriched with live MQTT broker counters, HomeKit status, the Matter bridge (running, devices, paired ecosystems, sessions, commands and failed commands) and Lua runtime busy/lag gauges when available.
 //	@Tags			stats
 //	@Produce		json
 //	@Success		200	{object}	stats.AppMetricsSnapshot
@@ -61,6 +63,10 @@ func (s *Server) handleAPIStats(c *gin.Context) {
 	if s.homekitServer != nil {
 		hkStatus := s.homekitServer.GetStatus()
 		snapshot.HomeKit.Running = hkStatus.Running
+	}
+
+	if s.matter != nil {
+		snapshot.Matter = s.matter.Status().Snapshot()
 	}
 
 	// Enrich with CLU Protocol running status
@@ -122,7 +128,7 @@ func (s *Server) handleAPIStatsTimeSeries(c *gin.Context) {
 // handleMetrics returns metrics in Prometheus text format
 //
 //	@Summary		Prometheus metrics
-//	@Description	Application metrics in Prometheus text exposition format (version 0.0.4), for scraping. Returns a comment line with status 503 when metrics are not available.
+//	@Description	Application metrics in Prometheus text exposition format (version 0.0.4), for scraping, including the Matter bridge (vclu_matter_*). Returns a comment line with status 503 when metrics are not available.
 //	@Tags			system
 //	@Produce		plain
 //	@Success		200	{string}	string	"Prometheus text exposition format"
@@ -136,5 +142,28 @@ func (s *Server) handleMetrics(c *gin.Context) {
 	}
 
 	c.Header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	c.String(http.StatusOK, s.metrics.PrometheusFormat()+s.storagePrometheus())
+	c.String(http.StatusOK, s.metrics.PrometheusFormat()+s.storagePrometheus()+s.matterPrometheus())
+}
+
+// matterPrometheus is the Matter bridge for /metrics; nothing without the bridge.
+func (s *Server) matterPrometheus() string {
+	if s.matter == nil {
+		return ""
+	}
+	m := s.matter.Status().Snapshot()
+	var b strings.Builder
+	metric := func(name, kind, help string, v int64) {
+		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n%s %d\n\n", name, help, name, kind, name, v)
+	}
+	running := int64(0)
+	if m.Running {
+		running = 1
+	}
+	metric("vclu_matter_running", "gauge", "Matter bridge status (1=running, 0=off)", running)
+	metric("vclu_matter_devices", "gauge", "Devices on the Matter bridge", int64(m.Devices))
+	metric("vclu_matter_fabrics", "gauge", "Paired Matter ecosystems", int64(m.Fabrics))
+	metric("vclu_matter_sessions", "gauge", "Secure sessions of Matter controllers", int64(m.Sessions))
+	metric("vclu_matter_commands_total", "counter", "Total commands from Matter ecosystems", m.Commands)
+	metric("vclu_matter_failures_total", "counter", "Total Matter commands refused, failed or timed out", m.Failures)
+	return b.String()
 }

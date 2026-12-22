@@ -277,6 +277,36 @@ function ExposedHandle:confirm(on)
     return self
 end
 
+--- Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
+-- @param s number Seconds > 0, or false
+-- @return ExposedHandle self for chaining
+-- @api public
+function ExposedHandle:maxOn(s)
+    if s == false then
+        if self._plugin then ExposedObjects._pluginMaxOn[self.path] = nil end
+        self._maxOn = nil
+        if OutputGuard then OutputGuard.unwatch(self, true) end
+        return self
+    end
+    if type(s) ~= 'number' or s - s ~= 0 or s <= 0 then
+        error('expose:maxOn: expects seconds > 0, or false', 2)
+    end
+    if type(self.object) ~= 'table' or type(self.object.switchOff) ~= 'function' then
+        error('expose:maxOn: needs an output with switchOff (a switch, light or dimmer)', 2)
+    end
+    if self._hidden then
+        -- kept out of the integrations, still guarded: by its registry path or its id
+        local o = self.object
+        self._guardPath = o._registryPath or (self.options.id and ("vclu:" .. tostring(self.options.id)))
+        if not self._guardPath then error('expose:maxOn: a hidden object needs a registry path or an id', 2) end
+    end
+    self._maxOn = s
+    -- the user's limit on a plugin's path outlives the plugin's unexpose and expose again
+    if self._plugin then ExposedObjects._pluginMaxOn[self.path] = s end
+    if (self._exposed or self._hidden) and OutputGuard then OutputGuard.watch(self) end
+    return self
+end
+
 --- Update options at runtime
 -- @api public
 -- @param opts table Options to merge (filter = false removes a filter)
@@ -323,6 +353,7 @@ function ExposedHandle:unexpose()
     end
     self._exposed = false
     self:_endPulse()
+    if OutputGuard then OutputGuard.unwatch(self, not self._plugin) end
     -- an access change runs exposeRegistry() again: it must not bring this one back
     if ExposedObjects._registryOptions then ExposedObjects._dropped[self.object] = true end
     ExposedObjects:_remove(self.path)
@@ -372,6 +403,33 @@ end
 -- @return number|nil Epoch seconds when state last changed, or nil if never
 function ExposedHandle:getLastChanged()
     return self._lastChanged
+end
+
+-- The CLU_REMOTE the object is on, or nil
+function ExposedHandle:_clu()
+    local o = self.object
+    local clu = type(o) == "table" and rawget(o, "_clu")
+    if type(clu) == "table" and clu._serial then return clu end
+    return nil
+end
+
+--- Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals,
+-- polls or firmware checks in a row and a minute without an answer), true again on its next
+-- answer; true for an object on no CLU.
+-- StateBus "availability_changed" {clu, available} tells when it changes.
+-- @api public
+-- @return boolean
+function ExposedHandle:isAvailable()
+    local clu = self:_clu()
+    return not (clu and clu._available == false)
+end
+
+-- The value as last reported, never asked from a CLU (getValue may fall back to a blocking get)
+function ExposedHandle:_cachedValue()
+    local o = self.object
+    if not self._exposed or type(o) ~= "table" then return nil end
+    if o._lastState ~= nil or rawget(o, "_clu") ~= nil then return o._lastState end
+    return self:getValue()
 end
 
 --- Get current value from object
@@ -612,7 +670,7 @@ end
 
 -- Raises for invalid expose options; nothing is changed before it passes
 checkOptions = function(objType, opts)
-    for _, k in ipairs({ 'remote', 'roles', 'pin' }) do
+    for _, k in ipairs({ 'remote', 'roles', 'pin', 'maxOn' }) do
         if opts[k] ~= nil then error('expose: use :' .. k .. '() instead of the option ' .. k, 3) end
     end
     checkFilterOption(objType, opts.filter)
@@ -663,6 +721,8 @@ end
 
 ExposedObjects = {
     _objects = {},        -- path -> ExposedHandle
+    _byHaKey = {},        -- haKey -> set of the paths in _objects with that key
+    _pluginMaxOn = {},    -- a plugin's path -> the maxOn a module set on it
     _objectToPath = {},   -- weak table: object_ref -> path (stability after restart)
     _pluginContext = nil, -- current plugin ID (set by plugin sandbox)
     _noUnsubscribeWarned = {}, -- weak set: objects already warned about onChange()
@@ -685,6 +745,29 @@ local function haKey(path)
         base, id = "vclu", path
     end
     return (string.lower(base .. "_" .. id):gsub("[^%w]", "_"))
+end
+
+-- The runtime's directory: its frames are not the module that exposed a device
+local RUNTIME_DIR = (function()
+    local info = debug and debug.getinfo and debug.getinfo(1, 'S')
+    local src = info and tostring(info.source or '') or ''
+    return src:match('^@?(.*[/\\])core[/\\][^/\\]*$')
+end)()
+
+-- Where a module called expose(): {file, line} of the first frame outside the runtime, nil when
+-- not known. Only the panel's "What each person sees" shows it.
+local function exposedFrom()
+    if not RUNTIME_DIR or not (debug and debug.getinfo) then return nil end
+    for level = 2, 16 do
+        local info = debug.getinfo(level, 'Sl')
+        if not info then return nil end
+        local raw = tostring(info.source or '')
+        local src = raw:sub(1, 1) == '@' and raw:sub(2) or raw
+        if src:sub(1, #RUNTIME_DIR) ~= RUNTIME_DIR and src:match('%.lua$') and (info.currentline or -1) > 0 then
+            return { file = src, line = info.currentline }
+        end
+    end
+    return nil
 end
 
 --- Generate a stable path for an object
@@ -811,6 +894,9 @@ function ExposedObjects:expose(obj, objType, options)
                 end
             end
             keepOutOfHomekit(existing)
+            -- the module's expose() is where its options are changed, also for a registry object
+            -- a bare expose() only to get the handle leaves it where the options were set
+            if not self._inRegistry and next(options) ~= nil then existing._from = exposedFrom() or existing._from end
             if options.filter ~= nil then StateChange.setFilter(obj, options.filter or nil) end
             changed()
             -- new options reach Home Assistant, as handle:update() does
@@ -848,8 +934,9 @@ function ExposedObjects:expose(obj, objType, options)
     -- into "_": two paths alike after that would share one entity and its commands
     -- (a plugin's on either side is refused, two of the user's are a warning)
     local key = haKey(path)
-    for other, h in pairs(self._objects) do
-        if other ~= path and h:isExposed() and haKey(other) == key then
+    for other in pairs(self._byHaKey[key] or {}) do
+        local h = self._objects[other]
+        if other ~= path and h:isExposed() then
             local msg = "path '" .. path .. "' would share its MQTT topic with '" .. other .. "'"
             if pluginId or other:sub(1, 1) == "@" or path:sub(1, 1) == "@" then
                 error("ExposedObjects:expose() - " .. msg)
@@ -861,6 +948,15 @@ function ExposedObjects:expose(obj, objType, options)
     -- Create handle
     local handle = ExposedHandle:new(path, obj, objType, options)
     handle._pathFrom = pathFrom
+    if not self._inRegistry then handle._from = exposedFrom() end
+    if pluginId then
+        handle._plugin = pluginId
+        local s = self._pluginMaxOn[path]
+        if s then
+            local ok, err = pcall(handle.maxOn, handle, s)
+            if not ok and Logger then Logger:getShared():error("[ExposedObjects] %s: maxOn not kept: %s", path, tostring(err)) end
+        end
+    end
 
     -- Apply defaults
     if options.mqtt == nil then handle.options.mqtt = true end
@@ -869,6 +965,8 @@ function ExposedObjects:expose(obj, objType, options)
 
     -- Store in ExposedObjects registry
     self._objects[path] = handle
+    self._byHaKey[key] = self._byHaKey[key] or {}
+    self._byHaKey[key][path] = true
     self._objectToPath[obj] = path
     changed()
 
@@ -994,6 +1092,8 @@ function ExposedObjects:_remove(path)
         end
 
         StateChange.setFilter(handle.object, nil)
+        -- a plugin stopping keeps the start: the same path guarded again goes on
+        if OutputGuard then OutputGuard.unwatch(handle) end
 
         -- Remove from _registry if we added it (don't remove om.lua objects)
         if handle._addedToRegistry and _registry then
@@ -1001,6 +1101,8 @@ function ExposedObjects:_remove(path)
         end
 
         self._objects[path] = nil
+        local same = self._byHaKey[haKey(path)]
+        if same then same[path] = nil end
         -- Note: _objectToPath weak table will clean up automatically
         changed()
 
@@ -1337,6 +1439,17 @@ function ExposedObjects.hasColor(handle)
         and type(o.getColor) == "function" and type(o.setColor) == "function"
 end
 
+-- A colour light's colour as JSON ('"color":{...}'), nil until the CLU reports it
+local function colorField(handle)
+    local o = handle.object
+    local ok, r, g, b = pcall(o.getColor, o)
+    if not ok or type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number"
+        or r - r ~= 0 or g - g ~= 0 or b - b ~= 0 then -- NaN or infinite
+        return nil
+    end
+    return string.format('"color":{"r":%d,"g":%d,"b":%d}', math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5))
+end
+
 local function callOpt(obj, name)
     if type(obj) ~= "table" or type(obj[name]) ~= "function" then return nil end
     local ok, v = pcall(obj[name], obj)
@@ -1358,8 +1471,8 @@ function ExposedObjects.climateMode(obj)
 end
 
 -- A thermostat for HomeKit (JSON): the target's range and step, the mode, the current
--- temperature and the target, null while unknown. In set point mode (getMode() 0) the target
--- is the set point, known right after a write; in holiday or auto mode it is getTarget().
+-- temperature and the target, null while unknown; available false while its CLU does not answer. In set point mode (getMode() 0) the target is the set point, known right after a
+-- write; in holiday or auto mode it is getTarget().
 function ExposedObjects._climateJSON(handle)
     local o = handle.object
     local min, max = climateRange(handle)
@@ -1368,9 +1481,61 @@ function ExposedObjects._climateJSON(handle)
     if tonumber(callOpt(o, "getMode")) == 0 and tonumber(callOpt(o, "getSetpoint")) then
         target = callOpt(o, "getSetpoint")
     end
-    return string.format('{"min":%s,"max":%s,"step":%s,"active":"%s","mode":%s,"current":%s,"target":%s}',
+    local available = handle:isAvailable()
+    return string.format('{"min":%s,"max":%s,"step":%s,"active":"%s","mode":%s,"current":%s,"target":%s%s}',
         JSON.encode(min), JSON.encode(max), JSON.encode(tonumber(handle.options.step) or 0.5), active,
-        JSON.encode(mode), JSON.encode(tonumber(handle:getValue())), JSON.encode(tonumber(target)))
+        JSON.encode(mode), JSON.encode(available and tonumber(handle:getValue()) or nil),
+        JSON.encode(tonumber(target)), available and "" or ',"available":false')
+end
+
+--- A cover's JSON fields: hasPosition and position (a Grenton roller without a position,
+-- class 11, has its movement as the value), movement (getState: 0 stopped, 1 up, 2 down) and,
+-- for a roller with slats, hasTilt and tilt in degrees (0 = open, 90 = closed).
+-- @param handle ExposedHandle
+-- @return table JSON fields ('"name":value'), empty for anything but a cover
+function ExposedObjects._coverFields(handle)
+    local o, fields = handle.object, {}
+    if handle.type ~= "cover" or type(o) ~= "table" then return fields end
+    local function num(name)
+        local v = tonumber(callOpt(o, name))
+        if v and v - v == 0 then return v end
+    end
+    if type(o.getPosition) == "function" then
+        table.insert(fields, '"hasPosition":true')
+        local pos = num("getPosition")
+        if pos then table.insert(fields, '"position":' .. JSON.encode(pos)) end
+    end
+    local movement = num("getState")
+    if movement then table.insert(fields, '"movement":' .. JSON.encode(movement)) end
+    if o._hasTilt == true and o._hasPosition == true and type(o.setTilt) == "function" then
+        table.insert(fields, '"hasTilt":true')
+        local tilt = num("getTilt")
+        if tilt then table.insert(fields, '"tilt":' .. JSON.encode(tilt)) end
+    end
+    return fields
+end
+
+--- A cover's, a thermostat's or a colour light's whole state for Matter: JSON fields as toJSON
+-- gives them, available false while its CLU does not answer. A colour light's colour asked from
+-- Matter while it is off (mt.color) is the one shown until it is on.
+-- @param handle ExposedHandle
+-- @return string|nil JSON object, nil for other types
+function ExposedObjects._matterState(handle)
+    local tail = handle:isAvailable() and "" or ',"available":false'
+    if ExposedObjects.hasColor(handle) then
+        local v = tail == "" and tonumber(handle:_cachedValue()) or nil
+        local c = handle._mtColor
+        local color = c and string.format('"color":{"r":%d,"g":%d,"b":%d}', c[1], c[2], c[3]) or colorField(handle)
+        return '{"value":' .. JSON.encode(v) .. (color and "," .. color or "") .. tail .. "}"
+    end
+    if handle.type == "cover" then
+        local fields = ExposedObjects._coverFields(handle)
+        if tail ~= "" then table.insert(fields, '"available":false') end
+        return "{" .. table.concat(fields, ",") .. "}"
+    end
+    if handle.type == "climate" then
+        return '{"climate":' .. ExposedObjects._climateJSON(handle) .. tail .. "}"
+    end
 end
 
 --- Capabilities of one exposed object (the type's, with brightness from the object)
@@ -1427,8 +1592,17 @@ function ExposedObjects:toJSON(filter)
                 '"readonly":' .. (handle.options.readonly and "true" or "false"),
                 '"caps":{' .. table.concat(capsList, ",") .. '}',
             }
+            if not handle:isAvailable() then
+                -- HomeKit: its CLU does not answer, the value is not known now
+                table.insert(fields, '"available":false')
+            end
             if handle.object and handle.object._satel then
                 table.insert(fields, '"satel":true')
+            end
+            local pin, confirm = ExposedObjects._guards(handle)
+            if pin or confirm then
+                -- HomeKit and Matter: read-only, neither can ask for the PIN or a confirmation
+                table.insert(fields, '"guarded":true')
             end
             -- HomeKit: brightness only for objects that have it (a DOUT
             -- exposed as "light" is on/off); covers report their position
@@ -1439,20 +1613,10 @@ function ExposedObjects:toJSON(filter)
             if ExposedObjects.hasColor(handle) then
                 -- HomeKit: Hue and Saturation; the colour is unknown until the CLU reports it
                 table.insert(fields, '"hasColor":true')
-                local ok, r, g, b = pcall(o.getColor, o)
-                if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then
-                    table.insert(fields, string.format('"color":{"r":%d,"g":%d,"b":%d}',
-                        math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5)))
-                end
+                local color = colorField(handle)
+                if color then table.insert(fields, color) end
             end
-            if handle.type == "cover" and type(o) == "table" and type(o.getPosition) == "function" then
-                -- a Grenton roller without a position (class 11) has its movement as the value
-                table.insert(fields, '"hasPosition":true')
-                local ok, pos = pcall(o.getPosition, o)
-                if ok and type(pos) == "number" then
-                    table.insert(fields, '"position":' .. JSON.encode(pos))
-                end
-            end
+            for _, f in ipairs(ExposedObjects._coverFields(handle)) do table.insert(fields, f) end
             if handle.type == "click" then
                 -- HomeKit: the valid values of its ProgrammableSwitchEvent
                 local kinds = {}
@@ -1621,18 +1785,8 @@ function ExposedObjects:defaults(path, opts)
     self._defaults[path] = merged
 end
 
---- Auto-expose all objects from _registry, respecting AccessControl.
--- Objects already exposed via manual expose() are skipped (user overrides win).
--- AccessControl determines per-integration visibility for remaining objects:
---   "hidden" from both mqtt+homekit → skipped entirely
---   "hidden" from one → that integration disabled (mqtt=false or homekit=false)
---   "readonly" → exposed as readonly
--- Temperature, humidity and illuminance sensors get REGISTRY_FILTERS; ExposedObjects:defaults()
--- sets an object's own options.
--- @param options table Optional default options for all objects
--- @param newOnly boolean Only expose objects without a handle (accessChanged)
--- @return number Count of newly exposed objects
-function ExposedObjects:exposeRegistry(options, newOnly)
+-- The body of exposeRegistry()
+function ExposedObjects:_exposeRegistry(options, newOnly)
     if not _registry then
         if Logger then
             Logger:getShared():warn("[ExposedObjects] _registry not available")
@@ -1645,7 +1799,6 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     self._registryOptions = options
     local count = 0
     local skipped = 0
-
     for path, obj in pairs(_registry) do
         -- Skip plugins (they manage their own exposure)
         if obj._isPlugin then
@@ -1753,6 +1906,26 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     return count
 end
 
+--- Auto-expose all objects from _registry, respecting AccessControl.
+-- Objects already exposed via manual expose() are skipped (user overrides win).
+-- AccessControl determines per-integration visibility for remaining objects:
+--   "hidden" from both mqtt+homekit → skipped entirely
+--   "hidden" from one → that integration disabled (mqtt=false or homekit=false)
+--   "readonly" → exposed as readonly
+-- Temperature, humidity and illuminance sensors get REGISTRY_FILTERS; ExposedObjects:defaults()
+-- sets an object's own options.
+-- @param options table Optional default options for all objects
+-- @param newOnly boolean Only expose objects without a handle (accessChanged)
+-- @return number Count of newly exposed objects
+function ExposedObjects:exposeRegistry(options, newOnly)
+    local was = self._inRegistry
+    self._inRegistry = true -- no module line for what it exposes, even when it fails half-way
+    local ok, res = pcall(self._exposeRegistry, self, options, newOnly)
+    self._inRegistry = was
+    if not ok then error(res, 0) end
+    return res
+end
+
 --- Objects imported from Object Manager that nothing exposes (a thermostat, or all when
 -- exposeRegistry() is not called), by path. Left out: those a module hid or unexposed and
 -- those the panel's access closes for every integration.
@@ -1774,6 +1947,75 @@ function ExposedObjects:notExposed()
     end
     table.sort(result, function(a, b) return a.path < b.path end)
     return result
+end
+
+-- A device's level on a house integration (homekit, mqtt): its options and the Access page
+local function integrationLevel(h, integration)
+    local o = h.options or {}
+    if o[integration] == false or (integration == 'homekit' and noHomekit(h.object)) then return 'hidden' end
+    local level = AccessControl and AccessControl.get(integration, h.path) or 'full'
+    if level ~= 'full' and level ~= 'readonly' then return 'hidden' end
+    if o.readonly then return 'readonly' end
+    return level
+end
+
+--- What the house knows about each device for "what each person sees" (pkg/web/sees.go applies
+-- the person's roles): every exposed device, and the Object Manager's objects the Access page
+-- closes on every column. Never the PIN.
+-- @param integrationsJSON string JSON array of the house integrations to give levels for
+-- @return string JSON array
+function ExposedObjects:_seesFacts(integrationsJSON)
+    local ok, integrations = pcall(JSON.decode, integrationsJSON or '[]')
+    if not ok or type(integrations) ~= 'table' then integrations = {} end
+    local out = {}
+    for path, h in pairs(self._objects) do
+        if h._exposed and not h._hidden then
+            local o, obj = h.options or {}, h.object
+            local pin, confirm = ExposedObjects._guards(h)
+            local remote = 'page'
+            if h._remote == false then remote = 'off' elseif h._remote then remote = 'lua' end
+            local omName = type(obj) == 'table' and plainString(obj._name) or nil
+            local e = { path = tostring(path), type = tostring(h.type), name = plainString(o.name) or omName,
+                omName = omName, area = plainString(o.area),
+                registry = (_registry ~= nil and _registry[path] == obj and not h._addedToRegistry),
+                remote = remote, offered = self:_remoteHandle(path) ~= nil,
+                pinMissing = (h._remote and h._remote.pin and not h._pin) and true or false,
+                cloud = panelCloud(path), cloudNamed = AccessControl ~= nil and AccessControl.named('cloud', path),
+                access = ExposedObjects._remoteAccess(h), pin = pin, confirm = confirm,
+                automations = h._automations, levels = {}, from = h._from }
+            -- only what the cloud reads too: no reads of devices it never gets
+            if e.offered and Cloud and Cloud._readable then e.readable = Cloud._readable(path, h) end
+            local roles = ExposedObjects._remoteRoles(h)
+            if #roles > 0 then
+                e.roles = {}
+                for i = 1, #roles do e.roles[i] = roles[i] end
+            end
+            for i = 1, #integrations do e.levels[integrations[i]] = integrationLevel(h, integrations[i]) end
+            if next(e.levels) == nil then e.levels = nil end -- {} would encode as []
+            out[#out + 1] = e
+        end
+    end
+    -- objects notExposed() leaves out as closed by the page
+    for path, obj in pairs(_registry or {}) do
+        if type(path) == "string" and type(obj) == "table" and not obj._isPlugin
+            and obj._clu ~= nil and obj._objId ~= nil
+            and not self:_handleOf(obj) and not self._hidden[obj] and not self._dropped[obj] then
+            local objType = registryType(obj)
+            if objType ~= nil and not explicitOnly(obj) and AccessControl ~= nil
+                and AccessControl.isHidden("mqtt", path) and AccessControl.isHidden("homekit", path)
+                and panelCloud(path) == 'hidden' then
+                out[#out + 1] = { path = path, type = tostring(objType), name = plainString(obj._name),
+                    omName = plainString(obj._name), registry = true, remote = 'page', closed = true,
+                    cloud = 'hidden' }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.path < b.path end)
+    -- one entry at a time, joined in chunks: thousands at once overflow gopher-lua's registry
+    for i = 1, #out do out[i] = JSON.encode(out[i]) end
+    local chunks = {}
+    for i = 1, #out, 200 do chunks[#chunks + 1] = table.concat(out, ',', i, math.min(i + 199, #out)) end
+    return '[' .. table.concat(chunks, ',') .. ']'
 end
 
 -- ==========================================================================

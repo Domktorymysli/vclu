@@ -7,6 +7,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/accesscontrol"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/brutella/hap"
 	"github.com/brutella/hap/characteristic"
 )
 
@@ -247,5 +248,71 @@ func TestThermostatKeepsOtherAccessoryIDs(t *testing.T) {
 	exec(t, engine, `ExposedObjects:get("hk:th").options.max = 28`)
 	if _, sig3 := build(); sig3 == sig2 {
 		t.Error("a new target range did not change the signature")
+	}
+}
+
+// A VirtualThermostat whose source never changed has no temperature yet, but its target and
+// mode are known: the Home app reads them, holiday and stop included; only the temperature is
+// "not responding" (#418).
+func TestVirtualThermostatTargetBeforeReading(t *testing.T) {
+	engine, s := newClimateBridge(t, nil)
+	startNotifier(t, engine, s)
+	vt := thermostatOf(t, s, "hk:vt")
+	req := homeAppRequest()
+	read := func() [4]any {
+		var got [4]any
+		for i, c := range []*characteristic.C{vt.current, vt.target, vt.curMode, vt.tgtMode} {
+			v, code := c.ValueRequest(req)
+			if code != 0 {
+				v = code
+			}
+			got[i] = v
+		}
+		return got
+	}
+	want := func(what string, w [4]any) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); read() != w; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: current/target/mode/target mode = %v, want %v", what, read(), w)
+			}
+		}
+	}
+	noTemp := hap.JsonStatusServiceCommunicationFailure
+	want("at start", [4]any{noTemp, 24.0, cool, cool})
+	exec(t, engine, `VT:setMode(1)`)
+	want("holiday", [4]any{noTemp, 28.0, cool, cool})
+	exec(t, engine, `VT:stop()`)
+	want("stopped", [4]any{noTemp, 28.0, off, off})
+	exec(t, engine, `VT_TEMP:setValue(25)`)
+	want("a reading", [4]any{25.0, 28.0, off, off})
+}
+
+// A thermostat whose CLU does not answer is read as not available, so its whole accessory is
+// "not responding"; its next answer makes it available again (#418).
+func TestThermostatCLUDownNotAvailable(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	t.Cleanup(engine.Close)
+	exec(t, engine, `
+		CLU221000997 = CLU_REMOTE:new(221000997, "192.168.0.9", EventBus:getShared())
+		expose(RemoteThermostat:new(CLU221000997, "THE0001", "th"), "climate", { path = "hk:th" })`)
+	s := &Server{luaExecutor: engine}
+	available := func() bool {
+		st, ok := s.currentClimate("hk:th")
+		if !ok {
+			t.Fatal("hk:th not read as a thermostat")
+		}
+		return st.Available == nil || *st.Available
+	}
+	if !available() {
+		t.Error("not available before its CLU stopped answering")
+	}
+	exec(t, engine, `CLU221000997:_unreachable(true)`)
+	if available() {
+		t.Error("available while its CLU does not answer")
+	}
+	exec(t, engine, `CLU221000997:_answered()`)
+	if !available() {
+		t.Error("not available once its CLU answers")
 	}
 }

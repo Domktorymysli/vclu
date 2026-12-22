@@ -4,6 +4,28 @@
 `vclu_draft_test` must have no real side effects and run on a virtual clock (`sandbox_*_test.go`).
 CLU calls are recorded, not sent. Anything new a draft can reach must be faked here too.
 
+## Sandbox parity
+A draft that passes `vclu_draft_test` must behave the same on the house. `SandboxEngine.load`
+follows production's load: bootstrap, user.lua, om.lua, `SYSTEM.Init`, proxies,
+`RemoteFeatures.attach`, the drafts in `LoadUserModules` order (init.lua first, then by name),
+`OutputGuard.prune` and `exposeRegistry`. From the live runtime (`SandboxObjects.export`) it takes
+the Satel objects, user features, offline CLUs, the firmware string, AccessControl rules and the
+installed plugins; a plugin is a stand-in whose methods are blocked calls (`lua/plugins.lua`).
+Pure libraries run as in production; anything that leaves the process is a blocked stub that
+fails in production's shape (HTTP: status 0 and an error). Left out on purpose: plugins' own code,
+other production modules unless required, KV, persist and history (empty at the start), metric
+collection, MQTT/HA setup, subscribing to CLUs, the per-callback limit (one limit for the run).
+The result goes to the bot, so the sandbox gives it no more than its own tools: live objects
+pass its read access (`SandboxScenario.CanRead`), and a draft reads only files `mcpAllowedPath`
+allows plus data under modules/ and the drafts (`sandboxReadable`), never the secrets.
+
+Every new production global, `__go_` function or load step needs a decision here: mirrored, a
+blocked stub, or an entry with the reason in `sandboxExcluded`, `sandboxExcludedGlobals` or
+`sandboxLoadSteps` (`sandbox_runtime.go`). A new system-clock read in pkg/lua goes through
+`clockNow(L)` or into `wallClockFiles`. Enforced by `sandbox_parity_test.go`:
+`TestSandboxGoFunctionsMatchProduction`, `TestSandboxGlobalsMatchProduction` (both ways, table
+fields too), `TestSandboxLoadStepsMatchProduction`, `TestSandboxClockCoversWallClockReads`.
+
 ## Timeouts in tests
 The sandbox stops a draft after `sandboxTimeout` of draft time and above `sandboxMemoryLimit`;
 building the environment (every load up to the drafts) has `sandboxStartTimeout`

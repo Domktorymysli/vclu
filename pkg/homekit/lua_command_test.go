@@ -1,6 +1,7 @@
 package homekit
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -152,5 +153,55 @@ func TestThermostatWriteDuringPauseReverts(t *testing.T) {
 	}
 	if got := exec(t, engine, `table.concat(_calls, ";")`); got != "" {
 		t.Errorf("sent during a pause: %q", got)
+	}
+}
+
+// A device that needs a PIN or a confirmation is read-only in the Home app, which cannot ask
+// for either; the PIN never reaches the bridge.
+func TestGuardedIsReadonly(t *testing.T) {
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(`
+		brama = VirtualSwitch:new("brama")
+		expose(brama, "switch", { name = "Brama", path = "CLU212345678.DOU0001", pulse = 1000 }):pin("48213")
+		expose(VirtualSwitch:new("furtka"), "switch", { name = "Furtka", path = "CLU212345678.DOU0002" }):confirm()
+		expose(VirtualSwitch:new("garaz"), "switch", { name = "Garaż", id = "garaz" }):remote({ pin = true }):pin("7351")
+		expose(VirtualSwitch:new("piec"), "switch", { name = "Piec", id = "piec" }):remote({ confirm = true })
+		lampa = VirtualSwitch:new("lampa")
+		lampaH = expose(lampa, "switch", { name = "Lampa", path = "CLU212345678.DOU0003" })
+	`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{luaExecutor: engine, accessManager: accesscontrol.NewManager(t.TempDir())}
+	if out, _ := engine.Execute("return ExposedObjects:toJSON({homekit = true})"); strings.Contains(out, "48213") || strings.Contains(out, "7351") {
+		t.Fatalf("a PIN in the bridge's list: %s", out)
+	}
+	objs, err := s.fetchExposed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := s.buildAccessories(objs)
+	for path, writable := range map[string]bool{
+		"CLU212345678.DOU0001": false, "CLU212345678.DOU0002": false, "vclu:garaz": false, "vclu:piec": false,
+		"CLU212345678.DOU0003": true,
+	} {
+		w := ws[path]
+		if w == nil {
+			t.Errorf("%s not bridged", path)
+			continue
+		}
+		if on := findChar(w.Accessory, characteristic.TypeOn); hasPerm(on, characteristic.PermissionWrite) != writable || w.Readonly == writable {
+			t.Errorf("%s writable = %v, want %v", path, hasPerm(on, characteristic.PermissionWrite), writable)
+		}
+	}
+
+	// a PIN added after the bridge was built: the write is refused and nothing is switched
+	w := s.createExposedAccessory(ExposedObject{Path: "CLU212345678.DOU0003", Type: "switch", Name: "Lampa", Value: float64(0)}, false)
+	if _, err := engine.Execute(`lampaH:pin("1234")`); err != nil {
+		t.Fatal(err)
+	}
+	findChar(w.Accessory, characteristic.TypeOn).SetValueRequest(true, homeAppRequest())
+	if v, err := engine.Execute(`return tostring(lampa:getValue())`); err != nil || v != "0" {
+		t.Errorf("a guarded device switched from the Home app: %q %v", v, err)
 	}
 }

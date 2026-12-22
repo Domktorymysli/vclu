@@ -125,6 +125,10 @@ func (s *Server) createExposedAccessory(obj ExposedObject, readonly bool) *Acces
 		return nil
 	}
 
+	if acc != nil && updateFunc != nil && obj.Type != "scene" {
+		updateFunc, climateFunc = answerUnknown(acc, obj, updateFunc, climateFunc)
+	}
+
 	var wrapper *AccessoryWrapper
 	if acc != nil {
 		wrapper = &AccessoryWrapper{
@@ -143,23 +147,87 @@ func (s *Server) createExposedAccessory(obj ExposedObject, readonly bool) *Acces
 	return wrapper
 }
 
+// unknownValue: NaN is a value vCLU does not know; a switch also takes a negative one so
+// (a GATE Alarm's zone reports -1).
+func unknownValue(objType string, v float64) bool {
+	return math.IsNaN(v) || (objType == "switch" && v < 0)
+}
+
+// unknown reports an object whose value is not known now: not reported yet or its CLU
+// does not answer. A roller without a position is known by its movement.
+func (o ExposedObject) unknown() bool {
+	if o.Available != nil && !*o.Available {
+		return true
+	}
+	if o.Climate != nil {
+		return false // its characteristics are known one by one (climateUnknown)
+	}
+	if o.Type == "cover" && o.HasPos && o.Position != nil {
+		return false
+	}
+	v, ok := o.Value.(float64)
+	return o.Value == nil || (ok && unknownValue(o.Type, v))
+}
+
+// answerUnknown makes the accessory's characteristics answer "not responding" while its
+// value is unknown (hap has no unknown, its defaults would show off, 0 or closed): from the
+// start until the first value, and whenever update gets NaN. A thermostat's temperature and
+// target are unknown each on its own: a target is shown before the first reading.
+func answerUnknown(acc *accessory.A, obj ExposedObject, update func(float64), climate func(ExposedClimate)) (func(float64), func(ExposedClimate)) {
+	unknown := &atomic.Bool{}
+	unknown.Store(obj.unknown())
+	var noTemp, noTarget atomic.Bool
+	own := map[string]*atomic.Bool{}
+	if climate != nil {
+		own[characteristic.TypeCurrentTemperature] = &noTemp
+		own[characteristic.TypeTargetTemperature] = &noTarget
+		noTemp.Store(obj.Climate.Current == nil)
+		noTarget.Store(obj.Climate.Target == nil)
+	}
+	for _, svc := range acc.Ss {
+		if svc.Type == service.TypeAccessoryInformation {
+			continue
+		}
+		for _, c := range svc.Cs {
+			if c.Type == characteristic.TypeName {
+				continue
+			}
+			alone := own[c.Type]
+			c.ValueRequestFunc = func(*http.Request) (interface{}, int) {
+				if unknown.Load() || (alone != nil && alone.Load()) {
+					return nil, hap.JsonStatusServiceCommunicationFailure
+				}
+				return c.Value(), 0
+			}
+		}
+	}
+	if climate != nil {
+		return func(v float64) {
+				noTemp.Store(math.IsNaN(v))
+				if !noTemp.Load() {
+					update(v)
+				}
+			}, func(st ExposedClimate) {
+				unknown.Store(st.Available != nil && !*st.Available)
+				noTemp.Store(st.Current == nil)
+				noTarget.Store(st.Target == nil)
+				climate(st)
+			}
+	}
+	return func(v float64) {
+		unknown.Store(unknownValue(obj.Type, v))
+		if !unknown.Load() {
+			update(v)
+		}
+	}, nil
+}
+
 // createExposedSwitch creates a Switch for an ExposedObject
 func (s *Server) createExposedSwitch(info accessory.Info, obj ExposedObject, readonly bool) (*accessory.A, func(float64)) {
 	sw := accessory.NewSwitch(info)
 
-	// A negative value is unknown (a GATE Alarm's zone reports -1): the Home app shows
-	// "No Response" rather than off
-	var unknown atomic.Bool
-	sw.Switch.On.ValueRequestFunc = func(*http.Request) (interface{}, int) {
-		if unknown.Load() {
-			return nil, hap.JsonStatusServiceCommunicationFailure
-		}
-		return sw.Switch.On.Value(), 0
-	}
-
-	// Get initial state
+	// Get initial state (an unknown one is answered by answerUnknown)
 	if state, ok := obj.Value.(float64); ok {
-		unknown.Store(state < 0)
 		if state >= 0 {
 			sw.Switch.On.SetValue(state > 0)
 		}
@@ -188,7 +256,6 @@ func (s *Server) createExposedSwitch(info accessory.Info, obj ExposedObject, rea
 	}
 
 	updateFunc := func(value float64) {
-		unknown.Store(value < 0)
 		if value >= 0 {
 			sw.Switch.On.SetValue(value > 0)
 		}

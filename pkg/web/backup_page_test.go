@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -89,13 +90,16 @@ func TestBackupPageOneRequestPerClick(t *testing.T) {
 }
 
 // A backup leaves out the LAN listener's certificate and key: with them it could stand in for
-// this vCLU on the LAN. Everything else is in it.
+// this vCLU on the LAN; and the Matter bridge's keys and passcode. Everything else is in it.
 func TestBackupLeavesOutLANCertificate(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "clu")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{localKeyFile, localCertFile, localStateFile, "init.lua"} {
+	if err := os.MkdirAll(filepath.Join(dir, "matter"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{localKeyFile, localCertFile, localStateFile, "init.lua", "matter/vclu.setup", "matter/node.fabrics"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -112,6 +116,9 @@ func TestBackupLeavesOutLANCertificate(t *testing.T) {
 	got := map[string]bool{}
 	for _, f := range zr.File {
 		got[filepath.Base(f.Name)] = true
+		if strings.Contains(f.Name, "matter") {
+			t.Errorf("backup has the Matter bridge's %s", f.Name)
+		}
 	}
 	if got[localKeyFile] || got[localCertFile] || !got[localStateFile] || !got["init.lua"] {
 		t.Errorf("backup has %v", got)

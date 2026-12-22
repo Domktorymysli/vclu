@@ -81,6 +81,10 @@ func zoneNameOf(lookupEnv func(string) (string, bool), localtime string) string 
 			return "UTC"
 		}
 	} else {
+		// no TZ and no localtime: Go runs in UTC, so the page must name UTC too
+		if _, err := os.Lstat(localtime); os.IsNotExist(err) {
+			return "UTC"
+		}
 		name = localtime
 	}
 	// TZ=:/etc/localtime is the link too; a copied zone file has no name

@@ -61,7 +61,7 @@ func TestZoneNameOf(t *testing.T) {
 		{"link outside zoneinfo", "", false, elsewhere, ""},
 		{"link to an unknown zone", "", false, unknown, ""},
 		{"a copied file", "", false, file, ""},
-		{"no localtime", "", false, filepath.Join(dir, "missing"), ""},
+		{"no localtime is UTC, as Go", "", false, filepath.Join(dir, "missing"), "UTC"},
 	} {
 		if got := zoneNameOf(env(tc.tz, tc.tzSet), tc.localtime); got != tc.want {
 			t.Errorf("%s: zoneNameOf = %q, want %q", tc.name, got, tc.want)

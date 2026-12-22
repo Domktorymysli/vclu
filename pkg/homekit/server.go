@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"sort"
 	"strings"
@@ -41,21 +42,23 @@ func (s *Server) executeCommand(script string) (string, error) {
 
 // ExposedObject represents an object from ExposedObjects API
 type ExposedObject struct {
-	Path     string          `json:"path"`
-	Type     string          `json:"type"`
-	Name     string          `json:"name"`
-	Area     string          `json:"area"`
-	Value    any             `json:"value"`
-	Readonly bool            `json:"readonly"`
-	Satel    bool            `json:"satel,omitempty"`       // alarm objects: read-only in HomeKit
-	Dimmable bool            `json:"dimmable,omitempty"`    // has brightness (value 0..1)
-	Position *float64        `json:"position,omitempty"`    // covers: 0 = closed, 100 = open
-	HasPos   bool            `json:"hasPosition,omitempty"` // cover with getPosition (value is not a position)
-	HasColor bool            `json:"hasColor,omitempty"`    // colour light: Hue and Saturation
-	Color    *ExposedColor   `json:"color,omitempty"`       // its colour, once reported
-	Climate  *ExposedClimate `json:"climate,omitempty"`     // a thermostat exposed as climate
-	Kinds    []string        `json:"kinds,omitempty"`       // a click: single, double, long
-	Caps     ExposedCaps     `json:"caps"`
+	Path      string          `json:"path"`
+	Type      string          `json:"type"`
+	Name      string          `json:"name"`
+	Area      string          `json:"area"`
+	Value     any             `json:"value"`
+	Readonly  bool            `json:"readonly"`
+	Satel     bool            `json:"satel,omitempty"`       // alarm objects: read-only in HomeKit
+	Guarded   bool            `json:"guarded,omitempty"`     // a PIN or confirmation: read-only in HomeKit
+	Dimmable  bool            `json:"dimmable,omitempty"`    // has brightness (value 0..1)
+	Position  *float64        `json:"position,omitempty"`    // covers: 0 = closed, 100 = open
+	HasPos    bool            `json:"hasPosition,omitempty"` // cover with getPosition (value is not a position)
+	HasColor  bool            `json:"hasColor,omitempty"`    // colour light: Hue and Saturation
+	Color     *ExposedColor   `json:"color,omitempty"`       // its colour, once reported
+	Climate   *ExposedClimate `json:"climate,omitempty"`     // a thermostat exposed as climate
+	Kinds     []string        `json:"kinds,omitempty"`       // a click: single, double, long
+	Available *bool           `json:"available,omitempty"`   // false: its CLU does not answer
+	Caps      ExposedCaps     `json:"caps"`
 }
 
 // displayName prefixes the accessory name with its room, so that during Apple Home
@@ -643,13 +646,14 @@ func (s *Server) fetchExposed() ([]ExposedObject, error) {
 	return objects, nil
 }
 
-// effectiveAccess applies the HomeKit access profile and the Satel rule.
+// effectiveAccess applies the HomeKit access profile, the Satel rule and the PIN and
+// confirmation guards.
 func (s *Server) effectiveAccess(obj ExposedObject) (hidden, readonly bool) {
 	if s.accessManager != nil {
 		hidden = s.accessManager.IsHidden(accesscontrol.IntegrationHomeKit, obj.Path)
 		readonly = s.accessManager.IsReadonly(accesscontrol.IntegrationHomeKit, obj.Path)
 	}
-	return hidden, readonly || obj.Readonly || obj.Satel
+	return hidden, readonly || obj.Readonly || obj.Satel || obj.Guarded
 }
 
 // signatureOf describes what the bridge would contain; equal signatures need
@@ -791,8 +795,8 @@ func (s *Server) deliver(path string, value float64) {
 		return // hidden, not a HomeKit object, or not loaded
 	}
 	if wrapper.Refetch {
-		v, ok := s.GetCurrentState(path)
-		if !ok {
+		v, st := s.readState(path)
+		if st == stateNone {
 			return
 		}
 		value = v
@@ -841,25 +845,41 @@ func (s *Server) GetAccessories() []map[string]interface{} {
 // position for covers, the value otherwise. false when unknown (an object
 // that has not reported yet is not shown as off).
 func (s *Server) GetCurrentState(path string) (float64, bool) {
+	v, st := s.readState(path)
+	return v, st == stateKnown
+}
+
+// What readState found.
+const (
+	stateNone    = iota // nothing to show: not exposed, no number, or Lua not read
+	stateKnown          // the value
+	stateUnknown        // not reported yet or its CLU does not answer: value is NaN
+)
+
+// readState reads what the Home app shows of path (currentState in lua/current_state.lua).
+func (s *Server) readState(path string) (float64, int) {
 	script := currentStateLua + "\n" + fmt.Sprintf("return currentState(%s)", luaString(path))
 
 	result, err := s.luaExecutor.Execute(script)
 	if err != nil {
 		log.Printf("[HomeKit] GetCurrentState error for %s: %v", path, err)
-		return 0, false
+		return 0, stateNone
 	}
 
-	if result == "nil" || result == "" {
-		return 0, false
+	switch result {
+	case "nil", "":
+		return 0, stateNone
+	case "unknown":
+		return math.NaN(), stateUnknown
 	}
 
 	var value float64
 	if _, err := fmt.Sscanf(result, "%f", &value); err != nil {
 		log.Printf("[HomeKit] GetCurrentState parse error for %s: %v (result=%s)", path, err, result)
-		return 0, false
+		return 0, stateNone
 	}
 
-	return value, true
+	return value, stateKnown
 }
 
 // refreshAllStates refreshes all accessory states from Lua
@@ -885,8 +905,8 @@ func (s *Server) refreshAllStates(ctx context.Context) {
 		if wrapper.UpdateFunc == nil {
 			continue // a click has no state to show
 		}
-		value, ok := s.GetCurrentState(path)
-		if !ok {
+		value, st := s.readState(path)
+		if st == stateNone {
 			continue
 		}
 

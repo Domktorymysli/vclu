@@ -1,0 +1,573 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-16T21:00:00Z",
+  "roles": [],
+  "rolesKnown": true,
+  "devices": [
+    {
+      "id": "CLU212345678.DOU0475",
+      "name": "DOU0475",
+      "area": "Salon",
+      "type": "switch",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:furtka",
+      "name": "Furtka",
+      "area": "Podjazd",
+      "type": "switch",
+      "access": "full",
+      "pin": true,
+      "confirm": true,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "readonly",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:ganek",
+      "name": "Ganek",
+      "area": "Ganek",
+      "type": "light",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": false,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:grzalka",
+      "name": "Grzałka",
+      "area": "Łazienka",
+      "type": "switch",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:l1",
+      "name": "Światło",
+      "area": "Kuchnia",
+      "type": "light",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:l2",
+      "name": "światło",
+      "area": "Kuchnia",
+      "type": "light",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:l3",
+      "name": "Światło",
+      "area": "Salon",
+      "type": "light",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:lampa",
+      "name": "Lampa",
+      "area": "Salon",
+      "type": "light",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "readonly",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "full",
+      "aliases": []
+    },
+    {
+      "id": "vclu:okap",
+      "name": "Okap",
+      "area": "Kuchnia",
+      "type": "switch",
+      "access": "readonly",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "readonly",
+        "assistant": "readonly",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "readonly"
+      },
+      "automations": "hidden",
+      "aliases": []
+    },
+    {
+      "id": "vclu:temp",
+      "name": "Temperatura",
+      "area": "Salon",
+      "type": "temperature",
+      "access": "readonly",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "readonly",
+        "assistant": "readonly",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "readonly"
+      },
+      "automations": "readonly",
+      "aliases": []
+    },
+    {
+      "id": "vclu:wentylator",
+      "name": "Wentylator",
+      "area": null,
+      "type": "switch",
+      "access": "full",
+      "pin": false,
+      "confirm": false,
+      "readable": true,
+      "channels": {
+        "app": "full",
+        "assistant": "full",
+        "homekit": "full",
+        "mqtt": "full",
+        "voice": "full"
+      },
+      "automations": "hidden",
+      "aliases": []
+    }
+  ],
+  "notSeen": [],
+  "dashboards": {
+    "seen": [
+      {
+        "id": "dom",
+        "name": "Dom",
+        "icon": "grid",
+        "pin": false
+      }
+    ],
+    "notSeen": []
+  },
+  "actions": [
+    {
+      "plugin": "@vclu/zakupy",
+      "pluginName": {
+        "en": "Shopping",
+        "pl": "Zakupy"
+      },
+      "name": "add",
+      "confirm": false,
+      "pin": true
+    }
+  ],
+  "warnings": [
+    {
+      "id": "name_id_only:CLU212345678.DOU0475",
+      "code": "name_id_only",
+      "text": "Its name is empty or only an object id.",
+      "severity": "warning",
+      "device": {
+        "id": "CLU212345678.DOU0475",
+        "name": "DOU0475",
+        "area": "Salon",
+        "type": "switch"
+      },
+      "docs": null,
+      "fix": {
+        "field": "name",
+        "where": "module",
+        "current": "DOU0475",
+        "hint": {
+          "code": "name_people_say",
+          "text": "Give it a name people say, with the room."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "state_unreadable:vclu:ganek",
+      "code": "state_unreadable",
+      "text": "Its state cannot be read now.",
+      "severity": "warning",
+      "device": {
+        "id": "vclu:ganek",
+        "name": "Ganek",
+        "area": "Ganek",
+        "type": "light"
+      },
+      "docs": null,
+      "fix": {
+        "field": "state",
+        "where": "module",
+        "current": null,
+        "hint": {
+          "code": "check_device",
+          "text": "Check that the device works and is connected."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "no_area:vclu:wentylator",
+      "code": "no_area",
+      "text": "It has no area.",
+      "severity": "warning",
+      "device": {
+        "id": "vclu:wentylator",
+        "name": "Wentylator",
+        "type": "switch"
+      },
+      "docs": null,
+      "fix": {
+        "field": "area",
+        "where": "module",
+        "current": null,
+        "hint": {
+          "code": "set_area",
+          "text": "Give it the area it is in."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "name_duplicate:światło",
+      "code": "name_duplicate",
+      "text": "Two devices in one area have the same name.",
+      "severity": "warning",
+      "devices": [
+        {
+          "id": "vclu:l1",
+          "name": "Światło",
+          "area": "Kuchnia",
+          "type": "light"
+        },
+        {
+          "id": "vclu:l2",
+          "name": "światło",
+          "area": "Kuchnia",
+          "type": "light"
+        }
+      ],
+      "docs": null,
+      "fix": {
+        "field": "name",
+        "where": "module",
+        "current": "Światło",
+        "hint": {
+          "code": "name_unique_in_area",
+          "text": "Give each device in the area its own name."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    }
+  ],
+  "automations": [
+    {
+      "id": "automations_hidden:CLU212345678.DOU0475",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "CLU212345678.DOU0475",
+        "name": "DOU0475",
+        "area": "Salon",
+        "type": "switch"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_hidden:vclu:furtka",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "vclu:furtka",
+        "name": "Furtka",
+        "area": "Podjazd",
+        "type": "switch"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_hidden:vclu:ganek",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "vclu:ganek",
+        "name": "Ganek",
+        "area": "Ganek",
+        "type": "light"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_module:vclu:grzalka",
+      "code": "automations_module",
+      "text": "Its module keeps automations away with :automations(false).",
+      "severity": "info",
+      "device": {
+        "id": "vclu:grzalka",
+        "name": "Grzałka",
+        "area": "Łazienka",
+        "type": "switch"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "module",
+        "current": "hidden",
+        "hint": {
+          "code": "change_automations_module",
+          "text": "Change :automations(false) in its module."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_hidden:vclu:l1",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "vclu:l1",
+        "name": "Światło",
+        "area": "Kuchnia",
+        "type": "light"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_hidden:vclu:l2",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "vclu:l2",
+        "name": "światło",
+        "area": "Kuchnia",
+        "type": "light"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_hidden:vclu:l3",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "vclu:l3",
+        "name": "Światło",
+        "area": "Salon",
+        "type": "light"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_hidden:vclu:okap",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "vclu:okap",
+        "name": "Okap",
+        "area": "Kuchnia",
+        "type": "switch"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    },
+    {
+      "id": "automations_hidden:vclu:wentylator",
+      "code": "automations_hidden",
+      "text": "Hidden in the Automations column on the Access page.",
+      "severity": "info",
+      "device": {
+        "id": "vclu:wentylator",
+        "name": "Wentylator",
+        "type": "switch"
+      },
+      "docs": null,
+      "fix": {
+        "field": "access",
+        "where": "access_page",
+        "current": "hidden",
+        "hint": {
+          "code": "set_automations_column",
+          "text": "Set Full or Readonly in the Automations column on the Access page."
+        }
+      },
+      "suggestion": null,
+      "fixable": false
+    }
+  ],
+  "counts": {
+    "devices": 11,
+    "notSeen": 5,
+    "dashboards": 1,
+    "dashboardsNotSeen": 1,
+    "actions": 1,
+    "warnings": 4,
+    "automations": 9
+  },
+  "truncated": false
+}

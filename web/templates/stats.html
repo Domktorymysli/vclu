@@ -380,6 +380,50 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Matter Stats -->
+                        <div class="col-md-6 mb-3">
+                            <div class="card stats-section h-100" id="matter">
+                                <div class="card-header d-flex align-items-center">
+                                    <div class="section-header mb-0 pb-0 border-0">
+                                        <i class="bi bi-diagram-3"></i>
+                                        <span>Matter</span>
+                                    </div>
+                                    <div class="section-tools ms-auto">
+                                        <a class="btn-icon section-link" href="/matter" title="{{index $.t "stats.configure"}}" aria-label="{{index $.t "stats.configure"}}"><i class="bi bi-gear"></i></a>
+                                        <button type="button" class="btn-icon section-toggle" aria-expanded="true" title="{{index $.t "stats.toggle"}}" aria-label="{{index $.t "stats.toggle"}}"><i class="bi bi-chevron-up"></i></button>
+                                    </div>
+                                </div>
+                                <div class="card-body">
+                                    <div class="stats-grid">
+                                        <div class="stat-card">
+                                            <div class="stat-value text-danger" id="mtStatus">OFF</div>
+                                            <div class="stat-label">Status</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-value" id="mtDevices">--</div>
+                                            <div class="stat-label">Devices</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-value" id="mtFabrics">--</div>
+                                            <div class="stat-label">Ecosystems</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-value" id="mtSessions">--</div>
+                                            <div class="stat-label">Sessions</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-value" id="mtCommands">--</div>
+                                            <div class="stat-label">Commands</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-value" id="mtFailures">--</div>
+                                            <div class="stat-label">Failures</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Plugin Details -->

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="{{.lang}}" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matter - vclu</title>
+    <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
+    <style>
+        /* the cards' tables start and end where the card's text does */
+        .matter-table > :not(caption) > * > :first-child { padding-left: 1rem; }
+        .matter-table > :not(caption) > * > :last-child { padding-right: 1rem; }
+    </style>
+    <meta name="csrf-token" content="{{.csrfToken}}">
+</head>
+<body>
+    <div class="app-container">
+        {{template "sidebar" .}}
+
+        <main class="main-content">
+            <header class="topbar">
+                <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
+                <h1 class="page-title">Matter</h1>
+                <div class="topbar-actions">
+                    <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+                        <i class="bi bi-moon-fill"></i>
+                        <i class="bi bi-sun-fill"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn-icon dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-globe"></i>
+                            <span class="lang-label">{{if eq .lang "pl"}}PL{{else}}EN{{end}}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item {{if eq .lang "pl"}}active{{end}}" href="?lang=pl">Polski</a></li>
+                            <li><a class="dropdown-item {{if eq .lang "en"}}active{{end}}" href="?lang=en">English</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <div class="page-content">
+                <div class="content-wrapper wide">
+                    {{if .status.Error}}
+                    <div class="alert alert-danger mb-3" id="matterError">
+                        <i class="bi bi-exclamation-triangle"></i> {{.status.Error}}
+                    </div>
+                    {{end}}
+
+                    <!-- Bridge -->
+                    <div class="card mb-3">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-diagram-3"></i> {{index .t "matter.bridge_title"}}</span>
+                            <span id="statusBadge" class="badge {{if .status.Running}}bg-success{{else}}bg-secondary{{end}}">
+                                {{if .status.Running}}<i class="bi bi-check-circle"></i> {{index .t "matter.running"}}
+                                {{else if .status.Enabled}}<i class="bi bi-stop-circle"></i> {{index .t "matter.stopped"}}
+                                {{else}}<i class="bi bi-power"></i> {{index .t "matter.off"}}{{end}}
+                            </span>
+                        </div>
+                        <div class="card-body">
+                            <div class="row text-center mb-3">
+                                <div class="col-4">
+                                    <div class="fs-4 fw-bold" id="statDevices">{{.status.Devices}}</div>
+                                    <small class="text-muted">{{index .t "matter.devices"}}</small>
+                                    {{if .unreachable}}<div class="small text-warning" id="statUnreachable">{{.unreachable}} {{index .t "matter.unreachable"}}</div>{{end}}
+                                </div>
+                                <div class="col-4">
+                                    <div class="fs-4 fw-bold" id="statFabrics">{{.status.Fabrics}}</div>
+                                    <small class="text-muted">{{index .t "matter.ecosystems"}}</small>
+                                </div>
+                                <div class="col-4">
+                                    <div class="fs-4 fw-bold" id="statPort">{{.config.Port}}</div>
+                                    <small class="text-muted">{{index .t "matter.port"}}</small>
+                                </div>
+                            </div>
+
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="matterEnabled" {{if .config.Enabled}}checked{{end}}>
+                                <label class="form-check-label" for="matterEnabled">{{index .t "matter.enable"}}</label>
+                            </div>
+                            {{if .status.KeptOff}}
+                            <div class="alert alert-info py-2 mb-3" id="matterKeptOff">
+                                <i class="bi bi-info-circle"></i> {{index .t "matter.kept_off"}}
+                            </div>
+                            {{end}}
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label for="matterName" class="form-label">{{index .t "matter.name"}}</label>
+                                    <input type="text" class="form-control" id="matterName" maxlength="32" value="{{.config.Name}}" placeholder="vclu">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="matterPort" class="form-label">{{index .t "matter.port"}}</label>
+                                    <input type="number" class="form-control" id="matterPort" min="1024" max="65535" value="{{.config.Port}}">
+                                    <div class="form-text">{{index .t "matter.port_hint"}}</div>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-success" id="matterSave">
+                                <i class="bi bi-save"></i> {{index .t "matter.save"}}
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Pairing -->
+                    <div class="card mb-3">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-qr-code"></i> {{index .t "matter.pairing_title"}}</span>
+                            {{if .pairing}}
+                            <span class="badge {{if .pairing.windowOpen}}bg-success{{else}}bg-secondary{{end}}" id="windowBadge"
+                                  data-ends="{{.pairing.windowEnds}}">
+                                {{if .pairing.windowOpen}}{{index .t "matter.window_open"}}<span id="windowLeft"></span>{{else}}{{index .t "matter.window_closed"}}{{end}}
+                            </span>
+                            {{end}}
+                        </div>
+                        <div class="card-body">
+                            {{if .pairing}}
+                            <div class="d-flex flex-wrap gap-4 align-items-center">
+                                {{if .pairing.qr}}<img src="{{.pairing.qr}}" alt="QR" width="180" height="180" id="matterQR"
+                                     style="background:#fff;padding:6px;border-radius:6px;">{{end}}
+                                <div>
+                                    {{if .pairing.manual}}
+                                    <div class="text-muted small">{{index .t "matter.manual_code"}}</div>
+                                    <code class="fs-4" id="matterManual">{{.pairing.manual}}</code>
+                                    {{end}}
+                                    <p class="text-muted small mt-2 mb-3">{{index .t "matter.pairing_hint"}}</p>
+                                    <button type="button" class="btn btn-primary" id="matterWindow">
+                                        <i class="bi bi-unlock"></i> {{index .t "matter.open_window"}}
+                                    </button>
+                                </div>
+                            </div>
+                            {{else if .pairingHidden}}
+                            <p class="text-muted mb-0">{{index .t "matter.pairing_session"}}</p>
+                            {{else}}
+                            <p class="text-muted mb-0">{{index .t "matter.not_running"}}</p>
+                            {{end}}
+                        </div>
+                    </div>
+
+                    <!-- Paired ecosystems -->
+                    {{if .pairing}}
+                    <div class="card mb-3">
+                        <div class="card-header"><i class="bi bi-people"></i> {{index .t "matter.fabrics_title"}}</div>
+                        <div class="card-body p-0">
+                            {{if .fabrics}}
+                            <table class="table table-sm mb-0 align-middle matter-table">
+                                <thead><tr><th>{{index .t "matter.fabric"}}</th><th>{{index .t "matter.added"}}</th><th></th></tr></thead>
+                                <tbody>
+                                {{range .fabrics}}
+                                <tr data-fabric="{{.Index}}">
+                                    <td><strong>{{.Name}}</strong><br>
+                                        <small class="text-muted">{{index $.t "matter.fabric_index"}} {{.Index}} · {{index $.t "matter.vendor"}} {{printf "0x%04X" .VendorID}}</small></td>
+                                    <td>{{.Added.Format "02.01.2006 15:04"}}</td>
+                                    <td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger matter-remove" data-index="{{.Index}}">
+                                        <i class="bi bi-trash"></i> {{index $.t "matter.remove"}}</button></td>
+                                </tr>
+                                {{end}}
+                                </tbody>
+                            </table>
+                            {{else}}
+                            <p class="text-muted m-3">{{index .t "matter.no_fabrics"}}</p>
+                            {{end}}
+                        </div>
+                    </div>
+                    {{end}}
+
+                    {{with .accessTable}}{{template "access_table" .}}{{end}}
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    <script type="application/json" id="matterI18n">{{json (tprefix .t "matter.")}}</script>
+
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/utils.js"></script>
+    <script src="/static/js/csrf.js"></script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/sidebar.js"></script>
+    <script src="/static/js/access.js?v={{.v}}"></script>
+    <script src="/static/js/matter.js?v={{.v}}"></script>
+</body>
+</html>

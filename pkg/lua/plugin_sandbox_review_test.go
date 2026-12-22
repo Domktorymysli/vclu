@@ -388,3 +388,41 @@ func TestHandleRemoteIsTheUsers(t *testing.T) {
 		t.Errorf("API 1: r=%q e=%q", r, e)
 	}
 }
+
+// How long a plugin's output may stay on is the user's: the plugin can neither drop nor change it.
+func TestHandleMaxOnIsTheUsers(t *testing.T) {
+	engine := sandboxEngine(t, "@t/a", "")
+	mustLua(t, engine, `PluginSandbox:create("@t/old", {api = 1, lan = true}) and "ok"`, "ok")
+	for _, id := range []string{"@t/a", "@t/old"} {
+		if r, e := runPlugin(t, engine, id, `
+			p = Plugin:new("p", {name = "P"})
+			local c = p:control("x", function() return 1 end, function(v) end)
+			c.switchOff = function() end
+			H = p:expose(c, "switch", { id = "`+id+`:x" })
+			return "ok"
+		`); r != "ok" || e != "nil" {
+			t.Fatalf("%s expose: r=%q e=%q", id, r, e)
+		}
+		mustLua(t, engine, `
+			_unwatched = 0
+			local unwatch = OutputGuard.unwatch
+			OutputGuard.unwatch = function(...) _unwatched = _unwatched + 1; return unwatch(...) end
+			local h = Plugin.getPlugin("`+id+`"):getExposed()[1]
+			h:maxOn(60)
+			return tostring(h._maxOn)`, "60")
+		r, e := runPlugin(t, engine, id, `
+			local out = {}
+			for _, v in ipairs({ false, 5 }) do
+				local ok, err = pcall(function() return H:maxOn(v) end)
+				out[#out + 1] = tostring(ok) .. (ok and "" or (tostring(err):find("user's to set") and ":user" or ":" .. tostring(err)))
+			end
+			return table.concat(out, ",")
+		`)
+		if e != "nil" || r != "false:user,false:user" {
+			t.Errorf("%s: r=%q e=%q", id, r, e)
+		}
+		mustLua(t, engine, `
+			local h = Plugin.getPlugin("`+id+`"):getExposed()[1]
+			return tostring(h._maxOn) .. ":" .. _unwatched`, "60:0")
+	}
+}

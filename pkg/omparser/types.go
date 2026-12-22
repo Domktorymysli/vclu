@@ -28,6 +28,9 @@ const (
 	ClassPanelBtn   ObjectClass = 30 // Smart Panel button (PANEL_BUTTON)
 	ClassLEDChannel ObjectClass = 49 // One channel (R, G, B, W) of an LED RGBW 2.0 module
 
+	// A CLU's EventScheduler: rules the CLU fires itself; registered, never exposed
+	ClassEventScheduler ObjectClass = 43
+
 	// Alarm objects of a GATE Alarm (FwType 00000002, HwType 00000012), declared in its
 	// om.lua as GATE objects: SAT0001 = GATE:new(100, "SAT0001"). The numbers are Object
 	// Manager's (clu_GATE_ALARM_ft00000002_*); another GATE may use them for other objects.
@@ -103,6 +106,8 @@ func (c ObjectClass) String() string {
 		return "PANEL_BUTTON"
 	case ClassLEDChannel:
 		return "LED_CHANNEL"
+	case ClassEventScheduler:
+		return "EVENT_SCHEDULER"
 	case ClassGateSatelZone:
 		return "GATE_SATEL_ZONE"
 	case ClassGateSatelInput:

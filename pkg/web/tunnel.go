@@ -74,6 +74,9 @@ func (s *Server) remoteRoutes(r *gin.Engine) {
 	r.POST("/api/dashboard/:id/action", s.handleAPIDashboardAction)
 	r.POST("/api/dashboard/:id/auth", s.handleAPIDashboardAuth)
 	r.GET("/api/camera/:id/snapshot", s.handleTunnelCameraSnapshot)
+	r.GET(PathSees, s.handleSees)
+	r.GET("/media/:file", s.handleRemoteMediaFile)
+	r.HEAD("/media/:file", s.handleRemoteMediaFile)
 	r.Static("/static", filepath.Join(s.webDir, "static"))
 }
 
@@ -123,7 +126,7 @@ const (
 
 // viewerPath is a path whose answer depends on the dashboards the viewer sees.
 func viewerPath(p string) bool {
-	return dashboardOfPath(p) != "" || strings.HasPrefix(p, "/api/camera/")
+	return dashboardOfPath(p) != "" || strings.HasPrefix(p, "/api/camera/") || strings.HasPrefix(p, "/media/")
 }
 
 // mayView is the status a remote viewer with roles gets for path: 0 to pass, 404 for a

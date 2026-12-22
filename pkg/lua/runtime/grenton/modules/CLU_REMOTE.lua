@@ -74,6 +74,7 @@ function CLU_REMOTE:execute(method, script)
         Logger:getShared():error("CLU_REMOTE:execute failed: " .. tostring(err))
         return nil, err
     end
+    if result ~= nil then self:_answered() end
     Logger:getShared():debug("CLU_REMOTE:execute result: " .. tostring(result))
     return result
 end
@@ -112,7 +113,10 @@ function CLU_REMOTE:executeAsync(script, done)
     end
     CLU_REMOTE._nextId = CLU_REMOTE._nextId + 1
     local id = CLU_REMOTE._idPrefix .. tostring(CLU_REMOTE._nextId)
-    CLU_REMOTE._pending[id] = done or false
+    CLU_REMOTE._pending[id] = function(result, err)
+        if not err then self:_answered() end
+        if done then done(result, err) end
+    end
     __go_send_command_async(targetIP, script, id)
 end
 
@@ -163,6 +167,7 @@ function CLU_REMOTE:_ask(what, script)
         return nil, err
     end
     if result == nil then return nil, "no answer" end
+    self:_answered()
     return result
 end
 
@@ -565,8 +570,10 @@ function CLU_REMOTE:_checkFirmware(delayMs)
     local result, err = __go_send_command(numericIPToString(self.address), self:_firmwareScript(), delayMs or 0)
     if err then
         Logger:getShared():warn("CLU_REMOTE %s: no answer to get(17): %s", tostring(self.id), tostring(err))
+        self:_unreachable()
         return self:_setFirmware(nil)
     end
+    if result ~= nil then self:_answered() end
     return self:_setFirmware(result)
 end
 
@@ -587,6 +594,7 @@ function CLU_REMOTE:_checkFirmwareAsync(done)
     end
     self._firmwareWaiting = { done }
     local ok, perr = pcall(self.executeAsync, self, self:_firmwareScript(), function(result, err)
+        if err then self:_unreachable() end
         local fw = self:_setFirmware(not err and result or nil)
         self._firmwareSilentAt = not self._firmwareAnswered and os.time() or nil
         local waiting = self._firmwareWaiting or {}
@@ -600,6 +608,50 @@ function CLU_REMOTE:_checkFirmwareAsync(done)
         self._firmwareWaiting = nil
         error(perr, 0)
     end
+end
+
+-- "CLU<serial>", the prefix of its objects' paths
+function CLU_REMOTE:_serial()
+    local name = tostring(self.id)
+    if not name:match("^CLU") then name = "CLU" .. name end
+    return name
+end
+
+-- A CLU is offline after this many missed answers in a row, and this long since its last
+-- answer: one lost UDP packet must not make its devices flap
+CLU_REMOTE.OFFLINE_MISSES = 3
+CLU_REMOTE.OFFLINE_SECONDS = 60
+CLU_REMOTE._now = os.time -- tests replace it
+
+-- Any answer (command reply, report, renewal answer, poll) makes the CLU available
+function CLU_REMOTE:_answered()
+    self._answers = (self._answers or 0) + 1
+    self._misses = 0
+    self._lastSeen = CLU_REMOTE._now()
+    self:_setAvailable(true)
+end
+
+-- A renewal, poll or firmware check it did not answer counts a miss; enough of them (or a
+-- send that failed here, now) make it unavailable
+function CLU_REMOTE:_unreachable(now)
+    self._misses = (self._misses or 0) + 1
+    local quiet = self._lastSeen == nil or CLU_REMOTE._now() - self._lastSeen >= CLU_REMOTE.OFFLINE_SECONDS
+    if now or (self._misses >= CLU_REMOTE.OFFLINE_MISSES and quiet) then self:_setAvailable(false) end
+end
+
+-- Available until it fails to answer (_available false); a change goes to StateBus as
+-- "availability_changed" {clu = "CLU<serial>", available}
+function CLU_REMOTE:_setAvailable(on)
+    local was = self._available ~= false
+    self._available = on
+    if was == on then return end
+    if on then
+        Logger:getShared():info("CLU_REMOTE %s answers again", self:_serial())
+    else
+        Logger:getShared():warn("CLU_REMOTE %s does not answer: its objects are unavailable", self:_serial())
+    end
+    local bus = StateBus and StateBus:getShared()
+    if bus then bus:emit("availability_changed", { clu = self:_serial(), available = on }) end
 end
 
 function CLU_REMOTE:add_event(eventName, callback)

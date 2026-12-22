@@ -306,6 +306,7 @@ func (s *Server) handleAPIBackupRestore(c *gin.Context) {
 		if err := s.media.Reload(); err != nil {
 			log.Printf("[MEDIA] after restore: %v", err)
 		}
+		go s.media.ScaleMissing() // a backup from before the scaled copies
 	}
 
 	// Reload Lua runtime
@@ -601,6 +602,10 @@ func createBackupZip(zipPath string, dataDir string) error {
 		// vCLU makes a new one, and the apps get its pin with their next token
 		if base := filepath.Base(path); base == localKeyFile || base == localCertFile {
 			return nil
+		}
+		// nor the Matter bridge's keys (pkg/matter): restored elsewhere, it pairs again
+		if info.IsDir() && path == filepath.Join(dataDir, "matter") {
+			return filepath.SkipDir
 		}
 		// the bell's entries say what happened here, not how to set it up again
 		if path == notify.Path(dataDir) {
