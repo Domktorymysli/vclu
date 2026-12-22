@@ -154,3 +154,54 @@ func TestVirtualModuleIDsOtherProject(t *testing.T) {
 		t.Errorf("ids %s", got)
 	}
 }
+
+// A new id that was another object's old one: both change, and the old id the project
+// still has is no warning.
+func TestVirtualModuleIDsOldIDStillLive(t *testing.T) {
+	om := virtualModuleOM + " DOU4780 = OBJECT:new(4, mm_331761139, 1)\n"
+	dir := virtualModuleDir(t, om)
+	logs := captureLog(t)
+	if r := takeVirtualModuleIDs(dir); len(r) != 2 {
+		t.Fatalf("renames %+v", r)
+	}
+	if got := savedIDs(t, dir); got != "DOU5577 DOU4780" {
+		t.Errorf("ids %s, want DOU5577 DOU4780", got)
+	}
+	if strings.Contains(logs.String(), "WARNING") {
+		t.Errorf("warned about an id the project has:\n%s", logs.String())
+	}
+}
+
+// An om.lua that does not parse leaves .vclu.json as it was.
+func TestVirtualModuleIDsBrokenProject(t *testing.T) {
+	dir := virtualModuleDir(t, virtualModuleOM+" DOU0001 = OBJECT:new(4, mm_331761139, 99999999999999999999)\n")
+	before, err := os.ReadFile(filepath.Join(dir, ".vclu.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := captureLog(t)
+	if r := takeVirtualModuleIDs(dir); r != nil {
+		t.Errorf("renamed %+v", r)
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, ".vclu.json"))
+	if !bytes.Equal(before, after) {
+		t.Errorf(".vclu.json changed:\n%s", after)
+	}
+	if !strings.Contains(logs.String(), "om.lua not read for the module ids") {
+		t.Errorf("no log:\n%s", logs.String())
+	}
+}
+
+// A start takes the project's ids as a reset does.
+func TestStartTakesVirtualModuleIDs(t *testing.T) {
+	dir := virtualModuleDir(t, virtualModuleOM)
+	engine := lua.NewLuaEngine()
+	defer engine.Close()
+	s := &Server{serverDir: dir, deviceConfig: &config.CLUDeviceConfig{FirmwareVersionStr: "test"}, luaEngine: engine}
+	captureLog(t)
+
+	s.LoadInitialData()
+	if got := savedIDs(t, dir); got != "DOU5577 DOU7691" {
+		t.Errorf("ids after the start: %s, want DOU5577 DOU7691", got)
+	}
+}
