@@ -269,7 +269,8 @@ function RemoteObject:set(index, value)
     if StateChange then StateChange.forgetExpected(self) end
     self._clu:executeNoReply(0, self._objId .. ":set(" .. checkIndex(index) .. ", " .. RemoteObject.literal(value) .. ")")
     if index == 0 and self.updateState then
-        self:updateState(value)
+        -- a class whose feature 0 is on another scale stores it on its own (RemoteZWaveDimmer)
+        self:updateState(self._valueOfSet and self:_valueOfSet(value) or value)
     end
 end
 

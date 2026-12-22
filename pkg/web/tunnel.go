@@ -91,17 +91,18 @@ func (s *Server) tunnelViewer(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	check := func(path string) int {
+	check := func(id string, viewer bool) int {
 		if s.local == nil {
-			return s.mayView(path, nil, false)
+			return s.mayView(id, nil, false)
 		}
 		roles, member, known := s.local.MemberRoles(actor)
-		if known && !member && viewerPath(path) {
+		if known && !member && viewer {
 			return http.StatusNotFound
 		}
-		return s.mayView(path, roles, known)
+		return s.mayView(id, roles, known)
 	}
-	if st := check(c.Request.URL.Path); st != 0 {
+	viewer := viewerPath(c.Request.URL.Path)
+	if st := routeMayView(c, func(id string) int { return check(id, viewer) }); st != 0 {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
@@ -112,13 +113,13 @@ func (s *Server) tunnelViewer(c *gin.Context) {
 	}
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, role)
-	c.Set(ctxRecheck, check)
+	c.Set(ctxRecheck, func(id string) int { return check(id, true) })
 	c.Next()
 }
 
 // ctxViewerRoles holds a remote viewer's home roles ([]string) when the house knows them;
-// ctxRecheck a func(path string) int telling whether the viewer may still have path now (0, or
-// the status a new request would get), for a live socket that outlives a request.
+// ctxRecheck a func(id string) int telling whether the viewer may still have dashboard id now
+// (0, or the status a new request would get), for a live socket that outlives a request.
 const (
 	ctxViewerRoles = "viewer_roles"
 	ctxRecheck     = "viewer_recheck"
@@ -129,11 +130,32 @@ func viewerPath(p string) bool {
 	return dashboardOfPath(p) != "" || strings.HasPrefix(p, "/api/camera/") || strings.HasPrefix(p, "/media/")
 }
 
-// mayView is the status a remote viewer with roles gets for path: 0 to pass, 404 for a
-// dashboard the cloud's list leaves out (its roles function hides it) or, with known, that
-// their roles do not reach. known false (the cloud alone knows the roles) checks only the list.
-func (s *Server) mayView(path string, roles []string, known bool) int {
-	if id := dashboardOfPath(path); id != "" {
+// routeDashboard is the dashboard id the matched route serves (c.Param), "" for a route about
+// none; ok is false for an id the path does not carry plainly, refused as an unknown dashboard.
+func routeDashboard(c *gin.Context) (id string, ok bool) {
+	fp := c.FullPath()
+	if !strings.HasPrefix(fp, "/d/:id") && !strings.HasPrefix(fp, "/api/dashboard/:id") {
+		return "", true
+	}
+	id = c.Param("id")
+	plain := id != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\%")
+	return id, plain && id == dashboardOfPath(c.Request.URL.Path)
+}
+
+// routeMayView is may(id) for the dashboard the route serves, 404 for an id not carried plainly.
+func routeMayView(c *gin.Context, may func(id string) int) int {
+	id, ok := routeDashboard(c)
+	if !ok {
+		return http.StatusNotFound
+	}
+	return may(id)
+}
+
+// mayView is the status a remote viewer with roles gets for dashboard id ("" for none): 0 to
+// pass, 404 for a dashboard the cloud's list leaves out (its roles function hides it) or, with
+// known, that their roles do not reach. known false (the cloud alone knows the roles) checks only the list.
+func (s *Server) mayView(id string, roles []string, known bool) int {
+	if id != "" {
 		if dr, listed := s.remoteDashboardRoles(id); !listed || (known && !rolesAllow(dr, roles)) {
 			return http.StatusNotFound
 		}
@@ -141,11 +163,11 @@ func (s *Server) mayView(path string, roles []string, known bool) int {
 	return 0
 }
 
-// viewerRecheck is whether the viewer of c may still have path (see ctxRecheck): 0 for the
-// house, which its own auth checks.
-func viewerRecheck(c *gin.Context, path string) int {
+// viewerRecheck is whether the viewer of c may still have dashboard id (see ctxRecheck): 0 for
+// the house, which its own auth checks.
+func viewerRecheck(c *gin.Context, id string) int {
 	if f, ok := c.Get(ctxRecheck); ok {
-		return f.(func(string) int)(path)
+		return f.(func(string) int)(id)
 	}
 	return 0
 }

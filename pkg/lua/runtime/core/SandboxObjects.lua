@@ -55,10 +55,16 @@ local function text(v)
 end
 
 --- What the sandbox needs of the house besides objects: user features, CLUs that do not
--- answer, the firmware string, the access profiles and the plugins (their public methods, declared dashboards
--- and actions, the paths of their objects; never their config or state).
+-- answer, the firmware string, the access profiles, the plugins (their public methods, declared dashboards
+-- and actions, the paths of their objects; never their config or state) and the calendars
+-- (Calendar._export: definitions and saved state, no handlers or notify channels).
 function SandboxObjects._house()
     local house = { features = {}, offline = {}, plugins = {}, firmware = _FIRMWARE_VERSION }
+    if Calendar and Calendar._export then
+        -- a broken calendar must not cost the sandbox the other objects
+        local ok, list = pcall(Calendar._export)
+        if ok then house.calendars = list else house.calendarsError = tostring(list) end
+    end
     if AccessControl then
         house.access = { map = AccessControl._access, profiles = AccessControl._profiles,
             assignments = AccessControl._assignments, mqtt = AccessControl.DEFAULT_MQTT }

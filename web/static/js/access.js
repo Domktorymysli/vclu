@@ -816,6 +816,7 @@ AccessControl.prototype._getTypeIcon = function(type) {
         'humidity': 'bi-thermometer-half',
         'illuminance': 'bi-thermometer-half',
         'sensor': 'bi-thermometer-half',
+        'voltage': 'bi-lightning-charge',
         'number': 'bi-123'
     };
     return icons[type] || 'bi-device-hdd';

@@ -104,7 +104,8 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassLEDChannel, "RemoteLedChannel")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassROLLER_SH, "RemoteCover")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassROLLER, "RemoteCover")
-	generateObjectsForClass(&sb, parsed, namespace, names, ClassAnalogIN, "RemoteSensor")
+	// AnalogIN (ANA inputs, a module's PowerSupplyVoltage): a value in V at feature 0
+	generateTypedSensorsForClass(&sb, parsed, namespace, names, ClassAnalogIN, ClassAnalogIN.String())
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassAnalogOUT, "RemoteNumber")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassONE_WIRE, "RemoteThermometer")
 	generateTypedSensorsForClass(&sb, parsed, namespace, names, ClassPanelTemp, "PANELSENSTEMP")
@@ -116,6 +117,14 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassEventScheduler, "RemoteEventScheduler")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassPresenceSensor, "RemotePresenceSensor")
 	generatePanelButtons(&sb, parsed, namespace, names)
+	// Z-Wave devices behind a CLU Z-Wave (Parse keeps their classes only on a Z-Wave device)
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveDOUT, "RemoteSwitch")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveDIN, "RemoteSensor")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveBinary, "RemoteSensor")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveDimmer, "RemoteZWaveDimmer")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveLED, "RemoteLedChannel")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveRoller, "RemoteZWaveRoller")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveRollerV2, "RemoteZWaveCover")
 	// A GATE Alarm's objects (Parse keeps them only on a GATE Alarm)
 	for _, g := range gateAlarmProxies {
 		generateObjectsForClass(&sb, parsed, namespace, names, g.class, g.proxy)
@@ -225,6 +234,19 @@ func generateObjectsForClass(sb *strings.Builder, parsed *ParsedOM, namespace st
 		if class == ClassROLLER && obj.HasTilt {
 			// Feature 8 LamelPosition, execute 9 SetLamelPosition
 			fmt.Fprintf(sb, "%s.%s._hasTilt = true\n", namespace, objName)
+		}
+		if class == ClassZWaveRoller {
+			// State feature 2 and no position unless the device's definition says otherwise
+			state, position := parsed.ZWaveRoller(obj)
+			if state != 2 {
+				fmt.Fprintf(sb, "%s.%s.FEATURE_STATE = %d\n", namespace, objName, state)
+			}
+			if position {
+				fmt.Fprintf(sb, "%s.%s._hasPosition = true\n", namespace, objName)
+			}
+		}
+		if class == ClassZWaveDimmer && !parsed.ZWaveDimmerRamp(obj) {
+			fmt.Fprintf(sb, "%s.%s._noRamp = true\n", namespace, objName)
 		}
 		if class == ClassLEDRGB && parsed.HasWhite(obj) {
 			// an LED RGBW module: feature 15 WhiteValue, SetWhiteValue

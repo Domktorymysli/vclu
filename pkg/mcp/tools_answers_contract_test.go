@@ -57,15 +57,25 @@ func logEntries(t *testing.T, m map[string]any) []map[string]any {
 }
 
 func TestContract_MCPLogs_DefaultHidesDebug(t *testing.T) {
-	var lines []string
-	for i := 0; i < 300; i++ {
-		lines = append(lines,
-			fmt.Sprintf("2026/10/27 21:00:00 [DEBUG] MQTT publish vclu/state/x %d", i),
-			fmt.Sprintf("2026/10/27 21:00:00 [INFO] module salon: tick %d", i))
+	ls := logstream.NewLogStream(io.Discard, 2000)
+	srv := phase2Harness(nil, nil)
+	srv.SetLogProvider(ls)
+	write := func() {
+		for i := 0; i < 300; i++ {
+			for _, l := range []string{
+				fmt.Sprintf("2026/10/27 21:00:00 [DEBUG] MQTT publish vclu/state/x %d", i),
+				fmt.Sprintf("2026/10/27 21:00:00 [INFO] module salon: tick %d", i),
+			} {
+				if _, err := ls.Write([]byte(l + "\n")); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
-	srv := newLogServer(t, lines...)
+	write()
 
-	got := logEntries(t, devCall(t, srv.handleLogs, nil))
+	plain := devCall(t, srv.handleLogs, nil)
+	got := logEntries(t, plain)
 	if len(got) != defaultLogLimit {
 		t.Errorf("default answer has %d entries, want %d", len(got), defaultLogLimit)
 	}
@@ -74,23 +84,48 @@ func TestContract_MCPLogs_DefaultHidesDebug(t *testing.T) {
 			t.Fatalf("debug entry without level: debug: %v", e)
 		}
 	}
+	if plain["note"] != nil || plain["debug_until"] != nil || !ls.DebugUntil().IsZero() {
+		t.Errorf("an answer without level debug started the window: %v", plain)
+	}
 
-	debug := logEntries(t, devCall(t, srv.handleLogs, map[string]any{"level": "debug"}))
+	// a refused call opens no window
+	if res, err := srv.handleLogs(devBotCtx(false), makeCallRequest(map[string]any{"level": "debug", "filter": "("})); err != nil || !res.IsError || !ls.DebugUntil().IsZero() {
+		t.Fatalf("invalid filter: %v, window %v", err, ls.DebugUntil())
+	}
+
+	// the first call with level debug has none yet and says it started them now
+	first := devCall(t, srv.handleLogs, map[string]any{"level": "debug"})
+	note, _ := first["note"].(string)
+	if !strings.Contains(note, "15 minutes") || first["debug_until"] == nil || ls.DebugUntil().IsZero() {
+		t.Errorf("first debug call: note %q, debug_until %v", note, first["debug_until"])
+	}
+	for _, e := range logEntries(t, first) {
+		if e["level"] == "debug" {
+			t.Fatalf("debug entry from before the request: %v", e)
+		}
+	}
+
+	write()
+	second := devCall(t, srv.handleLogs, map[string]any{"level": "debug"})
+	if second["note"] != nil {
+		t.Errorf("second debug call inside the window has a note: %v", second["note"])
+	}
 	found := false
-	for _, e := range debug {
+	for _, e := range logEntries(t, second) {
 		if e["level"] == "debug" {
 			found = true
 		}
 	}
 	if !found {
-		t.Error(`level: "debug" returns no debug entries`)
+		t.Error(`level: "debug" returns no debug entries inside the window`)
 	}
 }
 
-// At the default stdout level a debug line is off stdout but still in vclu_logs with level debug.
+// At the default stdout level a debug line kept on request is off stdout but in vclu_logs.
 func TestContract_MCPLogs_DebugOffStdout(t *testing.T) {
 	var stdout bytes.Buffer
 	ls := logstream.NewLogStream(&stdout, 100)
+	ls.KeepDebug()
 	for _, l := range []string{
 		"2026/11/09 21:00:00 [DEBUG] [CLIENT-REPORT] from 10.0.0.2 session=5 values={1}",
 		"2026/11/09 21:00:00 [INFO] module salon: tick",

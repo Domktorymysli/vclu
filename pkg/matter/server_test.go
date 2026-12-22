@@ -28,6 +28,7 @@ func TestKindOf(t *testing.T) {
 		"occupancy": kindOccupancy, "click": kindButton,
 		"cover": kindCover, "fan": kindFan, "scene": kindScene, "illuminance": kindIlluminance,
 		"climate": kindNone, "lock": kindNone, "number": kindNone, // a climate without getTarget/setSetpoint
+		"voltage": kindNone, // an analog input (AnalogIN), no occupancy sensor (#463)
 	}
 	for typ, want := range cases {
 		if got := kindOf(ExposedObject{Type: typ}); got != want {
