@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"strings"
 	"testing"
 )
@@ -86,5 +89,50 @@ func TestTakeProjectIDsUntrusted(t *testing.T) {
 	var none *VCLUDeviceConfig
 	if r := none.TakeProjectIDs([]ProjectObject{{ID: "DOU1", Module: "mm_1", Class: 4}}); r != nil {
 		t.Errorf("nil device: %+v", r)
+	}
+}
+
+// Two modules of one type are named in one pass, each by its own serial.
+func TestTakeProjectIDsTwoModules(t *testing.T) {
+	d := projectDevice()
+	r := d.TakeProjectIDs([]ProjectObject{
+		{ID: "DOU5577", Module: "mm_331761139", Class: 4, Index: 0},
+		{ID: "DOU6600", Module: "mm_331761140", Class: 4, Index: 0},
+	})
+	sameIDs(t, "two modules", d, "DOU5577", "DOU7691", "DOU0003", "DIN1111", "DOU6600")
+	if len(r) != 2 || r[1].Module.Name != "DOUT8T_2" || r[1].Old != "DOU2222" {
+		t.Errorf("renames %+v", r)
+	}
+}
+
+// A module added again in OM gets new ids: the next upload changes them once more.
+func TestTakeProjectIDsTwiceInARow(t *testing.T) {
+	d := projectDevice()
+	d.TakeProjectIDs([]ProjectObject{{ID: "DOU5577", Module: "mm_331761139", Class: 4, Index: 0}})
+	r := d.TakeProjectIDs([]ProjectObject{{ID: "DOU8800", Module: "mm_331761139", Class: 4, Index: 0}})
+	sameIDs(t, "second upload", d, "DOU8800", "DOU7691", "DOU0003", "DIN1111", "DOU2222")
+	if len(r) != 1 || r[0].Old != "DOU5577" || r[0].New != "DOU8800" {
+		t.Errorf("renames %+v", r)
+	}
+}
+
+// Two modules with one serial take no ids from the project; the log says so once.
+func TestTakeProjectIDsSharedSerial(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+
+	d := projectDevice()
+	d.Modules[1].Serial = d.Modules[0].Serial
+	r := d.TakeProjectIDs([]ProjectObject{
+		{ID: "DOU5577", Module: "mm_331761139", Class: 4, Index: 0},
+		{ID: "DOU5578", Module: "mm_331761139", Class: 4, Index: 1},
+	})
+	if len(r) != 0 {
+		t.Errorf("renamed %+v", r)
+	}
+	sameIDs(t, "shared serial", d, "DOU4780", "DOU7691", "DOU0003", "DIN1111", "DOU2222")
+	if n := strings.Count(buf.String(), "share serial 331761139"); n != 1 {
+		t.Errorf("logged %d times:\n%s", n, buf.String())
 	}
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/rand"
 	"fmt"
+	"log"
 	"regexp"
 	"strconv"
 )
@@ -196,8 +197,21 @@ func (d *VCLUDeviceConfig) TakeProjectIDs(objs []ProjectObject) []IORename {
 		}
 		ids[k] = o.ID
 	}
-	modules := map[string]ModuleInstance{}
+	serials := map[string]int{}
 	for _, m := range d.Modules {
+		serials[m.Serial]++
+	}
+	modules := map[string]ModuleInstance{}
+	logged := map[string]bool{}
+	for _, m := range d.Modules {
+		// two modules with one serial: the project cannot tell them apart
+		if serials[m.Serial] > 1 {
+			if !logged[m.Serial] {
+				log.Printf("[MODULES] modules share serial %s: their ids are not taken from the project", m.Serial)
+				logged[m.Serial] = true
+			}
+			continue
+		}
 		if s := parseSerialToUint32(m.Serial); s != 0 && strconv.FormatUint(uint64(s), 10) == m.Serial {
 			modules[m.ID] = m
 		}
