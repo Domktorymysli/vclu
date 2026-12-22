@@ -89,7 +89,7 @@ local function plain(v)
 end
 
 local function isCluObject(obj)
-    return type(obj) == "table" and CLU_REMOTE ~= nil and getmetatable(obj._clu) == CLU_REMOTE
+    return type(obj) == "table" and CLU_REMOTE ~= nil and getmetatable(rawget(obj, "_clu")) == CLU_REMOTE
 end
 
 --- The last values of the CLU objects, by path: only CLU_FIELDS, never handlers or timers.
@@ -97,34 +97,47 @@ end
 function SandboxObjects._cluValues()
     local out = {}
     for path, obj in pairs(_registry) do
-        if type(path) == "string" and isCluObject(obj)
-            and not (PluginSandbox and PluginSandbox.ownerOf and PluginSandbox.ownerOf(obj)) then
+        if type(path) == "string" and isCluObject(obj) then
             local fields
             for _, f in ipairs(SandboxObjects.CLU_FIELDS) do
-                local v = plain(rawget(obj, f))
+                local v = rawget(obj, f)
+                if v ~= nil then v = plain(v) end
                 if v ~= nil then
                     fields = fields or {}
                     fields[f] = v
                 end
             end
-            out[path] = fields
+            if fields and not (PluginSandbox and PluginSandbox.ownerOf and PluginSandbox.ownerOf(obj)) then
+                out[path] = fields
+            end
         end
     end
     return out
 end
 
---- Gives the sandbox's CLU objects the house's last values, without events or CLU traffic.
+--- Gives the sandbox's CLU objects the house's last values once the modules loaded, as the
+-- first report after a reload does (no OnChange); a field the draft already set is kept.
 -- @param values table {path = {field = value}} from _cluValues
+-- @return table Paths whose value was set
 function SandboxObjects.seedClu(values)
+    local seeded = {}
     for path, fields in pairs(type(values) == "table" and values or {}) do
         local obj = type(path) == "string" and rawget(_registry, path)
         if isCluObject(obj) and type(fields) == "table" then
             for _, f in ipairs(SandboxObjects.CLU_FIELDS) do
                 local v = plain(fields[f])
-                if v ~= nil then rawset(obj, f, v) end
+                if v ~= nil and rawget(obj, f) == nil then
+                    rawset(obj, f, v)
+                    -- a reading for those who count them (VirtualThermostat)
+                    if f == "_lastState" then
+                        obj._rawChanges = (obj._rawChanges or 0) + 1
+                        seeded[#seeded + 1] = path
+                    end
+                end
             end
         end
     end
+    return seeded
 end
 
 --- What the sandbox needs of the house besides objects: user features, CLUs that do not
@@ -132,8 +145,10 @@ end
 -- and actions, the paths of their objects; never their config or state) and the calendars
 -- (Calendar._export: definitions and saved state, no handlers or notify channels).
 function SandboxObjects._house()
-    local house = { features = {}, offline = {}, plugins = {}, firmware = _FIRMWARE_VERSION,
-        clu = SandboxObjects._cluValues() }
+    local house = { features = {}, offline = {}, plugins = {}, firmware = _FIRMWARE_VERSION }
+    -- one bad object must not cost the sandbox the rest of the house
+    local okClu, clu = pcall(SandboxObjects._cluValues)
+    if okClu then house.clu = clu end
     if Calendar and Calendar._export then
         -- a broken calendar must not cost the sandbox the other objects
         local ok, list = pcall(Calendar._export)

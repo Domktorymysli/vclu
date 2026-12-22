@@ -81,7 +81,8 @@ func (s *MCPServer) registerSandboxTools() {
 
 	s.addTool("vclu_draft_test", "Run drafts in the sandbox (isolated Lua engine, no real side effects). "+
 		"Time is virtual and stands still; timers fire only on an advance step. CLU commands are recorded in clu_calls, not sent. "+
-		"CLU objects come from imports/proxy_*.lua and start with the values the house last saw (nil where it has none); a set step changes them. "+
+		"CLU objects come from imports/proxy_*.lua; once the drafts loaded they have the values the house last saw (nil where it has none; "+
+		"a module's top-level code reads nil, as on the house before the CLUs report). A set step changes them; one equal to the house's value is no change, so set a baseline first when the test depends on it. "+
 		"Integration objects (v1: Satel zones) come from the live runtime or fixtures. "+
 		"Drafts load in production's order (modules/init.lua first, then by name); other production modules run only when required. "+
 		"Plugins do not run: Plugin.getPlugin gives a stand-in of one installed on the house, its calls listed in blocked_calls. "+

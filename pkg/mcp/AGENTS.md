@@ -9,8 +9,8 @@ A draft that passes `vclu_draft_test` must behave the same on the house. `Sandbo
 follows production's load: bootstrap, user.lua, om.lua, `SYSTEM.Init`, proxies,
 `RemoteFeatures.attach`, the drafts in `LoadUserModules` order (init.lua first, then by name),
 `OutputGuard.prune` and `exposeRegistry`. From the live runtime (`SandboxObjects.export`) it takes
-the Satel objects, the CLU objects' last values (`_cluValues`: `CLU_FIELDS` only, set before
-the fixtures, no events or CLU calls), user features, offline CLUs, the firmware string, AccessControl rules, the
+the Satel objects, the CLU objects' last values (`_cluValues`: `CLU_FIELDS` only, set after
+the drafts load as the first reports, no events or CLU calls), user features, offline CLUs, the firmware string, AccessControl rules, the
 installed plugins and the calendars; a plugin is a stand-in whose methods are blocked calls
 (`lua/plugins.lua`), a calendar a read-only copy built from `Calendar._export` with its saved state
 in the sandbox KV, whose changes are blocked calls that stay in the sandbox (`lua/calendars.lua`).

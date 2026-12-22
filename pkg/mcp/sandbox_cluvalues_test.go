@@ -107,6 +107,13 @@ func probeOut(t *testing.T, res *SandboxResult) string {
 	return ""
 }
 
+// afterLoad runs code on a timer, once the modules loaded and the CLUs reported.
+func afterLoad(code string) string {
+	return `EventBus:getShared():setTimeout(function() ` + code + ` end, 10)`
+}
+
+var advanceStep = []SandboxStep{{Advance: ptrFloat(1)}}
+
 // A draft reads what the house last saw; an object without a report stays nil. Seeding is
 // no change, no event and no CLU call.
 func TestSandboxCLUValues_DraftSeesTheHouse(t *testing.T) {
@@ -115,7 +122,8 @@ func TestSandboxCLUValues_DraftSeesTheHouse(t *testing.T) {
 	res := run(`
 		local changes = { n = 0 }
 		_:get("CLU212345678.DIN0001"):onChange(function() changes.n = changes.n + 1 end)
-		print("OUT:" .. (function() `+cluValuesProbe+` end)() .. " " .. changes.n)`, SandboxScenario{})
+		`+afterLoad(`print("OUT:" .. (function() `+cluValuesProbe+` end)() .. " " .. changes.n)`),
+		SandboxScenario{Steps: advanceStep})
 	got := probeOut(t, res)
 	want := "1 nil drzwi otwarte 0 21.5 22 1 2 22.5 0.5 255,0,16 1 0"
 	if got != want {
@@ -123,6 +131,21 @@ func TestSandboxCLUValues_DraftSeesTheHouse(t *testing.T) {
 	}
 	if len(res.StateChanges) != 0 || len(res.CluCalls) != 0 {
 		t.Errorf("seeding is no change and no CLU call: %+v %+v", res.StateChanges, res.CluCalls)
+	}
+}
+
+// As on the house right after a promote, a module's top-level code runs before the CLUs
+// report: it reads nil, and the value counts as a reading when it comes.
+func TestSandboxCLUValues_NilWhileTheModuleLoads(t *testing.T) {
+	engine, _ := cluHouse(t)
+	_, run := cluSandbox(t, engine)
+	res := run(`
+		local din = _:get("CLU212345678.DIN0001")
+		local seen = { at = tostring(din:getValue()), raw = din._rawChanges or 0 }
+		`+afterLoad(`print("OUT:" .. seen.at .. " " .. tostring(din:getValue()) .. " " .. ((din._rawChanges or 0) - seen.raw))`),
+		SandboxScenario{Steps: advanceStep})
+	if got := probeOut(t, res); got != "nil 1 1" {
+		t.Errorf("draft reads %q, want \"nil 1 1\"", got)
 	}
 }
 
@@ -166,9 +189,9 @@ func TestSandboxCLUValues_SetStepWinsProductionUntouched(t *testing.T) {
 func TestSandboxCLUValues_FixturesWin(t *testing.T) {
 	engine, _ := cluHouse(t)
 	_, run := cluSandbox(t, engine)
-	res := run(`print("OUT:" .. tostring(_:get("CLU212345678.DIN0001"):getValue()) .. " " ..
-		tostring(_:get("CLU212345678.THE0001"):getValue()))`,
-		SandboxScenario{Fixtures: []ObjectDescriptor{{Path: "CLU212345678.DIN0001", Kind: "satel_zone",
+	res := run(afterLoad(`print("OUT:" .. tostring(_:get("CLU212345678.DIN0001"):getValue()) .. " " ..
+		tostring(_:get("CLU212345678.THE0001"):getValue()))`),
+		SandboxScenario{Steps: advanceStep, Fixtures: []ObjectDescriptor{{Path: "CLU212345678.DIN0001", Kind: "satel_zone",
 			State: 0, Config: map[string]any{"number": 1}}}})
 	if got := probeOut(t, res); got != "0 21.5" {
 		t.Errorf("draft reads %q, want \"0 21.5\"", got)
@@ -179,9 +202,9 @@ func TestSandboxCLUValues_FixturesWin(t *testing.T) {
 func TestSandboxCLUValues_HiddenFromTheBot(t *testing.T) {
 	engine, _ := cluHouse(t)
 	_, run := cluSandbox(t, engine)
-	res := run(`print("OUT:" .. tostring(_:get("CLU212345678.DIN0001"):getValue()) .. " " ..
-		tostring(_:get("CLU212345678.THE0001"):getValue()) .. " " .. tostring(_:get("CLU212345678.THE0001"):getSetpoint()))`,
-		SandboxScenario{CanRead: func(p string) bool { return p != "CLU212345678.THE0001" }})
+	res := run(afterLoad(`print("OUT:" .. tostring(_:get("CLU212345678.DIN0001"):getValue()) .. " " ..
+		tostring(_:get("CLU212345678.THE0001"):getValue()) .. " " .. tostring(_:get("CLU212345678.THE0001"):getSetpoint()))`),
+		SandboxScenario{Steps: advanceStep, CanRead: func(p string) bool { return p != "CLU212345678.THE0001" }})
 	if got := probeOut(t, res); got != "1 nil nil" {
 		t.Errorf("draft reads %q, want \"1 nil nil\"", got)
 	}
@@ -210,6 +233,7 @@ func TestSandboxCLUValues_ExportValuesOnly(t *testing.T) {
 		din._lastState = 0/0
 		din._point = { nested = { 1 } }
 		_:get("CLU212345678.DOU0001")._mode = { 1, nil, 3 }
+		_:get("CLU212345678.DOU0001")._target = { 1, a = 2 }
 		_:get("CLU212345678.DOU0001")._secret = "nie-eksportuj"`); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +261,7 @@ func TestSandboxCLUValuesMatchProduction(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, run := cluSandbox(t, engine)
-	got := probeOut(t, run(`print("OUT:" .. (function() `+cluValuesProbe+` end)())`, SandboxScenario{}))
+	got := probeOut(t, run(afterLoad(`print("OUT:" .. (function() `+cluValuesProbe+` end)())`), SandboxScenario{Steps: advanceStep}))
 	if got != prod {
 		t.Errorf("getValue differs\nproduction: %s\nsandbox:    %s", prod, got)
 	}
@@ -261,7 +285,7 @@ func bigCluProxy(n int) (proxy, reports string) {
 	return p.String(), r.String()
 }
 
-// The start time on a house of 2000 CLU objects with and without their values (the PR's number).
+// The draft test time on a house of 2000 CLU objects with and without their values (the PR's number).
 func TestSandboxCLUValues_StartTime2000(t *testing.T) {
 	if testing.Short() {
 		t.Skip("timing")
@@ -292,13 +316,13 @@ func TestSandboxCLUValues_StartTime2000(t *testing.T) {
 				t.Fatal(err)
 			}
 			requireSuccess(t, res)
-			best = min(best, time.Duration(res.Timing.StartMs)*time.Millisecond)
+			best = min(best, time.Duration(res.DurationMs)*time.Millisecond)
 		}
 		return best
 	}
 	empty := `{"version":1,"timezone":"","objects":[],"house":{}}`
 	without := measure(func() (string, error) { return empty, nil })
 	with := measure(func() (string, error) { return raw, nil })
-	t.Logf("2000 CLU objects: export %s (%d KB), sandbox start %s without values, %s with",
+	t.Logf("2000 CLU objects: export %s (%d KB), draft test %s without values, %s with",
 		exportTime.Round(time.Millisecond), len(raw)/1024, without, with)
 }

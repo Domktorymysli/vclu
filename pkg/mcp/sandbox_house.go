@@ -151,8 +151,8 @@ func (run *sandboxRun) applyHouseAfterProxies(L *lua.LState) error {
 	return nil
 }
 
-// seedCLU gives the sandbox's CLU objects the house's last values, before fixtures and
-// the drafts: values only, no events, subscriptions or CLU calls.
+// seedCLU gives the sandbox's CLU objects the house's last values once the modules loaded,
+// as production's first reports after a load: values only, no events or CLU calls.
 func (run *sandboxRun) seedCLU(L *lua.LState) error {
 	if len(run.house.CLU) == 0 {
 		return nil
@@ -161,7 +161,23 @@ func (run *sandboxRun) seedCLU(L *lua.LState) error {
 	for path, fields := range run.house.CLU {
 		values.RawSetString(path, goToLua(L, map[string]any(fields)))
 	}
-	return callGlobal(L, "SandboxObjects", "seedClu", values)
+	fn := L.GetField(L.GetGlobal("SandboxObjects"), "seedClu")
+	if err := L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, values); err != nil {
+		return err
+	}
+	seeded, _ := L.Get(-1).(*lua.LTable)
+	L.Pop(1)
+	if run.loads != 1 || seeded == nil || seeded.Len() == 0 {
+		return nil
+	}
+	// the house's values are where the test starts, not a change of the draft
+	now := run.se.takeStateSnapshot(L)
+	seeded.ForEach(func(_, p lua.LValue) {
+		if v, ok := now[p.String()]; ok {
+			run.snapshot[p.String()] = v
+		}
+	})
+	return nil
 }
 
 // seedCalendars puts the saved state of the house's calendars where persist() finds it, once
