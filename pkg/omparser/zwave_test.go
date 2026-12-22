@@ -1,6 +1,7 @@
 package omparser
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -216,6 +217,22 @@ func runProxy(t *testing.T, om string) (*lua.LuaEngine, *commands) {
 
 var reExecute = regexp.MustCompile(`^ZWA0001:execute\((\d+)`)
 
+// refused checks that obj reads no feature outside its definition's: the read is refused
+// before anything goes to the CLU.
+func refused(t *testing.T, engine *lua.LuaEngine, label, obj string, features []int) {
+	t.Helper()
+	for n := 0; n <= 16; n++ {
+		if slices.Contains(features, n) {
+			continue
+		}
+		res, err := engine.Execute(fmt.Sprintf(`local ok, err = pcall(function() return %s:get(%d) end)
+			return ok and "ok" or tostring(err)`, obj, n))
+		if err != nil || !strings.Contains(res, "has no feature") {
+			t.Errorf("%s: get(%d) %s %v, want refused", label, n, res, err)
+		}
+	}
+}
+
 // A class-59 roller subscribes only to features its device has (reading one a CLU lacks
 // resets it), State first, and sends only the methods it has.
 func TestZWaveRoller59ByDevice(t *testing.T) {
@@ -245,14 +262,17 @@ func TestZWaveRoller59ByDevice(t *testing.T) {
 				t.Errorf("%s: feature %d is not in its definition", label, n)
 			}
 		}
-		for _, stmt := range []string{"open()", "close()", "stop()", "setPosition(40)", "setTilt(10)"} {
+		refused(t, engine, label, "zwave.roller", d.features)
+		for _, stmt := range []string{"open()", "close()", "stop()", "setPosition(40)", "setTilt(10)", "open(5000)", "close(5000)"} {
 			res, err := engine.Execute(`local ok, err = pcall(function() zwave.roller:` + stmt + ` end)
 				return ok and "ok" or tostring(err)`)
 			if err != nil {
 				t.Fatalf("%s %s: %v", label, stmt, err)
 			}
 			cmds := sent.take()
-			refuse := stmt == "setTilt(10)" || stmt == "setPosition(40)" && !d.position
+			// Up and Down take a time only on the devices without a position
+			refuse := stmt == "setTilt(10)" || stmt == "setPosition(40)" && !d.position ||
+				strings.Contains(stmt, "5000") && d.position
 			if refuse != (res != "ok") || refuse && len(cmds) > 0 {
 				t.Errorf("%s %s: %s, sent %q", label, stmt, res, cmds)
 			}
@@ -312,5 +332,87 @@ mm_400000001 = OBJECT:new(2, 0x17d78401, 0x28, "17d78401") -- 400000001 02 ff
 	want := []string{"ROL0001:execute(10, 40, 91)", "ROL0001:execute(9, 30)", "ROL0002:execute(0, 0)", "ROL0002:execute(3)"}
 	if cmds := sent.take(); !slices.Equal(cmds, want) {
 		t.Errorf("sent %q, want %q", cmds, want)
+	}
+}
+
+// The class-60 and class-69 definitions of Object Manager 1.14.1 as numbers: features, the
+// execute methods and whether they take a ramp.
+var zwaveDimmers60 = []struct {
+	typeID, fwAPI string
+	features      []int
+	ramp          bool
+}{
+	{"00860003006f", "ff", []int{0, 1, 2, 3}, true}, // Aeotec Nano Dimmer
+	{"010f01021000", "00", []int{0, 1, 2, 3}, true}, // Fibaro Dimmer 2
+	{"010f01021000", "ff", []int{0, 1, 2, 3}, true}, // Fibaro Dimmer 2
+	{"010f0100100a", "ff", []int{0, 1, 2, 3}, true}, // Fibaro Dimmer
+	{"314229000000", "00", []int{0, 1, 2, 3}, true}, // Grenton dimmer
+	{"314229000000", "ff", []int{0, 1, 2, 3}, true}, // Grenton dimmer
+	{"011800030004", "ff", []int{0, 1, 2}, false},   // TKB Home TZ35D
+	{"011800030004", "00", []int{0, 1, 2}, false},   // TKB Home TZ35D
+}
+
+// A dimmer reads only its device's features and sends a ramp only where its methods take one
+// (execute 0..5 on every class-60 device).
+func TestZWaveDimmer60ByDevice(t *testing.T) {
+	reDim := regexp.MustCompile(`^ZWA0001:(execute|set)\((\d+)((?:, [^,)]+)*)\)$`)
+	for _, d := range zwaveDimmers60 {
+		om := "CLU212345678 = OBJECT:new(0, 0xC0A80005)\n-- NAME_CLU zwave=CLU212345678\n" +
+			"mm_430000001 = OBJECT:new(2, 0x19a10001, 0x" + d.typeID + `, "19a10001") -- 430000001 00 ` + d.fwAPI + "\n" +
+			` ZWA0001 = OBJECT:new(60, mm_430000001, 0, "ZWA0001")` + "\n-- NAME_IO dimmer=ZWA0001\n"
+		label := d.typeID + "/" + d.fwAPI
+		engine, sent := runProxy(t, om)
+		refused(t, engine, label, "zwave.dimmer", d.features)
+		for _, stmt := range []string{"switchOn()", "switchOff()", "toggle()", "dim()", "switchOn(0, 500)", "toggle(0, 500)", "dim(500)", "switchOff(0, 500)"} {
+			res, err := engine.Execute(`local ok, err = pcall(function() zwave.dimmer:` + stmt + ` end)
+				return ok and "ok" or tostring(err)`)
+			if err != nil {
+				t.Fatalf("%s %s: %v", label, stmt, err)
+			}
+			cmds := sent.take()
+			refuse := strings.Contains(stmt, "500") && !d.ramp
+			if refuse != (res != "ok") || refuse && len(cmds) > 0 {
+				t.Errorf("%s %s: %s, sent %q", label, stmt, res, cmds)
+			}
+			for _, c := range cmds {
+				m := reDim.FindStringSubmatch(c)
+				if m == nil || m[1] != "execute" {
+					t.Errorf("%s %s sent %q", label, stmt, c)
+					continue
+				}
+				// Switch, SwitchOn, SwitchOff take a time and a ramp, Hold a ramp; TKB no ramp
+				args := strings.Count(m[3], ",")
+				max := 2
+				if m[2] == "3" {
+					max = 1
+				}
+				if !d.ramp {
+					max--
+				}
+				if n, _ := strconv.Atoi(m[2]); n > 5 || args > max {
+					t.Errorf("%s %s sent %q, more than its definition takes", label, stmt, c)
+				}
+			}
+		}
+	}
+}
+
+// The roller v2 (class 69, Grenton 040100030001) reads only features 2, 4, 6..11; Up and Down
+// take no time.
+func TestZWaveRollerV2Features(t *testing.T) {
+	om := "CLU212345678 = OBJECT:new(0, 0xC0A80005)\n-- NAME_CLU zwave=CLU212345678\n" +
+		`mm_430000001 = OBJECT:new(2, 0x19a10001, 0x040100030001, "19a10001") -- 430000001 00 ff` + "\n" +
+		` ZWA0001 = OBJECT:new(69, mm_430000001, 0, "ZWA0001")` + "\n-- NAME_IO roller=ZWA0001\n"
+	engine, sent := runProxy(t, om)
+	refused(t, engine, "roller v2", "zwave.roller", []int{2, 4, 6, 7, 8, 9, 10, 11})
+	for _, stmt := range []string{"open(5000)", "close(5000)"} {
+		res, err := engine.Execute(`local ok, err = pcall(function() zwave.roller:` + stmt + ` end)
+			return ok and "ok" or tostring(err)`)
+		if err != nil || !strings.Contains(res, "takes no time") {
+			t.Errorf("%s: %s %v", stmt, res, err)
+		}
+	}
+	if cmds := sent.take(); len(cmds) > 0 {
+		t.Errorf("sent %q", cmds)
 	}
 }

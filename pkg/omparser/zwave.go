@@ -69,3 +69,19 @@ func (p *ParsedOM) ZWaveRoller(obj GrentonObject) (state int, position bool) {
 	}
 	return 2, false
 }
+
+// zwaveDimmerNoRamp are the class-60 devices without feature 3 RampTime and with no ramp
+// argument to their methods.
+var zwaveDimmerNoRamp = map[int64]bool{
+	0x011800030004: true, // TKB Home TZ35D
+}
+
+// ZWaveDimmerRamp tells whether a class-60 dimmer's device has a ramp.
+func (p *ParsedOM) ZWaveDimmerRamp(obj GrentonObject) bool {
+	for _, m := range p.Modules {
+		if m.ID == obj.ModuleID {
+			return !zwaveDimmerNoRamp[m.ModuleType]
+		}
+	}
+	return true
+}

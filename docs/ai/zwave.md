@@ -34,6 +34,14 @@ Where they differ from TF-Bus:
   by execute 7 with the position only. On the others `setPosition` refuses, and `setTilt` on
   all: none has slats. Up, down and stop are the same everywhere.
 
+- Up and Down take a time only on rollers without a position; on those with one (the roller
+  v2, the Fakro ZWMR24, the Aeotec Nano Shutter of Aeotec Ltd) `open(time)` and `close(time)`
+  refuse, while `open()` and `close()` move to 100 and 0. The TKB Home TZ35D dimmer
+  (011800030004) has no ramp: a ramp to its methods is refused.
+- A roller or dimmer refuses to read a feature its definition lacks, before anything is sent
+  (the roller v2 has no feature 0). The OM import writes a Z-Wave device's firmware after its
+  module line, as OM does, so Grenton's roller is told apart also when imported from a project.
+
 Not mapped: battery (55), analog sensor (58), wake-up (54), tamper (56), configuration (64),
 unknown device (61) and the rest. They are in om.lua and the agent's notes under their IDs,
 without a type, and the import names their classes in one warning. A TF-Bus class number on

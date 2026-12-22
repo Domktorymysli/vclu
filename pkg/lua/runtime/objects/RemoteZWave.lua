@@ -7,6 +7,19 @@
 --- Older roller (class 59): execute 0 Up, 1 Down, 3 Stop; feature 2 State (the OM import sets
 -- FEATURE_STATE = 0 on Grenton's roller on firmware API 0). No slats; a position (feature 4,
 -- execute 7 with the position only) only where the import sets _hasPosition.
+-- Why a Z-Wave object has no feature index (reading one can reset the CLU); nil when it has
+local function lacks(self, index, has, what)
+    if index and has[index] then return nil end
+    return string.format("%s: %s has no feature %s", tostring(self._objId), what, tostring(index))
+end
+
+-- Up and Down take no time on a device with a position: the position moves it
+local function noTime(self, name, time)
+    if self._hasPosition and (time or 0) ~= 0 then
+        error(name .. ": " .. tostring(self._objId) .. " takes no time (Z-Wave roller with a position)", 3)
+    end
+end
+
 RemoteZWaveRoller = setmetatable({}, {__index = RemoteCover})
 RemoteZWaveRoller.__index = RemoteZWaveRoller
 RemoteZWaveRoller.FEATURE_STATE = 2
@@ -26,6 +39,15 @@ end
 --- Class 59 has no slats.
 function RemoteZWaveRoller:setTilt()
     error("setTilt: " .. tostring(self._objId) .. " has no slats (Z-Wave roller, class 59)", 2)
+end
+
+function RemoteZWaveRoller:open(time) noTime(self, "open", time) return RemoteCover.open(self, time) end
+function RemoteZWaveRoller:close(time) noTime(self, "close", time) return RemoteCover.close(self, time) end
+
+-- Features 0 and 1 are on every class-59 device, the position only on two
+function RemoteZWaveRoller:_lacksFeature(index)
+    return lacks(self, index, {[0] = true, [1] = true, [self.FEATURE_STATE] = true,
+        [self.FEATURE_POSITION] = self._hasPosition or nil}, "Z-Wave roller (class 59)")
 end
 
 --- Roller v2 (class 69): feature 2 State, 4 Position, 6 LamelPosition; execute 7 SetPosition
@@ -51,10 +73,19 @@ function RemoteZWaveCover:setPosition(position)
     self:execute(self.METHOD_SET_POSITION, position)
 end
 
+function RemoteZWaveCover:open(time) noTime(self, "open", time) return RemoteCover.open(self, time) end
+function RemoteZWaveCover:close(time) noTime(self, "close", time) return RemoteCover.close(self, time) end
+
+local coverFeatures = {[2] = true, [4] = true, [6] = true, [7] = true, [8] = true, [9] = true, [10] = true, [11] = true}
+function RemoteZWaveCover:_lacksFeature(index)
+    return lacks(self, index, coverFeatures, "Z-Wave roller v2 (class 69)")
+end
+
 --- Dimmer (class 60): execute 0 Switch, 1 SwitchOn, 2 SwitchOff, 3 Hold; feature 0 Value,
 -- 2 MaxValue. The value is 0..1 or 0..100 by device and firmware, which the project does not
 -- tell: MaxValue (1 or 100 by default) does, so it is read first and the value waits for it.
--- No ramp feature on every device: setValue takes none.
+-- No ramp feature on every device: setValue takes none; on one without RampTime (_noRamp,
+-- set by the import) the methods take no ramp either.
 RemoteZWaveDimmer = setmetatable({}, {__index = RemoteLight})
 RemoteZWaveDimmer.__index = RemoteZWaveDimmer
 RemoteZWaveDimmer.METHODS = { switch = 0, switchOn = 1, switchOff = 2, hold = 3 }
@@ -91,4 +122,19 @@ end
 -- set(0) stores the value it sends: on vclu's scale
 function RemoteZWaveDimmer:_valueOfSet(raw)
     return raw / (self._scale or 1)
+end
+
+-- Feature 3 RampTime and the methods' ramp only where the device has them
+local function noRamp(self, name, ramp)
+    if ramp ~= nil and self._noRamp then
+        error(name .. ": " .. tostring(self._objId) .. " takes no ramp (Z-Wave dimmer without RampTime)", 3)
+    end
+end
+function RemoteZWaveDimmer:switchOn(time, ramp) noRamp(self, "switchOn", ramp) return RemoteLight.switchOn(self, time, ramp) end
+function RemoteZWaveDimmer:switchOff(time, ramp) noRamp(self, "switchOff", ramp) return RemoteLight.switchOff(self, time, ramp) end
+function RemoteZWaveDimmer:toggle(time, ramp) noRamp(self, "toggle", ramp) return RemoteLight.toggle(self, time, ramp) end
+function RemoteZWaveDimmer:dim(ramp) noRamp(self, "dim", ramp) return RemoteLight.dim(self, ramp) end
+
+function RemoteZWaveDimmer:_lacksFeature(index)
+    return lacks(self, index, {[0] = true, [1] = true, [2] = true, [3] = not self._noRamp or nil}, "Z-Wave dimmer (class 60)")
 end
