@@ -19,8 +19,10 @@ type sandboxHouse struct {
 	// Calendars are Calendar._export(): definitions and saved state, copied read-only
 	Calendars      []map[string]any
 	CalendarsError string // the export failed on the house
-	calendarsKnown bool   // the house sent its calendars (also none)
-	known          bool   // the live runtime answered
+	// CLU is each CLU object's last value and readings (SandboxObjects._cluValues), by path
+	CLU            map[string]map[string]any
+	calendarsKnown bool // the house sent its calendars (also none)
+	known          bool // the live runtime answered
 }
 
 // UnmarshalJSON takes {} for an empty list: the Lua encoder cannot tell them apart.
@@ -33,6 +35,7 @@ func (h *sandboxHouse) UnmarshalJSON(b []byte) error {
 		Access         map[string]any  `json:"access"`
 		Calendars      json.RawMessage `json:"calendars"`
 		CalendarsError string          `json:"calendarsError"`
+		CLU            json.RawMessage `json:"clu"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
@@ -50,6 +53,9 @@ func (h *sandboxHouse) UnmarshalJSON(b []byte) error {
 		}
 	}
 	h.readCalendars(raw.Calendars)
+	if len(raw.CLU) > 0 && json.Unmarshal(raw.CLU, &h.CLU) != nil {
+		h.CLU = nil // values of another shape: the objects start empty, as before
+	}
 	h.known = true
 	return nil
 }
@@ -76,10 +82,15 @@ func (h *sandboxHouse) readCalendars(src json.RawMessage) {
 	}
 }
 
-// hideObjects drops the plugin objects the bot may not read: their paths would name them.
+// hideObjects drops the plugin objects and the CLU values the bot may not read.
 func (h *sandboxHouse) hideObjects(canRead func(string) bool) {
 	if canRead == nil {
 		return
+	}
+	for path := range h.CLU {
+		if !canRead(path) {
+			delete(h.CLU, path)
+		}
 	}
 	for _, p := range h.Plugins {
 		list, _ := p["objects"].([]any)
@@ -138,6 +149,19 @@ func (run *sandboxRun) applyHouseAfterProxies(L *lua.LState) error {
 		}
 	}
 	return nil
+}
+
+// seedCLU gives the sandbox's CLU objects the house's last values, before fixtures and
+// the drafts: values only, no events, subscriptions or CLU calls.
+func (run *sandboxRun) seedCLU(L *lua.LState) error {
+	if len(run.house.CLU) == 0 {
+		return nil
+	}
+	values := L.CreateTable(0, len(run.house.CLU))
+	for path, fields := range run.house.CLU {
+		values.RawSetString(path, goToLua(L, map[string]any(fields)))
+	}
+	return callGlobal(L, "SandboxObjects", "seedClu", values)
 }
 
 // seedCalendars puts the saved state of the house's calendars where persist() finds it, once

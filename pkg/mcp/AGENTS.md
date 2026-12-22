@@ -9,7 +9,8 @@ A draft that passes `vclu_draft_test` must behave the same on the house. `Sandbo
 follows production's load: bootstrap, user.lua, om.lua, `SYSTEM.Init`, proxies,
 `RemoteFeatures.attach`, the drafts in `LoadUserModules` order (init.lua first, then by name),
 `OutputGuard.prune` and `exposeRegistry`. From the live runtime (`SandboxObjects.export`) it takes
-the Satel objects, user features, offline CLUs, the firmware string, AccessControl rules, the
+the Satel objects, the CLU objects' last values (`_cluValues`: `CLU_FIELDS` only, set before
+the fixtures, no events or CLU calls), user features, offline CLUs, the firmware string, AccessControl rules, the
 installed plugins and the calendars; a plugin is a stand-in whose methods are blocked calls
 (`lua/plugins.lua`), a calendar a read-only copy built from `Calendar._export` with its saved state
 in the sandbox KV, whose changes are blocked calls that stay in the sandbox (`lua/calendars.lua`).
@@ -18,7 +19,7 @@ fails in production's shape (HTTP: status 0 and an error). Left out on purpose: 
 other production modules unless required, KV, persist (but the calendars' saved state) and history (empty at the start), metric
 collection, MQTT/HA setup, subscribing to CLUs, the per-callback limit (one limit for the run).
 The result goes to the bot, so the sandbox gives it no more than its own tools: live objects
-pass its read access (`SandboxScenario.CanRead`), and a draft reads only files `mcpAllowedPath`
+and CLU values pass its read access (`SandboxScenario.CanRead`), and a draft reads only files `mcpAllowedPath`
 allows plus data under modules/ and the drafts (`sandboxReadable`), never the secrets.
 
 Every new production global, `__go_` function or load step needs a decision here: mirrored, a

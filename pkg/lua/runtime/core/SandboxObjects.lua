@@ -54,12 +54,86 @@ local function text(v)
     if type(v) == "string" then return v end
 end
 
+-- What a CLU object knows of its CLU: the value and the readings kept aside
+-- (thermostat settings, tilt, movement, colour, the last brightness)
+SandboxObjects.CLU_FIELDS = { "_lastState", "_point", "_state", "_mode", "_target", "_lastTilt",
+    "_movement", "_reported", "_color", "_white", "_lastOn", "_lastKnown" }
+
+local function scalar(v)
+    local t = type(v)
+    if t == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then return nil end -- JSON has no NaN
+        return v
+    end
+    if t == "string" or t == "boolean" then return v end
+end
+
+-- a scalar, or a flat array or record of scalars; anything else is not a value
+local function plain(v)
+    if type(v) ~= "table" then return scalar(v) end
+    if getmetatable(v) ~= nil or next(v) == nil then return nil end
+    local copy, n, strings = {}, 0, false
+    for k, x in pairs(v) do
+        if scalar(x) == nil then return nil end
+        if type(k) == "string" then strings = true elseif type(k) ~= "number" then return nil end
+        n = n + 1
+        copy[k] = x
+    end
+    -- one kind of key, an array without holes: anything else would not encode
+    if strings then
+        for k in pairs(copy) do if type(k) ~= "string" then return nil end end
+    elseif #copy ~= n then
+        return nil
+    end
+    return copy
+end
+
+local function isCluObject(obj)
+    return type(obj) == "table" and CLU_REMOTE ~= nil and getmetatable(obj._clu) == CLU_REMOTE
+end
+
+--- The last values of the CLU objects, by path: only CLU_FIELDS, never handlers or timers.
+-- An object without a value is left out.
+function SandboxObjects._cluValues()
+    local out = {}
+    for path, obj in pairs(_registry) do
+        if type(path) == "string" and isCluObject(obj)
+            and not (PluginSandbox and PluginSandbox.ownerOf and PluginSandbox.ownerOf(obj)) then
+            local fields
+            for _, f in ipairs(SandboxObjects.CLU_FIELDS) do
+                local v = plain(rawget(obj, f))
+                if v ~= nil then
+                    fields = fields or {}
+                    fields[f] = v
+                end
+            end
+            out[path] = fields
+        end
+    end
+    return out
+end
+
+--- Gives the sandbox's CLU objects the house's last values, without events or CLU traffic.
+-- @param values table {path = {field = value}} from _cluValues
+function SandboxObjects.seedClu(values)
+    for path, fields in pairs(type(values) == "table" and values or {}) do
+        local obj = type(path) == "string" and rawget(_registry, path)
+        if isCluObject(obj) and type(fields) == "table" then
+            for _, f in ipairs(SandboxObjects.CLU_FIELDS) do
+                local v = plain(fields[f])
+                if v ~= nil then rawset(obj, f, v) end
+            end
+        end
+    end
+end
+
 --- What the sandbox needs of the house besides objects: user features, CLUs that do not
--- answer, the firmware string, the access profiles, the plugins (their public methods, declared dashboards
+-- answer, the CLU objects' last values, the firmware string, the access profiles, the plugins (their public methods, declared dashboards
 -- and actions, the paths of their objects; never their config or state) and the calendars
 -- (Calendar._export: definitions and saved state, no handlers or notify channels).
 function SandboxObjects._house()
-    local house = { features = {}, offline = {}, plugins = {}, firmware = _FIRMWARE_VERSION }
+    local house = { features = {}, offline = {}, plugins = {}, firmware = _FIRMWARE_VERSION,
+        clu = SandboxObjects._cluValues() }
     if Calendar and Calendar._export then
         -- a broken calendar must not cost the sandbox the other objects
         local ok, list = pcall(Calendar._export)

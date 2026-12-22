@@ -460,8 +460,12 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	if err := run.applyHouseAfterProxies(L); err != nil {
 		return L, fmt.Errorf("sandbox house: %w", err)
 	}
+	if err := run.seedCLU(L); err != nil {
+		return L, fmt.Errorf("sandbox CLU values: %w", err)
+	}
 
-	// 11c. Integration objects (satel.zone.N...) from the live snapshot or fixtures
+	// 11c. Integration objects (satel.zone.N...) from the live snapshot or fixtures; a
+	// fixture at a CLU object's path replaces it
 	run.clocks.enter(phaseObjects)
 	if err := run.loadObjects(L); err != nil {
 		return L, err
