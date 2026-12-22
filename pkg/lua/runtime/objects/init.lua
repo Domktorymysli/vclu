@@ -12,6 +12,7 @@ require("RemoteLight")
 require("RemoteRGBLight")  -- Depends on RemoteLight
 require("RemoteLedChannel")  -- Depends on RemoteLight
 require("RemoteCover")
+require("RemoteZWave")      -- Z-Wave devices of a CLU Z-Wave; depends on RemoteCover, RemoteLight
 require("RemoteNumber")
 require("RemoteThermometer")
 require("RemoteValueSensor")

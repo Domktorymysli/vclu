@@ -13,10 +13,12 @@
 RemoteCover = setmetatable({}, {__index = RemoteObject})
 RemoteCover.__index = RemoteCover
 
--- Feature indexes of ROLLER_SHUTTER (class 24)
+-- Feature and method indexes of ROLLER_SHUTTER (class 24); a subclass gives its own
 RemoteCover.FEATURE_STATE = 0
 RemoteCover.FEATURE_POSITION = 7
 RemoteCover.FEATURE_TILT = 8
+RemoteCover.METHOD_SET_POSITION = 10
+RemoteCover.METHOD_SET_TILT = 9
 
 -- A movement assumed after open()/close() ends after this long if the CLU reports none
 RemoteCover.UNCONFIRMED_MS = 10000
@@ -59,7 +61,7 @@ end
 -- @param lamel number Optional lamel angle (defaults to 91)
 function RemoteCover:setPosition(position, lamel)
     position = math.floor(math.max(0, math.min(100, position)) + 0.5)
-    self:execute(10, position, lamel or 91)
+    self:execute(self.METHOD_SET_POSITION, position, lamel or 91)
 end
 
 --- Features to subscribe to, in report order: the movement first, so a report that
@@ -67,11 +69,11 @@ end
 -- @return table Feature indexes
 function RemoteCover:subscribeFeatures()
     if self._hasPosition and self._hasTilt then
-        return {RemoteCover.FEATURE_STATE, RemoteCover.FEATURE_POSITION, RemoteCover.FEATURE_TILT}
+        return {self.FEATURE_STATE, self.FEATURE_POSITION, self.FEATURE_TILT}
     elseif self._hasPosition then
-        return {RemoteCover.FEATURE_STATE, RemoteCover.FEATURE_POSITION}
+        return {self.FEATURE_STATE, self.FEATURE_POSITION}
     end
-    return {RemoteCover.FEATURE_STATE}
+    return {self.FEATURE_STATE}
 end
 
 --- Turns a reported feature value into the object's value.
@@ -79,15 +81,15 @@ end
 -- @param value any Reported value
 -- @return any The value to store, or nil when the feature is kept aside (movement, tilt)
 function RemoteCover:fromFeature(index, value)
-    if index == RemoteCover.FEATURE_STATE then
+    if index == self.FEATURE_STATE then
         self._reported = tonumber(value)
         self:_confirmed()
     end
     if not self._hasPosition then return value end
-    if index == RemoteCover.FEATURE_POSITION then
+    if index == self.FEATURE_POSITION then
         return tonumber(value)
     end
-    if index == RemoteCover.FEATURE_TILT then
+    if index == self.FEATURE_TILT then
         if self._hasTilt then self:_setTilt(tonumber(value)) end
         return nil
     end
@@ -121,7 +123,7 @@ function RemoteCover:setTilt(angle)
     angle = tonumber(angle)
     if not angle or angle - angle ~= 0 then error("setTilt: the angle must be a number", 2) end
     angle = math.floor(math.max(0, math.min(90, angle)) + 0.5)
-    self:execute(9, angle)
+    self:execute(self.METHOD_SET_TILT, angle)
 end
 
 --- Opens the cover. With a position and no time: SetPosition 100 %, which opens also while
