@@ -512,7 +512,7 @@ func (s *Server) handleAPIDashboardWS(c *gin.Context) {
 		if checkAuth {
 			// a remote viewer's token, members list or roles may have changed too
 			status, msg, _ := s.dashboardAccess(c, id)
-			if st := viewerRecheck(c, c.Request.URL.Path); st != 0 {
+			if st := viewerRecheck(c, id); st != 0 {
 				status, msg = st, "access ended"
 			}
 			switch status {
