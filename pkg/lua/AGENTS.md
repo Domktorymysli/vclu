@@ -225,7 +225,7 @@ background (`refresh`), never from a plugin's call (it has no clu permission): r
 `PresenceSensor` (class 40, `PRE…`, Z-Wave CLUs only; `RemotePresenceSensor`): the value is feature 2
 PresenceDetected, not 0 (Timeout). v1 ends at feature 3, v2 adds 4 DetectionDelay, 5 Locked, 6 Mode, so
 only 0-3 are read. Events 2 and 3 mean different things in v1 and v2: follow the feature, not events.
-Not checked on hardware.
+Kept only on a CLU Z-Wave (FwType 3 HwType 0x13, or 4/0), as no other CLU has the class. Not checked on hardware.
 
 ### A thermostat in Home Assistant (`climate`, #61)
 An object is a thermostat when it has `getValue` (temperature), `getTarget` and `setSetpoint`;

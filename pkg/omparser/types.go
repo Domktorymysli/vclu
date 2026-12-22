@@ -68,6 +68,14 @@ func (c CLUInfo) IsGateAlarm() bool {
 	return errF == nil && errH == nil && fw == 0x02 && hw == 0x12
 }
 
+// IsZWave tells whether the CLU is a CLU Z-Wave: FwType 00000003 with HwType 00000013, or the
+// first one, FwType 00000004 with HwType 00000000. Only they have PresenceSensor objects.
+func (c CLUInfo) IsZWave() bool {
+	fw, errF := strconv.ParseUint(c.FwType, 16, 32)
+	hw, errH := strconv.ParseUint(c.HwType, 16, 32)
+	return errF == nil && errH == nil && (fw == 0x03 && hw == 0x13 || fw == 0x04 && hw == 0x00)
+}
+
 // String returns the human-readable name of the object class
 func (c ObjectClass) String() string {
 	switch c {
