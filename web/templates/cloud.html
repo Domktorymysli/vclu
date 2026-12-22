@@ -348,7 +348,7 @@
                                                     {{range .Roles}}<span class="lvl lvl-role me-1">{{.}}</span>{{else}}<span class="text-muted">{{index $.t "cloud.shared_everyone"}}</span>{{end}}
                                                     {{range .Nobody}}<div class="small text-warning"><i class="bi bi-exclamation-triangle"></i> {{printf (index $.t "cloud.shared_nobody") .}}</div>{{end}}
                                                 </td>
-                                                <td class="text-end pe-3">{{if .Pin}}<span class="badge text-bg-dark"><i class="bi bi-lock"></i> PIN</span>{{end}}</td>
+                                                <td class="text-end pe-3">{{if .LANOnly}}<span class="badge text-bg-secondary"><i class="bi bi-house"></i> {{index $.t "cloud.shared_lan_only"}}</span> {{end}}{{if .CloudOnly}}<span class="badge text-bg-secondary"><i class="bi bi-cloud"></i> {{index $.t "cloud.shared_cloud_only"}}</span> {{end}}{{if .Pin}}<span class="badge text-bg-dark"><i class="bi bi-lock"></i> PIN</span>{{end}}</td>
                                             </tr>
                                         {{end}}
                                         </tbody>

@@ -806,6 +806,34 @@ Dashboard.new('home')
 -- :section(...):part('third')  -- side by side on a wide screen (see "A wall tablet" below)
 ```
 
+### In the app: through the cloud, at home, or both (:remote)
+
+`:remote()` puts a dashboard in the vclu app both through vclu cloud and on the home network.
+`lan` and `cloud` choose the ways: a way set `true` means only the ways set `true`, a way set
+`false` means every way but that one.
+
+```lua
+-- File: modules/dashboards/sejf.lua
+local W = Wire
+-- in the app only at home: the cloud never gets its name, values or actions
+Dashboard.new('sejf'):name('Sejf'):remote({ cloud = false, pin = true }):pin('4321')
+    :section('Sejf', 'safe')
+    :toggle('zamek', 'Zamek', 'lock', W.isOn(W.value('CLU212345678.DOU0001')),
+        W.onOff(W.set('CLU212345678.DOU0001', 0, 1), W.set('CLU212345678.DOU0001', 0, 0)))
+    :build()
+
+-- only through the cloud, also when the phone is at home
+Dashboard.new('dzialka'):name('Działka'):remote({ lan = false }):roles('domownicy')
+    :section('Działka', 'tree'):build()
+```
+
+- `{ cloud = false }` is the same as `{ lan = true }`, `{ lan = false }` as `{ cloud = true }`;
+  `{ lan = false, cloud = false }` is an error: use `:remote(false)`.
+- `pin`, `poll`, `:roles()` and widgets' `remote` apply on every way the dashboard is offered.
+- A LAN-only dashboard is left out of the cloud's list, a request for it through the cloud is a
+  404, and `Cloud.notify{ open = 'sejf' }` goes without `open`. The app lists it from vclu on the
+  home network.
+
 ### A wall tablet: sections side by side, the header in a side column
 
 `section:part('half' | 'third' | 'quarter')` makes a section take that part of a wide screen, so

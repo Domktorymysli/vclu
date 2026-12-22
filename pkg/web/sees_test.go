@@ -776,7 +776,7 @@ func TestSeesRolesUnknown(t *testing.T) {
 		t.Errorf("devices %v, counts %+v", seenIDs(r), r.Counts)
 	}
 	in := seesInput{facts: []seesFact{{Path: "vclu:biurko", Offered: true, Roles: []string{"gosia"}}},
-		dashboards: []proto.DashboardInfo{{ID: "alarm", Roles: []string{"gosia"}}}, column: func(string) string { return "hidden" }}
+		dashboards: []seesDash{{DashboardInfo: proto.DashboardInfo{ID: "alarm", Roles: []string{"gosia"}}, LAN: true, Cloud: true}}, column: func(string) string { return "hidden" }}
 	p := seesBuild(in, seesViewer{panel: true, lang: "en"}, time.Now())
 	if f, ok := findingsByID(p.NotSeen)["roles_unknown:vclu:biurko"]; !ok || !reflect.DeepEqual(f.Roles, []string{"gosia"}) {
 		t.Errorf("not seen = %+v", p.NotSeen)

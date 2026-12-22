@@ -128,8 +128,8 @@ func nonNil(l []string) []string {
 func (s *Server) knownRoles() []string {
 	var roles []string
 	s.remoteRolesMu.Lock()
-	for _, dr := range s.remoteDashboardsLocked() {
-		roles = append(roles, dr...)
+	for _, d := range s.remoteDashboardsLocked() {
+		roles = append(roles, d.Roles...)
 	}
 	s.remoteRolesMu.Unlock()
 	if s.local != nil {

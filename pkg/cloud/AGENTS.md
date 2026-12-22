@@ -17,8 +17,9 @@
   `Options.Tunnel` (`web.Server.TunnelHandler`, `pkg/web/tunnel.go`), the only place that believes
   `X-Vclu-Actor` / `X-Vclu-Role`. It passes the role to `Dashboard.API.*` as the last argument;
   `:remote()` in `Dashboard.lua` decides what each role gets. Cached dashboard answers are keyed by
-  role (`roleKey`). The `dashboards` message comes from `Dashboard.API.remoteList()` after welcome
-  and after every Lua reload (`DashboardsChanged`). Tests: `pkg/web/tunnel_test.go`.
+  role (`roleKey`). The `dashboards` message comes from `Dashboard.API.remoteList("cloud")` after
+  welcome and after every Lua reload (`DashboardsChanged`): never a dashboard with
+  `:remote({ cloud = false })` (#473), which the tunnel 404s like an unknown one. Tests: `pkg/web/tunnel_test.go`.
 - Actions from phones on a weak signal: `actionId` in the action body makes a repeat return the
   first answer instead of running again, and `check` asks how it went without running anything
   (`pkg/web/action_replay.go`, keyed by `limitKey`, so per person through the cloud). The memory
