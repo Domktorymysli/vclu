@@ -154,7 +154,7 @@ func (s *Server) mediaUsedFor(c *gin.Context, names []string, uses map[string][]
 				continue
 			}
 			seen[u.Dashboard] = true
-			if viewerRecheck(c, "/d/"+u.Dashboard) != 0 {
+			if viewerRecheck(c, u.Dashboard) != 0 {
 				continue
 			}
 			if status, _, _ := s.dashboardAccess(c, u.Dashboard); status == 0 {

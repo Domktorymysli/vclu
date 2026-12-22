@@ -446,19 +446,19 @@ func (s *Server) localViewer(c *gin.Context) {
 	// a dashboard naming roles (:roles()) only for who has one, and one the cloud does not list
 	// (its roles function hides it) for nobody: through the cloud the cloud checks this, on the
 	// LAN it is not in the way
-	if st := s.mayView(c.Request.URL.Path, roles, true); st != 0 {
+	if st := routeMayView(c, func(id string) int { return s.mayView(id, roles, true) }); st != 0 {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, role)
 	c.Set(ctxViewerRoles, roles)
-	c.Set(ctxRecheck, func(path string) int {
+	c.Set(ctxRecheck, func(id string) int {
 		_, _, roles, ok := s.local.Viewer(token)
 		if !ok {
 			return http.StatusUnauthorized
 		}
-		return s.mayView(path, roles, true)
+		return s.mayView(id, roles, true)
 	})
 	c.Next()
 }
@@ -476,19 +476,19 @@ func (s *Server) lanClientViewer(c *gin.Context, token string) {
 		return
 	}
 	actor, roles := clientActor(cl), cl.Roles
-	if st := s.clientMayView(c.Request.URL.Path, roles); st != 0 {
+	if st := routeMayView(c, func(id string) int { return s.clientMayView(id, roles) }); st != 0 {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, "member") // Lua only tells the house from a remote viewer (roleKey)
 	c.Set(ctxViewerRoles, roles)
-	c.Set(ctxRecheck, func(path string) int {
+	c.Set(ctxRecheck, func(id string) int {
 		_, roles, ok := s.lanClient(token)
 		if !ok {
 			return http.StatusUnauthorized
 		}
-		return s.clientMayView(path, roles)
+		return s.clientMayView(id, roles)
 	})
 	c.Next()
 }

@@ -428,13 +428,13 @@ func (s *Server) lanClient(token string) (actor string, roles []string, ok bool)
 }
 
 // clientMayView is mayView for a client: also 404 for a dashboard naming no roles.
-func (s *Server) clientMayView(path string, roles []string) int {
-	if id := dashboardOfPath(path); id != "" {
+func (s *Server) clientMayView(id string, roles []string) int {
+	if id != "" {
 		if dr, _ := s.remoteDashboardRoles(id); len(dr) == 0 {
 			return http.StatusNotFound
 		}
 	}
-	return s.mayView(path, roles, true)
+	return s.mayView(id, roles, true)
 }
 
 // newClientToken makes a client's token.
