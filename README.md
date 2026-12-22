@@ -127,7 +127,7 @@ docker run -d --name vclu \
   ghcr.io/domktorymysli/vclu:latest
 ```
 
-`--log-opt` ogranicza log kontenera do 3 plików po 10 MB. vclu wypisuje komunikaty od poziomu info; `"log": { "level": "debug" }` w `.vclu.json` dodaje komunikaty debug (`warn`, `error`: tylko ostrzeżenia i błędy). Strona logów w panelu i `vclu_logs` mają je zawsze.
+`--log-opt` ogranicza log kontenera do 3 plików po 10 MB. vclu wypisuje komunikaty od poziomu info; `"log": { "level": "debug" }` w `.vclu.json` dodaje komunikaty debug (`warn`, `error`: tylko ostrzeżenia i błędy). Strona logów w panelu i `vclu_logs` mają je tylko na żądanie: przycisk „Pokaż debug” albo `level: "debug"` zbiera je przez 15 minut.
 
 `--restart unless-stopped` jest potrzebne, bo vclu na koniec kreatora kończy proces, żeby uruchomić się od nowa. `--network host` jest potrzebne do broadcastu UDP (wykrywanie Grentona) i mDNS (HomeKit).
 

@@ -213,6 +213,7 @@ func (run *sandboxRun) resolveObjects(fixtures []ObjectDescriptor, canRead func(
 	if snap.House != nil {
 		run.house = *snap.House // plugins, features and offline CLUs, also with fixtures
 		run.house.hideObjects(canRead)
+		run.seedCalendars()
 	}
 	if fixtures != nil {
 		return nil
