@@ -17,6 +17,7 @@ require("RemoteThermometer")
 require("RemoteValueSensor")
 require("RemoteThermostat")
 require("RemoteEventScheduler")
+require("RemotePresenceSensor")
 require("RemotePanel")
 require("RemotePanelButton")
 require("RemoteGateAlarm")  -- a GATE Alarm's Satel and Jablotron objects
@@ -50,6 +51,7 @@ return {
     RemoteValueSensor = RemoteValueSensor,
     RemoteThermostat = RemoteThermostat,
     RemoteEventScheduler = RemoteEventScheduler,
+    RemotePresenceSensor = RemotePresenceSensor,
     RemotePanel = RemotePanel,
     RemotePanelButton = RemotePanelButton,
     RemoteGateAlarm = RemoteGateAlarm,

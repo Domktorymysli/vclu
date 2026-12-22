@@ -43,6 +43,8 @@ TypeMap.grentonToExpose = {
     LIGHT_SENSOR_LUX = "illuminance",
     -- Thermostats (feature 0 is the sensor binding, never a switch)
     THERMOSTAT = "climate",
+    -- A CLU's PresenceSensor, read only
+    PRESENCE_SENSOR = "occupancy",
     -- A GATE Alarm's objects (RemoteGateAlarm.lua): inputs and devices as a DIN, outputs as
     -- a DOUT; a zone or section is a switch only by expose() (_explicitOnly), the
     -- connections have no expose type (their _getExposeType)

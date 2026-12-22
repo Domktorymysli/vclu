@@ -70,6 +70,7 @@ func Parse(content string) (*ParsedOM, error) {
 	fv01 := make(map[string]bool)
 	// GATE objects, kept once the header says which GATE this is
 	var gateObjects []GrentonObject
+	leftOut := map[ObjectClass][]string{} // CLU objects without a proxy, by class
 
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
@@ -186,7 +187,11 @@ func Parse(content string) (*ParsedOM, error) {
 				return nil, fmt.Errorf("line %d: invalid class: %s", i+1, matches[2])
 			}
 
-			if !strings.HasPrefix(matches[1], "THE") && ObjectClass(classInt) != ClassEventScheduler {
+			class := ObjectClass(classInt)
+			if class.String() == "UNKNOWN" {
+				leftOut[class] = append(leftOut[class], matches[1])
+			}
+			if !strings.HasPrefix(matches[1], "THE") && class != ClassEventScheduler && class != ClassPresenceSensor {
 				continue
 			}
 			obj := GrentonObject{
@@ -271,6 +276,10 @@ func Parse(content string) (*ParsedOM, error) {
 		}
 		result.Objects = append(result.Objects, obj)
 		result.ObjectMap[obj.ID] = obj
+	}
+
+	if w := leftOutWarning(leftOut); w != "" {
+		result.Warnings = append(result.Warnings, w)
 	}
 
 	// Apply collected IO names to objects

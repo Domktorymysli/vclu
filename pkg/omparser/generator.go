@@ -114,6 +114,7 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassPanel, "RemotePanel")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassThermostat, "RemoteThermostat")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassEventScheduler, "RemoteEventScheduler")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassPresenceSensor, "RemotePresenceSensor")
 	generatePanelButtons(&sb, parsed, namespace, names)
 	// A GATE Alarm's objects (Parse keeps them only on a GATE Alarm)
 	for _, g := range gateAlarmProxies {
