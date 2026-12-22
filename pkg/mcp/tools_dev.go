@@ -609,6 +609,10 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 				"methods": []string{"getRules()", "getNextRule()", "getState()", "isRunning()", "addRule(rule)", "deleteRule(id)", "enableRule(id)", "disableRule(id)", "start()", "stop()", "readonly()", "refresh()"},
 				"note":    "A CLU's EventScheduler (class 43): up to 16 rules, ids 1-16, that the CLU fires itself (its OnEvent); a rule is \"minute hour * * days\" (days * or 0-6 comma list, no ranges, no date). getRules() = {id, enabled, rule, minute, hour, days (nil: every day)} as last read (nil until the first read, read again after 30 s); changes return true or nil, reason (nothing sent when refused) and read the list again; readonly() refuses every change. Not exposed; shown with section:eventScheduler, which the myGrenton import places on it",
 			},
+			"RemotePresenceSensor (PRESENCE_SENSOR)": map[string]any{
+				"methods": []string{"getValue()", "isActive()", "onChange(cb)"},
+				"note":    "A Z-Wave CLU's PresenceSensor (class 40, PRE…), read only: 1 presence, 0 none, nil until reported (add it to Grenton → Sync for values). Exposed as occupancy; its timeout is set in Object Manager",
+			},
 			"VirtualSwitch (DOUT)": map[string]any{
 				"constructor": "VirtualSwitch:new(name, {initial=0, persist=true|'key'})",
 				"methods":     []string{"switchOn()", "switchOff()", "toggle()", "getValue()", "setValue(v)", "onChange(cb)"},

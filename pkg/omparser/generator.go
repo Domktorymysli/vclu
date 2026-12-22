@@ -115,6 +115,7 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassPanel, "RemotePanel")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassThermostat, "RemoteThermostat")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassEventScheduler, "RemoteEventScheduler")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassPresenceSensor, "RemotePresenceSensor")
 	generatePanelButtons(&sb, parsed, namespace, names)
 	// Z-Wave devices behind a CLU Z-Wave (Parse keeps their classes only on a Z-Wave device)
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveDOUT, "RemoteSwitch")

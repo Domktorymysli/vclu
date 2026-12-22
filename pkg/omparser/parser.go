@@ -40,6 +40,7 @@ var (
 	// Peripheral object: THE0855 = OBJECT:new(18, "THE0855")
 	// The CLU's own objects (no module, no index). Thermostats (THE…) and event schedulers
 	// are kept, neither auto-exposed: a thermostat is a climate, exposed only by expose().
+	// A CLU Z-Wave's presence sensors are kept too; the rest are named in one warning.
 	rePeripheryObject = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*OBJECT:new\s*\(\s*(\d+)\s*,\s*"[^"]*"\s*\)`)
 
 	// GATE object: SAT0001 = GATE:new(100, "SAT0001"). A GATE's own objects, without a
@@ -71,6 +72,8 @@ func Parse(content string) (*ParsedOM, error) {
 	fv01 := make(map[string]bool)
 	// GATE objects, kept once the header says which GATE this is
 	var gateObjects []GrentonObject
+	leftOut := map[ObjectClass][]string{} // CLU objects without a proxy, by class
+	var presence []GrentonObject
 
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
@@ -189,12 +192,15 @@ func Parse(content string) (*ParsedOM, error) {
 				return nil, fmt.Errorf("line %d: invalid class: %s", i+1, matches[2])
 			}
 
-			if !strings.HasPrefix(matches[1], "THE") && ObjectClass(classInt) != ClassEventScheduler {
+			class := ObjectClass(classInt)
+			obj := GrentonObject{ID: matches[1], Class: class}
+			if class == ClassPresenceSensor {
+				presence = append(presence, obj) // kept once the header says it is a CLU Z-Wave
 				continue
 			}
-			obj := GrentonObject{
-				ID:    matches[1],
-				Class: ObjectClass(classInt),
+			if !strings.HasPrefix(matches[1], "THE") && class != ClassEventScheduler {
+				leftOut[class] = append(leftOut[class], matches[1])
+				continue
 			}
 			result.Objects = append(result.Objects, obj)
 			result.ObjectMap[obj.ID] = obj
@@ -294,6 +300,25 @@ func Parse(content string) (*ParsedOM, error) {
 		obj.Class = ClassUnknown
 		result.Objects[i] = obj
 		result.ObjectMap[obj.ID] = obj
+	}
+
+	// Class 40 is a PresenceSensor only on a CLU Z-Wave
+	for _, obj := range presence {
+		if !result.CLU.IsZWave() {
+			result.Warnings = append(result.Warnings, fmt.Sprintf(
+				"%s: class 40 is a presence sensor only on a CLU Z-Wave (FwType 00000003, HwType 00000013); this CLU has FwType %q, HwType %q, left out",
+				obj.ID, result.CLU.FwType, result.CLU.HwType))
+			continue
+		}
+		if _, dup := result.ObjectMap[obj.ID]; dup {
+			continue
+		}
+		result.Objects = append(result.Objects, obj)
+		result.ObjectMap[obj.ID] = obj
+	}
+
+	if w := leftOutWarning(leftOut, ioNames); w != "" {
+		result.Warnings = append(result.Warnings, w)
 	}
 
 	// Apply collected IO names to objects

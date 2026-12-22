@@ -31,6 +31,9 @@ const (
 	// A CLU's EventScheduler: rules the CLU fires itself; registered, never exposed
 	ClassEventScheduler ObjectClass = 43
 
+	// A Z-Wave CLU's PresenceSensor (PresenceDetected@idx2, idx0 is its timeout)
+	ClassPresenceSensor ObjectClass = 40
+
 	// Alarm objects of a GATE Alarm (FwType 00000002, HwType 00000012), declared in its
 	// om.lua as GATE objects: SAT0001 = GATE:new(100, "SAT0001"). The numbers are Object
 	// Manager's (clu_GATE_ALARM_ft00000002_*); another GATE may use them for other objects.
@@ -63,6 +66,14 @@ func (c CLUInfo) IsGateAlarm() bool {
 	fw, errF := strconv.ParseUint(c.FwType, 16, 32)
 	hw, errH := strconv.ParseUint(c.HwType, 16, 32)
 	return errF == nil && errH == nil && fw == 0x02 && hw == 0x12
+}
+
+// IsZWave tells whether the CLU is a CLU Z-Wave: FwType 00000003 with HwType 00000013, or the
+// first one, FwType 00000004 with HwType 00000000. Only they have PresenceSensor objects.
+func (c CLUInfo) IsZWave() bool {
+	fw, errF := strconv.ParseUint(c.FwType, 16, 32)
+	hw, errH := strconv.ParseUint(c.HwType, 16, 32)
+	return errF == nil && errH == nil && (fw == 0x03 && hw == 0x13 || fw == 0x04 && hw == 0x00)
 }
 
 // String returns the human-readable name of the object class
@@ -108,6 +119,8 @@ func (c ObjectClass) String() string {
 		return "LED_CHANNEL"
 	case ClassEventScheduler:
 		return "EVENT_SCHEDULER"
+	case ClassPresenceSensor:
+		return "PRESENCE_SENSOR"
 	case ClassGateSatelZone:
 		return "GATE_SATEL_ZONE"
 	case ClassGateSatelInput:
@@ -156,7 +169,7 @@ func (c ObjectClass) MQTTType() string {
 	switch c {
 	case ClassDOUT, ClassZWaveDOUT:
 		return "switch"
-	case ClassDIN, ClassZWaveDIN, ClassZWaveBinary:
+	case ClassDIN, ClassZWaveDIN, ClassZWaveBinary, ClassPresenceSensor:
 		return "binary_sensor"
 	case ClassDIMMER:
 		return "light"
