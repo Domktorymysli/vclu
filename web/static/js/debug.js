@@ -503,7 +503,7 @@ function RegistryBrowser(options) {
         'ROLLER': 'RemoteCover',
         'LEDRGB': 'RemoteRGBLight',
         'AnalogOUT': 'RemoteNumber',
-        'AnalogIN': 'RemoteNumber',
+        'AnalogIN': 'RemoteValueSensor',
         'plugin': 'Plugin'
     };
 

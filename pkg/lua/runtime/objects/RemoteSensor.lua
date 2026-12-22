@@ -1,4 +1,4 @@
---- Remote sensor class for DIN (digital input) and AnalogIN objects.
+--- Remote sensor class for DIN (digital input) objects; AnalogIN is a RemoteValueSensor.
 -- Read-only interface for sensors and input devices.
 -- @module objects.RemoteSensor
 -- @inherits RemoteObject
@@ -17,8 +17,8 @@ RemoteSensor.CLICK_KINDS = { "single", "long" }
 function RemoteSensor:new(clu, objId, name)
     local obj = RemoteObject.new(self, clu, objId, name)
     obj._type = "DIN"
-    -- a module's supply voltage (Object Manager's PowerSupplyVoltage, POW id) is a reading in V
-    if type(objId) == "string" and objId:match("^POW%d+$") then obj._type = "POWER_SUPPLY_VOLTAGE" end
+    -- proxies imported before 1.16.1 create AnalogIN (ANA, POW) as a RemoteSensor
+    if type(objId) == "string" and (objId:match("^ANA%d+$") or objId:match("^POW%d+$")) then obj._type = "AnalogIN" end
     obj._allowedMethods = {"getValue"}
     return obj
 end

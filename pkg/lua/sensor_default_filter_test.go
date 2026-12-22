@@ -320,20 +320,23 @@ func TestSensorDefaultFilter_ThermostatNaNNoReading(t *testing.T) {
 	}
 }
 
-// A module's supply voltage from the import (RemoteSensor with a POW id) is a voltage with the
-// default filter { delta = 0.5, heartbeat = 600 } (#463); an analog input stays as it was.
+// An AnalogIN from the import (a module's supply voltage, an ANA input) is a voltage with the
+// default filter { delta = 0.5, heartbeat = 600 } (#463); a DIN has none.
 func TestSensorDefaultFilter_SupplyVoltage(t *testing.T) {
 	engine, store, clk := newSensorFilterEngine(t)
 	got := mustExec(t, engine, `(function()
-		V = RemoteSensor:new(_clu, "POW1626", "x281000021_PowerSupplyVoltage_01")
-		registerObject("CLU1.POW1626", V)
-		registerObject("CLU1.ANA4201", RemoteSensor:new(_clu, "ANA4201", "x330024812_AnalogIN1"))
+		V = sensor("POW1626", "AnalogIN")
+		sensor("ANA4201", "AnalogIN")
+		registerObject("CLU1.DIN1", RemoteSensor:new(_clu, "DIN1"))
 		exposeRegistry()
-		local h = ExposedObjects:get("CLU1.POW1626")
-		return h.type .. " " .. filterOf("CLU1.POW1626") .. " " .. ExposedObjects:get("CLU1.ANA4201").type .. " " .. filterOf("CLU1.ANA4201")
+		local out = {}
+		for _, p in ipairs({ "CLU1.POW1626", "CLU1.ANA4201", "CLU1.DIN1" }) do
+			out[#out + 1] = ExposedObjects:get(p).type .. " " .. filterOf(p)
+		end
+		return table.concat(out, ", ")
 	end)()`)
-	if got != "voltage 0.5/600 sensor nil" {
-		t.Fatalf("POW type and filter, ANA type and filter = %s", got)
+	if got != "voltage 0.5/600, voltage 0.5/600, sensor nil" {
+		t.Fatalf("POW, ANA, DIN type and filter = %s", got)
 	}
 
 	luaOK(t, engine, `_:sync("CLU1.POW1626", 24.0); _pub = {}`)
@@ -355,13 +358,13 @@ func TestSensorDefaultFilter_SupplyVoltage(t *testing.T) {
 	}
 }
 
-// An explicit filter in a module overrides the supply voltage's default.
+// An explicit filter in a module overrides the voltage's default.
 func TestSensorDefaultFilter_SupplyVoltageOverride(t *testing.T) {
 	engine, _, _ := newSensorFilterEngine(t)
 	luaOK(t, engine, `
-		registerObject("CLU1.POW1", RemoteSensor:new(_clu, "POW1"))
-		registerObject("CLU1.POW2", RemoteSensor:new(_clu, "POW2"))
-		registerObject("CLU1.POW3", RemoteSensor:new(_clu, "POW3"))
+		sensor("POW1", "AnalogIN")
+		sensor("POW2", "AnalogIN")
+		sensor("POW3", "AnalogIN")
 		ExposedObjects:defaults("CLU1.POW1", { filter = { delta = 1, heartbeat = 3600 } })
 		ExposedObjects:defaults("CLU1.POW2", { filter = false })
 		expose(_:get("CLU1.POW3"), "voltage", { filter = { delta = 0.2 } })

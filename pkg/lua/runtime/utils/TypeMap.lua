@@ -25,8 +25,8 @@ TypeMap.grentonToExpose = {
     -- GPIO
     GPIO_DOUT = "switch",
     GPIO_DIN = "binary_sensor",
-    -- Analog
-    AnalogIN = "number",
+    -- Analog: an input's value (and a module's supply voltage) is in V, by OM's definition
+    AnalogIN = "voltage",
     AnalogOUT = "number",
     -- Text
     TEXT = "text",
@@ -41,8 +41,6 @@ TypeMap.grentonToExpose = {
     -- Light / illuminance
     PANELSENSLIGHT = "illuminance",
     LIGHT_SENSOR_LUX = "illuminance",
-    -- A module's supply voltage (RemoteSensor with a POW id)
-    POWER_SUPPLY_VOLTAGE = "voltage",
     -- Thermostats (feature 0 is the sensor binding, never a switch)
     THERMOSTAT = "climate",
     -- A GATE Alarm's objects (RemoteGateAlarm.lua): inputs and devices as a DIN, outputs as

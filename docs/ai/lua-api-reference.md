@@ -995,7 +995,7 @@ Global function to expose an object. A custom object's onChange(cb) must return 
 
 ### `exposeRegistry(options) → number Count of exposed objects`
 
-Global function to auto-expose all registry objects Call this after om.lua is loaded to expose all objects to MQTT/HomeKit. Objects can then be modified via their handles. Sensors get a filter: temperature { delta = 0.2, heartbeat = 600 }, humidity { delta = 1, ... }, illuminance { delta = 5, ... }, a module's supply voltage { delta = 0.5, ... }; ExposedObjects:defaults(path, opts) sets one object's options, filter = false for none.
+Global function to auto-expose all registry objects Call this after om.lua is loaded to expose all objects to MQTT/HomeKit. Objects can then be modified via their handles. Sensors get a filter: temperature { delta = 0.2, heartbeat = 600 }, humidity { delta = 1, ... }, illuminance { delta = 5, ... }, an analog input or a module's supply voltage (V) { delta = 0.5, ... }; ExposedObjects:defaults(path, opts) sets one object's options, filter = false for none.
 
 - `options` (table) — Optional default options
 

@@ -104,7 +104,8 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassLEDChannel, "RemoteLedChannel")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassROLLER_SH, "RemoteCover")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassROLLER, "RemoteCover")
-	generateObjectsForClass(&sb, parsed, namespace, names, ClassAnalogIN, "RemoteSensor")
+	// AnalogIN (ANA inputs, a module's PowerSupplyVoltage): a value in V at feature 0
+	generateTypedSensorsForClass(&sb, parsed, namespace, names, ClassAnalogIN, ClassAnalogIN.String())
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassAnalogOUT, "RemoteNumber")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassONE_WIRE, "RemoteThermometer")
 	generateTypedSensorsForClass(&sb, parsed, namespace, names, ClassPanelTemp, "PANELSENSTEMP")
