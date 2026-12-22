@@ -88,6 +88,8 @@ type Module struct {
 	Serial    uint64 // module ID, e.g. 330000001
 	InnerName string // its address as OM writes it, e.g. "13ab6681"
 	Type      string // module class in hex, e.g. "1e"
+	FwType    string // firmware type and API in hex, as the project has them ("" when not valid)
+	FwAPI     string
 }
 
 // Object is an input or output of a module.
@@ -461,11 +463,11 @@ func (p *Project) readCLU(s *stream, n *node) CLU {
 			unwritten[serial] = true
 			continue
 		}
-		c.Modules = append(c.Modules, Module{
-			Serial:    serial,
-			InnerName: s.text(m, "innerName"),
-			Type:      class,
-		})
+		mod := Module{Serial: serial, InnerName: s.text(m, "innerName"), Type: class}
+		if fwt, fwa := s.text(m, "moduleTypeFirmware"), s.text(m, "moduleVersion"); reHex.MatchString(fwt) && reHex.MatchString(fwa) {
+			mod.FwType, mod.FwAPI = fwt, fwa
+		}
+		c.Modules = append(c.Modules, mod)
 	}
 	c.Objects = p.dropUnwritten(c.Objects, c.Modules, unwritten, label)
 	p.noteZWave(&c, label)

@@ -38,6 +38,15 @@ func (p *Project) dropUnwritten(objects []Object, modules []Module, unwritten ma
 	return kept
 }
 
+// zwaveFirmware is the comment OM writes after a Z-Wave device's module line (serial, firmware
+// type and API): the parser tells a device's firmware by it. TF-Bus lines stay as they were.
+func zwaveFirmware(m Module) string {
+	if !reZWaveType.MatchString(m.Type) || m.FwType == "" || m.FwAPI == "" {
+		return ""
+	}
+	return fmt.Sprintf(" -- %d %s %s", m.Serial, m.FwType, m.FwAPI)
+}
+
 // noteZWave reports the objects of Z-Wave devices whose classes vclu does not map: they stay
 // in om.lua and the agent's notes, without a type. A roller's slat setting is TF-Bus only.
 func (p *Project) noteZWave(c *CLU, label string) {

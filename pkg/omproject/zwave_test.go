@@ -133,3 +133,43 @@ func TestReadModuleListedTwiceKeepsObjects(t *testing.T) {
 		t.Errorf("objects %+v warnings %q", c.Objects, p.Warnings)
 	}
 }
+
+// A Z-Wave device's firmware goes after its module line as OM writes it, so Grenton's roller
+// on firmware API ff reads its State at feature 2; a TF-Bus module's line is as before.
+func TestZWaveFirmwareInOMLua(t *testing.T) {
+	sys := zwaveProject([]zwaveObj{zwaveObjects[0], zwaveObjects[4]})
+	sys = strings.Replace(sys, "<moduleClass>314228000000</moduleClass>",
+		"<moduleClass>314228000000</moduleClass><moduleTypeFirmware>00</moduleTypeFirmware><moduleVersion>ff</moduleVersion>", 1)
+	sys = strings.Replace(sys, "<moduleClass>1e</moduleClass>",
+		"<moduleClass>1e</moduleClass><moduleTypeFirmware>02</moduleTypeFirmware><moduleVersion>01</moduleVersion>", 1)
+	p, err := Read(projectZip(t, map[string]string{"system.xml": sys, "properties.xml": properties}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	om := p.OMLua(p.CLUs[0])
+	for _, want := range []string{
+		`mm_430000004 = OBJECT:new(2, 0x19a14784, 0x314228000000, "0d") -- 430000004 00 ff` + "\n",
+		`mm_330000010 = OBJECT:new(2, 0x13ab668a, 0x1e, "13ab0010")` + "\n",
+	} {
+		if !strings.Contains(om, want) {
+			t.Errorf("om.lua lacks %q:\n%s", want, om)
+		}
+	}
+	parsed, err := omparser.Parse(om)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := parsed.ZWaveRoller(parsed.ObjectMap["ZWA0004"]); state != 2 {
+		t.Errorf("roller State feature %d, want 2", state)
+	}
+
+	// a firmware that is no hex number is not written
+	sys = strings.Replace(sys, "<moduleVersion>ff</moduleVersion>", "<moduleVersion>f f\n--</moduleVersion>", 1)
+	p, err = Read(projectZip(t, map[string]string{"system.xml": sys, "properties.xml": properties}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if om := p.OMLua(p.CLUs[0]); !strings.Contains(om, `0x314228000000, "0d")`+"\n") {
+		t.Errorf("om.lua:\n%s", om)
+	}
+}
