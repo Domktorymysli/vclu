@@ -320,8 +320,8 @@ func TestSensorDefaultFilter_ThermostatNaNNoReading(t *testing.T) {
 	}
 }
 
-// An AnalogIN from the import (a module's supply voltage, an ANA input) is a voltage with the
-// default filter { delta = 0.5, heartbeat = 600 } (#463); a DIN has none.
+// An AnalogIN from the import is a voltage; a module's supply voltage (POW) gets the default
+// filter { delta = 0.5, heartbeat = 600 } (#463), an ANA input and a DIN none.
 func TestSensorDefaultFilter_SupplyVoltage(t *testing.T) {
 	engine, store, clk := newSensorFilterEngine(t)
 	got := mustExec(t, engine, `(function()
@@ -335,7 +335,7 @@ func TestSensorDefaultFilter_SupplyVoltage(t *testing.T) {
 		end
 		return table.concat(out, ", ")
 	end)()`)
-	if got != "voltage 0.5/600, voltage 0.5/600, sensor nil" {
+	if got != "voltage 0.5/600, voltage nil, sensor nil" {
 		t.Fatalf("POW, ANA, DIN type and filter = %s", got)
 	}
 
@@ -372,5 +372,48 @@ func TestSensorDefaultFilter_SupplyVoltageOverride(t *testing.T) {
 		assert(filterOf("CLU1.POW1") == "1/3600", "defaults(): " .. filterOf("CLU1.POW1"))
 		assert(filterOf("CLU1.POW2") == "false", "filter = false: " .. filterOf("CLU1.POW2"))
 		assert(filterOf("CLU1.POW3") == "0.2/nil", "expose(): " .. filterOf("CLU1.POW3"))
+	`)
+}
+
+// An ANA input has no default filter: its onChange sees a 0.1 V change (the filter returns
+// before OnChange), while the supply voltage's 0.1 V step is filtered.
+func TestSensorDefaultFilter_AnalogInputOnChange(t *testing.T) {
+	engine, _, _ := newSensorFilterEngine(t)
+	luaOK(t, engine, `
+		A = sensor("ANA4201", "AnalogIN")
+		P = sensor("POW1626", "AnalogIN")
+		exposeRegistry()
+		_:sync("CLU1.ANA4201", 5.0)
+		_:sync("CLU1.POW1626", 24.0)
+		changes = { a = {}, p = 0 }
+		A:onChange(function(v) table.insert(changes.a, v) end)
+		P:onChange(function() changes.p = changes.p + 1 end)
+		_:sync("CLU1.ANA4201", 5.1)
+		_:sync("CLU1.POW1626", 24.1)
+		assert(#changes.a == 1 and changes.a[1] == 5.1, "ANA onChange: " .. #changes.a)
+		assert(changes.p == 0, "POW 0.1 V reached onChange")
+	`)
+}
+
+// After a re-import an ANA is a RemoteValueSensor: a DIN's handlers stay, as no-ops with one
+// warning each, so a module written for the old proxy loads. Other value sensors have none.
+func TestAnalogInputDINHandlersNoop(t *testing.T) {
+	engine, _, _ := newSensorFilterEngine(t)
+	luaOK(t, engine, `
+		WARN = {}
+		local logger = Logger:getShared()
+		logger.warn = function(self, fmt, ...)
+			local m = string.format(fmt, ...)
+			if m:find("analog input", 1, true) then WARN[#WARN + 1] = m end
+		end
+		A = sensor("ANA4201", "AnalogIN")
+		for _, m in ipairs({ "onSwitchOn", "onSwitchOff", "onClick", "onLongPress", "onHold" }) do
+			assert(A[m](A, function() end) == A, m .. " is not chainable")
+			A[m](A, function() end)
+		end
+		assert(#WARN == 5, "warnings: " .. #WARN)
+		assert(WARN[1] == "ANA4201 is an analog input, onSwitchOn never fires", WARN[1])
+		local ok = pcall(function() sensor("PAN1", "PANELSENSTEMP"):onClick(function() end) end)
+		assert(not ok, "a panel sensor got onClick")
 	`)
 }

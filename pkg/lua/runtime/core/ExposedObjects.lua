@@ -1746,8 +1746,16 @@ local REGISTRY_FILTERS = {
     temperature = { delta = 0.2, heartbeat = 600 },
     humidity = { delta = 1, heartbeat = 600 },
     illuminance = { delta = 5, heartbeat = 600 },
-    voltage = { delta = 0.5, heartbeat = 600 }, -- AnalogIN, e.g. a module's supply voltage by 0.1 V
+    supply_voltage = { delta = 0.5, heartbeat = 600 }, -- a module's supply voltage, by 0.1 V
 }
+
+-- The filter's kind: AnalogIN is also an ANA input, unfiltered so its onChange sees each change
+local function filterKind(obj)
+    local t = registryType(obj)
+    if t ~= "voltage" then return t end
+    if obj._type == "AnalogIN" and tostring(obj._objId or ""):match("^POW%d+$") then return "supply_voltage" end
+    return nil
+end
 
 ExposedObjects._defaults = {} -- registry path -> options from ExposedObjects:defaults()
 local DEFAULT_KEYS = { filter = true, name = true, area = true }
@@ -1852,7 +1860,7 @@ function ExposedObjects:_exposeRegistry(options, newOnly)
                 -- could only go stale and give a false sense of protection.
                 local objOptions = {}
                 for k, v in pairs(options) do objOptions[k] = v end
-                local f = REGISTRY_FILTERS[registryType(obj)]
+                local f = REGISTRY_FILTERS[filterKind(obj)]
                 if objOptions.filter == nil and f then
                     objOptions.filter = { delta = f.delta, heartbeat = f.heartbeat }
                 end
@@ -2067,7 +2075,7 @@ end
 -- Call this after om.lua is loaded to expose all objects to MQTT/HomeKit.
 -- Objects can then be modified via their handles. Sensors get a filter: temperature
 -- { delta = 0.2, heartbeat = 600 }, humidity { delta = 1, ... }, illuminance { delta = 5, ... },
--- an analog input or a module's supply voltage (V) { delta = 0.5, ... };
+-- a module's supply voltage (V) { delta = 0.5, ... }, an analog input none;
 -- ExposedObjects:defaults(path, opts) sets one object's options, filter = false for none.
 -- @api public
 -- @param options table Optional default options

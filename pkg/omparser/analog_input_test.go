@@ -89,7 +89,7 @@ func TestAnalogInputProxy(t *testing.T) {
 		end
 		return table.concat(out, " ")
 	end)()`)
-	if types != "voltage:0.5/600 voltage:0.5/600 sensor:nil" {
+	if types != "voltage:nil voltage:0.5/600 sensor:nil" {
 		t.Errorf("ANA, POW, DIN types and filters = %s", types)
 	}
 

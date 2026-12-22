@@ -26,4 +26,19 @@ function RemoteValueSensor:getValue()
     return self._lastState
 end
 
+-- A DIN's handlers, kept on an AnalogIN so a module written for the old proxy (RemoteSensor) loads
+for _, method in ipairs({ "onSwitchOn", "onSwitchOff", "onClick", "onLongPress", "onHold" }) do
+    RemoteValueSensor[method] = function(self, _)
+        if self._type ~= "AnalogIN" then
+            error(string.format("%s has no %s", tostring(self._objId), method), 2)
+        end
+        self._noopWarned = self._noopWarned or {}
+        if not self._noopWarned[method] then
+            self._noopWarned[method] = true
+            Logger:getShared():warn("%s is an analog input, %s never fires", tostring(self._objId), method)
+        end
+        return self
+    end
+end
+
 return RemoteValueSensor
