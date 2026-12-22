@@ -32,19 +32,63 @@ func TestRemotePresenceSensor(t *testing.T) {
 		t.Errorf("after a report: %q", got)
 	}
 
-	for _, call := range []string{`PRE:set(0, 0)`, `PRE:set(1, 0)`, `PRE:execute(2)`, `PRE:get(4)`, `PRE:get(6)`} {
+	for _, call := range []string{`PRE:set(0, 0)`, `PRE:set(1, 0)`, `PRE:execute(0)`, `PRE:execute(2)`, `PRE:get(4)`, `PRE:get(6)`,
+		`PRE:get(-1)`, `PRE:get(2.5)`, `PRE:call("set", 5, 1)`} {
 		if got := mustExec(t, engine, `local ok = pcall(function() `+call+` end) return tostring(ok) .. #SENT`); got != "false0" {
 			t.Errorf("%s: %q, want refused and nothing sent", call, got)
 		}
 	}
-	if got := mustExec(t, engine, `PRE:get(2) return SENT[1]`); got != "PRE0001:get(2)" {
+	if got := mustExec(t, engine, `PRE:get(2) PRE:get(3) return table.concat(SENT, ";")`); got != "PRE0001:get(2);PRE0001:get(3)" {
 		t.Errorf("read sent %q", got)
 	}
 
 	got := mustExec(t, engine, `exposeRegistry()
 		local h = ExposedObjects:get("CLU212345678.PRE0001")
 		return h.type .. " " .. tostring(h:getValue()) .. " " .. tostring(h:setValue(0)) .. " " .. PRE:getValue() .. " " .. #SENT`)
-	if !strings.HasPrefix(got, "occupancy 1 false 1 1") {
+	if !strings.HasPrefix(got, "occupancy 1 false 1 2") {
 		t.Errorf("exposed: %q", got)
+	}
+}
+
+// In Home Assistant a presence sensor is a binary_sensor with device_class occupancy and no
+// command topic; a command sent to it anyway reaches no CLU.
+func TestRemotePresenceSensorHA(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	got := mustExec(t, engine, `(function()
+		SENT = {}
+		local clu = {}
+		function clu:execute(_s, script) SENT[#SENT + 1] = script return 1 end
+		function clu:executeNoReply(_s, script) SENT[#SENT + 1] = script end
+		PRE = RemotePresenceSensor:new(clu, "PRE0001", "ruch_salon")
+		registerObject("CLU221099001.PRE0001", PRE)
+		_pub = {}
+		HAStatePublisher.setup({
+			publish = function(self, topic, payload) table.insert(_pub, { topic = topic, payload = payload }); return true end,
+			subscribe = function() end, unsubscribe = function() end,
+		})
+		exposeRegistry()
+		local config
+		for _, p in ipairs(_pub) do
+			if p.topic:find("pre0001", 1, true) and p.topic:find("/config", 1, true) then config = p end
+		end
+		PRE:updateState(1)
+		local state, stateTopic
+		for _, p in ipairs(_pub) do
+			if p.topic:find("/state$") and p.topic:find("pre0001", 1, true) then state, stateTopic = p.payload, p.topic end
+		end
+		HACommands.handleExposedMessage((stateTopic:gsub("/state$", "/set")), "OFF")
+		ExposedObjects:get("CLU221099001.PRE0001"):setValue(0)
+		return config.topic .. "|" .. config.payload .. "|" .. tostring(state) .. "|" .. #SENT .. "|" .. tostring(PRE:getValue())
+	end)()`)
+	parts := strings.SplitN(got, "|", 5)
+	if len(parts) != 5 {
+		t.Fatalf("unexpected %q", got)
+	}
+	if !strings.Contains(parts[0], "/binary_sensor/") || !strings.Contains(parts[1], `"device_class":"occupancy"`) || strings.Contains(parts[1], "command_topic") {
+		t.Errorf("discovery %s %s", parts[0], parts[1])
+	}
+	if parts[2] != "ON" || parts[3] != "0" || parts[4] != "1" {
+		t.Errorf("state %s, sent %s, value %s", parts[2], parts[3], parts[4])
 	}
 }
