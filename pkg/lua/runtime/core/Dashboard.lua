@@ -4208,11 +4208,22 @@ end
 -- Remote viewers (vclu cloud, docs/protocol.md in vclu-cloud, section 8). Go passes the role
 -- only for requests through the cloud's tunnel or with a local token; nil is the house.
 
+-- The way the current remote request came ("lan" or "cloud"), set by DashboardAPI._via; nil
+-- when the caller did not say (only the ways' list then)
+local _viewWay
+
+-- The role of a remote request, noting the way it came for remoteAccess
+function DashboardAPI._via(role, way)
+    _viewWay = (way == 'lan' or way == 'cloud') and way or nil
+    return role
+end
+
 -- 'full' or nil: whether a remote viewer sees the dashboard. Which people may is the cloud's
--- (its roles); here only whether it leaves the house at all.
+-- (its roles); here whether it leaves the house at all, and on the request's way.
 local function remoteAccess(dash)
     local r = dash._remote
     if not r then return nil end
+    if (_viewWay == 'lan' and r.lan == false) or (_viewWay == 'cloud' and r.cloud == false) then return nil end
     if r.pin and not dash._pin then return nil end -- asks for a PIN it does not have: closed
     return 'full'
 end
@@ -4297,10 +4308,11 @@ function DashboardAPI.remoteList(way)
 end
 
 -- Whether dashboard id is offered to the apps only on the LAN (:remote({cloud = false})): its id
--- must not reach the cloud, not even in a notification's open
+-- must not reach the cloud, not even in a notification's open; and whether it is a dashboard
 function DashboardAPI._lanOnly(id)
-    local dash = type(id) == 'string' and _dashboards[id] and resolveDashboard(id, true)
-    return dash and dash._remote and dash._remote.cloud == false or false
+    local known = type(id) == 'string' and _dashboards[id] ~= nil
+    local dash = known and resolveDashboard(id, true)
+    return dash and dash._remote and dash._remote.cloud == false or false, known
 end
 
 --- Whether a camera is on a dashboard this remote viewer sees (an image widget showing it)

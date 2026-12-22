@@ -96,12 +96,22 @@ function Cloud.notify(opts, body)
         error('Cloud.notify: to is "all", "admins" or a list of people', 2)
     end
     if opts.open ~= nil then
-        local d = tostring(opts.open):gsub('^/d/', '')
-        local lanOnly = Dashboard and Dashboard.API and Dashboard.API._lanOnly
-        if lanOnly and lanOnly(d) then
+        -- the id alone: ' sejf', '/d/sejf?x=1' and 'sejf/' are 'sejf'
+        local trimmed = tostring(opts.open):match('^%s*(.-)%s*$')
+        local bare = trimmed:gsub('^/d/', '')
+        local d = bare:match('^[^/?#]*')
+        local api = Dashboard and Dashboard.API
+        local lanOnly, known = false, true
+        if api and api._lanOnly then lanOnly, known = api._lanOnly(d) end
+        if d == '' then
+            log():warn('[CLOUD] notification "%s": open = "%s" names no dashboard, left out', tostring(opts.title), tostring(opts.open))
+        elseif lanOnly then
             -- :remote({cloud = false}): its id stays off the cloud, the notification goes without it
             log():warn('[CLOUD] notification "%s": open = "%s" is a LAN-only dashboard, left out', tostring(opts.title), d)
         else
+            if not known then
+                log():warn('[CLOUD] notification "%s": open = "%s" is no dashboard yet, sent as it is', tostring(opts.title), d)
+            end
             msg.open = '/d/' .. d
         end
     end

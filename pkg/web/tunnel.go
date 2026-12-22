@@ -176,21 +176,37 @@ func viewerRecheck(c *gin.Context, id string) int {
 // remoteRole is the cloud role of a request through the tunnel, "" for the house.
 func remoteRole(c *gin.Context) string { return c.GetString(ctxRemoteRole) }
 
-// roleArg is the role as the last argument of a Dashboard.API call, nothing for the house.
-// The role is one of remoteRoles, so it needs no escaping.
-func roleArg(c *gin.Context) string {
+// remoteWay is the way a remote viewer came: "lan" (the LAN listener) or "cloud".
+func remoteWay(c *gin.Context) string {
+	if c.GetBool(ctxLAN) {
+		return "lan"
+	}
+	return "cloud"
+}
+
+// roleLua is the remote viewer's role as a Lua expression, "nil" for the house; Lua also learns
+// the way, so it refuses a dashboard not offered there. The role is one of remoteRoles.
+func roleLua(c *gin.Context) string {
 	if r := remoteRole(c); r != "" {
-		return `, "` + r + `"`
+		return `Dashboard.API._via("` + r + `", "` + remoteWay(c) + `")`
+	}
+	return "nil"
+}
+
+// roleArg is the role as the last argument of a Dashboard.API call, nothing for the house.
+func roleArg(c *gin.Context) string {
+	if remoteRole(c) != "" {
+		return ", " + roleLua(c)
 	}
 	return ""
 }
 
-// roleKey separates cached answers per remote role. Every remote viewer shares one answer: Lua
+// roleKey separates cached answers per remote role and way. Every remote viewer shares one answer: Lua
 // tells only the house (role nil) from a remote viewer, and which dashboards a person sees is
 // checked before the cache. An argument per person in Dashboard.API would have to be in the key.
 func roleKey(c *gin.Context) string {
 	if r := remoteRole(c); r != "" {
-		return "\x00remote:" + r
+		return "\x00remote:" + r + ":" + remoteWay(c)
 	}
 	return ""
 }

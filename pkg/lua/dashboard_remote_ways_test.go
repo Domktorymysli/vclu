@@ -141,13 +141,58 @@ func TestCloudNotifyOpenLANOnly(t *testing.T) {
 		Cloud.notify({ title = 'B', open = '/d/sejf' })
 		Cloud.notify({ title = 'C', open = 'dyn' })
 		Cloud.notify({ title = 'D', open = 'nieznany' })
-		return tostring(SENT[1].open) .. ' ' .. tostring(SENT[2].open) .. ' ' .. tostring(SENT[3].open) .. ' ' .. tostring(SENT[4].open)
+		Cloud.notify({ title = 'E', open = 'sejf/' })
+		Cloud.notify({ title = 'F', open = '/d/sejf?x=1' })
+		Cloud.notify({ title = 'G', open = ' sejf' })
+		Cloud.notify({ title = 'H', open = ' /d/home/#top ' })
+		Cloud.notify({ title = 'I', open = '/' })
+		local out = {}
+		for i = 1, 9 do out[i] = tostring(SENT[i].open) end
+		return table.concat(out, ' ')
 	`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out != "/d/home nil nil /d/nieznany" {
+	if out != "/d/home nil nil /d/nieznany nil nil nil /d/home nil" {
 		t.Errorf("opens = %s", out)
+	}
+}
+
+// Lua refuses a dashboard not offered on the way the request came (Dashboard.API._via), even
+// when Go let it through.
+func TestDashboardRemoteWaysVia(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(`
+		Dashboard.new('home'):remote():section('S', 'i'):build()
+		Dashboard.new('sejf'):remote({ cloud = false }):section('S', 'i'):build()
+		Dashboard.new('daleko'):remote({ lan = false }):section('S', 'i'):build()
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, way string
+		ok      bool
+	}{
+		{"home", "cloud", true}, {"home", "lan", true},
+		{"sejf", "lan", true}, {"sejf", "cloud", false},
+		{"daleko", "cloud", true}, {"daleko", "lan", false},
+	} {
+		def := luaOut(t, engine, `Dashboard.API.getDefinition('`+tc.id+`', Dashboard.API._via('member', '`+tc.way+`'))`)
+		if got := !strings.Contains(def, "Dashboard not found"); got != tc.ok {
+			t.Errorf("%s via %s: %s", tc.id, tc.way, def)
+		}
+		auth := luaOut(t, engine, `Dashboard.API.getAuth('`+tc.id+`', Dashboard.API._via('member', '`+tc.way+`'))`)
+		if got := !strings.Contains(auth, "not found"); got != tc.ok {
+			t.Errorf("auth of %s via %s: %s", tc.id, tc.way, auth)
+		}
+	}
+	// without a way (an older caller) only the ways' list decides
+	if def := luaOut(t, engine, `Dashboard.API.getDefinition('sejf', Dashboard.API._via('member'))`); strings.Contains(def, "not found") {
+		t.Errorf("sejf without a way: %s", def)
+	}
+	if def := luaOut(t, engine, `Dashboard.API.getDefinition('sejf')`); strings.Contains(def, "not found") {
+		t.Errorf("the house: %s", def)
 	}
 }
 

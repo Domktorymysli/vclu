@@ -304,3 +304,37 @@ func TestRemoteWaysMedia(t *testing.T) {
 		t.Errorf("tunnel, cloud-only dashboard's picture: %d", w.Code)
 	}
 }
+
+// An id segment carrying a slash is the unknown dashboard on both ways: "dom/sejf" (LAN-only)
+// is never checked as "dom".
+func TestRemoteWaysEncodedSlash(t *testing.T) {
+	rig := newRemoteWaysRig(t)
+	if _, err := rig.engine.Execute(`Dashboard.new('dom/sejf'):remote({ cloud = false }):section('S', 'i'):build()`); err != nil {
+		t.Fatal(err)
+	}
+	rig.s.DashboardsReloaded()
+	for _, p := range []string{"/api/dashboard/dom%2Fsejf", "/api/dashboard/dom%2fsejf/values", "/d/dom%2Fsejf"} {
+		if r := do(rig.tunnel, "GET", p, "member", ""); r.code != http.StatusNotFound {
+			t.Errorf("tunnel %s = %d %s", p, r.code, r.raw)
+		}
+		if r := rig.onLAN("GET", p, ""); r.code != http.StatusNotFound {
+			t.Errorf("LAN %s = %d %s", p, r.code, r.raw)
+		}
+	}
+}
+
+// Lua checks the way too: with Go's list claiming the LAN-only dashboard is offered through the
+// cloud, the tunnel still gets no definition.
+func TestRemoteWaysLuaChecksTheWay(t *testing.T) {
+	rig := newRemoteWaysRig(t)
+	rig.s.remoteRolesMu.Lock()
+	rig.s.remoteDashboardsLocked()
+	rig.s.remoteRolesCache["sejf"] = remoteDash{LAN: true, Cloud: true}
+	rig.s.remoteRolesMu.Unlock()
+	if r := do(rig.tunnel, "GET", "/api/dashboard/sejf", "member", ""); r.code != http.StatusNotFound {
+		t.Errorf("tunnel = %d %s", r.code, r.raw)
+	}
+	if r := rig.onLAN("GET", "/api/dashboard/zdalny", ""); r.code == http.StatusOK {
+		t.Errorf("LAN, cloud-only = %d %s", r.code, r.raw)
+	}
+}
