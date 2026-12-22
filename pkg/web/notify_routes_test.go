@@ -80,3 +80,66 @@ func TestNotifyRoutesAPI(t *testing.T) {
 		t.Errorf("page: %d", w.Code)
 	}
 }
+
+// Topics on the page: vclu's, the plugins that send and those seen, with their counters and mutes;
+// a mute is set and lifted with the panel's session only, for 1, 8, 24 hours or until unmuted.
+func TestNotifyTopicsAndMuteAPI(t *testing.T) {
+	e := newHistoryEnv(t)
+	rs := notify.NewRouteStore(notify.RoutesPath(e.dir), nil)
+	e.s.SetNotifyRoutes(rs, func(string) (string, error) { return "[]", nil })
+	rs.SetMembers([]notify.Member{{User: "cloud:1", Name: "Tytus", Role: "owner"}})
+	rs.SetRegistry(nil, []string{"@jan/pralka"})
+	rs.Plan(notify.PlanRequest{Topic: "calendar:smieci", Label: "Śmieci"})
+	rs.Count("plugin:@jan/pralka", notify.EventSent, "")
+	rs.Count("plugin:@jan/pralka", notify.EventFailed, "push")
+
+	for _, c := range []struct{ method, auth string }{{"POST", "apikey"}, {"DELETE", "apikey"}, {"POST", ""}} {
+		if w := e.do(t, c.method, "/api/notify/mute", `{"topic":"general","for":"1h"}`, c.auth); w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
+			t.Errorf("%s with %q: %d", c.method, c.auth, w.Code)
+		}
+	}
+	for _, bad := range []string{`{"topic":"general","for":"2h"}`, `{"topic":"x:y","for":"1h"}`, `{"for":"1h"}`, `{"topic":"general"}`} {
+		if w := e.do(t, "POST", "/api/notify/mute", bad, "session"); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", bad, w.Code, w.Body)
+		}
+	}
+	if len(rs.Mutes()) != 0 {
+		t.Fatalf("a refused mute was kept: %v", rs.Mutes())
+	}
+	w := e.do(t, "POST", "/api/notify/mute", `{"topic":"plugin:@jan/pralka","for":"8h"}`, "session")
+	var v NotifyRoutesView
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var ids []string
+	for _, tp := range v.Topics {
+		ids = append(ids, tp.Kind+"="+tp.ID)
+	}
+	if strings.Join(ids, ",") != "general=general,system=system:maxOn,calendar=calendar:smieci,plugin=plugin:@jan/pralka" {
+		t.Errorf("topics %v", ids)
+	}
+	if p := v.Topics[3]; p.Plugin != "@jan/pralka" || p.MutedUntil == "" || p.Counts == nil || p.Counts.Sent.Day != 1 ||
+		p.Counts.Failed["push"].Day != 1 || v.Topics[2].Label != "Śmieci" || v.CountersSince.IsZero() {
+		t.Errorf("view %+v", v.Topics)
+	}
+	if !rs.Plan(notify.PlanRequest{Plugin: "@jan/pralka", Priority: "high"}).Muted {
+		t.Error("not muted")
+	}
+	if w := e.do(t, "POST", "/api/notify/mute", `{"topic":"dom","for":"forever"}`, "session"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"mutedUntil":"forever"`) {
+		t.Errorf("forever: %d %s", w.Code, w.Body)
+	}
+	if w := e.do(t, "DELETE", "/api/notify/mute", `{"topic":"plugin:@jan/pralka"}`, "session"); w.Code != http.StatusOK {
+		t.Errorf("unmute: %d", w.Code)
+	}
+	if m := rs.Mutes(); len(m) != 1 || m["dom"] != notify.MuteForever {
+		t.Errorf("mutes %v", m)
+	}
+	// a person's topics off are saved with the routes and checked
+	body := `{"people":[{"id":"cloud:1","normal":["push"],"high":["push"],"topicsOff":["dom","calendar:smieci"]}]}`
+	if w := e.do(t, "PUT", "/api/notify/routes", body, "session"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"topicsOff":["dom","calendar:smieci"]`) {
+		t.Errorf("save topics: %d %s", w.Code, w.Body)
+	}
+	if w := e.do(t, "PUT", "/api/notify/routes", `{"people":[{"id":"cloud:1","normal":[],"high":[],"topicsOff":["x:y"]}]}`, "session"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not a topic") {
+		t.Errorf("bad topic: %d %s", w.Code, w.Body)
+	}
+}

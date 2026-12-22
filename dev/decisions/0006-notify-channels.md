@@ -47,7 +47,20 @@ routed to it.
   address that does not match the channel's pattern is not sent. The core matches the pattern
   outside the plugin's time budget, so a pattern has at most 3 of `* + -`. `send` returns the id when at
   least one channel took it.
-- **Limits per sender**, counted before routing: a module, each plugin and each vclu sender have
+- **Topics.** Every notification has a topic: a module's `:topic('dom')` (text without `:`), else
+  `general` (also `Cloud.notify`); each plugin's is `plugin:<id>`, whatever it asks (`plugin:notify`
+  refuses a `topic` field: one topic per plugin, so a plugin cannot fill the page's bounded list or
+  pass for another sender); a calendar's `calendar:<id>`, `:maxOn`'s `system:maxOn`. Go sets a
+  plugin's topic again from the sandbox's id. A person may turn topics off (`topicsOff`, none: all);
+  high priority is never held by a topic.
+- **Mutes** are per topic, for 1, 8, 24 hours or until unmuted, kept with the routes; an ended one is
+  ignored and dropped. A muted topic reaches nobody, except high priority from a module or vclu (a
+  mute is about noise, and those may be a leak or a pump); a muted plugin is silent entirely, as
+  its priority is its own word.
+- **Counters** per topic (sent, the last, failed per channel, over the limit, muted; a day and
+  7 days) are in Go's memory, in hourly buckets for at most 100 topics; a restart starts them again.
+  Lua reports each outcome (`__go_notify_count`).
+- **Limits per sender**, counted after the mute and before delivery: a module, each plugin and each vclu sender have
   their own window (modules and vclu: 5 a minute, 30 an hour, as the cloud allows a home;
   plugins: 2 a minute, 10 an hour each and 3 a minute, 20 an hour all together, so plugins cannot
   use up the home's pushes). Over the limit the call answers nil and why.

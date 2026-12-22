@@ -2916,9 +2916,112 @@
                 }
             }
         },
+        "/api/notify/mute": {
+            "post": {
+                "description": "Nobody gets the notifications of `topic` (a plugin's \"plugin:\u003cid\u003e\", a calendar's \"calendar:\u003cid\u003e\", \"system:maxOn\", \"general\" or a module's own) for `for` (\"1h\", \"8h\", \"24h\" or \"forever\"); they are counted as muted. High priority from a module or vclu still goes; a plugin's does not. Kept with the routes. The panel's session only. Answers the routes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Mute a notification topic",
+                "parameters": [
+                    {
+                        "description": "What to mute",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "for": {
+                                    "type": "string"
+                                },
+                                "topic": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes the mute of `topic`. The panel's session only. Answers the routes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Unmute a notification topic",
+                "parameters": [
+                    {
+                        "description": "The topic",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "topic": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/notify/routes": {
             "get": {
-                "description": "Who gets notifications (Notify, Cloud.notify, plugins) and through which channels: the people (members of vclu cloud and contacts), per person the channels for normal and high priority and an address per plugin channel, the channels (push and those plugins offer) and the plugins that send, with the people they reach (the owner by default). The panel's session only: an API key gets 403.",
+                "description": "Who gets notifications (Notify, Cloud.notify, plugins) and through which channels: the people (members of vclu cloud and contacts), per person the channels for normal and high priority, an address per plugin channel and the topics turned off, the channels (push and those plugins offer), the plugins that send, with the people they reach (the owner by default), and the topics with their counters (in memory since countersSince) and mutes. The panel's session only: an API key gets 403.",
                 "produces": [
                     "application/json"
                 ],
@@ -4713,6 +4816,17 @@
                 }
             }
         },
+        "notify.Count": {
+            "type": "object",
+            "properties": {
+                "day": {
+                    "type": "integer"
+                },
+                "week": {
+                    "type": "integer"
+                }
+            }
+        },
         "notify.Entry": {
             "type": "object",
             "properties": {
@@ -4818,6 +4932,13 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "topicsOff": {
+                    "description": "TopicsOff: the topics this person does not get (high priority still comes); none: all",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -4870,6 +4991,31 @@
                 },
                 "id": {
                     "type": "string"
+                }
+            }
+        },
+        "notify.TopicCounts": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "per channel (\"push\", \"\u003cplugin id\u003e:\u003cname\u003e\")",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/notify.Count"
+                    }
+                },
+                "last": {
+                    "description": "the last one sent",
+                    "type": "string"
+                },
+                "limited": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "muted": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "sent": {
+                    "$ref": "#/definitions/notify.Count"
                 }
             }
         },
@@ -5553,12 +5699,6 @@
                 1000000,
                 1000000000,
                 60000000000,
-                3600000000000,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
                 3600000000000
             ],
             "x-enum-varnames": [
@@ -5572,12 +5712,6 @@
                 "Hour",
                 "minDuration",
                 "maxDuration",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5982,6 +6116,13 @@
                 "routed": {
                     "description": "has routes of their own (else the default)",
                     "type": "boolean"
+                },
+                "topicsOff": {
+                    "description": "TopicsOff: the topics this person does not get (high priority still comes); none: all",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -5993,6 +6134,10 @@
                     "items": {
                         "$ref": "#/definitions/web.NotifyChannelView"
                     }
+                },
+                "countersSince": {
+                    "description": "CountersSince: the counters are in memory and start again with vclu",
+                    "type": "string"
                 },
                 "membersKnown": {
                     "description": "MembersKnown: false before the first members list from vclu cloud (not paired yet)",
@@ -6008,6 +6153,13 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/web.NotifySenderView"
+                    }
+                },
+                "topics": {
+                    "description": "Topics: general, :maxOn, the plugins that send and every topic seen, with counters and mutes",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifyTopicView"
                     }
                 }
             }
@@ -6030,6 +6182,35 @@
                 },
                 "running": {
                     "type": "boolean"
+                }
+            }
+        },
+        "web.NotifyTopicView": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "$ref": "#/definitions/notify.TopicCounts"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "general, system, calendar, plugin, module",
+                    "type": "string"
+                },
+                "label": {
+                    "description": "a calendar's name",
+                    "type": "string"
+                },
+                "mutedUntil": {
+                    "description": "MutedUntil: RFC 3339 or \"forever\"; none when not muted",
+                    "type": "string"
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "pluginName": {
+                    "description": "text or {pl, en}"
                 }
             }
         },

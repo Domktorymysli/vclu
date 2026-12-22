@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/notify"
@@ -40,6 +41,22 @@ type NotifyRoutesView struct {
 	Senders  []NotifySenderView  `json:"senders"`
 	// MembersKnown: false before the first members list from vclu cloud (not paired yet)
 	MembersKnown bool `json:"membersKnown"`
+	// Topics: general, :maxOn, the plugins that send and every topic seen, with counters and mutes
+	Topics []NotifyTopicView `json:"topics"`
+	// CountersSince: the counters are in memory and start again with vclu
+	CountersSince time.Time `json:"countersSince"`
+}
+
+// NotifyTopicView is a topic: who sends it, its counters of the last day and 7 days, its mute.
+type NotifyTopicView struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`            // general, system, calendar, plugin, module
+	Label      string `json:"label,omitempty"` // a calendar's name
+	Plugin     string `json:"plugin,omitempty"`
+	PluginName any    `json:"pluginName,omitempty"` // text or {pl, en}
+	// MutedUntil: RFC 3339 or "forever"; none when not muted
+	MutedUntil string              `json:"mutedUntil,omitempty"`
+	Counts     *notify.TopicCounts `json:"counts,omitempty"`
 }
 
 // NotifyPersonView is a person with their routes; a member without a route shows the default.
@@ -160,13 +177,149 @@ func (s *Server) notifyRoutesView() NotifyRoutesView {
 		}
 		v.Senders = append(v.Senders, NotifySenderView{Plugin: id, People: people, Default: !set, Running: running[id]})
 	}
+	v.Topics = s.notifyTopicsView(list, routes)
+	v.CountersSince = rs.Stats().Since()
 	return v
+}
+
+// notifyTopicsView lists the topics: vclu's two, the plugins that send, then those seen, counted,
+// muted or turned off for someone.
+func (s *Server) notifyTopicsView(plugins []string, routes notify.Routes) []NotifyTopicView {
+	rs := s.notifyRoutes
+	counts, mutes := rs.Stats().View(), rs.Mutes()
+	labels := map[string]string{}
+	ids := []string{notify.TopicGeneral, notify.TopicMaxOn}
+	for _, id := range plugins {
+		ids = append(ids, "plugin:"+id)
+	}
+	for _, t := range rs.Topics() {
+		ids = append(ids, t.ID)
+		labels[t.ID] = t.Label
+	}
+	var more []string
+	for id := range counts {
+		more = append(more, id)
+	}
+	for id := range mutes {
+		more = append(more, id)
+	}
+	for _, p := range routes.People {
+		more = append(more, p.TopicsOff...)
+	}
+	sort.Strings(more)
+	ids = append(ids, more...)
+
+	namer, _ := s.pluginController.(interface{ PluginName(id string) any })
+	out := []NotifyTopicView{}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		kind, rest, ok := strings.Cut(id, ":")
+		if !ok {
+			kind = "module"
+			if id == notify.TopicGeneral {
+				kind = "general"
+			}
+		}
+		v := NotifyTopicView{ID: id, Kind: kind, Label: labels[id], MutedUntil: mutes[id]}
+		if kind == "plugin" {
+			v.Plugin = rest
+			if namer != nil {
+				v.PluginName = namer.PluginName(rest)
+			}
+		}
+		if c, ok := counts[id]; ok {
+			v.Counts = &c
+		}
+		out = append(out, v)
+	}
+	// vclu's, then calendars, plugins and modules, each by id
+	order := map[string]int{"general": 0, "system": 1, "calendar": 2, "plugin": 3, "module": 4}
+	sort.SliceStable(out, func(i, j int) bool {
+		if order[out[i].Kind] != order[out[j].Kind] {
+			return order[out[i].Kind] < order[out[j].Kind]
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// notifyMuteFor is how long the page mutes a topic for; 0 until unmuted.
+var notifyMuteFor = map[string]time.Duration{"1h": time.Hour, "8h": 8 * time.Hour, "24h": 24 * time.Hour, "forever": 0}
+
+// handleAPINotifyMute mutes a topic
+//
+//	@Summary		Mute a notification topic
+//	@Description	Nobody gets the notifications of `topic` (a plugin's "plugin:<id>", a calendar's "calendar:<id>", "system:maxOn", "general" or a module's own) for `for` ("1h", "8h", "24h" or "forever"); they are counted as muted. High priority from a module or vclu still goes; a plugin's does not. Kept with the routes. The panel's session only. Answers the routes.
+//	@Tags			system
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		object{topic=string,for=string}	true	"What to mute"
+//	@Success		200		{object}	web.NotifyRoutesView
+//	@Failure		400		{object}	web.APIError
+//	@Failure		403		{object}	web.APIError
+//	@Router			/api/notify/mute [post]
+func (s *Server) handleAPINotifyMute(c *gin.Context) {
+	if !s.notifyAdmin(c) {
+		return
+	}
+	var body struct {
+		Topic string `json:"topic"`
+		For   string `json:"for"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Topic == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"topic": "...", "for": "1h"|"8h"|"24h"|"forever"}`})
+		return
+	}
+	d, ok := notifyMuteFor[body.For]
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": `"for" is "1h", "8h", "24h" or "forever"`})
+		return
+	}
+	if err := s.notifyRoutes.Mute(body.Topic, d); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, s.notifyRoutesView())
+}
+
+// handleAPINotifyUnmute lets a muted topic go again
+//
+//	@Summary		Unmute a notification topic
+//	@Description	Removes the mute of `topic`. The panel's session only. Answers the routes.
+//	@Tags			system
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		object{topic=string}	true	"The topic"
+//	@Success		200		{object}	web.NotifyRoutesView
+//	@Failure		400		{object}	web.APIError
+//	@Failure		403		{object}	web.APIError
+//	@Router			/api/notify/mute [delete]
+func (s *Server) handleAPINotifyUnmute(c *gin.Context) {
+	if !s.notifyAdmin(c) {
+		return
+	}
+	var body struct {
+		Topic string `json:"topic"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Topic == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"topic": "..."}`})
+		return
+	}
+	if err := s.notifyRoutes.Unmute(body.Topic); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, s.notifyRoutesView())
 }
 
 // handleAPINotifyRoutes answers the routes
 //
 //	@Summary		Notification routes
-//	@Description	Who gets notifications (Notify, Cloud.notify, plugins) and through which channels: the people (members of vclu cloud and contacts), per person the channels for normal and high priority and an address per plugin channel, the channels (push and those plugins offer) and the plugins that send, with the people they reach (the owner by default). The panel's session only: an API key gets 403.
+//	@Description	Who gets notifications (Notify, Cloud.notify, plugins) and through which channels: the people (members of vclu cloud and contacts), per person the channels for normal and high priority, an address per plugin channel and the topics turned off, the channels (push and those plugins offer), the plugins that send, with the people they reach (the owner by default), and the topics with their counters (in memory since countersSince) and mutes. The panel's session only: an API key gets 403.
 //	@Tags			system
 //	@Produce		json
 //	@Success		200	{object}	web.NotifyRoutesView

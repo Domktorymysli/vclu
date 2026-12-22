@@ -526,7 +526,8 @@ end
 
 --- A notification to the house's people (permission notify). Who gets it and through which
 -- channels (the app, Telegram, an SMS) is the user's setting on the Powiadomienia page, the owner
--- by default; the plugin never names them. Limited to 2 a minute and 10 an hour.
+-- by default; the plugin never names them. Its topic there is the plugin itself (the user may turn it
+-- off for a person or mute it). Limited to 2 a minute and 10 an hour.
 -- @param opts table { title, body, priority = "normal"|"high", tag (a newer one with it replaces
 --   the older in the app), open (a dashboard of plugin.json "dashboards") }
 -- @return string|nil The notification's id; nil and why when no channel took it

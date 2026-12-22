@@ -65,6 +65,7 @@ func runProd(t *testing.T, script string) string {
 	engine.SetNotify(lua.NotifyBridge{
 		Plan:     func(string) (string, error) { return `{"push":{}}`, nil },
 		Registry: func(string) error { return nil },
+		Count:    func(string, string, string) {},
 	})
 	got, err := engine.Execute(script)
 	if err != nil {

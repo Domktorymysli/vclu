@@ -2,12 +2,14 @@ package notify
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const tg = "@vclu/telegram:telegram"
@@ -211,5 +213,169 @@ func TestRouteStore_ForgetPlugin(t *testing.T) {
 	}
 	if _, ok := rs.Routes().Senders["@jan/pralka"]; ok || len(rs.Routes().People[1].High) != 1 {
 		t.Errorf("after the sender: %+v", rs.Routes())
+	}
+}
+
+// A person with a topic off does not get it; nothing set gets every topic; high priority comes
+// whatever the topics.
+func TestPlan_TopicsOff(t *testing.T) {
+	rs := routed(t)
+	r := rs.Routes()
+	r.People[0].TopicsOff = []string{"dom", "plugin:@jan/pralka"} // Anna
+	if err := rs.SetRoutes(r); err != nil {
+		t.Fatal(err)
+	}
+	anna := `{"person":"cloud:2","channel":"` + tg + `","address":"555"}`
+	for _, c := range []struct {
+		req  PlanRequest
+		anna bool
+	}{
+		{PlanRequest{Topic: "dom"}, false},
+		{PlanRequest{Topic: "dom", Priority: "high"}, true},
+		{PlanRequest{}, true}, // general
+		{PlanRequest{Topic: "pranie"}, true},
+		{PlanRequest{Plugin: "@jan/pralka"}, false},
+		{PlanRequest{Plugin: "@jan/pralka", Priority: "high"}, true},
+	} {
+		if got := planOf(t, rs, c.req); strings.Contains(got, anna) != c.anna {
+			t.Errorf("%+v: %s, Anna %v", c.req, got, c.anna)
+		}
+	}
+	// Anna's high push is named: the cloud must not pick everyone when she has a topic off
+	r.People[0].Normal = []string{ChannelPush}
+	if err := rs.SetRoutes(r); err != nil {
+		t.Fatal(err)
+	}
+	if got := planOf(t, rs, PlanRequest{Topic: "dom"}); got != `{"push":{"to":"users","users":["cloud:1"]}}` {
+		t.Errorf("topic off, push: %s", got)
+	}
+	if got := planOf(t, rs, PlanRequest{Topic: "pranie"}); got != `{"push":{"to":"users","users":["cloud:1","cloud:2"]}}` {
+		t.Errorf("topic on, push: %s", got)
+	}
+}
+
+// The topic comes from the sender: a plugin's is its own whatever it asks, a module's own text
+// or general; nothing may pass for a plugin's.
+func TestPlanTopic(t *testing.T) {
+	for _, c := range []struct {
+		req  PlanRequest
+		want string
+	}{
+		{PlanRequest{}, TopicGeneral},
+		{PlanRequest{Topic: "dom"}, "dom"},
+		{PlanRequest{Topic: "calendar:smieci"}, "calendar:smieci"},
+		{PlanRequest{Topic: TopicMaxOn}, TopicMaxOn},
+		{PlanRequest{Plugin: "@jan/pralka", Topic: "dom"}, "plugin:@jan/pralka"},
+		{PlanRequest{Plugin: "@jan/pralka", Topic: "plugin:@vclu/telegram"}, "plugin:@jan/pralka"},
+		{PlanRequest{Topic: "plugin:@jan/pralka"}, TopicGeneral},
+		{PlanRequest{Topic: "x:y"}, TopicGeneral},
+		{PlanRequest{Topic: " dom"}, TopicGeneral},
+	} {
+		if got := PlanTopic(c.req); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.req, got, c.want)
+		}
+	}
+	if err := ValidateRoutes(Routes{People: []Person{{ID: "cloud:1", TopicsOff: []string{"x:y"}}}}); err == nil {
+		t.Error("a topic of no sender accepted")
+	}
+	if err := ValidateRoutes(Routes{People: []Person{{ID: "cloud:1", TopicsOff: []string{"dom", "calendar:smieci", "plugin:@jan/x", TopicMaxOn, TopicGeneral}}}}); err != nil {
+		t.Errorf("topics refused: %v", err)
+	}
+}
+
+// A mute lasts its time or until unmuted, survives a restart in the routes' file and is gone once
+// over. A module's or vclu's high priority goes through it; a muted plugin is silent entirely.
+func TestRouteStore_Mutes(t *testing.T) {
+	path := RoutesPath(t.TempDir())
+	rs := NewRouteStore(path, nil)
+	rs.SetMembers(home())
+	at := time.Date(2026, 12, 22, 18, 0, 0, 0, time.UTC)
+	rs.SetClock(func() time.Time { return at })
+	if err := rs.Mute(TopicGeneral, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := rs.Mute("plugin:@jan/pralka", 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		req   PlanRequest
+		muted bool
+	}{
+		{PlanRequest{}, true},
+		{PlanRequest{Priority: "high"}, false},
+		{PlanRequest{Topic: "dom"}, false},
+		{PlanRequest{Plugin: "@jan/pralka"}, true},
+		{PlanRequest{Plugin: "@jan/pralka", Priority: "high"}, true},
+		{PlanRequest{Plugin: "@jan/inna"}, false},
+	} {
+		if got := rs.Plan(c.req); got.Muted != c.muted || (got.Muted && (got.Push != nil || len(got.Sends) > 0)) {
+			t.Errorf("%+v: %+v, muted %v", c.req, got, c.muted)
+		}
+	}
+	if m := rs.Mutes(); m[TopicGeneral] != "2026-12-22T19:00:00Z" || m["plugin:@jan/pralka"] != MuteForever {
+		t.Errorf("mutes %v", m)
+	}
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("file %v %v", st, err)
+	}
+	again := NewRouteStore(path, nil)
+	again.SetClock(func() time.Time { return at.Add(30 * time.Minute) })
+	if !again.Plan(PlanRequest{}).Muted || len(again.Mutes()) != 2 {
+		t.Errorf("after a restart: %v", again.Mutes())
+	}
+	// over: ignored, then dropped from the file
+	again.SetClock(func() time.Time { return at.Add(time.Hour) })
+	if again.Plan(PlanRequest{}).Muted {
+		t.Error("an ended mute still holds")
+	}
+	if m := again.Mutes(); len(m) != 1 {
+		t.Errorf("ended mute listed: %v", m)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), "19:00:00Z") {
+		t.Errorf("ended mute kept in the file: %s", b)
+	}
+	if err := again.Unmute("plugin:@jan/pralka"); err != nil || again.Plan(PlanRequest{Plugin: "@jan/pralka"}).Muted {
+		t.Errorf("unmute: %v", err)
+	}
+	for _, bad := range []string{"", "x:y", "plugin:../x", " dom"} {
+		if err := again.Mute(bad, time.Hour); err == nil {
+			t.Errorf("muted %q", bad)
+		}
+	}
+	if err := again.Mute("dom", -time.Hour); err == nil {
+		t.Error("a negative mute")
+	}
+}
+
+// Topics seen are kept for the page with a calendar's name, at most maxTopics; an uninstall
+// forgets the plugin's topic, its mute and who turned it off.
+func TestRouteStore_TopicsSeen(t *testing.T) {
+	path := RoutesPath(t.TempDir())
+	rs := NewRouteStore(path, nil)
+	rs.Plan(PlanRequest{Topic: "calendar:smieci", Label: "Śmieci"})
+	rs.Plan(PlanRequest{Plugin: "@jan/pralka", Topic: "dom"})
+	rs.Plan(PlanRequest{Topic: "calendar:smieci"})
+	want := []Topic{{ID: "calendar:smieci", Label: "Śmieci"}, {ID: "plugin:@jan/pralka"}}
+	if got := NewRouteStore(path, nil).Topics(); !reflect.DeepEqual(got, want) {
+		t.Errorf("topics %+v", got)
+	}
+	if err := rs.SetRoutes(Routes{People: []Person{{ID: "cloud:1", Normal: []string{}, High: []string{}, TopicsOff: []string{"plugin:@jan/pralka", "dom"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rs.Mute("plugin:@jan/pralka", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := rs.ForgetPlugin("@jan/pralka"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rs.Topics(); len(got) != 1 || len(rs.Mutes()) != 0 || !reflect.DeepEqual(rs.Routes().People[0].TopicsOff, []string{"dom"}) {
+		t.Errorf("after uninstall: %+v %v %+v", got, rs.Mutes(), rs.Routes().People)
+	}
+	for i := range maxTopics + 5 {
+		rs.Plan(PlanRequest{Topic: fmt.Sprintf("t%d", i)})
+	}
+	if got := rs.Topics(); len(got) != maxTopics || got[len(got)-1].ID != fmt.Sprintf("t%d", maxTopics+4) {
+		t.Errorf("%d topics, last %+v", len(got), got[len(got)-1])
 	}
 }

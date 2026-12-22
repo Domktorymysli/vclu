@@ -1,6 +1,7 @@
 --- Notify - one notification API, whatever the channel (#363, decision 0006).
 --
 --   Notify.send("Pralka", "Skończyła")
+--   Notify.new("Śmieci jutro"):topic("dom"):send()
 --   Notify.new("Alarm!"):body("Strefa 2: ruch"):priority("high"):tag("alarm"):open("alarm")
 --       :actions{ { label = "Rozbrój", roles = { "admin" }, run = function(who) Satel.partition(1):disarm() end } }
 --       :to("admins")
@@ -12,13 +13,18 @@
 -- people (:to("all" | "admins" | { "cloud:12", "contact:mama" })), never the channel. Buttons
 -- work in the app only; other channels get the text and a link to the dashboard.
 --
+-- A topic says what it is about: a module's :topic("dom"), else "general"; each plugin's is its own
+-- ("plugin:<id>"), a calendar's "calendar:<id>", :maxOn's "system:maxOn". On the page each person can
+-- turn topics off and a topic can be muted; high priority is never held by a topic, nor by a mute
+-- unless it comes from a plugin. Every outcome is counted per topic (__go_notify_count).
+--
 -- Push goes at once; each plugin channel (plugin:notifyChannel) in a timer of its own: one that
 -- fails is logged and tried once more after RETRY_MS, the others go on. Every sender has its own
 -- limit (a module's code, each plugin, each of vclu's own): 5 a minute and 30 an hour, a plugin 2
 -- and 10, all plugins together 3 and 20. send() returns the notification's id when at least one channel took it, else nil and why.
 -- @module core.Notify
 
-local Notify = { RETRY_MS = 10000, MAX_TITLE = 200, MAX_BODY = 2000, MAX_TAG = 120, MAX_ADDRESS = 128,
+local Notify = { RETRY_MS = 10000, MAX_TITLE = 200, MAX_BODY = 2000, MAX_TAG = 120, MAX_ADDRESS = 128, MAX_TOPIC = 40,
     LIMITS = { minute = 5, hour = 30 }, PLUGIN_LIMITS = { minute = 2, hour = 10 },
     ALL_PLUGINS_LIMITS = { minute = 3, hour = 20 } }
 
@@ -29,6 +35,9 @@ local warned = {}     -- what was logged once: "push" -> reason, "missing:<chann
 local seq = { n = 0 }
 
 local function log() return Logger:getShared() end
+local function count(topic, event, channel)
+    if __go_notify_count then __go_notify_count(topic, event, channel) end
+end
 local function now() return __go_time_ms and __go_time_ms() / 1000 or os.time() end
 
 local function registry()
@@ -84,8 +93,9 @@ local function pushFailed(reason)
 end
 
 -- Where n goes: the user's routes from Go, or the default (a push to whom the sender names)
-local function plan(n, plugin)
-    local req = { plugin = plugin, to = n.to, users = n.users, priority = n.priority or 'normal' }
+local function plan(n, plugin, topic)
+    local req = { plugin = plugin, to = n.to, users = n.users, priority = n.priority or 'normal', topic = topic,
+        label = n.topicLabel }
     if __go_notify_plan then
         local js, err = __go_notify_plan(JSON.encode(req))
         if not js then return nil, err end
@@ -116,9 +126,10 @@ local function message(id, n)
 end
 
 -- One try of a channel; the first failure plans a second, the second is logged as an error
-local function attempt(ch, msg, address, person, try)
+local function attempt(ch, msg, address, person, try, topic)
     if channels[ch.id] ~= ch then
         log():warn('[NOTIFY] %s for %s: the channel stopped, not delivered', ch.id, person)
+        count(topic, 'failed', ch.id)
         return
     end
     local copy = {}
@@ -130,29 +141,36 @@ local function attempt(ch, msg, address, person, try)
     if not why then return end
     if try == 1 then
         log():warn('[NOTIFY] %s for %s: %s; trying again in %d s', ch.id, person, why, math.floor(Notify.RETRY_MS / 1000))
-        TIMERS:setTimeout(Notify.RETRY_MS, function() attempt(ch, msg, address, person, 2) end, 'Notify.retry')
+        TIMERS:setTimeout(Notify.RETRY_MS, function() attempt(ch, msg, address, person, 2, topic) end, 'Notify.retry')
     else
         log():error('[NOTIFY] %s for %s: not delivered: %s', ch.id, person, why)
+        count(topic, 'failed', ch.id)
     end
 end
 
 --- Sends n from sender (called by Cloud.notify, the chain, plugin:notify and vclu's own senders).
--- n: { title, body, priority, tag, open ("/d/<id>"), to, users, actions, expires, id }; plugin: the
--- sending plugin's id, whose audience is the user's setting.
+-- n: { title, body, priority, tag, open ("/d/<id>"), to, users, actions, expires, id, topic, topicLabel };
+-- plugin: the sending plugin's id, whose audience is the user's setting and whose topic is its own.
 function Notify._deliver(sender, n, plugin)
+    local topic = plugin and ('plugin:' .. plugin) or n.topic or (sender == 'module' and 'general' or sender)
+    local p, perr = plan(n, plugin, topic)
+    if not p then
+        log():error('[NOTIFY] no plan for %s: %s', sender, tostring(perr))
+        return nil, perr
+    end
+    if p.muted then
+        count(topic, 'muted')
+        return nil, 'muted: ' .. topic .. ' is muted on the Powiadomienia page'
+    end
     local ok, why = allow(sender, plugin ~= nil)
     if not ok then
         log():warn('[NOTIFY] %s', why)
+        count(topic, 'limited')
         return nil, why
     end
     local t = now()
     seq.n = seq.n + 1
     local id = n.id or string.format('n%d-%d', math.floor(t), seq.n)
-    local p, perr = plan(n, plugin)
-    if not p then
-        log():error('[NOTIFY] no plan for %s: %s', sender, tostring(perr))
-        return nil, perr
-    end
     local took, err = false, nil
     if p.push then
         local pok, e = Cloud._push(id, n, p.push)
@@ -161,6 +179,7 @@ function Notify._deliver(sender, n, plugin)
         else
             err = e
             pushFailed(e)
+            count(topic, 'failed', 'push')
         end
     end
     local msg
@@ -171,16 +190,21 @@ function Notify._deliver(sender, n, plugin)
                 warned['missing:' .. tostring(s.channel)] = true
                 log():warn('[NOTIFY] channel %s is not running (its plugin is stopped or removed)', tostring(s.channel))
             end
+            count(topic, 'failed', tostring(s.channel))
         elseif not addressFits(ch, s.address) then
             log():warn('[NOTIFY] %s for %s: the address does not fit the channel, not sent', ch.id, tostring(s.person))
+            count(topic, 'failed', ch.id)
         else
             msg = msg or message(id, n)
             local m, a, who = msg, s.address, tostring(s.person)
-            TIMERS:setTimeout(0, function() attempt(ch, m, a, who, 1) end, 'Notify.send')
+            TIMERS:setTimeout(0, function() attempt(ch, m, a, who, 1, topic) end, 'Notify.send')
             took = true
         end
     end
-    if took then return id end
+    if took then
+        count(topic, 'sent')
+        return id
+    end
     if not p.push and #(p.sends or {}) == 0 then return nil, 'nobody gets notifications from ' .. sender end
     return nil, err or 'no channel took it'
 end
@@ -194,7 +218,7 @@ Builder.__index = Builder
 
 local function nonEmpty(s) return type(s) == 'string' and not s:match('^%s*$') end
 
---- A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :to(who), then :send().
+--- A notification to build: :body(text), :priority("high"), :tag(t), :topic(name), :open(dashboardId), :actions{...}, :to(who), then :send().
 -- @param title string The title
 -- @return table The builder
 -- @api public
@@ -221,6 +245,15 @@ end
 function Builder:tag(t)
     if type(t) ~= 'string' or #t > Notify.MAX_TAG then error('Notify: tag is a string of at most ' .. Notify.MAX_TAG .. ' bytes', 2) end
     self._n.tag = t
+    return self
+end
+
+--- What it is about ("dom", "pranie"): on the Powiadomienia page each person can turn a topic off and a topic can be muted; high priority still comes. Without it: "general". @api public
+function Builder:topic(name)
+    if not nonEmpty(name) or #name > Notify.MAX_TOPIC or name:find('[%c:]') or name ~= name:match('^%s*(.-)%s*$') then
+        error('Notify: topic is a name of at most ' .. Notify.MAX_TOPIC .. ' bytes, without ":" or spaces around', 2)
+    end
+    self._n.topic = name
     return self
 end
 
@@ -276,7 +309,7 @@ end
 -- vclu's own senders and plugins
 -- ============================================
 
---- A notification from vclu itself (sender "system:maxOn", "calendar:<id>"): n as _deliver takes it.
+--- A notification from vclu itself (sender "system:maxOn", "calendar:<id>", also its topic): n as _deliver takes it.
 function Notify._system(sender, n)
     return Notify._deliver(sender, n)
 end

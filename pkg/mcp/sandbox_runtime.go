@@ -55,6 +55,8 @@ var sandboxExcluded = map[string]string{
 		"bot's reach: a draft's Notify takes the default way, a push, which the sandbox blocks",
 	"__go_notify_registry": "lists plugins' notification channels for the panel; plugins' own code does not " +
 		"run in the sandbox, so there are none",
+	"__go_notify_count": "counts notifications for the Powiadomienia page: a draft's notifications are blocked, " +
+		"never sent, and must not show in production's counters",
 	"__go_clu_caller":             pluginOnly,
 	"__go_core_frame":             pluginOnly,
 	"__go_http_set_internet":      pluginOnly,

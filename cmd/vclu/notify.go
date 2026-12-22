@@ -63,7 +63,7 @@ func (n *notifications) Close() {
 // the Powiadomienia page to it. Before plugins load: their channels register on the first load.
 func startNotifyRoutes(cluDir string, engine *lua.LuaEngine, webSrv *web.Server) *notify.RouteStore {
 	rs := notify.NewRouteStore(notify.RoutesPath(cluDir), nil)
-	engine.SetNotify(lua.NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON})
+	engine.SetNotify(lua.NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON, Count: rs.Count})
 	webSrv.SetNotifyRoutes(rs, func(js string) (string, error) { return engine.Call("Notify._badAddresses", js) })
 	return rs
 }

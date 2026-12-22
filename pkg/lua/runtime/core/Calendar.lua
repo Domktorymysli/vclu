@@ -1559,7 +1559,8 @@ function Cal:_fire(m, extra)
         if ch == nil and Notify then
             -- no channel of its own: through the routes, as the calendar
             local title, body, tag = Notify._reminder(e)
-            ok, err = pcall(Notify._system, 'calendar:' .. self.id, { title = title, body = body, tag = tag })
+            ok, err = pcall(Notify._system, 'calendar:' .. self.id,
+                { title = title, body = body, tag = tag, topicLabel = self.name })
         elseif type(ch) == 'function' then
             ok, err = pcall(ch, e)
         elseif ch then

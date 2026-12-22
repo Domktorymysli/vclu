@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/notify"
 )
@@ -19,7 +20,7 @@ func notifyEngine(t *testing.T, rs *notify.RouteStore) (*LuaEngine, *sentNotific
 	var sent sentNotifications
 	engine.SetCloud(CloudBridge{Notify: sent.notifier})
 	if rs != nil {
-		engine.SetNotify(NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON})
+		engine.SetNotify(NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON, Count: rs.Count})
 	}
 	mustExec(t, engine, `
 		__T = { list = {} }
@@ -373,5 +374,177 @@ func TestNotify_VcluSenders(t *testing.T) {
 	luaOK(t, engine, `assert(Notify._system("system:maxOn", { title = "Output not switched off", priority = "high", tag = "maxon:CLU1.DOU1" }))`)
 	if m := sent.last(t); m["tag"] != "maxon:CLU1.DOU1" || m["priority"] != "high" {
 		t.Errorf("maxOn: %v", m)
+	}
+}
+
+// A topic says what a notification is about: a person with it off does not get it, unless it is
+// high priority; nothing set, every topic comes. A plugin cannot pick a topic: its own is the plugin.
+func TestNotify_Topics(t *testing.T) {
+	rs := home(t)
+	if err := rs.SetRoutes(notify.Routes{People: []notify.Person{
+		{ID: "cloud:2", Normal: []string{tgChannel}, High: []string{tgChannel}, Addresses: map[string]string{tgChannel: "555"},
+			TopicsOff: []string{"dom", "plugin:@jan/pralka"}},
+		{ID: "contact:mama", Name: "Mama", Normal: []string{tgChannel}, High: []string{}, Addresses: map[string]string{tgChannel: "777"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	engine, _ := notifyEngine(t, rs)
+	telegram(t, engine, "@vclu/telegram", "telegram", "")
+	luaOK(t, engine, `assert(Notify.new("Śmieci jutro"):topic("dom"):send())`)
+	luaOK(t, engine, `assert(Notify.new("Zalanie"):topic("dom"):priority("high"):send())`)
+	luaOK(t, engine, `assert(Notify.send("Pralka"))`)
+	mustExec(t, engine, `runTimers()`)
+	if got := seen(t, engine, "@vclu/telegram"); got != "777|Śmieci jutro|id,priority,title;555|Zalanie|id,priority,title;555|Pralka|id,priority,title;777|Pralka|id,priority,title" {
+		t.Errorf("channel got %q", got)
+	}
+	for code, want := range map[string]string{
+		`Notify.new("x"):topic("plugin:@jan/x")`: "topic is a name",
+		`Notify.new("x"):topic("")`:              "topic is a name",
+		`Notify.new("x"):topic(" dom")`:          "topic is a name",
+		`Notify.new("x"):topic(("a"):rep(41))`:   "at most 40",
+		`Notify.new("x"):topic(5)`:               "topic is a name",
+	} {
+		if _, err := engine.Execute(code); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", code, err, want)
+		}
+	}
+	// a plugin names no topic; what it sends is its own topic, which Anna turned off
+	mustExec(t, engine, `PluginSandbox:create("@jan/pralka", {api = 2, notify = true})`)
+	if _, e := runPlugin(t, engine, "@jan/pralka", `Plugin:new("p", {}):notify({ title = "x", topic = "dom" })`); !strings.Contains(e, "unknown field topic") {
+		t.Errorf("a plugin's topic: %s", e)
+	}
+	if err := rs.SetRoutes(func() notify.Routes {
+		r := rs.Routes()
+		r.Senders = map[string][]string{"@jan/pralka": {"cloud:2"}}
+		return r
+	}()); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := runPlugin(t, engine, "@jan/pralka", `return select(2, Plugin:new("p", {}):notify({ title = "Pranie" }))`); !strings.Contains(r, "nobody gets") {
+		t.Errorf("a plugin's topic off: %s", r)
+	}
+	runPlugin(t, engine, "@jan/pralka", `Plugin:new("p", {}):notify({ title = "Pilne", priority = "high" })`)
+	mustExec(t, engine, `runTimers()`)
+	if got := seen(t, engine, "@vclu/telegram"); !strings.HasSuffix(got, ";555|Pilne|id,priority,title") || strings.Contains(got, "Pranie") {
+		t.Errorf("plugin: %q", got)
+	}
+}
+
+// Senders without a topic get one: each plugin its own, a calendar its own with its name, :maxOn
+// system:maxOn, a module and Cloud.notify the general one.
+func TestNotify_AutomaticTopics(t *testing.T) {
+	rs := home(t)
+	engine, _ := notifyEngine(t, rs)
+	mustExec(t, engine, `PluginSandbox:create("@jan/pralka", {api = 2, notify = true})`)
+	runPlugin(t, engine, "@jan/pralka", `Plugin:new("p", {}):notify({ title = "Pranie" })`)
+	luaOK(t, engine, `
+		assert(Notify.send("m"))
+		assert(Cloud.notify("c"))
+		assert(Notify.new("d"):topic("dom"):send())
+		assert(Notify._system("system:maxOn", { title = "Wyjście", priority = "high" }))
+		local cal = Calendar.new("smieci"):name("Śmieci"):event("bio", { title = "Bio", every = "day", time = "06:30", remind = "-1h" }):build()
+		local t0 = os.time()
+		local fired = 0
+		for _, m in ipairs(cal:_moments(t0, t0 + 2 * 86400)) do
+			if m.kind == "reminder" and fired == 0 then cal:_fire(m); fired = 1 end
+		end
+		assert(fired == 1, "no reminder")`)
+	v := rs.Stats().View()
+	for topic, want := range map[string]int{"plugin:@jan/pralka": 1, "general": 2, "dom": 1, "system:maxOn": 1, "calendar:smieci": 1} {
+		if v[topic].Sent.Day != want {
+			t.Errorf("%s: %+v, want %d sent", topic, v[topic], want)
+		}
+	}
+	if len(v) != 5 {
+		t.Errorf("topics %v", v)
+	}
+	var label string
+	for _, tp := range rs.Topics() {
+		if tp.ID == "calendar:smieci" {
+			label = tp.Label
+		}
+	}
+	if label != "Śmieci" {
+		t.Errorf("calendar's name %q in %+v", label, rs.Topics())
+	}
+}
+
+// Counters: sent, a channel's failure counted once after its retry, a push without the cloud,
+// over the limit, muted; a mute does not use up the sender's limit.
+func TestNotify_Counters(t *testing.T) {
+	rs := home(t)
+	if err := rs.SetRoutes(notify.Routes{People: []notify.Person{
+		{ID: "cloud:1", Normal: []string{"push", tgChannel}, High: []string{"push"}, Addresses: map[string]string{tgChannel: "555"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	engine, _ := notifyEngine(t, rs)
+	telegram(t, engine, "@vclu/telegram", "telegram", `error("down")`)
+	luaOK(t, engine, `assert(Notify.send("a"))`)
+	mustExec(t, engine, `runTimers(); runTimers()`)
+	for i := 0; i < 5; i++ {
+		mustExec(t, engine, `Notify.new("b"):priority("high"):send()`)
+	}
+	g := rs.Stats().View()["general"]
+	if g.Sent.Day != 5 || g.Limited.Day != 1 || g.Failed[tgChannel].Day != 1 || len(g.Failed) != 1 || g.Last.IsZero() {
+		t.Errorf("general %+v", g)
+	}
+	// muted: counted as muted, and the sender may still send its 2 a minute once unmuted
+	mustExec(t, engine, `PluginSandbox:create("@jan/pralka", {api = 2, notify = true})`)
+	if err := rs.Mute("plugin:@jan/pralka", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if r, _ := runPlugin(t, engine, "@jan/pralka", `return select(2, Plugin:new("p", {}):notify({ title = "x" }))`); !strings.Contains(r, "muted") {
+			t.Errorf("muted plugin: %s", r)
+		}
+	}
+	if err := rs.Unmute("plugin:@jan/pralka"); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := runPlugin(t, engine, "@jan/pralka", `local p = Plugin:new("p", {}); return tostring(p:notify({ title = "1" }) ~= nil and p:notify({ title = "2" }) ~= nil)`); r != "true" {
+		t.Errorf("after unmute: %s", r)
+	}
+	if p := rs.Stats().View()["plugin:@jan/pralka"]; p.Muted.Day != 3 || p.Sent.Day != 2 || p.Limited.Day != 0 {
+		t.Errorf("plugin %+v", p)
+	}
+	// without the cloud a push fails, counted under push
+	off := NewLuaEngine()
+	t.Cleanup(off.Close)
+	rs2 := home(t)
+	off.SetNotify(NotifyBridge{Plan: rs2.PlanJSON, Registry: rs2.SetRegistryJSON, Count: rs2.Count})
+	mustExec(t, off, `Notify.send("x")`)
+	if g := rs2.Stats().View()["general"]; g.Failed["push"].Day != 1 || g.Sent.Day != 0 {
+		t.Errorf("without the cloud %+v", g)
+	}
+}
+
+// A muted topic reaches nobody; a module's or vclu's high priority still goes, a muted plugin's
+// does not (its priority is its own word).
+func TestNotify_Mute(t *testing.T) {
+	rs := home(t)
+	engine, sent := notifyEngine(t, rs)
+	for _, topic := range []string{"general", "system:maxOn", "plugin:@jan/pralka"} {
+		if err := rs.Mute(topic, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := mustExec(t, engine, `return select(2, Notify.send("x"))`); !strings.Contains(out, "muted") {
+		t.Errorf("module: %s", out)
+	}
+	luaOK(t, engine, `
+		assert(Notify.new("Zalanie"):priority("high"):send())
+		assert(Notify.new("Inny"):topic("dom"):send())
+		assert(Notify._system("system:maxOn", { title = "Wyjście", priority = "high" }))
+		assert(not Notify._system("system:maxOn", { title = "Zwykłe" }))`)
+	mustExec(t, engine, `PluginSandbox:create("@jan/pralka", {api = 2, notify = true})`)
+	if r, _ := runPlugin(t, engine, "@jan/pralka", `return select(2, Plugin:new("p", {}):notify({ title = "x", priority = "high" }))`); !strings.Contains(r, "muted") {
+		t.Errorf("a muted plugin's high: %s", r)
+	}
+	sent.mu.Lock()
+	n := len(sent.all)
+	sent.mu.Unlock()
+	if n != 3 {
+		t.Errorf("%d pushes, want 3", n)
 	}
 }

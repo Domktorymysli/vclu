@@ -51,6 +51,15 @@
                     </div>
 
                     <div class="card mb-3">
+                        <div class="card-header"><i class="bi bi-tags"></i> {{index .t "notifyroutes.topics"}}</div>
+                        <div class="card-body">
+                            <p class="text-muted small">{{index .t "notifyroutes.topics_hint"}}</p>
+                            <div id="routesTopics"></div>
+                            <p class="text-muted small mb-0 mt-2" id="routesCountersNote"></p>
+                        </div>
+                    </div>
+
+                    <div class="card mb-3">
                         <div class="card-header"><i class="bi bi-plug"></i> {{index .t "notifyroutes.senders"}}</div>
                         <div class="card-body">
                             <p class="text-muted small">{{index .t "notifyroutes.senders_hint"}}</p>

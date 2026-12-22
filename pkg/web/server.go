@@ -1107,6 +1107,8 @@ func (s *Server) setupRoutes() {
 		api.GET("/notifications/settings", s.handleAPINotificationsSettings)
 		api.GET("/notify/routes", s.handleAPINotifyRoutes)
 		api.PUT("/notify/routes", s.handleAPINotifyRoutesSave)
+		api.POST("/notify/mute", s.handleAPINotifyMute)
+		api.DELETE("/notify/mute", s.handleAPINotifyUnmute)
 		api.PUT("/notifications/settings", s.handleAPINotificationsSettingsSave)
 
 		// New-version check (top bar badge, Settings)
