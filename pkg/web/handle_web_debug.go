@@ -3,7 +3,10 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
+	"github.com/Domktorymysli/vclu/pkg/logstream"
 	"github.com/gin-gonic/gin"
 )
 
@@ -107,4 +110,43 @@ func (s *Server) handleAPIDebugStats(c *gin.Context) {
 		"clientCount": s.logStream.ClientCount(),
 		"sources":     s.logStream.GetSources(),
 	})
+}
+
+// debugStatus is the Debug page's "Show debug" state.
+func (s *Server) debugStatus() gin.H {
+	out := gin.H{"on": false, "always": s.logStream.DebugAlways(), "window_s": int(logstream.DebugWindow.Seconds())}
+	if until := s.logStream.DebugUntil(); !until.IsZero() {
+		out["on"] = true
+		out["until"] = until.Format(time.RFC3339)
+		out["left_s"] = int(s.logStream.Remaining().Seconds())
+	}
+	return out
+}
+
+// handleAPIDebugKeep reports whether debug lines are kept now (GET) or starts or stops
+// keeping them for 15 minutes (POST {"on": bool}); a person in the panel only, never saved.
+func (s *Server) handleAPIDebugKeep(c *gin.Context) {
+	if s.logStream == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "log stream not available"})
+		return
+	}
+	if c.Request.Method == http.MethodPost {
+		if c.GetString("auth_method") != "session" && config.IsAuthEnabled(s.serverDir) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Show debug needs a web session"})
+			return
+		}
+		var req struct {
+			On *bool `json:"on"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil || req.On == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": `body must be {"on": true|false}`})
+			return
+		}
+		if *req.On {
+			s.logStream.KeepDebug()
+		} else {
+			s.logStream.StopDebug()
+		}
+	}
+	c.JSON(http.StatusOK, s.debugStatus())
 }

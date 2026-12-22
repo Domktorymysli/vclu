@@ -25,8 +25,8 @@ TypeMap.grentonToExpose = {
     -- GPIO
     GPIO_DOUT = "switch",
     GPIO_DIN = "binary_sensor",
-    -- Analog
-    AnalogIN = "number",
+    -- Analog: an input's value (and a module's supply voltage) is in V, by OM's definition
+    AnalogIN = "voltage",
     AnalogOUT = "number",
     -- Text
     TEXT = "text",

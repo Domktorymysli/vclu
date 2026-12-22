@@ -309,7 +309,9 @@ expose(_:get("CLU220000592.ONE3544"), "temperature", {
 
 Sensors from the Object Manager import that no module exposes get a filter
 from `exposeRegistry()`: temperature `{ delta = 0.2, heartbeat = 600 }`,
-humidity `{ delta = 1, heartbeat = 600 }`, light `{ delta = 5, heartbeat = 600 }`.
+humidity `{ delta = 1, heartbeat = 600 }`, light `{ delta = 5, heartbeat = 600 }`,
+a module's supply voltage (`POW…`, a `voltage` in V) `{ delta = 0.5, heartbeat = 600 }`;
+an analog input (`ANA…`, also a `voltage`) has none, so its `onChange` sees every change.
 A sensor exposed by hand has only the filter you write. To change the filter
 (or the name, area) of one imported sensor, set it in a module (it runs before
 `exposeRegistry()`; later it changes the exposed object at once):

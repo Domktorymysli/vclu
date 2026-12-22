@@ -7,7 +7,7 @@
     <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
     <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
-    <link rel="stylesheet" href="/static/css/debug.css">
+    <link rel="stylesheet" href="/static/css/debug.css?v={{.v}}">
     <meta name="csrf-token" content="{{.csrfToken}}">
 </head>
 <body>
@@ -58,10 +58,10 @@
                     <input type="text" class="form-control form-control-search" id="searchFilter"
                            placeholder="Search logs...">
 
-                    <select class="form-select" id="levelFilter">
-                        <option value="">All Levels</option>
-                        <option value="info">Info</option>
-                        <option value="warning">Warning</option>
+                    <select class="form-select" id="levelFilter" title="{{if eq .lang "pl"}}Ten poziom i wyższe{{else}}This level and above{{end}}">
+                        <option value="debug">Debug+</option>
+                        <option value="info" selected>Info+</option>
+                        <option value="warning">Warning+</option>
                         <option value="error">Error</option>
                     </select>
 
@@ -82,6 +82,19 @@
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="downloadBtn">
                             <i class="bi bi-download"></i> Download
                         </button>
+                    </div>
+
+                    <div class="toolbar-divider"></div>
+
+                    <div class="btn-toolbar-group">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="showDebugBtn"
+                                data-on="{{if eq .lang "pl"}}Pokaż debug{{else}}Show debug{{end}}"
+                                data-off="{{if eq .lang "pl"}}Ukryj debug{{else}}Hide debug{{end}}"
+                                data-always="{{if eq .lang "pl"}}log.level debug w .vclu.json: debug jest zbierany zawsze{{else}}log.level debug in .vclu.json: debug is always kept{{end}}"
+                                title="{{if eq .lang "pl"}}Zbiera linie debug przez 15 minut{{else}}Keeps debug lines for 15 minutes{{end}}">
+                            <i class="bi bi-bug"></i> {{if eq .lang "pl"}}Pokaż debug{{else}}Show debug{{end}}
+                        </button>
+                        <span class="badge bg-warning text-dark" id="debugLeft"></span>
                     </div>
 
                     <div class="toolbar-divider"></div>
@@ -171,6 +184,6 @@
     <script src="/static/js/csrf.js"></script>
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/sidebar.js"></script>
-    <script src="/static/js/debug.js"></script>
+    <script src="/static/js/debug.js?v={{.v}}"></script>
 </body>
 </html>
