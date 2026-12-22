@@ -190,7 +190,8 @@
                 return VCLU.esc(channelName(ch)) + ' ' + dayWeek(c.failed[ch]);
             }).join('<br>');
             var mute;
-            if (tp.mutedUntil) {
+            // a mute that ended since the page loaded shows as none
+            if (tp.mutedUntil && (tp.mutedUntil === 'forever' || Date.parse(tp.mutedUntil) > Date.now())) {
                 mute = '<span class="badge bg-warning text-dark me-1"><i class="bi bi-bell-slash"></i> ' + VCLU.esc(timeLeft(tp.mutedUntil)) + '</span>' +
                     '<button class="btn btn-sm btn-outline-secondary" data-unmute="' + VCLU.esc(tp.id) + '">' + VCLU.esc(t('unmute')) + '</button>';
             } else {

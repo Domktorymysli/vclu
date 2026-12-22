@@ -158,6 +158,7 @@ function Notify._deliver(sender, n, plugin)
         log():error('[NOTIFY] no plan for %s: %s', sender, tostring(perr))
         return nil, perr
     end
+    topic = p.topic or topic -- the routes' word on it (one they do not take is general)
     if p.muted then
         count(topic, 'muted')
         return nil, 'muted: ' .. topic .. ' is muted on the Powiadomienia page'

@@ -548,3 +548,19 @@ func TestNotify_Mute(t *testing.T) {
 		t.Errorf("%d pushes, want 3", n)
 	}
 }
+
+// A topic the routes do not take (a control character beyond ASCII) is general there, and is
+// counted as general too.
+func TestNotify_CountsUnderTheRoutesTopic(t *testing.T) {
+	rs := home(t)
+	engine, _ := notifyEngine(t, rs)
+	if err := rs.Mute("general", 0); err != nil {
+		t.Fatal(err)
+	}
+	if out := mustExec(t, engine, `return select(2, Notify.new("x"):topic("a\194\133b"):send())`); !strings.Contains(out, "general") {
+		t.Errorf("why: %s", out)
+	}
+	if g := rs.Stats().View()["general"]; g.Muted.Day != 1 {
+		t.Errorf("general %+v", g)
+	}
+}

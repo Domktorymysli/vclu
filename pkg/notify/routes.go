@@ -117,6 +117,7 @@ type Plan struct {
 	Push  *PlanPush  `json:"push,omitempty"`
 	Sends []PlanSend `json:"sends,omitempty"`
 	Muted bool       `json:"muted,omitempty"` // its topic is muted: nobody gets it
+	Topic string     `json:"topic,omitempty"` // PlanTopic, for Notify's counters (PlanJSON)
 }
 
 // PlanPush is the push through the cloud: with To "" or "all"/"admins" the cloud picks the people.
@@ -348,7 +349,9 @@ func (s *RouteStore) PlanJSON(req string) (string, error) {
 	if err := json.Unmarshal([]byte(req), &r); err != nil {
 		return "", fmt.Errorf("notify: bad plan request: %w", err)
 	}
-	b, err := json.Marshal(s.Plan(r))
+	p := s.Plan(r)
+	p.Topic = PlanTopic(r)
+	b, err := json.Marshal(p)
 	return string(b), err
 }
 

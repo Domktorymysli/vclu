@@ -58,3 +58,21 @@ func TestStats_Bounded(t *testing.T) {
 		t.Errorf("channels %d, other %+v", len(f), f["other"])
 	}
 }
+
+// A clock set back (an RPi's clock before NTP) keeps the buckets to a week, in order.
+func TestStats_ClockBack(t *testing.T) {
+	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := newStats(func() time.Time { return at })
+	s.Count("dom", EventSent, "")
+	at = time.Date(2026, 12, 22, 18, 0, 0, 0, time.UTC)
+	for range 2 * statHours {
+		at = at.Add(time.Hour)
+		s.Count("dom", EventSent, "")
+	}
+	if n := len(s.topics["dom"].buckets); n > statHours {
+		t.Errorf("%d buckets", n)
+	}
+	if d := s.View()["dom"]; d.Sent != (Count{Day: 24, Week: statHours}) {
+		t.Errorf("dom %+v", d)
+	}
+}

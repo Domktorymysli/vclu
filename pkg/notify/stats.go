@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -129,13 +130,9 @@ func (s *Stats) dropOldestLocked() {
 	delete(s.topics, oldest)
 }
 
-// prune drops the buckets older than 7 days before hour.
+// prune drops the buckets older than 7 days before hour, and those after it (a clock set back).
 func (ts *topicStats) prune(hour int64) {
-	i := 0
-	for i < len(ts.buckets) && ts.buckets[i].hour <= hour-statHours {
-		i++
-	}
-	ts.buckets = ts.buckets[i:]
+	ts.buckets = slices.DeleteFunc(ts.buckets, func(b statBucket) bool { return b.hour <= hour-statHours || b.hour > hour })
 }
 
 // View is the counters of every topic with something in the last 7 days.
