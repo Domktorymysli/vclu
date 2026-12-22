@@ -1,8 +1,14 @@
 package omparser
 
 import (
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/Domktorymysli/vclu/pkg/lua"
 )
 
 // A made-up CLU Z-Wave (#440): its own TF-Bus output and Z-Wave devices, each a module
@@ -110,7 +116,8 @@ func TestGenerateProxyZWave(t *testing.T) {
 		`zwave.zw_door = RemoteSensor:new(_clu, "ZWA0009", "zw_door")`,
 		`zwave.zw_dimmer = RemoteZWaveDimmer:new(_clu, "ZWA0003", "zw_dimmer")`,
 		`zwave.zw_led = RemoteLedChannel:new(_clu, "ZWA0006", "zw_led")`,
-		`zwave.zw_roller = RemoteCover:new(_clu, "ZWA0004", "zw_roller")`,
+		`zwave.zw_roller = RemoteZWaveRoller:new(_clu, "ZWA0004", "zw_roller")`,
+		`zwave.zw_roller.FEATURE_STATE = 0`,
 		`zwave.zw_roller_v2 = RemoteZWaveCover:new(_clu, "ZWA0005", "zw_roller_v2")`,
 		`registerObject("CLU212345678.ZWA0001", zwave.zw_relay)`,
 		`registerObject("CLU212345678.ZWA0005", zwave.zw_roller_v2)`,
@@ -129,5 +136,181 @@ func TestGenerateProxyZWave(t *testing.T) {
 	paths := strings.Join(Paths(parsed), " ")
 	if !strings.Contains(paths, "CLU212345678.ZWA0010") || !strings.Contains(paths, "CLU212345678.zw_wakeup") {
 		t.Errorf("paths %s", paths)
+	}
+}
+
+// A Z-Wave device's line as OM 1.14 writes it: the serial in hex as its address and
+// "-- <serial> <fwType> <fwApi>" after it.
+func TestParseZWaveModuleAsOMWritesIt(t *testing.T) {
+	om := strings.Replace(zwaveOM, `0x314227000000, "0a")`, `0x314227000000, "19a10001") -- 430000001 00 ff`, 1)
+	parsed, err := Parse(om)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := parsed.Modules[1]; !m.ZWave || m.ModuleType != 0x314227000000 || m.Serial != "19a10001" {
+		t.Errorf("module %+v", m)
+	}
+	if o := parsed.ObjectMap["ZWA0001"]; o.Class != ClassZWaveDOUT {
+		t.Errorf("ZWA0001: class %d", o.Class)
+	}
+}
+
+// The class-59 definitions of Object Manager 1.14.1 (the same in 1.7 to 1.13), as numbers: a
+// device's type id and firmware API, its features and its execute methods (0..methods-1).
+// Grenton's roller without the firmware API in om.lua has only what both firmwares have.
+var zwaveRollers59 = []struct {
+	typeID, fwAPI string
+	features      []int
+	methods       int
+	state         int
+	position      bool
+}{
+	{"03710003008d", "ff", []int{0, 1, 2, 4, 5}, 9, 2, true}, // Aeotec Nano Shutter (Aeotec Ltd)
+	{"00860003008d", "ff", []int{0, 1, 2, 3}, 7, 2, false},   // Aeotec Nano Shutter
+	{"008500050112", "ff", []int{0, 1, 2, 3}, 7, 2, false},   // Fakro AMZ Solar
+	{"008500040011", "ff", []int{0, 1, 2, 3}, 7, 2, false},   // Fakro ARF
+	{"008500020011", "ff", []int{0, 1, 2, 3}, 7, 2, false},   // Fakro FTP-V
+	{"008500070006", "ff", []int{0, 1, 2, 4}, 8, 2, true},    // Fakro ZWMR24
+	{"314228000000", "00", []int{0, 1}, 7, 0, false},         // Grenton roller, firmware API 0
+	{"314228000000", "ff", []int{0, 1, 2, 3}, 7, 2, false},   // Grenton roller, firmware API ff
+	{"314228000000", "", []int{0, 1}, 7, 0, false},           // Grenton roller, firmware not written
+}
+
+// commands collects what a proxy sends to its CLU.
+type commands struct {
+	mu   sync.Mutex
+	list []string
+}
+
+func (c *commands) send(_, script string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.list = append(c.list, script)
+	return nil
+}
+
+func (c *commands) take() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := c.list
+	c.list = nil
+	return out
+}
+
+// runProxy parses om, runs its proxy and returns the engine and what it sends.
+func runProxy(t *testing.T, om string) (*lua.LuaEngine, *commands) {
+	t.Helper()
+	parsed, err := Parse(om)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := lua.NewLuaEngine()
+	t.Cleanup(engine.Close)
+	sent := &commands{}
+	engine.SetCommandNoReplySender(sent.send)
+	if _, err := engine.Execute(GenerateProxy(parsed, DefaultConfig())); err != nil {
+		t.Fatal(err)
+	}
+	return engine, sent
+}
+
+var reExecute = regexp.MustCompile(`^ZWA0001:execute\((\d+)`)
+
+// A class-59 roller subscribes only to features its device has (reading one a CLU lacks
+// resets it), State first, and sends only the methods it has.
+func TestZWaveRoller59ByDevice(t *testing.T) {
+	for _, d := range zwaveRollers59 {
+		comment := ""
+		if d.fwAPI != "" {
+			comment = " -- 430000001 00 " + d.fwAPI
+		}
+		om := "CLU212345678 = OBJECT:new(0, 0xC0A80005)\n-- NAME_CLU zwave=CLU212345678\n" +
+			"mm_430000001 = OBJECT:new(2, 0x19a10001, 0x" + d.typeID + `, "19a10001")` + comment + "\n" +
+			` ZWA0001 = OBJECT:new(59, mm_430000001, 0, "ZWA0001")` + "\n-- NAME_IO roller=ZWA0001\n"
+		label := d.typeID + "/" + d.fwAPI
+		engine, sent := runProxy(t, om)
+		got, err := engine.Execute(`return table.concat(zwave.roller:subscribeFeatures(), ",")`)
+		if err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		want := strconv.Itoa(d.state)
+		if d.position {
+			want += ",4"
+		}
+		if got != want {
+			t.Errorf("%s: subscribed %s, want %s", label, got, want)
+		}
+		for _, f := range strings.Split(got, ",") {
+			if n, _ := strconv.Atoi(f); !slices.Contains(d.features, n) {
+				t.Errorf("%s: feature %d is not in its definition", label, n)
+			}
+		}
+		for _, stmt := range []string{"open()", "close()", "stop()", "setPosition(40)", "setTilt(10)"} {
+			res, err := engine.Execute(`local ok, err = pcall(function() zwave.roller:` + stmt + ` end)
+				return ok and "ok" or tostring(err)`)
+			if err != nil {
+				t.Fatalf("%s %s: %v", label, stmt, err)
+			}
+			cmds := sent.take()
+			refuse := stmt == "setTilt(10)" || stmt == "setPosition(40)" && !d.position
+			if refuse != (res != "ok") || refuse && len(cmds) > 0 {
+				t.Errorf("%s %s: %s, sent %q", label, stmt, res, cmds)
+			}
+			for _, c := range cmds {
+				m := reExecute.FindStringSubmatch(c)
+				if m == nil {
+					t.Errorf("%s %s sent %q", label, stmt, c)
+				} else if n, _ := strconv.Atoi(m[1]); n >= d.methods {
+					t.Errorf("%s %s sent %q, a method its definition lacks", label, stmt, c)
+				}
+			}
+		}
+	}
+}
+
+// TF-Bus rollers (ROLLER_SH 11, ROLLER_SHUTTER 24) are generated and numbered as before,
+// whatever their module line carries.
+func TestTFBusRollersUnchangedByZWave(t *testing.T) {
+	om := `CLU212345678 = OBJECT:new(0, 0xC0A80005)
+-- NAME_CLU zwave=CLU212345678
+mm_400000001 = OBJECT:new(2, 0x17d78401, 0x28, "17d78401") -- 400000001 02 ff
+ ROL0001 = OBJECT:new(24, mm_400000001, 0, "ROL0001")
+-- NAME_IO blind=ROL0001
+ ROL0002 = OBJECT:new(11, mm_400000001, 1, "ROL0002")
+-- NAME_IO shutter=ROL0002
+`
+	parsed, err := Parse(om)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := GenerateProxy(parsed, DefaultConfig())
+	for _, want := range []string{
+		`zwave.blind = RemoteCover:new(_clu, "ROL0001", "blind")` + "\nzwave.blind._hasPosition = true\n",
+		`zwave.shutter = RemoteCover:new(_clu, "ROL0002", "shutter")` + "\n\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "FEATURE_") || strings.Contains(out, "ZWave") {
+		t.Errorf("Z-Wave lines on TF-Bus rollers:\n%s", out)
+	}
+	engine, sent := runProxy(t, om)
+	got, err := engine.Execute(`local s = table.concat(zwave.blind:subscribeFeatures(), ",") .. "|" ..
+			table.concat(zwave.shutter:subscribeFeatures(), ",")
+		zwave.blind:setPosition(40)
+		zwave.blind:setTilt(30)
+		zwave.shutter:open()
+		zwave.shutter:stop()
+		return s`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "0,7|0" {
+		t.Errorf("subscribed %s, want 0,7|0", got)
+	}
+	want := []string{"ROL0001:execute(10, 40, 91)", "ROL0001:execute(9, 30)", "ROL0002:execute(0, 0)", "ROL0002:execute(3)"}
+	if cmds := sent.take(); !slices.Equal(cmds, want) {
+		t.Errorf("sent %q, want %q", cmds, want)
 	}
 }

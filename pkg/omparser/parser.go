@@ -27,8 +27,9 @@ var (
 	// CLU reference: CLU_0d1cf150 = OBJECT:new(1, 0xC0A80002) or OBJECT:new(1, 0xC0A80002, "CLU_0d1cf150")
 	reCLURef = regexp.MustCompile(`^(CLU_?\w+)\s*=\s*OBJECT:new\s*\(\s*1\s*,\s*(0x[0-9A-Fa-f]+)(?:\s*,\s*"[^"]*")?\s*\)`)
 
-	// Module definition: mm_330000027 = OBJECT:new(2, 0x13ab669b, 0x1e, "13ab669b")
-	reModule = regexp.MustCompile(`^(mm_\d+)\s*=\s*OBJECT:new\s*\(\s*2\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*"(\w+)"\s*\)`)
+	// Module definition: mm_330000027 = OBJECT:new(2, 0x13ab669b, 0x1e, "13ab669b") -- 330000027 02 01
+	// (the comment, when written: serial, firmware type, firmware API)
+	reModule = regexp.MustCompile(`^(mm_\d+)\s*=\s*OBJECT:new\s*\(\s*2\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*"(\w+)"\s*\)(?:\s*--\s*\d+\s+[0-9A-Fa-f]+\s+([0-9A-Fa-f]+))?`)
 
 	// IO object: DOU5048 = OBJECT:new(4, mm_330000027, 0) or OBJECT:new(4, mm_330000027, 0, "DOU5048")
 	// Any module-attached object matches: the `mm_<serial>` 2nd argument uniquely identifies
@@ -142,6 +143,7 @@ func Parse(content string) (*ParsedOM, error) {
 				ModuleType: modType,
 				ZWave:      isZWaveType(matches[3]),
 				Serial:     matches[4],
+				FwAPI:      matches[5],
 			})
 			continue
 		}

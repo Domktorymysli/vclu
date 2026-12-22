@@ -18,7 +18,8 @@ zwave.zw_relay = RemoteSwitch:new(_clu, "ZWA0001", "zw_relay")
 zwave.zw_input = RemoteSensor:new(_clu, "ZWA0002", "zw_input")
 zwave.zw_dimmer = RemoteZWaveDimmer:new(_clu, "ZWA0003", "zw_dimmer")
 zwave.zw_led = RemoteLedChannel:new(_clu, "ZWA0006", "zw_led")
-zwave.zw_roller = RemoteCover:new(_clu, "ZWA0004", "zw_roller")
+zwave.zw_roller = RemoteZWaveRoller:new(_clu, "ZWA0004", "zw_roller")
+zwave.zw_roller.FEATURE_STATE = 0
 zwave.zw_roller_v2 = RemoteZWaveCover:new(_clu, "ZWA0005", "zw_roller_v2")
 registerObject("CLU212345678.ROL0001", zwave.own_roller)
 registerObject("CLU212345678.ZWA0001", zwave.zw_relay)
@@ -153,5 +154,39 @@ func TestZWaveTypes(t *testing.T) {
 	want := "zw_relay=switch zw_input=binary_sensor zw_dimmer=light zw_led=light zw_roller=cover zw_roller_v2=cover"
 	if got != want {
 		t.Errorf("types\n%s\nwant\n%s", got, want)
+	}
+}
+
+// An older roller (class 59) reads its State at feature 2 unless the import says 0 (Grenton's
+// roller on firmware API 0); it moves to a position only on a device that has one, and never
+// sends the TF-Bus SetPosition (execute 10) or slats (execute 9) it lacks.
+func TestZWaveRoller59(t *testing.T) {
+	engine, sent := zwaveEngine(t)
+	mustExec(t, engine, `common = RemoteZWaveRoller:new(CLU212345678, "ZWA0011", "common")
+		fakro = RemoteZWaveRoller:new(CLU212345678, "ZWA0012", "fakro")
+		fakro._hasPosition = true
+		registerObject("CLU212345678.ZWA0011", common)
+		registerObject("CLU212345678.ZWA0012", fakro)`)
+	got := mustExec(t, engine, `report({{"ZWA0011", 2}, {"ZWA0004", 0}, {"ZWA0012", 2}, {"ZWA0012", 4}}, 2, 1, 0, 35)
+		return table.concat(common:subscribeFeatures(), ",") .. "|" .. table.concat(fakro:subscribeFeatures(), ",") ..
+			" " .. common:getState() .. " " .. zwave.zw_roller:getState() .. " " .. fakro:getState() .. " " .. fakro:getPosition()`)
+	if got != "2|2,4 2 1 0 35" {
+		t.Errorf("features and values %s, want 2|2,4 2 1 0 35", got)
+	}
+	for _, c := range []struct{ stmt, res, want string }{
+		{`common:setPosition(40)`, "has no position", ""},
+		{`zwave.zw_roller:setPosition(40)`, "has no position", ""},
+		{`common:setTilt(30)`, "has no slats", ""},
+		{`fakro:setTilt(30)`, "has no slats", ""},
+		{`fakro:setPosition(40)`, "ok", "ZWA0012:execute(7, 40)"},
+		{`fakro:close()`, "ok", "ZWA0012:execute(7, 0)"},
+		{`common:open()`, "ok", "ZWA0011:execute(0, 0)"},
+	} {
+		if got := try(t, engine, c.stmt); !strings.Contains(got, c.res) {
+			t.Errorf("%s: %s, want %s", c.stmt, got, c.res)
+		}
+		if got := sent.take(); got != c.want {
+			t.Errorf("%s sent %q, want %q", c.stmt, got, c.want)
+		}
 	}
 }

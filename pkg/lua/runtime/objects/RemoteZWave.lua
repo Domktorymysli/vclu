@@ -1,8 +1,32 @@
 --- Objects of Z-Wave devices behind a CLU Z-Wave whose numbers differ from TF-Bus (#440).
 -- From Object Manager's device-interfaces (module_*zwave*), not checked on hardware.
 -- The others use TF-Bus classes: relay (52) RemoteSwitch, input (53) and binary sensor (25)
--- RemoteSensor, older roller (59) RemoteCover without a position, LED (71) RemoteLedChannel.
+-- RemoteSensor, LED (71) RemoteLedChannel.
 -- @module objects.RemoteZWave
+
+--- Older roller (class 59): execute 0 Up, 1 Down, 3 Stop; feature 2 State (the OM import sets
+-- FEATURE_STATE = 0 on Grenton's roller on firmware API 0). No slats; a position (feature 4,
+-- execute 7 with the position only) only where the import sets _hasPosition.
+RemoteZWaveRoller = setmetatable({}, {__index = RemoteCover})
+RemoteZWaveRoller.__index = RemoteZWaveRoller
+RemoteZWaveRoller.FEATURE_STATE = 2
+RemoteZWaveRoller.FEATURE_POSITION = 4
+RemoteZWaveRoller.METHOD_SET_POSITION = 7
+
+--- Sets the cover to a position, on a device that has one; others have no such method.
+-- @param position number Target position (0 = closed, 100 = open)
+function RemoteZWaveRoller:setPosition(position)
+    if not self._hasPosition then
+        error("setPosition: " .. tostring(self._objId) .. " has no position (Z-Wave roller, class 59)", 2)
+    end
+    position = math.floor(math.max(0, math.min(100, position)) + 0.5)
+    self:execute(self.METHOD_SET_POSITION, position)
+end
+
+--- Class 59 has no slats.
+function RemoteZWaveRoller:setTilt()
+    error("setTilt: " .. tostring(self._objId) .. " has no slats (Z-Wave roller, class 59)", 2)
+end
 
 --- Roller v2 (class 69): feature 2 State, 4 Position, 6 LamelPosition; execute 7 SetPosition
 -- (the position only) and 9 SetLamelPosition. Up, Down and Stop are 0, 1 and 3 as on TF-Bus.

@@ -202,6 +202,7 @@ type Module struct {
 	Address    uint32 // Module address
 	ModuleType int64  // Module type identifier
 	ZWave      bool   // a Z-Wave device behind a CLU Z-Wave: a 12-digit type id
+	FwAPI      string // firmware API from the comment after the line (hex, "ff"), "" when not written
 }
 
 // GrentonObject represents a single I/O object (DOUT, DIN, DIMMER, etc.)

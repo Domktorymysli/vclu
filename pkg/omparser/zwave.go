@@ -1,5 +1,7 @@
 package omparser
 
+import "strconv"
+
 // Object classes of the Z-Wave devices behind a CLU Z-Wave (#440), from Object Manager's
 // device-interfaces (module_*zwave*, module_fakro_*, ...). Checked against those
 // definitions only, not on hardware. A device's module type id is 12 hex digits
@@ -8,7 +10,7 @@ const (
 	ClassZWaveBinary   ObjectClass = 25 // binary sensor: feature 0 Value (0/1), read only
 	ClassZWaveDOUT     ObjectClass = 52 // relay: as a DOUT (set 0, execute 0 Switch, 1 SwitchOn, 2 SwitchOff)
 	ClassZWaveDIN      ObjectClass = 53 // input: as a DIN (feature 0, the same events)
-	ClassZWaveRoller   ObjectClass = 59 // older roller: execute 0 Up, 1 Down, 3 Stop; features differ by device
+	ClassZWaveRoller   ObjectClass = 59 // older roller: execute 0 Up, 1 Down, 3 Stop; State and Position by device (ZWaveRoller)
 	ClassZWaveDimmer   ObjectClass = 60 // dimmer: execute 0 Switch, 1 SwitchOn, 2 SwitchOff, 3 Hold
 	ClassZWaveRollerV2 ObjectClass = 69 // roller v2: feature 4 Position, execute 7 SetPosition
 	ClassZWaveLED      ObjectClass = 71 // LED: as an LED RGBW channel (execute 0 SetValue 0..255, 3 Switch)
@@ -37,4 +39,33 @@ func isZWaveType(hex string) bool {
 		hex = hex[2:]
 	}
 	return len(hex) > 8
+}
+
+// A class-59 roller's State is feature 2 on every device of OM's definitions but Grenton's
+// own roller on firmware API 0, where it is feature 0 (on API ff feature 0 is the up relay).
+const zwaveGrentonRoller int64 = 0x314228000000
+
+// zwaveRollerPosition are the class-59 devices with feature 4 Position and execute 7
+// SetPosition (0 = closed .. 100 = open, the position only).
+var zwaveRollerPosition = map[int64]bool{
+	0x008500070006: true, // Fakro ZWMR24
+	0x03710003008d: true, // Aeotec Nano Shutter (Aeotec Ltd)
+}
+
+// ZWaveRoller tells a class-59 roller's State feature and whether it has a position, by
+// its device. Grenton's roller without its firmware API in om.lua reads feature 0, which
+// both of its firmwares have.
+func (p *ParsedOM) ZWaveRoller(obj GrentonObject) (state int, position bool) {
+	for _, m := range p.Modules {
+		if m.ID != obj.ModuleID {
+			continue
+		}
+		if m.ModuleType == zwaveGrentonRoller {
+			if api, err := strconv.ParseUint(m.FwAPI, 16, 8); err != nil || api != 0xff {
+				return 0, false
+			}
+		}
+		return 2, zwaveRollerPosition[m.ModuleType]
+	}
+	return 2, false
 }

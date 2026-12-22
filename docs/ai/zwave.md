@@ -13,7 +13,7 @@ against them only, not on hardware.
 | 25 | binary sensor | `RemoteSensor`, a binary sensor | feature 0 (0/1), read only |
 | 60 | dimmer | `RemoteZWaveDimmer`, a light | execute 0 switch, 1 on, 2 off, 3 hold; feature 0 value, 2 MaxValue |
 | 71 | LED | `RemoteLedChannel`, a light | as an LED RGBW channel: execute 0 set value (0..255), 1 on, 2 off, 3 switch, 4 hold |
-| 59 | older roller | `RemoteCover` without a position | execute 0 up, 1 down, 3 stop; feature 0 |
+| 59 | older roller | `RemoteZWaveRoller`, a cover | execute 0 up, 1 down, 3 stop; feature 2 state (0 on one device, below); position 4 and execute 7 on two devices |
 | 69 | roller v2 | `RemoteZWaveCover`, a cover | feature 2 state, 4 position, 6 slats; execute 7 set position, 9 set slats |
 
 Where they differ from TF-Bus:
@@ -26,9 +26,13 @@ Where they differ from TF-Bus:
   0..1 like every light. Until MaxValue has come, `setValue` refuses; on, off and toggle work.
   `setValue` takes no ramp, as not every dimmer has a ramp feature.
 - The LED's value is 0..255 and read only; it switches by execute 3, not 0.
-- The older roller's features differ between devices (its state is feature 0 on some, 2 on
-  others), so vclu reads feature 0, which all have, as it does for a TF-Bus roller without a
-  position. Up, down and stop are the same everywhere.
+- The older roller's state is feature 2 on every device (0 and 1 are its relays) except
+  Grenton's own roller (type id 314228000000) on firmware API 0, where it is feature 0. vclu
+  reads that API from the comment after the module's line in om.lua; when it is not there,
+  that roller reads feature 0, which both of its firmwares have. Only the Fakro ZWMR24
+  (008500070006) and the Aeotec Nano Shutter (03710003008d) have a position: feature 4, set
+  by execute 7 with the position only. On the others `setPosition` refuses, and `setTilt` on
+  all: none has slats. Up, down and stop are the same everywhere.
 
 Not mapped: battery (55), analog sensor (58), wake-up (54), tamper (56), configuration (64),
 unknown device (61) and the rest. They are in om.lua and the agent's notes under their IDs,
