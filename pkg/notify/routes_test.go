@@ -289,7 +289,9 @@ func TestRouteStore_Mutes(t *testing.T) {
 	path := RoutesPath(t.TempDir())
 	rs := NewRouteStore(path, nil)
 	rs.SetMembers(home())
-	at := time.Date(2026, 12, 22, 18, 0, 0, 0, time.UTC)
+	// now, not a fixed date: a new store prunes ended mutes by the wall clock before SetClock
+	at := time.Now().UTC().Truncate(time.Second)
+	ends := at.Add(time.Hour).Format(time.RFC3339)
 	rs.SetClock(func() time.Time { return at })
 	if err := rs.Mute(TopicGeneral, time.Hour); err != nil {
 		t.Fatal(err)
@@ -312,7 +314,7 @@ func TestRouteStore_Mutes(t *testing.T) {
 			t.Errorf("%+v: %+v, muted %v", c.req, got, c.muted)
 		}
 	}
-	if m := rs.Mutes(); m[TopicGeneral] != "2026-12-22T19:00:00Z" || m["plugin:@jan/pralka"] != MuteForever {
+	if m := rs.Mutes(); m[TopicGeneral] != ends || m["plugin:@jan/pralka"] != MuteForever {
 		t.Errorf("mutes %v", m)
 	}
 	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
@@ -332,7 +334,7 @@ func TestRouteStore_Mutes(t *testing.T) {
 		t.Errorf("ended mute listed: %v", m)
 	}
 	b, _ := os.ReadFile(path)
-	if strings.Contains(string(b), "19:00:00Z") {
+	if strings.Contains(string(b), ends) {
 		t.Errorf("ended mute kept in the file: %s", b)
 	}
 	if err := again.Unmute("plugin:@jan/pralka"); err != nil || again.Plan(PlanRequest{Plugin: "@jan/pralka"}).Muted {
