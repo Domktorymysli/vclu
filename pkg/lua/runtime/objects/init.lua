@@ -12,11 +12,13 @@ require("RemoteLight")
 require("RemoteRGBLight")  -- Depends on RemoteLight
 require("RemoteLedChannel")  -- Depends on RemoteLight
 require("RemoteCover")
+require("RemoteZWave")      -- Z-Wave devices of a CLU Z-Wave; depends on RemoteCover, RemoteLight
 require("RemoteNumber")
 require("RemoteThermometer")
 require("RemoteValueSensor")
 require("RemoteThermostat")
 require("RemoteEventScheduler")
+require("RemotePresenceSensor")
 require("RemotePanel")
 require("RemotePanelButton")
 require("RemoteGateAlarm")  -- a GATE Alarm's Satel and Jablotron objects
@@ -50,6 +52,7 @@ return {
     RemoteValueSensor = RemoteValueSensor,
     RemoteThermostat = RemoteThermostat,
     RemoteEventScheduler = RemoteEventScheduler,
+    RemotePresenceSensor = RemotePresenceSensor,
     RemotePanel = RemotePanel,
     RemotePanelButton = RemotePanelButton,
     RemoteGateAlarm = RemoteGateAlarm,

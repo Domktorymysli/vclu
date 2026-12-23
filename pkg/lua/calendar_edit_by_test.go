@@ -2,6 +2,7 @@ package lua
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -66,5 +67,28 @@ func TestCalendarEditBy(t *testing.T) {
 	}
 	if n := mustExec(t, engine, `return #edits`); n != strconv.Itoa(len(want)) {
 		t.Errorf("%s edits, want %d", n, len(want))
+	}
+}
+
+// An event from the cloud that cannot be added is a warning and a "failed" answer, not an error.
+func TestCalendarRemoteAddFailureWarns(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	got := mustExec(t, engine, `
+		local dom = Calendar.new('dom'):editable():remote():clock({ wait = false }):build()
+		dom.add = function() error('disk full') end
+		local warned = {}
+		local logger = Logger:getShared()
+		local warn = logger.warn
+		logger.warn = function(self, msg, ...) warned[#warned + 1] = msg; return warn(self, msg, ...) end
+		local ok, res = pcall(Calendar._callRemote, 'calendar/dom', 'add',
+			JSON.encode({ title = 'Dentysta', date = dom:day().date }), true, '[]', 'owner')
+		logger.warn = warn
+		return tostring(ok) .. ' ' .. tostring(res) .. ' | ' .. table.concat(warned, ';')`)
+	if !strings.HasPrefix(got, "true ") || !strings.Contains(got, `"code":"failed"`) {
+		t.Fatalf("remote add failure: %s", got)
+	}
+	if !strings.Contains(got, "[CALENDAR] dom: an event from the cloud not added") {
+		t.Errorf("want a warning naming the calendar: %s", got)
 	}
 }

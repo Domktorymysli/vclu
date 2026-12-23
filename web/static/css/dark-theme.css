@@ -282,6 +282,7 @@ html, body {
 .app-container {
     display: flex;
     height: 100vh;
+    height: 100dvh; /* phones: without the browser bar */
     overflow: hidden;
 }
 
@@ -292,6 +293,7 @@ html, body {
     width: var(--sidebar-width-collapsed);
     min-width: var(--sidebar-width-collapsed);
     height: 100vh;
+    height: 100dvh; /* phones: without the browser bar */
     display: flex;
     flex-direction: column;
     transition: width var(--transition-speed) ease, min-width var(--transition-speed) ease;

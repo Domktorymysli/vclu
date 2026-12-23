@@ -309,7 +309,9 @@ expose(_:get("CLU220000592.ONE3544"), "temperature", {
 
 Sensors from the Object Manager import that no module exposes get a filter
 from `exposeRegistry()`: temperature `{ delta = 0.2, heartbeat = 600 }`,
-humidity `{ delta = 1, heartbeat = 600 }`, light `{ delta = 5, heartbeat = 600 }`.
+humidity `{ delta = 1, heartbeat = 600 }`, light `{ delta = 5, heartbeat = 600 }`,
+a module's supply voltage (`POW…`, a `voltage` in V) `{ delta = 0.5, heartbeat = 600 }`;
+an analog input (`ANA…`, also a `voltage`) has none, so its `onChange` sees every change.
 A sensor exposed by hand has only the filter you write. To change the filter
 (or the name, area) of one imported sensor, set it in a module (it runs before
 `exposeRegistry()`; later it changes the exposed object at once):
@@ -685,7 +687,7 @@ alarm_status:setValue("ALARM!")
 
 ## Grenton objects without a proxy: call a script on the CLU
 
-vCLU generates proxies only for some Grenton classes (DOUT, DIN, DIMMER, LEDRGB, ROLLER, analog I/O, 1-Wire, panel sensors and buttons, thermostats). A thermostat (`THE…`) is a `RemoteThermostat`: `getValue()` is the temperature at its sensor, `getTarget()` the target in effect, `getSetpoint()`/`setSetpoint(v)` the set point by hand, `getState()`, `getMode()` (add it to Grenton → Sync for values). The Object Manager import, `exposeRegistry()` and `group:expose()` leave it out (`vclu_registry` lists it under `not_exposed`, with a line that exposes it); `expose(th, "climate", { name = "Salon", area = "Salon", min = 18, max = 24 })` shows it in Home Assistant and as a Thermostat in Apple Home with its temperature, target and off/heat, and a target set there goes to `setSetpoint` (`readonly = true`: shown only; the mode is shown, not set). For anything else (a thermostat's schedule, a module without a proxy) do not invent methods: write a script in Object Manager on the CLU and call it from vCLU. Each imported CLU is a global `CLU<serial>` (a `CLU_REMOTE`, from `imports/proxy_<serial>.lua`).
+vCLU generates proxies only for some Grenton classes (DOUT, DIN, DIMMER, LEDRGB, ROLLER, analog I/O, 1-Wire, panel sensors and buttons, thermostats, a Z-Wave CLU's presence sensors). A presence sensor (`PRE…`) is a `RemotePresenceSensor`, read only: `getValue()` 1 or 0, `isActive()`, exposed as `occupancy`. A thermostat (`THE…`) is a `RemoteThermostat`: `getValue()` is the temperature at its sensor, `getTarget()` the target in effect, `getSetpoint()`/`setSetpoint(v)` the set point by hand, `getState()`, `getMode()` (add it to Grenton → Sync for values). The Object Manager import, `exposeRegistry()` and `group:expose()` leave it out (`vclu_registry` lists it under `not_exposed`, with a line that exposes it); `expose(th, "climate", { name = "Salon", area = "Salon", min = 18, max = 24 })` shows it in Home Assistant and as a Thermostat in Apple Home with its temperature, target and off/heat, and a target set there goes to `setSetpoint` (`readonly = true`: shown only; the mode is shown, not set). For anything else (a thermostat's schedule, a module without a proxy) do not invent methods: write a script in Object Manager on the CLU and call it from vCLU. Each imported CLU is a global `CLU<serial>` (a `CLU_REMOTE`, from `imports/proxy_<serial>.lua`).
 
 ```lua
 --- An OM script on the CLU does the work (e.g. a thermostat's holiday mode)

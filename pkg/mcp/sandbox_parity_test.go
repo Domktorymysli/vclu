@@ -320,3 +320,52 @@ func TestSandboxClockCoversWallClockReads(t *testing.T) {
 		}
 	}
 }
+
+// calendarProbe reads a calendar through Calendar.get without depending on the time it runs.
+const calendarProbe = `local out = {}
+local function add(k, v) out[#out + 1] = k .. "=" .. JSON:encode(v) end
+local cal = Calendar.get('dom')
+if not cal then return "nil" end
+local info = cal:info()
+info.pauses = nil -- paused() is about today
+add("info", info)
+add("between", cal:between('2027-01-01', '2027-02-28', { skipped = true }))
+add("day", cal:day('2027-01-06'))
+add("sun", cal:sun('2027-06-21'))
+add("isDay", cal:isDay(1782000000))
+add("week", cal:week('temp'))
+add("segments", cal:segments('taryfa', '2027-01-07'))
+add("color", { cal:color('temp', 21), cal:color('taryfa', 'tania') })
+add("editable", { cal.editable, cal.remote, cal.roles })
+add("list", #Calendar.list())
+return table.concat(out, "\n")`
+
+// Calendar.get in a draft gives what it gives on the house: the copy of a module's calendar
+// reads the same events, skips, pauses, saved weeks, location and holidays.
+func TestSandboxCalendarGetMatchesProduction(t *testing.T) {
+	engine := houseEngine(t)
+	prod, err := engine.Execute(`return (function() ` + calendarProbe + ` end)()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prod == "nil" || !strings.Contains(prod, "dentysta") {
+		t.Fatalf("production probe: %s", prod)
+	}
+	se, ws, _ := newTestSandbox(t)
+	se.SetObjectSource(liveSource(engine))
+	writeDraft(t, ws, "modules/probe.lua", `print("OUT:" .. tostring((function() `+calendarProbe+` end)()))`)
+	res, err := se.RunDraft([]string{"modules/probe.lua"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSuccess(t, res)
+	var got string
+	for _, l := range res.Logs {
+		if s, ok := strings.CutPrefix(l, "OUT:"); ok {
+			got = s
+		}
+	}
+	if got != prod {
+		t.Errorf("Calendar.get differs\nproduction:\n%s\nsandbox:\n%s", prod, got)
+	}
+}

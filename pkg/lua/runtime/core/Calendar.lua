@@ -437,6 +437,7 @@ function Builder:daylight(opts)
     self._daylight = {
         sun = daylightOf(self._id, 'daylight', opts.from or 'sunrise', opts.to or 'sunset', false),
         fixed = daylightOf(self._id, 'daylight fallback', fb.from or '06:00', fb.to or '20:00', true),
+        opts = { from = opts.from, to = opts.to, fallback = { from = fb.from, to = fb.to } },
     }
     return self
 end
@@ -749,6 +750,7 @@ function Builder:build()
 
     if not self._daylight then self:daylight({}) end
     cal._daylight = self._daylight
+    cal._def = { items = self._items, schedules = self._schedules }   -- for Calendar._export
 
     cal._st = persist('calendar.' .. cal.id, { events = {}, skips = {}, pauses = {}, schedules = {}, who = {}, seq = 0 })
     cal:_checkSaved()
@@ -758,7 +760,10 @@ function Builder:build()
     local old = calendars[cal.id]
     if old then
         old:_stop()
-        log():warn('[CALENDAR] calendar "%s" built again: the earlier one stops, its handlers no longer fire', cal.id)
+        -- a copy of the house's calendar (MCP sandbox) is replaced as on the house after a promote
+        if not old._copy then
+            log():warn('[CALENDAR] calendar "%s" built again: the earlier one stops, its handlers no longer fire', cal.id)
+        end
     else
         order[#order + 1] = cal.id
     end
@@ -775,6 +780,75 @@ function Calendar.get(id) return calendars[id] end
 function Calendar.list()
     local out = {}
     for _, id in ipairs(order) do out[#out + 1] = calendars[id] end
+    return out
+end
+
+-- Plain data for the MCP sandbox: strings, finite numbers, booleans and tables of them; never a
+-- function or a table with a metatable (a notify channel, a plugin).
+local function plain(v, depth)
+    local t = type(v)
+    if t == 'string' or t == 'boolean' then return v end
+    if t == 'number' then return (v - v == 0) and v or nil end
+    if t ~= 'table' or getmetatable(v) ~= nil or depth <= 0 then return nil end
+    local out = {}
+    for k, x in pairs(v) do
+        if type(k) == 'string' or (type(k) == 'number' and k >= 1 and k == math.floor(k)) then
+            out[k] = plain(x, depth - 1)
+        end
+    end
+    return out
+end
+
+local function pick(t, keys)
+    local out = {}
+    for k in pairs(keys) do out[k] = plain(t[k], 4) end
+    return out
+end
+
+local EXPORT_EVENT_KEYS = copy(RULE_KEYS)
+for k in pairs(EVENT_KEYS) do EXPORT_EVENT_KEYS[k] = k ~= 'notify' or nil end
+local EXPORT_WINDOW_KEYS = copy(RULE_KEYS)
+EXPORT_WINDOW_KEYS.value = true
+
+--- The calendars as the MCP sandbox copies them: what the module defined (no notify channels,
+-- no handlers) and the saved state without who changed it (the actor of an added event or a
+-- saved week). Read only.
+function Calendar._export()
+    local out = {}
+    for _, id in ipairs(order) do
+        local cal = calendars[id]
+        local dl = cal._daylight and cal._daylight.opts
+        local d = { id = cal.id, name = cal.name, icon = cal.icon, holidays = cal._holidays,
+            editable = cal.editable, roles = plain(cal.roles, 2), remote = cal.remote,
+            clock = { wait = cal._clock.wait }, daylight = plain(dl, 3), ready = cal._s.ready == true,
+            location = cal._ctx.lat and { lat = cal._ctx.lat, lon = cal._ctx.lon } or nil,
+            events = {}, schedules = {} }
+        for _, it in ipairs(cal._def.items) do
+            d.events[#d.events + 1] = { id = it.id, opts = pick(it.opts or {}, EXPORT_EVENT_KEYS) }
+        end
+        for _, it in ipairs(cal._def.schedules) do
+            local o = it.opts
+            local s = { id = it.id, default = plain(o.default, 1), title = plain(o.title, 1),
+                values = plain(o.values, 2), editable = it.editable, roles = plain(it.roles, 2), windows = {} }
+            -- pairs, not a map: JSON would turn a number value into a string key
+            if type(o.colors) == 'table' then
+                s.colors = {}
+                for v, c in pairs(o.colors) do s.colors[#s.colors + 1] = { plain(v, 1), plain(c, 1) } end
+            end
+            for i, w in ipairs(o) do s.windows[i] = pick(w, EXPORT_WINDOW_KEYS) end
+            d.schedules[#d.schedules + 1] = s
+        end
+        local st = cal._st:toTable()
+        local who = {}
+        for k, w in pairs(type(st.who) == 'table' and st.who or {}) do
+            if type(w) == 'table' then who[k] = { at = plain(w.at, 1), page = plain(w.page, 1) } end
+        end
+        local weeks = plain(st.schedules, 7) or {}
+        for _, w in pairs(weeks) do if type(w) == 'table' then w.by = nil end end
+        d.state = { events = plain(st.events, 6), skips = plain(st.skips, 2), pauses = plain(st.pauses, 4),
+            schedules = weeks, who = who, seq = plain(st.seq, 1) }
+        out[#out + 1] = d
+    end
     return out
 end
 
@@ -1986,7 +2060,7 @@ function Calendar._callRemote(plugin, name, paramsJSON, confirmed, rolesJSON, ro
     if p.time then opts.time, opts.duration = p.time, tostring(p.duration or 60) .. 'm' end
     local added, res = pcall(cal.add, cal, opts)
     if not added then
-        log():warn('[CALENDAR] ' .. cal._id .. ': an event from the cloud not added: ' .. tostring(res))
+        log():warn('[CALENDAR] ' .. cal.id .. ': an event from the cloud not added: ' .. tostring(res))
         return remoteAnswer('Nie udało się dodać wydarzenia.', 'failed')
     end
     cal:_markPage(res)

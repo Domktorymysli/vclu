@@ -477,6 +477,11 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 		}
 	}
 
+	// 11e. Read-only copies of the house's calendars, in the zone above
+	if err := run.installCalendars(L); err != nil {
+		return L, fmt.Errorf("sandbox calendars: %w", err)
+	}
+
 	// 12. Take state snapshot BEFORE loading draft (for state_changes diff)
 	if run.snapshot == nil {
 		run.snapshot = se.takeStateSnapshot(L)
@@ -725,20 +730,25 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 		}))
 	}
 
-	// a plugin stand-in's method (lua/plugins.lua)
-	L.SetGlobal("__sandbox_plugin_call", L.NewFunction(func(L *lua.LState) int {
-		if len(result.BlockedCalls) < maxBlockedCalls {
-			args := make(map[string]any)
-			for i := 3; i <= L.GetTop(); i++ {
-				args[fmt.Sprintf("arg%d", i-2)] = luaValueToGo(L.Get(i))
+	// a plugin stand-in's method (lua/plugins.lua) and a change to a copy of the house's
+	// calendar (lua/calendars.lua): "<kind>:<id>:<method>" with the arguments after those two
+	recordCall := func(kind string) *lua.LFunction {
+		return L.NewFunction(func(L *lua.LState) int {
+			if len(result.BlockedCalls) < maxBlockedCalls {
+				args := make(map[string]any)
+				for i := 3; i <= L.GetTop(); i++ {
+					args[fmt.Sprintf("arg%d", i-2)] = luaValueToGo(L.Get(i))
+				}
+				result.BlockedCalls = append(result.BlockedCalls, BlockedCall{
+					Type: kind + ":" + L.CheckString(1) + ":" + L.CheckString(2),
+					Args: args,
+				})
 			}
-			result.BlockedCalls = append(result.BlockedCalls, BlockedCall{
-				Type: "plugin:" + L.CheckString(1) + ":" + L.CheckString(2),
-				Args: args,
-			})
-		}
-		return 0
-	}))
+			return 0
+		})
+	}
+	L.SetGlobal("__sandbox_plugin_call", recordCall("plugin"))
+	L.SetGlobal("__sandbox_calendar_call", recordCall("calendar"))
 	L.SetGlobal("__go_cloud_enabled", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LFalse)
 		return 1

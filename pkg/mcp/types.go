@@ -55,6 +55,11 @@ type LogProvider interface {
 	GetHistory() []logstream.LogEntry
 }
 
+// DebugKeeper is a LogProvider that keeps debug lines only on request (logstream.LogStream).
+type DebugKeeper interface {
+	KeepDebug() (until time.Time, on bool)
+}
+
 // Device represents an exposed device summary.
 type Device struct {
 	Path        string   `json:"path"`
