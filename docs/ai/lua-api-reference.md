@@ -28,12 +28,13 @@ Only public API is listed — internal/private functions are omitted.
 - [GPIO_DOUT](#gpio_dout) (1 functions)
 - [GPIO_DIN](#gpio_din) (1 functions)
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
-- [PluginAPI](#pluginapi) (2 functions)
+- [PluginAPI](#pluginapi) (4 functions)
 - [Wire](#wire) (13 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
 - [core.Matter](#corematter) (4 functions)
 - [core.Notifications](#corenotifications) (1 functions)
+- [core.Notify](#corenotify) (10 functions)
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
 - [lib.tasmota](#libtasmota) (5 functions)
@@ -1117,7 +1118,7 @@ Where the house is, for sunrise and sunset in times ('sunset-30m'): degrees, eas
 
 ### `Builder:notify(channel)`
 
-Default channel for reminders: function(e) or an object with :send(e). @api public
+Default channel for reminders: function(e) or an object with :send(e); false for none. Without it reminders go through Notify (the Powiadomienia page's routes). @api public
 
 ### `Builder:clock(opts)`
 
@@ -2900,6 +2901,31 @@ A dashboard widget the user places on a dashboard of theirs: section:widget("<sh
 plugin:widget("aquarium", { options = { temp = { type = "value" } }, draw = function(s, o) s:size(400, 240); s:text{ x = 200, y = 120, text = Draw.bind("temp", { format = "%.1f °C" }) } end, values = function(o) return { temp = o.temp } end })
 ```
 
+### `Plugin:notify(opts) → string|nil The notification's id; nil and why when no channel took it`
+
+A notification to the house's people (permission notify). Who gets it and through which channels (the app, Telegram, an SMS) is the user's setting on the Powiadomienia page, the owner by default; the plugin never names them. Its topic there is the plugin itself (the user may turn it off for a person or mute it). Limited to 2 a minute and 10 an hour.
+
+- `opts` (table) — { title, body, priority = "normal"|"high", tag (a newer one with it replaces the older in the app), open (a dashboard of plugin.json "dashboards") }
+
+**Returns:** string|nil The notification's id; nil and why when no channel took it
+
+```lua
+plugin:notify({ title = "Zmywarka", body = "Skończyła", tag = "dishwasher" })
+```
+
+### `Plugin:notifyChannel(name, spec) → string The channel's id`
+
+A channel the house's notifications can go through (permission notifyChannel): the user routes people to it and sets their address on the Powiadomienia page. send(msg, address) gets only the notifications routed to it, msg = { id, title, body, priority, tag, link } (link: the dashboard's path, "/d/<id>", or nil), and the address set for that person; it returns true, or false and why (an error or false is tried once more). The channel's id is "<plugin id>:<name>".
+
+- `name` (string) — Lower-case letters, digits and _
+- `spec` (table) — { label = "Telegram", send = function(msg, address) end, address = { label = "Chat id", pattern = "^-?%d+$" } }
+
+**Returns:** string The channel's id
+
+```lua
+plugin:notifyChannel("telegram", { label = "Telegram", address = { label = "Chat id", pattern = "^-?%d+$" }, send = function(msg, chat) return sendMessage(chat, msg.title .. "\n" .. (msg.body or "")) end })
+```
+
 ---
 
 ## Wire
@@ -3044,7 +3070,7 @@ bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) r
 
 ### `Cloud.notify(opts, body) → string|nil The notification's id; nil and the reason when not sent`
 
-Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+Sends a notification, through Notify: to the members' phones unless the Powiadomienia page routes it elsewhere. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 
 - `opts` (table) — |string The options, or the title
 - `body` (string) — |nil The body, with a title
@@ -3146,6 +3172,54 @@ Calls fn(n) for each notification of the panel's bell: n = { id, kind ("state"|"
 - `fn` (function) — The handler
 
 **Returns:** function Call it to stop
+
+---
+
+## core.Notify
+
+### `Notify.new(title) → table The builder`
+
+A notification to build: :body(text), :priority("high"), :tag(t), :topic(name), :open(dashboardId), :actions{...}, :to(who), then :send().
+
+- `title` (string) — The title
+
+**Returns:** table The builder
+
+### `Builder:body(text)`
+
+The text under the title. @api public
+
+### `Builder:priority(p)`
+
+"normal" (default) or "high": the person's channels for that priority; high sounds at once in the app. @api public
+
+### `Builder:tag(t)`
+
+A newer notification with the same tag replaces the older (in the app). @api public
+
+### `Builder:topic(name)`
+
+What it is about ("dom", "pranie"): on the Powiadomienia page each person can turn a topic off and a topic can be muted; high priority still comes. Without it: "general". @api public
+
+### `Builder:open(dashboardId)`
+
+The dashboard a tap opens (its id); other channels get it as a link. @api public
+
+### `Builder:actions(list)`
+
+Up to 3 buttons in the app, as Cloud.notify's actions: { label, run = function(who) ... end, roles = { "admin" }, id }. @api public
+
+### `Builder:to(who)`
+
+Who gets it: "all" (default), "admins" or a list of "cloud:<id>" (or numbers) and "contact:<id>". @api public
+
+### `Builder:send()`
+
+Sends it. @return string|nil The id; nil and why when no channel took it @api public
+
+### `Notify.send(title, body)`
+
+Notify.new(title):body(body):send(). @return string|nil The id; nil and why @api public
 
 ---
 
