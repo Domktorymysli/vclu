@@ -313,3 +313,35 @@ func TestReadInterfaceUserFeatures(t *testing.T) {
 		}
 	}
 }
+
+// VALUE_DOUBLE shows two values on one tile: each half is a status with its own label, unit
+// and decimals; a half left empty in OM gives no widget.
+func TestReadInterfaceValueDouble(t *testing.T) {
+	attr := func(obj, index string) string {
+		return `{"callType":"ATTRIBUTE","cluId":"CLU221000002","objectName":"` + obj + `","index":"` + index + `"}`
+	}
+	page := `{"id":"if-1","label":"Home","pages":[{"id":1,"label":"Weather","widgets":[
+		{"id":1,"type":"VALUE_DOUBLE","label":"","componentLeft":{"label":"Temperature","unit":"DEGREE","valueType":"NUMBER","precision":1,"value":` + attr("DOU0001", "0") + `},
+			"componentRight":{"label":"Humidity","unit":"PERCENT","valueType":"INTEGER","precision":0,"value":` + attr("DOU0001", "1") + `}},
+		{"id":2,"type":"VALUE_DOUBLE","label":"Wind","componentLeft":{"unit":"UNKNOWN","valueType":"STRING","precision":2,"value":` + attr("DOU0001", "2") + `},
+			"componentRight":{"label":"","unit":"UNKNOWN","valueType":"STRING","precision":2,"value":{}}}]}]}`
+	p, err := Read(projectZip(t, map[string]string{"system.xml": twoCLUs, "properties.xml": properties, "nodes/1/data.json": page}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg := p.Interfaces[0].Pages[0]
+	w := byID(pg.Widgets)
+	if a := w["w1_1"]; a.Kind != dashspec.Status || a.Label != "Temperature" || a.Unit != "°C" || a.Decimals == nil || *a.Decimals != 1 ||
+		a.Read == nil || a.Read.Feature == nil || *a.Read.Feature != 0 {
+		t.Errorf("left half %+v", a)
+	}
+	if b := w["w1_2"]; b.Kind != dashspec.Status || b.Label != "Humidity" || b.Read == nil || b.Read.Feature == nil || *b.Read.Feature != 1 {
+		t.Errorf("right half %+v", b)
+	}
+	if c := w["w2_1"]; c.Label != "Wind" || c.Decimals != nil {
+		t.Errorf("a half without a label takes the widget's, a text no decimals: %+v", c)
+	}
+	if _, ok := w["w2_2"]; ok || len(pg.LeftOut) != 0 {
+		t.Errorf("the empty half: widgets %v, left out %q", pg.Widgets, pg.LeftOut)
+	}
+}
