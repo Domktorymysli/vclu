@@ -11,8 +11,7 @@ type remoteWaysEntry struct {
 	Name  string   `json:"name"`
 	Roles []string `json:"roles"`
 	Pin   bool     `json:"pin"`
-	LAN   *bool    `json:"lan"`
-	Cloud *bool    `json:"cloud"`
+	LAN   bool     `json:"lan"`
 }
 
 func remoteWaysList(t *testing.T, engine *LuaEngine, way string) (map[string]remoteWaysEntry, string) {
@@ -36,22 +35,13 @@ func remoteWaysList(t *testing.T, engine *LuaEngine, way string) (map[string]rem
 	return m, out
 }
 
-// :remote({ lan, cloud }) chooses the ways to the apps (#473): a way named true means only those
-// named true, a way named false every way but those.
+// :remote({ lan = true }) keeps a dashboard to the home network (#473): on the LAN's list with
+// lan: true, never on the cloud's; :remote() is on both.
 func TestDashboardRemoteWays(t *testing.T) {
-	rows := []struct {
-		spec       string
-		lan, cloud bool
-	}{
-		{``, true, true},
-		{`{ lan = true }`, true, false},
-		{`{ cloud = true }`, false, true},
-		{`{ lan = false }`, false, true},
-		{`{ cloud = false }`, true, false},
-		{`{ lan = true, cloud = true }`, true, true},
-		{`{ lan = true, cloud = false }`, true, false},
-	}
-	for _, row := range rows {
+	for _, row := range []struct {
+		spec    string
+		lanOnly bool
+	}{{``, false}, {`true`, false}, {`{ lan = true }`, true}, {`{ lan = true, pin = false }`, true}} {
 		t.Run(":remote("+row.spec+")", func(t *testing.T) {
 			engine := NewLuaEngine()
 			defer engine.Close()
@@ -59,61 +49,65 @@ func TestDashboardRemoteWays(t *testing.T) {
 				t.Fatal(err)
 			}
 			all, out := remoteWaysList(t, engine, "")
-			d, ok := all["d"]
-			if !ok || d.LAN == nil || d.Cloud == nil || *d.LAN != row.lan || *d.Cloud != row.cloud {
-				t.Fatalf("remoteList() = %s; want lan %v cloud %v", out, row.lan, row.cloud)
+			if d, ok := all["d"]; !ok || d.LAN != row.lanOnly {
+				t.Fatalf("remoteList() = %s; want lan %v", out, row.lanOnly)
+			}
+			if !row.lanOnly && strings.Contains(out, `"lan"`) {
+				t.Errorf("lan on a dashboard on both ways: %s", out)
 			}
 			cloud, cloudOut := remoteWaysList(t, engine, "cloud")
-			if _, ok := cloud["d"]; ok != row.cloud {
+			if _, ok := cloud["d"]; ok == row.lanOnly {
 				t.Errorf("remoteList(\"cloud\") = %s", cloudOut)
 			}
-			if !row.cloud && cloudOut != "[]" {
+			if row.lanOnly && cloudOut != "[]" {
 				t.Errorf("the cloud's list names a LAN-only dashboard: %s", cloudOut)
 			}
-			if strings.Contains(cloudOut, `"lan"`) || strings.Contains(cloudOut, `"cloud"`) {
-				t.Errorf("the cloud's list carries the ways: %s", cloudOut)
-			}
-			lan, lanOut := remoteWaysList(t, engine, "lan")
-			if _, ok := lan["d"]; ok != row.lan {
-				t.Errorf("remoteList(\"lan\") = %s", lanOut)
+			if strings.Contains(cloudOut, `"lan"`) {
+				t.Errorf("the cloud's list carries lan: %s", cloudOut)
 			}
 		})
 	}
 }
 
-// pin, poll and :roles() keep working with the ways; :remote() again replaces the ways.
+// pin, poll and :roles() keep working with lan = true; :remote() again puts it back on both ways.
 func TestDashboardRemoteWaysWithPinPollRoles(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
 	if _, err := engine.Execute(`
-		Dashboard.new('alarm'):name('Alarm'):remote({ cloud = false, pin = true, poll = 3 }):roles('ochrona'):pin('1234')
+		Dashboard.new('alarm'):name('Alarm'):remote({ lan = true, pin = true, poll = 3 }):roles('ochrona'):pin('1234')
 			:section('S', 'i'):build()
-		Dashboard.new('back'):remote({ cloud = false }):remote():section('S', 'i'):build()
+		Dashboard.new('back'):remote({ lan = true }):remote():section('S', 'i'):build()
 	`); err != nil {
 		t.Fatal(err)
 	}
-	all, out := remoteWaysList(t, engine, "lan")
-	a := all["alarm"]
-	if !a.Pin || strings.Join(a.Roles, ",") != "ochrona" || a.Cloud == nil || *a.Cloud {
-		t.Errorf("alarm on the LAN: %s", out)
+	all, out := remoteWaysList(t, engine, "")
+	if a := all["alarm"]; !a.Pin || strings.Join(a.Roles, ",") != "ochrona" || !a.LAN {
+		t.Errorf("alarm: %s", out)
 	}
 	if poll := luaOut(t, engine, `_dashboards['alarm']._remote.poll`); poll != "3" {
 		t.Errorf("poll = %s", poll)
 	}
-	if b := all["back"]; b.Cloud == nil || !*b.Cloud {
-		t.Errorf(":remote() after { cloud = false }: %s", out)
+	if b, ok := all["back"]; !ok || b.LAN {
+		t.Errorf(":remote() after { lan = true }: %s", out)
 	}
 }
 
-// A bad spec fails at the user's line, naming what is valid.
+// Only { lan = true } for now: any other lan or cloud fails at the user's line, saying so;
+// an unknown key names the valid ones.
 func TestDashboardRemoteWaysErrors(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
+	const only = "only { lan = true } is supported for now"
 	for script, want := range map[string]string{
-		`{ lan = false, cloud = false }`: "use :remote(false)",
-		`{ wifi = true }`:                `unknown option "wifi" (pin, poll, lan, cloud)`,
-		`{ lan = 'yes' }`:                "lan must be true or false",
-		`{ cloud = 1 }`:                  "cloud must be true or false",
+		`{ cloud = true }`:               only,
+		`{ cloud = false }`:              only,
+		`{ lan = false }`:                only,
+		`{ lan = true, cloud = true }`:   only,
+		`{ lan = true, cloud = false }`:  only,
+		`{ lan = false, cloud = false }`: only,
+		`{ lan = 'yes' }`:                only,
+		`{ cloud = 1 }`:                  only,
+		`{ wifi = true }`:                `unknown option "wifi" (pin, poll, lan)`,
 	} {
 		_, err := engine.Execute("local x = 1\nDashboard.new('a'):remote(" + script + ")")
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), ":2:") {
@@ -121,9 +115,13 @@ func TestDashboardRemoteWaysErrors(t *testing.T) {
 		}
 	}
 	// a section handle passes the error on at the same line
-	_, err := engine.Execute("local x = 1\nDashboard.new('b'):section('S', 'i'):remote({ cloud = 'no' })")
-	if err == nil || !strings.Contains(err.Error(), "cloud must be true or false") || !strings.Contains(err.Error(), ":2:") {
+	_, err := engine.Execute("local x = 1\nDashboard.new('b'):section('S', 'i'):remote({ cloud = true })")
+	if err == nil || !strings.Contains(err.Error(), only) || !strings.Contains(err.Error(), ":2:") {
 		t.Errorf("section handle: %v", err)
+	}
+	// :remote() and :remote(false) as before
+	if _, err := engine.Execute(`Dashboard.new('c'):remote():remote(false):remote(true):section('S', 'i'):build()`); err != nil {
+		t.Errorf(":remote(), :remote(false): %v", err)
 	}
 }
 
@@ -135,7 +133,7 @@ func TestCloudNotifyOpenLANOnly(t *testing.T) {
 		SENT = {}
 		__go_cloud_notify = function(json) SENT[#SENT + 1] = JSON.decode(json); return true end
 		Dashboard.new('home'):remote():section('S', 'i'):build()
-		Dashboard.new('sejf'):remote({ cloud = false }):section('S', 'i'):build()
+		Dashboard.new('sejf'):remote({ lan = true }):section('S', 'i'):build()
 		Dashboard.dynamic('dyn', function(d) d:remote({ lan = true }):section('S', 'i') end)
 		Cloud.notify({ title = 'A', open = 'home' })
 		Cloud.notify({ title = 'B', open = '/d/sejf' })
@@ -165,8 +163,7 @@ func TestDashboardRemoteWaysVia(t *testing.T) {
 	defer engine.Close()
 	if _, err := engine.Execute(`
 		Dashboard.new('home'):remote():section('S', 'i'):build()
-		Dashboard.new('sejf'):remote({ cloud = false }):section('S', 'i'):build()
-		Dashboard.new('daleko'):remote({ lan = false }):section('S', 'i'):build()
+		Dashboard.new('sejf'):remote({ lan = true }):section('S', 'i'):build()
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +173,6 @@ func TestDashboardRemoteWaysVia(t *testing.T) {
 	}{
 		{"home", "cloud", true}, {"home", "lan", true},
 		{"sejf", "lan", true}, {"sejf", "cloud", false},
-		{"daleko", "cloud", true}, {"daleko", "lan", false},
 	} {
 		def := luaOut(t, engine, `Dashboard.API.getDefinition('`+tc.id+`', Dashboard.API._via('member', '`+tc.way+`'))`)
 		if got := !strings.Contains(def, "Dashboard not found"); got != tc.ok {
@@ -203,7 +199,7 @@ func TestDashboardRemoteWaysGroupTabs(t *testing.T) {
 	defer engine.Close()
 	if _, err := engine.Execute(`
 		Dashboard.new('parter'):name('Parter'):remote():tabGroup('dom'):section('S', 'i'):build()
-		Dashboard.new('sejf'):name('Sejf'):remote({ cloud = false }):tabGroup('dom'):section('S', 'i'):build()
+		Dashboard.new('sejf'):name('Sejf'):remote({ lan = true }):tabGroup('dom'):section('S', 'i'):build()
 		Dashboard.new('pietro'):name('Piętro'):remote():tabGroup('dom'):section('S', 'i'):build()
 	`); err != nil {
 		t.Fatal(err)
@@ -224,19 +220,21 @@ func TestDashboardRemoteWaysGroupTabs(t *testing.T) {
 func TestPluginDashboardRemoteWays(t *testing.T) {
 	engine := accessEngine(t)
 	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("lista"):name("Zakupy")
-		:remote({ cloud = false }):roles("domownicy")`); e != "" {
+		:remote({ lan = true }):roles("domownicy")`); e != "" {
 		t.Fatalf("chain: %s", e)
 	}
 	if out := luaOut(t, engine, `Dashboard.API.remoteList("cloud")`); strings.Contains(out, "zakupy_dom_lista") {
 		t.Errorf("the cloud's list: %s", out)
 	}
-	if out := luaOut(t, engine, `Dashboard.API.remoteList("lan")`); !strings.Contains(out, `"zakupy_dom_lista"`) || !strings.Contains(out, `"domownicy"`) {
+	if out := luaOut(t, engine, `Dashboard.API.remoteList()`); !strings.Contains(out, `"zakupy_dom_lista"`) || !strings.Contains(out, `"domownicy"`) || !strings.Contains(out, `"lan":true`) {
 		t.Errorf("the LAN's list: %s", out)
 	}
-	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("lista"):remote({ lan = false, cloud = false })`); !strings.Contains(e, "use :remote(false)") {
-		t.Errorf("no way left: %q", e)
+	for _, spec := range []string{`{ cloud = true }`, `{ lan = false }`, `{ lan = true, cloud = true }`, `{ lan = 1 }`} {
+		if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("lista"):remote(`+spec+`)`); !strings.Contains(e, "only { lan = true } is supported for now") {
+			t.Errorf("%s: %q", spec, e)
+		}
 	}
-	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("lista"):remote({ lan = 1 })`); !strings.Contains(e, "lan must be true or false") {
-		t.Errorf("non-boolean: %q", e)
+	if e := module(t, engine, `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("lista"):remote()`); e != "" {
+		t.Errorf(":remote(): %q", e)
 	}
 }

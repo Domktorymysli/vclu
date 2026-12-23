@@ -239,7 +239,7 @@ type SeesDashboard struct {
 	Name string `json:"name"`
 	Icon string `json:"icon,omitempty"`
 	Pin  bool   `json:"pin"`
-	LAN  bool   `json:"lan,omitempty"` // only on the LAN listener (:remote({ cloud = false }))
+	LAN  bool   `json:"lan,omitempty"` // only on the LAN listener (:remote({ lan = true }))
 }
 
 // SeesAction is a plugin or calendar action the person may call from the app.
@@ -299,11 +299,10 @@ type seesInput struct {
 	autoOn     bool
 }
 
-// seesDash is a remote dashboard with its ways (Dashboard.API.remoteList()).
+// seesDash is a remote dashboard (Dashboard.API.remoteList()), LAN set when only on the LAN listener.
 type seesDash struct {
 	proto.DashboardInfo
-	LAN   bool `json:"lan"`
-	Cloud bool `json:"cloud"`
+	LAN bool `json:"lan"`
 }
 
 // seesViewer is who the report is for.
@@ -404,11 +403,11 @@ func seesBuild(in seesInput, v seesViewer, now time.Time) SeesReport {
 	r.Warnings = seesWarnings(seen, v)
 	r.Automations = seesAutomations(seen, in, v)
 	for _, d := range in.dashboards {
-		if !d.Cloud && !v.panel && !v.lan {
-			continue // :remote({ cloud = false }): nothing of it through the cloud
+		if d.LAN && !v.panel && !v.lan {
+			continue // :remote({ lan = true }): nothing of it through the cloud
 		}
 		if rolesAllow(d.Roles, v.roles) {
-			r.Dashboards.Seen = append(r.Dashboards.Seen, SeesDashboard{ID: d.ID, Name: d.Name, Icon: d.Icon, Pin: d.Pin, LAN: !d.Cloud})
+			r.Dashboards.Seen = append(r.Dashboards.Seen, SeesDashboard{ID: d.ID, Name: d.Name, Icon: d.Icon, Pin: d.Pin, LAN: d.LAN})
 			continue
 		}
 		code := "dashboard_roles"

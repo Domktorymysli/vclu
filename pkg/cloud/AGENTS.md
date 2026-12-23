@@ -19,7 +19,7 @@
   `:remote()` in `Dashboard.lua` decides what each role gets. Cached dashboard answers are keyed by
   role (`roleKey`). The `dashboards` message comes from `Dashboard.API.remoteList("cloud")` after
   welcome and after every Lua reload (`DashboardsChanged`): never a dashboard with
-  `:remote({ cloud = false })` (#473), which the tunnel 404s like an unknown one. Tests: `pkg/web/tunnel_test.go`.
+  `:remote({ lan = true })` (#473), which the tunnel 404s like an unknown one. Tests: `pkg/web/tunnel_test.go`.
 - Actions from phones on a weak signal: `actionId` in the action body makes a repeat return the
   first answer instead of running again, and `check` asks how it went without running anything
   (`pkg/web/action_replay.go`, keyed by `limitKey`, so per person through the cloud). The memory

@@ -424,7 +424,7 @@ func (s *Server) LocalHandler() http.Handler {
 }
 
 // PathLocalDashboards lists on the LAN listener the dashboards a member's roles reach there:
-// the cloud's list never has those with :remote({ cloud = false }). LocalCapDashboards in the
+// the cloud's list never has those with :remote({ lan = true }). LocalCapDashboards in the
 // ping says it is served.
 const (
 	PathLocalDashboards = "/api/local/dashboards"
@@ -554,20 +554,15 @@ func rolesAllow(dashboard, person []string) bool {
 	return false
 }
 
-// remoteDash is a remote dashboard as the cache keeps it: its roles (:roles()) and its ways.
+// remoteDash is a remote dashboard as the cache keeps it: its roles (:roles()) and whether it is
+// offered only on the LAN listener (:remote({ lan = true })).
 type remoteDash struct {
-	Roles []string `json:"roles"`
-	LAN   bool     `json:"lan"`
-	Cloud bool     `json:"cloud"`
+	Roles   []string `json:"roles"`
+	LANOnly bool     `json:"lan"`
 }
 
 // offered is whether the dashboard is offered on the LAN listener (lan) or through the tunnel.
-func (d remoteDash) offered(lan bool) bool {
-	if lan {
-		return d.LAN
-	}
-	return d.Cloud
-}
+func (d remoteDash) offered(lan bool) bool { return lan || !d.LANOnly }
 
 // remoteDashboardRoles are the roles a remote dashboard names in Lua (:roles()), from the list
 // the cloud gets, and whether it is on that list for the way (lan: the LAN listener, else the

@@ -267,7 +267,7 @@ type ClientDashboard struct {
 	Name string `json:"name" example:"Brama"`
 	Icon string `json:"icon,omitempty" example:"door-open"`
 	Pin  bool   `json:"pin,omitempty"` // the dashboard also asks for its PIN
-	// LAN: offered only on the LAN listener (:remote({ cloud = false })), never through the cloud
+	// LAN: offered only on the LAN listener (:remote({ lan = true })), never through the cloud
 	LAN bool `json:"lan,omitempty"`
 }
 
@@ -295,7 +295,7 @@ func (s *Server) handleClientMe(c *gin.Context) {
 // function is asked again): those naming one of its roles, never those for every member.
 //
 //	@Summary		Dashboards
-//	@Description	The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. They open only on the LAN listener (https://<vclu>:9443), at /d/<id> and /api/dashboard/<id>/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = false }) is not listed, one with :remote({ cloud = false }) has lan: true.
+//	@Description	The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. They open only on the LAN listener (https://<vclu>:9443), at /d/<id> and /api/dashboard/<id>/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = true }) has lan: true.
 //	@Tags			client
 //	@Produce		json
 //	@Success		200	{object}	web.ClientDashboards
@@ -321,11 +321,10 @@ func (s *Server) handleClientDashboards(c *gin.Context) {
 // lanDashboards are the remote dashboards offered on the LAN listener whose roles allow says
 // yes to, in the panel's order; LAN set on those never offered through the cloud.
 func (s *Server) lanDashboards(allow func(roles []string) bool) ([]ClientDashboard, error) {
-	res, err := s.luaExecutor.Execute(`Dashboard.API.remoteList("lan")`)
+	res, err := s.luaExecutor.Execute(`Dashboard.API.remoteList()`)
 	var list []struct {
 		ClientDashboard
 		Roles []string `json:"roles"`
-		Cloud bool     `json:"cloud"`
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(res), &list)
@@ -336,7 +335,6 @@ func (s *Server) lanDashboards(allow func(roles []string) bool) ([]ClientDashboa
 	out := []ClientDashboard{}
 	for _, d := range list {
 		if allow(d.Roles) {
-			d.LAN = !d.Cloud
 			out = append(out, d.ClientDashboard)
 		}
 	}

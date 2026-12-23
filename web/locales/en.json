@@ -962,7 +962,6 @@
     "error": "Error",
     "shared_title": "Shared dashboards",
     "shared_lan_only": "home network only",
-    "shared_cloud_only": "cloud only",
     "shared_everyone": "members",
     "shared_nobody": "No one in the home has the role “%s”: check its name in Lua or give it in the cloud.",
     "members_title": "Members",

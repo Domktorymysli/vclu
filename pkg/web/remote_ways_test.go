@@ -11,20 +11,20 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// :remote({ lan, cloud }) (#473): a dashboard reaches the apps on the ways it names, and on the
-// other way it is a dashboard that does not exist.
+// :remote({ lan = true }) (#473): a dashboard reaches the apps only on the LAN listener, and
+// through the tunnel it is a dashboard that does not exist.
 const remoteWaysDashboards = `
 st = { lamp = false, sejf = 0 }
 for _, id in ipairs({ 'garaz', 'brama' }) do Camera.register(id, { url = 'http://h/' .. id }) end
 Dashboard.new('dom'):name('Dom'):remote()
   :section('S', 'house'):toggle('lamp', 'Lampa', 'lamp', function() return st.lamp end, function(v) st.lamp = v end)
   :build()
-Dashboard.new('sejf'):name('Sejf'):remote({ cloud = false, pin = true }):pin('1234')
+Dashboard.new('sejf'):name('Sejf'):remote({ lan = true, pin = true }):pin('1234')
   :section('S', 'safe')
   :button('open', 'Otwórz', 'unlock', function() st.sejf = st.sejf + 1 end)
   :image('cam', 'Garaż', Camera.snapshotUrl('garaz'))
   :build()
-Dashboard.new('zdalny'):name('Zdalny'):remote({ lan = false })
+Dashboard.new('zdalny'):name('Zdalny'):remote()
   :section('S', 'cloud'):image('cam', 'Brama', Camera.snapshotUrl('brama'))
   :build()
 `
@@ -91,7 +91,7 @@ func remoteWaysPaths(id string) [][3]string {
 	}
 }
 
-// cloud = false: through the tunnel every request for it is the unknown dashboard's 404, its
+// lan = true: through the tunnel every request for it is the unknown dashboard's 404, its
 // camera too; on the LAN it opens, with its PIN and actions as for :remote().
 func TestRemoteWaysTunnelLANOnly(t *testing.T) {
 	rig := newRemoteWaysRig(t)
@@ -139,32 +139,22 @@ func TestRemoteWaysTunnelLANOnly(t *testing.T) {
 	}
 }
 
-// lan = false: on the LAN listener it is the unknown dashboard's 404, its camera too; through the
-// tunnel it works as before.
-func TestRemoteWaysLANCloudOnly(t *testing.T) {
+// A dashboard on both ways opens on both, its camera too.
+func TestRemoteWaysBoth(t *testing.T) {
 	rig := newRemoteWaysRig(t)
-	for _, p := range remoteWaysPaths("nieznany") {
-		unknown := rig.onLAN(p[0], p[1], p[2])
-		path := strings.Replace(p[1], "nieznany", "zdalny", 1)
-		r := rig.onLAN(p[0], path, p[2])
-		if unknown.code != http.StatusNotFound || r.code != unknown.code || r.raw != unknown.raw {
-			t.Errorf("LAN %s %s: %d %q, unknown %d %q", p[0], path, r.code, r.raw, unknown.code, unknown.raw)
+	for _, id := range []string{"dom", "zdalny"} {
+		if r := do(rig.tunnel, "GET", "/api/dashboard/"+id, "member", ""); r.code != http.StatusOK {
+			t.Errorf("tunnel %s = %d", id, r.code)
+		}
+		if r := rig.onLAN("GET", "/api/dashboard/"+id, ""); r.code != http.StatusOK {
+			t.Errorf("LAN %s = %d", id, r.code)
 		}
 	}
-	if r := rig.onLAN("GET", "/api/camera/brama/snapshot", ""); r.code != http.StatusNotFound {
-		t.Errorf("LAN: the cloud-only dashboard's camera = %d", r.code)
-	}
-	if r := do(rig.tunnel, "GET", "/api/dashboard/zdalny", "member", ""); r.code != http.StatusOK || r.body["name"] != "Zdalny" {
-		t.Errorf("tunnel definition: %d %s", r.code, r.raw)
-	}
 	if r := do(rig.tunnel, "GET", "/api/camera/brama/snapshot", "member", ""); r.code != http.StatusServiceUnavailable {
-		t.Errorf("tunnel camera of the cloud-only dashboard = %d", r.code)
+		t.Errorf("tunnel camera = %d", r.code)
 	}
-	if r := do(rig.tunnel, "GET", "/api/dashboard/dom", "member", ""); r.code != http.StatusOK {
-		t.Errorf("tunnel: a dashboard on both ways = %d", r.code)
-	}
-	if r := rig.onLAN("GET", "/api/dashboard/dom", ""); r.code != http.StatusOK {
-		t.Errorf("LAN: a dashboard on both ways = %d", r.code)
+	if r := rig.onLAN("GET", "/api/camera/brama/snapshot", ""); r.code != http.StatusServiceUnavailable {
+		t.Errorf("LAN camera = %d", r.code)
 	}
 }
 
@@ -190,8 +180,8 @@ func TestRemoteWaysLANList(t *testing.T) {
 		got[d.ID] = d
 		order = append(order, d.ID)
 	}
-	if strings.Join(order, ",") != "dom,sejf" {
-		t.Fatalf("listed %s; want dom, sejf (zdalny has lan = false)", r.raw)
+	if strings.Join(order, ",") != "dom,sejf,zdalny" {
+		t.Fatalf("listed %s; want dom, sejf, zdalny", r.raw)
 	}
 	if d := got["sejf"]; !d.LAN || !d.Pin || d.Name != "Sejf" {
 		t.Errorf("the LAN-only dashboard: %+v", d)
@@ -201,7 +191,7 @@ func TestRemoteWaysLANList(t *testing.T) {
 	}
 
 	// :roles() as everywhere: gone for a member without the role
-	if _, err := rig.engine.Execute(`Dashboard.new('gosia'):remote({ cloud = false }):roles('gosia'):section('S', 'i'):build()`); err != nil {
+	if _, err := rig.engine.Execute(`Dashboard.new('gosia'):remote({ lan = true }):roles('gosia'):section('S', 'i'):build()`); err != nil {
 		t.Fatal(err)
 	}
 	rig.s.DashboardsReloaded()
@@ -227,12 +217,11 @@ func TestRemoteWaysLANList(t *testing.T) {
 	}
 }
 
-// A client of the device API: /api/v1/dashboards leaves out lan = false, marks cloud = false.
+// A client of the device API: /api/v1/dashboards marks lan = true.
 func TestRemoteWaysClientList(t *testing.T) {
 	s, r := clientsSite(t)
 	if _, err := s.luaExecutor.Execute(`
-		Dashboard.new('kiosk'):name('Kiosk'):remote({ cloud = false }):roles('kiosk'):section('S', 'i'):build()
-		Dashboard.new('daleko'):name('Daleko'):remote({ lan = false }):roles('kiosk'):section('S', 'i'):build()
+		Dashboard.new('kiosk'):name('Kiosk'):remote({ lan = true }):roles('kiosk'):section('S', 'i'):build()
 		Dashboard.new('oba'):name('Oba'):remote():roles('kiosk'):section('S', 'i'):build()
 	`); err != nil {
 		t.Fatal(err)
@@ -241,7 +230,7 @@ func TestRemoteWaysClientList(t *testing.T) {
 	res := call(r, "GET", "/api/v1/dashboards", token, "")
 	raw := mustJSON(res.body)
 	if res.code != http.StatusOK || !strings.Contains(raw, `"id":"kiosk","lan":true,"name":"Kiosk"}`) ||
-		!strings.Contains(raw, `"id":"oba","name":"Oba"}`) || strings.Contains(raw, "daleko") {
+		!strings.Contains(raw, `"id":"oba","name":"Oba"}`) {
 		t.Errorf("client list: %d %s", res.code, raw)
 	}
 }
@@ -260,7 +249,7 @@ func TestRemoteWaysSees(t *testing.T) {
 	}
 }
 
-// The panel's cloud page says which ways a shared dashboard has.
+// The panel's cloud page marks a LAN-only shared dashboard.
 func TestRemoteWaysPanelShared(t *testing.T) {
 	rig := newRemoteWaysRig(t)
 	out, _ := rig.engine.Execute(`Dashboard.API.remoteList()`)
@@ -268,24 +257,20 @@ func TestRemoteWaysPanelShared(t *testing.T) {
 	for _, d := range sharedDashboards(out, nil) {
 		got[d.ID] = d
 	}
-	if d := got["sejf"]; !d.LANOnly || d.CloudOnly {
+	if d := got["sejf"]; !d.LANOnly {
 		t.Errorf("sejf %+v", d)
 	}
-	if d := got["zdalny"]; d.LANOnly || !d.CloudOnly {
-		t.Errorf("zdalny %+v", d)
-	}
-	if d := got["dom"]; d.LANOnly || d.CloudOnly {
+	if d := got["dom"]; d.LANOnly {
 		t.Errorf("dom %+v", d)
 	}
 }
 
-// A picture only a LAN-only dashboard names is the unknown picture's 404 through the tunnel, one
-// only a cloud-only dashboard names the same on the LAN.
+// A picture only a LAN-only dashboard names is the unknown picture's 404 through the tunnel.
 func TestRemoteWaysMedia(t *testing.T) {
 	rig := newRemoteMediaRig(t)
 	if _, err := rig.s.luaExecutor.Execute(`
-		Dashboard.new('sejf'):remote({ cloud = false }):section('S'):image('i', 'Luzem', 'media:luzem'):build()
-		Dashboard.new('zdalny'):remote({ lan = false }):section('S'):image('i', 'Kuchnia', 'media:kuchnia'):build()
+		Dashboard.new('sejf'):remote({ lan = true }):section('S'):image('i', 'Luzem', 'media:luzem'):build()
+		Dashboard.new('zdalny'):remote():section('S'):image('i', 'Kuchnia', 'media:kuchnia'):build()
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -297,11 +282,11 @@ func TestRemoteWaysMedia(t *testing.T) {
 	if w := rig.onLAN("GET", rig.urls["luzem"]); w.Code != http.StatusOK {
 		t.Errorf("LAN, LAN-only dashboard's picture: %d", w.Code)
 	}
-	if w := rig.onLAN("GET", rig.urls["kuchnia"]); w.Code != http.StatusNotFound || w.Body.String() != unknown.Body.String() {
-		t.Errorf("LAN, cloud-only dashboard's picture: %d %s", w.Code, w.Body)
+	if w := rig.onLAN("GET", rig.urls["kuchnia"]); w.Code != http.StatusOK {
+		t.Errorf("LAN, picture on both ways: %d", w.Code)
 	}
 	if w := rig.via("GET", "cloud:12", rig.urls["kuchnia"]); w.Code != http.StatusOK {
-		t.Errorf("tunnel, cloud-only dashboard's picture: %d", w.Code)
+		t.Errorf("tunnel, picture on both ways: %d", w.Code)
 	}
 }
 
@@ -309,7 +294,7 @@ func TestRemoteWaysMedia(t *testing.T) {
 // is never checked as "dom".
 func TestRemoteWaysEncodedSlash(t *testing.T) {
 	rig := newRemoteWaysRig(t)
-	if _, err := rig.engine.Execute(`Dashboard.new('dom/sejf'):remote({ cloud = false }):section('S', 'i'):build()`); err != nil {
+	if _, err := rig.engine.Execute(`Dashboard.new('dom/sejf'):remote({ lan = true }):section('S', 'i'):build()`); err != nil {
 		t.Fatal(err)
 	}
 	rig.s.DashboardsReloaded()
@@ -329,12 +314,9 @@ func TestRemoteWaysLuaChecksTheWay(t *testing.T) {
 	rig := newRemoteWaysRig(t)
 	rig.s.remoteRolesMu.Lock()
 	rig.s.remoteDashboardsLocked()
-	rig.s.remoteRolesCache["sejf"] = remoteDash{LAN: true, Cloud: true}
+	rig.s.remoteRolesCache["sejf"] = remoteDash{}
 	rig.s.remoteRolesMu.Unlock()
 	if r := do(rig.tunnel, "GET", "/api/dashboard/sejf", "member", ""); r.code != http.StatusNotFound {
 		t.Errorf("tunnel = %d %s", r.code, r.raw)
-	}
-	if r := rig.onLAN("GET", "/api/dashboard/zdalny", ""); r.code == http.StatusOK {
-		t.Errorf("LAN, cloud-only = %d %s", r.code, r.raw)
 	}
 }

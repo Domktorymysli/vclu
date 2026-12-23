@@ -65,7 +65,7 @@ local function prune(t)
     end
 end
 
---- Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out for one with :remote({cloud = false})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+--- Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 -- @param opts table|string The options, or the title
 -- @param body string|nil The body, with a title
 -- @return string|nil The notification's id; nil and the reason when not sent
@@ -106,7 +106,7 @@ function Cloud.notify(opts, body)
         if d == '' then
             log():warn('[CLOUD] notification "%s": open = "%s" names no dashboard, left out', tostring(opts.title), tostring(opts.open))
         elseif lanOnly then
-            -- :remote({cloud = false}): its id stays off the cloud, the notification goes without it
+            -- :remote({lan = true}): its id stays off the cloud, the notification goes without it
             log():warn('[CLOUD] notification "%s": open = "%s" is a LAN-only dashboard, left out', tostring(opts.title), d)
         else
             if not known then

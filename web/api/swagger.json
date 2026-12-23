@@ -4055,7 +4055,7 @@
                         "ClientToken": []
                     }
                 ],
-                "description": "The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. They open only on the LAN listener (https://\u003cvclu\u003e:9443), at /d/\u003cid\u003e and /api/dashboard/\u003cid\u003e/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = false }) is not listed, one with :remote({ cloud = false }) has lan: true.",
+                "description": "The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. They open only on the LAN listener (https://\u003cvclu\u003e:9443), at /d/\u003cid\u003e and /api/dashboard/\u003cid\u003e/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = true }) has lan: true.",
                 "produces": [
                     "application/json"
                 ],
@@ -5564,7 +5564,7 @@
                     "example": "brama"
                 },
                 "lan": {
-                    "description": "LAN: offered only on the LAN listener (:remote({ cloud = false })), never through the cloud",
+                    "description": "LAN: offered only on the LAN listener (:remote({ lan = true })), never through the cloud",
                     "type": "boolean"
                 },
                 "name": {
@@ -5908,7 +5908,7 @@
                     "type": "string"
                 },
                 "lan": {
-                    "description": "only on the LAN listener (:remote({ cloud = false }))",
+                    "description": "only on the LAN listener (:remote({ lan = true }))",
                     "type": "boolean"
                 },
                 "name": {

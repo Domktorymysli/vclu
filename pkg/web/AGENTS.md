@@ -86,10 +86,12 @@ boundary. Like the panel's, a picture a function showed once stays allowed until
   are what the apps copy (`UPDATE_SEES=1 go test -run 'TestSeesCodesFixture|TestSeesExample' ./pkg/web`).
   Tests: `sees_test.go`.
 
-## Ways to the apps (`:remote({ lan, cloud })`, #473)
-- `remoteDashboardsLocked` keeps each remote dashboard's roles and ways; `mayView`,
-  `remoteDashboardRoles` and `remoteDashboardsFor` take the way (`lan`: the LAN listener, else the
-  tunnel), so a dashboard off a way is the unknown one's 404 there, its camera and pictures too.
+## Ways to the apps (`:remote({ lan = true })`, #473)
+- Only `{ lan = true }` (LAN-only) for now; `cloud = ...` is an error in `Dashboard.lua`
+  (`_remoteCloud`). `remoteDashboardsLocked` keeps each remote dashboard's roles and `LANOnly`;
+  `mayView`, `remoteDashboardRoles` and `remoteDashboardsFor` take the way (`lan`: the LAN
+  listener, else the tunnel), so a LAN-only dashboard is the unknown one's 404 through the tunnel,
+  its camera and pictures too.
 - The cloud's list never has a LAN-only dashboard: the LAN listener lists a member's dashboards
   itself (`PathLocalDashboards`, `lan: true` on those), as `/api/v1/dashboards` does for clients.
 - A definition is cached per role, not per way: what it names of other dashboards (group tabs)
