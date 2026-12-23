@@ -13,7 +13,7 @@
             settings: 'Ustawienia', devices: 'Urządzenia', code: 'Kod', save: 'Zapisz', saved: 'Zapisano',
             secretSet: 'ustawione, zostaw puste, żeby nie zmieniać', secretUnset: 'nie ustawione',
             discover: 'Wykryj', discovering: 'Szukam…', addRow: 'Dodaj ręcznie',
-            add: 'Dodaj', isNew: 'nowe', remove: 'Usuń', noDevices: 'Brak urządzeń. Wykryj albo dodaj ręcznie.',
+            add: 'Dodaj', selectAll: 'Zaznacz wszystkie', isNew: 'nowe', remove: 'Usuń', noDevices: 'Brak urządzeń. Wykryj albo dodaj ręcznie.',
             notRunning: 'Plugin nie działa: zapisz ustawienia i włącz plugin.', write: 'Zapisz do modułu i przeładuj',
             writeConfirm: 'Zapisać kod do {path} ({changes}) i przeładować wszystkie moduły? Automatyki zatrzymają się na chwilę.',
             writeNew: 'nowy plik', writeChanges: '+{add} / -{del} linii',
@@ -43,7 +43,7 @@
             settings: 'Settings', devices: 'Devices', code: 'Code', save: 'Save', saved: 'Saved',
             secretSet: 'set, leave empty to keep', secretUnset: 'not set',
             discover: 'Discover', discovering: 'Searching…', addRow: 'Add by hand',
-            add: 'Add', isNew: 'new', remove: 'Remove', noDevices: 'No devices. Discover or add one by hand.',
+            add: 'Add', selectAll: 'Select all', isNew: 'new', remove: 'Remove', noDevices: 'No devices. Discover or add one by hand.',
             notRunning: 'The plugin is not running: save its settings and enable it.', write: 'Write the module and reload',
             writeConfirm: 'Write the code to {path} ({changes}) and reload all modules? Automations stop for a moment.',
             writeNew: 'a new file', writeChanges: '+{add} / -{del} lines',
@@ -610,7 +610,7 @@
         var box = this.body.querySelector('.pw-login-state');
         var button = this.body.querySelector('[data-act="login"]');
         var modal = this.modal();
-        var req = null, timer = null;
+        var req = null, timer = null, misses = 0;
         var stop = function() {
             if (timer) clearTimeout(timer);
             timer = null;
@@ -642,6 +642,7 @@
             var mine = req;
             api(self.base + '/login/' + encodeURIComponent(mine)).then(function(r) {
                 if (req !== mine) return; // cancelled while this poll was on its way
+                misses = 0;
                 if (r.state === 'pending') {
                     draw(r);
                     timer = setTimeout(poll, 1500);
@@ -658,6 +659,11 @@
                 }
             }).catch(function(e) {
                 if (req !== mine) return;
+                // a phone cuts a browser in the background off the network: ask again, about 30 s at most
+                if (e instanceof TypeError && ++misses <= 20) {
+                    timer = setTimeout(poll, 1500);
+                    return;
+                }
                 req = null;
                 self.loginCancel = null;
                 stop();
@@ -948,7 +954,8 @@
         if (!this.rows.length) {
             html += '<div class="pw-empty"><i class="bi bi-hdd-network"></i><div>' + esc(t.noDevices) + '</div></div>';
         } else {
-            html += '<div class="table-responsive pw-table"><table class="table table-sm align-middle"><thead><tr><th>' + esc(t.add) + '</th>' +
+            html += '<div class="table-responsive pw-table"><table class="table table-sm align-middle"><thead><tr><th class="text-nowrap"><input type="checkbox" class="form-check-input me-1" data-include-all title="' +
+                esc(t.selectAll) + '" aria-label="' + esc(t.selectAll) + '">' + esc(t.add) + '</th>' +
                 names.map(function(n) { return '<th>' + esc(text(d.fields[n].label, n)) + '</th>'; }).join('') +
                 '<th></th></tr></thead><tbody>';
             this.rows.forEach(function(row, i) {
@@ -973,6 +980,20 @@
             self.renderDevices();
         });
         on('[data-act="discover"]', function() { self.discover(); });
+        // the header box checks or clears every row, half-checked when only some are
+        var all = this.body.querySelector('[data-include-all]');
+        if (all) {
+            var boxes = this.body.querySelectorAll('[data-include]');
+            var sync = function() {
+                var n = 0;
+                boxes.forEach(function(c) { if (c.checked) n++; });
+                all.checked = n === boxes.length;
+                all.indeterminate = n > 0 && n < boxes.length;
+            };
+            all.addEventListener('change', function() { boxes.forEach(function(c) { c.checked = all.checked; }); });
+            boxes.forEach(function(c) { c.addEventListener('change', sync); });
+            sync();
+        }
         this.body.querySelectorAll('[data-remove]').forEach(function(b) {
             b.addEventListener('click', function() {
                 self.readRows();
