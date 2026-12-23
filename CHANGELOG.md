@@ -1,5 +1,55 @@
 # Changelog
 
+## v1.16.1 (2026-12-23)
+
+### English
+
+**Highlights:** Z-Wave devices and presence sensors of a CLU Z-Wave are imported; logs keep hours instead of minutes; analog inputs show their voltage.
+
+**Before you update**
+- Analog inputs (`ANA…`) and a module's supply voltage (`POW…`) become voltage sensors: in Home Assistant `binary_sensor.…` becomes `sensor.…`, update automations that use it ([#463](https://github.com/Domktorymysli/vclu/issues/463)).
+- Debug lines are no longer kept all the time: on the Debug page "Show debug" keeps them for 15 minutes ([#463](https://github.com/Domktorymysli/vclu/issues/463)).
+- To get the new Z-Wave devices and presence sensors, import the OM project again and add them on Grenton → Sync ([#440](https://github.com/Domktorymysli/vclu/issues/440)).
+
+**New**
+- Z-Wave devices behind a CLU Z-Wave are imported with their types: switches, dimmers, rollers, sensors ([#448](https://github.com/Domktorymysli/vclu/pull/448)).
+- Presence sensors of a CLU Z-Wave, read only, as occupancy in Home Assistant and Apple Home ([#477](https://github.com/Domktorymysli/vclu/pull/477)).
+- The OM import lists the objects vclu leaves out, instead of dropping them silently ([#477](https://github.com/Domktorymysli/vclu/pull/477)).
+- myGrenton's two-value tile (e.g. temperature and humidity) is imported to dashboards ([#484](https://github.com/Domktorymysli/vclu/issues/484)).
+
+**Fixes**
+- The log page keeps hours of info and warnings; debug no longer pushes them out ([#463](https://github.com/Domktorymysli/vclu/issues/463)).
+- Virtual I/O modules use the object ids from the Object Manager project ([#462](https://github.com/Domktorymysli/vclu/issues/462)).
+- Security: the access check of remote dashboards and the panel's MCP page asking for the login ([#479](https://github.com/Domktorymysli/vclu/pull/479), [#486](https://github.com/Domktorymysli/vclu/pull/486)).
+- The bottom of the panel's pages is no longer cut off on a phone ([#480](https://github.com/Domktorymysli/vclu/pull/480)).
+- Smaller fixes: draft tests see the house's calendars; a calendar event the cloud cannot add is reported instead of failing; an agent's request for debug logs starts collecting them ([#464](https://github.com/Domktorymysli/vclu/issues/464)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.16.0...v1.16.1
+
+### Po polsku
+
+**Najważniejsze:** import urządzeń Z-Wave i czujników obecności z CLU Z-Wave; logi z kilku godzin zamiast minut; wejścia analogowe pokazują napięcie.
+
+**Przed aktualizacją**
+- Wejścia analogowe (`ANA…`) i napięcie zasilania modułu (`POW…`) stają się czujnikami napięcia: w Home Assistancie `binary_sensor.…` zmienia się w `sensor.…`, popraw automatyzacje, które go używają ([#463](https://github.com/Domktorymysli/vclu/issues/463)).
+- Linie debug nie są już zbierane stale: na stronie Debug „Pokaż debug” zbiera je przez 15 minut ([#463](https://github.com/Domktorymysli/vclu/issues/463)).
+- Żeby dostać nowe urządzenia Z-Wave i czujniki obecności, zaimportuj ponownie projekt OM i dodaj je w Grenton → Sync ([#440](https://github.com/Domktorymysli/vclu/issues/440)).
+
+**Nowe**
+- Urządzenia Z-Wave za CLU Z-Wave importują się z typami: przełączniki, ściemniacze, rolety, czujniki ([#448](https://github.com/Domktorymysli/vclu/pull/448)).
+- Czujniki obecności z CLU Z-Wave, tylko do odczytu, jako obecność w Home Assistancie i Apple Home ([#477](https://github.com/Domktorymysli/vclu/pull/477)).
+- Import OM wymienia obiekty, które vclu pomija, zamiast gubić je po cichu ([#477](https://github.com/Domktorymysli/vclu/pull/477)).
+- Kafel myGrenton z dwiema wartościami (np. temperatura i wilgotność) trafia na dashboardy ([#484](https://github.com/Domktorymysli/vclu/issues/484)).
+
+**Poprawki**
+- Strona logów trzyma informacje i ostrzeżenia z kilku godzin; debug ich już nie wypycha ([#463](https://github.com/Domktorymysli/vclu/issues/463)).
+- Wirtualne moduły wejść/wyjść mają numery obiektów z projektu Object Managera ([#462](https://github.com/Domktorymysli/vclu/issues/462)).
+- Bezpieczeństwo: sprawdzanie dostępu do zdalnych dashboardów i logowanie na stronie MCP w panelu ([#479](https://github.com/Domktorymysli/vclu/pull/479), [#486](https://github.com/Domktorymysli/vclu/pull/486)).
+- Dół stron panelu nie jest już ucięty na telefonie ([#480](https://github.com/Domktorymysli/vclu/pull/480)).
+- Drobne poprawki: test szkicu widzi kalendarze domu; wydarzenie, którego chmura nie doda, jest zgłaszane zamiast błędu; prośba agenta o logi debug zaczyna je zbierać ([#464](https://github.com/Domktorymysli/vclu/issues/464)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.16.0...v1.16.1
+
 ## v1.16.0 (2026-12-19)
 
 ### English
