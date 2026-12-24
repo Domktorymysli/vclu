@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ func putOn(t *testing.T, e *Engine, id, code string) {
 
 func say(t *testing.T, e *Engine, text string) PhraseRun {
 	t.Helper()
-	res, err := e.RunPhrase(text, "cloud:7", anyone)
+	res, err := e.RunPhrase(t.Context(), text, "cloud:7", anyone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestPhraseOnlyStaysOn(t *testing.T) {
 func TestPhraseOutlivesItsTimers(t *testing.T) {
 	tc := newTestCore(t)
 	tc.mustStart("a", lamp+`phrase({"zapal kanapa"}, function() after(5, function() set(lampa, 1) end) end)`)
-	a, p, text := tc.findPhrase("zapal kanapa")
+	a, p, text := tc.findPhrase("zapal kanapa", nil)
 	tc.runPhrase(a, p, text)
 	tc.to(time.Minute)
 	if len(tc.applied) != 1 || tc.status["a"] != StatusOn {
@@ -267,13 +268,78 @@ func TestPhraseClash(t *testing.T) {
 	}
 }
 
-// The old code of a file changed by hand still runs when another takes its phrase: neither does.
+// The old code of a file changed by hand still runs when another takes its phrase: the phrase
+// runs the one that has it now, and stops neither.
 func TestPhraseClashLoaded(t *testing.T) {
-	tc := newTestCore(t)
-	tc.mustStart("a", kanapa)
-	tc.mustStart("b", kanapa)
-	if a, _, _ := tc.findPhrase("zapal kanapa"); a != nil || tc.status["a"] != StatusError || tc.status["b"] != StatusError {
-		t.Fatalf("%v %v", a, tc.status)
+	e, _ := newTestEngine(t, noon)
+	putOn(t, e, "a", kanapa)
+	if err := os.WriteFile(filepath.Join(e.opts.Dir, "a.lua"), []byte(kanapa+"-- by hand"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	putOn(t, e, "b", kanapa)
+	for range 2 {
+		if res := say(t, e, "zapal kanapa"); res.ID != "b" || res.Run == nil {
+			t.Fatalf("%+v", res)
+		}
+	}
+	if s := status(t, e, "b"); s.Status != StatusOn {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// The author's access that could not be read for a moment (hidden) does not let someone with
+// read-only access control the device, and the run goes by the levels the check saw.
+func TestPhraseAccessFlaps(t *testing.T) {
+	for _, first := range []string{LevelHidden, LevelReadonly} {
+		e, host := newTestEngine(t, noon)
+		putOn(t, e, "kanapa", kanapa+`on(czujnik, function() set(lampa, 0.5) end)`)
+		asked := map[string]bool{}
+		e.do(func() {
+			e.core.access = func(_, path string) string {
+				if !asked[path] {
+					asked[path] = true
+					return first
+				}
+				return LevelFull
+			}
+		})
+		res, err := e.RunPhrase(t.Context(), "zapal kanapa", "cloud:7", func(_ string, control bool) bool { return !control })
+		if err != nil || len(host.applied) != 0 || (first == LevelHidden && res.Matched) {
+			t.Fatalf("%s: %+v %v, applied %d", first, res, err, len(host.applied))
+		}
+		// The next run asks again.
+		e.StateChanged("CLU1->DIN0001", 1.0)
+		select {
+		case <-host.applied:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the next run kept the old levels", first)
+		}
+	}
+}
+
+// Someone who gave up before the engine took the phrase, or during the access check, does not
+// get it run later.
+func TestPhraseGivenUp(t *testing.T) {
+	e, host := newTestEngine(t, noon)
+	putOn(t, e, "kanapa", kanapa)
+	ctx, cancel := context.WithCancel(t.Context())
+	during := func(string, bool) bool { cancel(); return true }
+	for range 2 { // the second is done before the engine takes it
+		if res, err := e.RunPhrase(ctx, "zapal kanapa", "cloud:7", during); !errors.Is(err, context.Canceled) || res.Matched {
+			t.Fatalf("%+v %v", res, err)
+		}
+	}
+	if len(host.applied) != 0 || status(t, e, "kanapa").LastRun != nil {
+		t.Fatal("it ran")
+	}
+}
+
+// An automation whose time passed no longer has its phrase, also while all are paused.
+func TestPhraseTimePassed(t *testing.T) {
+	en := Entry{Meta: Meta{Enabled: true}}
+	en.Ends.At = noon.Unix()
+	if en.holdsPhrases(noon) || !en.holdsPhrases(noon.Add(-time.Second)) {
+		t.Fatal("ends.at")
 	}
 }
 
@@ -291,7 +357,7 @@ func TestPhraseWhoMay(t *testing.T) {
 	putOn(t, e, "kanapa", `local lampa, czujnik, brama = device("CLU1->DOU0001"), device("CLU1->DIN0001"), device("CLU1->DOU0009")
 phrase({"zapal kanapa"}, function() set(lampa, 1) end)`)
 	as := func(levels map[string]string) PhraseRun {
-		res, err := e.RunPhrase("zapal kanapa", "cloud:7", func(path string, control bool) bool {
+		res, err := e.RunPhrase(t.Context(), "zapal kanapa", "cloud:7", func(path string, control bool) bool {
 			return levels[path] == LevelFull || (!control && levels[path] == LevelReadonly)
 		})
 		if err != nil {
@@ -409,9 +475,9 @@ func TestPhraseEndsAfterOneRun(t *testing.T) {
 	if err := tc.core.start(Spec{ID: "a", Ends: Ends{Runs: 1}, Code: lamp + `phrase({"zapal kanapa"}, function() after(60, function() end) end)`}, testInfos); err != nil {
 		t.Fatal(err)
 	}
-	a, p, text := tc.findPhrase("zapal kanapa")
+	a, p, text := tc.findPhrase("zapal kanapa", nil)
 	tc.runPhrase(a, p, text)
-	if a, _, _ := tc.findPhrase("zapal kanapa"); a != nil || tc.status["a"] != StatusOn {
+	if a, _, _ := tc.findPhrase("zapal kanapa", nil); a != nil || tc.status["a"] != StatusOn {
 		t.Fatalf("after its one run: %v, %s", a, tc.status["a"])
 	}
 }
@@ -450,7 +516,7 @@ func TestPhraseOffAndStopped(t *testing.T) {
 	stop := make(chan struct{})
 	close(stop)
 	idle.Run(stop)
-	if _, err := idle.RunPhrase("zapal kanapa", "cloud:7", anyone); !errors.Is(err, ErrBusy) {
+	if _, err := idle.RunPhrase(t.Context(), "zapal kanapa", "cloud:7", anyone); !errors.Is(err, ErrBusy) {
 		t.Fatalf("stopped: %v", err)
 	}
 }

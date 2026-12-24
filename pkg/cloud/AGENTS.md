@@ -63,7 +63,7 @@
   is kept and such automations reach nothing. Devices automations never
   control (gates, locks, alarms, heating, scenes, pulse switches) are `Automations.blocked` in Lua.
   `proto.PathAutomationPhrase` runs the automation waiting for what a member said
-  (`pkg/automation/phrase.go`): whoever may not use all its devices, or is not in the members
-  list, gets the answer to an unknown phrase; keep the two the same.
+  (`pkg/automation/phrase.go`): whoever may not use all its devices gets the answer to an
+  unknown phrase, and so does everyone in a home without a members list; keep them the same.
   Tests: `pkg/web/tunnel_automations_test.go`, `pkg/web/tunnel_phrase_test.go`,
   `cmd/vclu/automations_test.go`.

@@ -497,7 +497,7 @@ func (s *Server) tunnelAutomationPhrase(c *gin.Context) {
 		c.JSON(http.StatusOK, proto.AutomationPhraseResult{})
 		return
 	}
-	res, err := s.automations.RunPhrase(req.Text, actor, func(path string, control bool) bool {
+	res, err := s.automations.RunPhrase(c.Request.Context(), req.Text, actor, func(path string, control bool) bool {
 		level := s.automationLevel(actor, path)
 		return level == automation.LevelFull || (!control && level == automation.LevelReadonly)
 	})

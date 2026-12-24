@@ -267,7 +267,9 @@ func (c *core) runOnce(a *automation, cause string, fn *lua.LFunction, args ...l
 		return
 	}
 	run := Run{At: c.now(), Cause: cause}
-	a.askLevels()
+	if a.levels == nil { // a phrase asked already
+		a.askLevels()
+	}
 	defer func() { a.levels = nil }()
 	began := time.Now()
 	err := a.call(fn, args...)

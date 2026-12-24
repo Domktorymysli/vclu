@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -147,9 +148,10 @@ func (e *PhraseTakenError) Named() string {
 }
 
 // holdsPhrases: its phrases are taken while it is enabled, also when paused or in error; not
-// once it ended or its file was changed outside vclu (it runs only after enabling again).
-func (en Entry) holdsPhrases() bool {
-	return en.Enabled && !en.Changed && en.Ended.IsZero()
+// once it ended, its time passed or its file was changed outside vclu (it runs only after
+// enabling again).
+func (en Entry) holdsPhrases(now time.Time) bool {
+	return en.Enabled && !en.Changed && en.Ended.IsZero() && (en.Ends.At <= 0 || now.Before(time.Unix(en.Ends.At, 0)))
 }
 
 // phrasesFree refuses code whose phrase an enabled automation other than id has. Called under
@@ -168,7 +170,7 @@ func (e *Engine) phrasesFree(id, code string) error {
 		wanted[normalizePhrase(p)] = p
 	}
 	for _, en := range list {
-		if en.ID == id || !en.holdsPhrases() {
+		if en.ID == id || !en.holdsPhrases(e.opts.Now()) {
 			continue
 		}
 		for _, p := range Phrases(en.Code) {
@@ -188,11 +190,11 @@ func clashReason(phrase string) string {
 
 // clashes finds enabled automations that wait for the same phrase, which only files edited by
 // hand bring: id → the phrase.
-func clashes(list []Entry) map[string]string {
+func clashes(list []Entry, now time.Time) map[string]string {
 	first := map[string]string{} // normalized phrase → the first id with it
 	out := map[string]string{}
 	for _, en := range list {
-		if !en.holdsPhrases() {
+		if !en.holdsPhrases(now) {
 			continue
 		}
 		for _, p := range Phrases(en.Code) {
@@ -215,7 +217,7 @@ func (e *Engine) syncClashes(id string) {
 		return
 	}
 	was := e.clash
-	e.clash = clashes(list)
+	e.clash = clashes(list, e.opts.Now())
 	for _, en := range list {
 		_, before := was[en.ID]
 		if _, now := e.clash[en.ID]; now != before && en.ID != id {
@@ -238,19 +240,21 @@ type PhraseRun struct {
 
 // RunPhrase runs the automation waiting for what actor said. may tells whether actor sees a
 // device or, with control, has full access to it: one who may not gets the answer to an unknown
-// phrase. With ErrBusy nothing ran.
-func (e *Engine) RunPhrase(said, actor string, may func(path string, control bool) bool) (PhraseRun, error) {
+// phrase. With ErrBusy, or once ctx is done before the run, nothing ran.
+func (e *Engine) RunPhrase(ctx context.Context, said, actor string, may func(path string, control bool) bool) (PhraseRun, error) {
 	said = normalizePhrase(said)
 	var res PhraseRun
 	taken := false
 	err := e.read(func() {
 		taken = true
-		if e.off.Load() || said == "" {
+		if e.off.Load() || said == "" || ctx.Err() != nil {
 			return
 		}
-		a, p, text := e.core.findPhrase(said)
+		a, p, text := e.core.findPhrase(said, e.hasPhrases)
 		if a == nil {
-			if en, ok := e.pausedPhrase(said); ok && e.maySay(en.Spec, e.blockedDevices(en.Spec), may) {
+			if en, ok := e.pausedPhrase(said); ok && maySay(e.blockedDevices(en.Spec), func(path string) string {
+				return e.opts.Access(en.Author, path)
+			}, may) {
 				res = PhraseRun{Matched: true, Paused: true, ID: en.ID, Text: en.Text}
 			}
 			return
@@ -259,7 +263,9 @@ func (e *Engine) RunPhrase(said, actor string, may func(path string, control boo
 		for path, h := range a.byPath {
 			blocked[path] = h.blocked
 		}
-		if !e.maySay(a.spec, blocked, may) {
+		a.askLevels() // the run goes by the same answers
+		if !maySay(blocked, a.level, may) || ctx.Err() != nil {
+			a.levels = nil
 			return
 		}
 		e.emit(a.spec.ID, "ran", actor, a.spec.Text)
@@ -269,14 +275,18 @@ func (e *Engine) RunPhrase(said, actor string, may func(path string, control boo
 	if err == nil && !taken { // vclu is shutting down
 		err = ErrBusy
 	}
+	if err == nil && !res.Matched {
+		err = ctx.Err()
+	}
 	return res, err
 }
 
-// maySay: someone runs spec by its phrase when they have full access to each device it may
-// control and see the others.
-func (e *Engine) maySay(spec Spec, blocked map[string]bool, may func(path string, control bool) bool) bool {
+// maySay: someone runs an automation by its phrase when they have full access to each device it
+// may control and see the others. Only an explicit read-only level asks less of them: hidden is
+// also the answer when the access could not be read.
+func maySay(blocked map[string]bool, level func(path string) string, may func(path string, control bool) bool) bool {
 	for path, b := range blocked {
-		if !may(path, !b && e.opts.Access(spec.Author, path) == LevelFull) {
+		if !may(path, !b && level(path) != LevelReadonly) {
 			return false
 		}
 	}
@@ -301,7 +311,7 @@ func (e *Engine) pausedPhrase(said string) (Entry, bool) {
 			continue
 		}
 		en, err := e.store.Get(id)
-		if err != nil || !en.holdsPhrases() || (en.Ends.At > 0 && !e.opts.Now().Before(time.Unix(en.Ends.At, 0))) {
+		if err != nil || !en.holdsPhrases(e.opts.Now()) {
 			continue
 		}
 		for _, p := range Phrases(en.Code) {
@@ -313,26 +323,35 @@ func (e *Engine) pausedPhrase(said string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// findPhrase finds the loaded automation waiting for said. Two of them (a file edited by hand
-// while the old code still runs): neither runs, both say why.
-func (c *core) findPhrase(said string) (*automation, phraseTrigger, string) {
-	var found []*automation
-	var trigger phraseTrigger
-	var text string
+// hasPhrases: the phrases of id are its own by the store, which is ahead of what is loaded.
+func (e *Engine) hasPhrases(id string) bool {
+	en, err := e.store.Get(id)
+	return err == nil && en.holdsPhrases(e.opts.Now())
+}
+
+// findPhrase finds the loaded automation waiting for said. Of two, the one that has the phrase
+// by has: the other is old code (its file changed, or it is just being turned off).
+func (c *core) findPhrase(said string, has func(id string) bool) (*automation, phraseTrigger, string) {
+	type match struct {
+		a    *automation
+		p    phraseTrigger
+		text string
+	}
+	var found []match
 	for _, id := range c.sortedIDs() {
 		for _, p := range c.autos[id].phrases {
 			if t := p.waitsFor(said); t != "" {
-				found, trigger, text = append(found, c.autos[id]), p, t
+				found = append(found, match{c.autos[id], p, t})
 			}
 		}
 	}
-	if len(found) == 1 {
-		return found[0], trigger, text
+	if len(found) > 1 {
+		found = slices.DeleteFunc(found, func(m match) bool { return !has(m.a.spec.ID) })
 	}
-	for _, a := range found {
-		c.halt(a, StatusError, clashReason(text))
+	if len(found) != 1 {
+		return nil, phraseTrigger{}, ""
 	}
-	return nil, phraseTrigger{}, ""
+	return found[0].a, found[0].p, found[0].text
 }
 
 // runPhrase runs p of a, said as its text, and returns the run as logged.

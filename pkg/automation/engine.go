@@ -285,7 +285,7 @@ func (e *Engine) loadAll() {
 		log.Printf("automations: %v", err)
 		return
 	}
-	e.clash = clashes(list)
+	e.clash = clashes(list, e.opts.Now())
 	for _, en := range list {
 		e.startEntry(en)
 	}
