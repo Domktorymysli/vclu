@@ -4,4 +4,4 @@
 
 ### Dashboards
 
-- **A link widget no longer opens a script address** - a `link` tile or header link with a `javascript:`, `data:` or `vbscript:` address does nothing when tapped, and links open without access to the page that opened them (`noopener`). A dashboard's definition now names the plugin that built it (`plugin`), which the plugin's page in the panel checks on every reload ([#409](https://github.com/Domktorymysli/vclu/issues/409)).
+- **Link tiles open links more safely** - a `link` tile or header link opens in a separate page, and some kinds of addresses are no longer opened. A dashboard's definition now names the plugin that built it (`plugin`), which the plugin's page in the panel checks on every reload ([#409](https://github.com/Domktorymysli/vclu/issues/409)).
