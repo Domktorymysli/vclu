@@ -99,13 +99,18 @@ func TestPromote_AfterPassingTest(t *testing.T) {
 
 // Without a passing test of the current content the promote is refused, saying why.
 func TestPromote_RefusedWithReason(t *testing.T) {
-	withLimits(t, 300*time.Millisecond, 20*time.Second)
 	srv := newTestedPromoteHarness(t)
 	mustDraft(t, srv, "modules/none.lua", `local x = 1`)
 	mustDraft(t, srv, "modules/bad.lua", `error("boom")`)
 	mustDraft(t, srv, "modules/slow.lua", `while true do end`)
 	mustDraft(t, srv, "modules/edited.lua", `local x = 1`)
-	for _, p := range []string{"modules/bad.lua", "modules/slow.lua", "modules/edited.lua"} {
+	func() {
+		old := sandboxTimeout
+		defer func() { sandboxTimeout = old }()
+		sandboxTimeout = 300 * time.Millisecond
+		draftTestCall(t, srv, "modules/slow.lua")
+	}()
+	for _, p := range []string{"modules/bad.lua", "modules/edited.lua"} {
 		draftTestCall(t, srv, p)
 	}
 	mustDraft(t, srv, "modules/edited.lua", `local x = 2`)
@@ -207,4 +212,36 @@ func TestPromote_AllChecksEachDraft(t *testing.T) {
 func fmtAny(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+// A missing draft is reported after the rate limit, as before (#432 review).
+func TestPromote_MissingDraftUsesAPromote(t *testing.T) {
+	srv := newTestedPromoteHarness(t)
+	out := promoteCall(t, srv, map[string]any{"path": "modules/no_such_draft.lua"})
+	if !strings.Contains(fmtAny(out["error"]), "not found") {
+		t.Fatalf("missing draft: %v", out)
+	}
+	if n := len(srv.promoteLimiter.history); n != 1 {
+		t.Errorf("a missing draft used %d promotes, want 1", n)
+	}
+}
+
+// The content written is checked again: a draft edited after the check is not promoted untested.
+func TestPromote_CheckAtWrite(t *testing.T) {
+	srv := newTestedPromoteHarness(t)
+	srv.draftTests.record("modules/x.lua", "local x = 1", testPassed)
+	check := srv.promoteCheck("modules/x.lua", nil)
+	if err := check("local x = 1"); err != nil {
+		t.Errorf("tested content refused: %v", err)
+	}
+	if err := check("local x = 2"); err == nil || !strings.Contains(err.Error(), "changed after its last test") {
+		t.Errorf("edited content: %v", err)
+	}
+	allowed := srv.promoteCheck("modules/x.lua", []UntestedDraft{{"modules/x.lua", "no test"}})
+	if err := allowed("local x = 2"); err != nil {
+		t.Errorf("a draft promoted with untested: true refused: %v", err)
+	}
+	if err := srv.promoteCheck("modules/x.css", nil)("a {}"); err != nil {
+		t.Errorf("a non-Lua draft refused: %v", err)
+	}
 }

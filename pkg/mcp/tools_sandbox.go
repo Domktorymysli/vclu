@@ -527,7 +527,9 @@ func (s *MCPServer) handleDraftTest(ctx context.Context, req mcplib.CallToolRequ
 	}
 	outcome := testOutcome(result)
 	for p, content := range tested {
-		s.draftTests.record(p, content, outcome)
+		if now, err := s.workspace.GetDraft(p); err == nil && now == content { // not edited during the run
+			s.draftTests.record(p, content, outcome)
+		}
 	}
 
 	details := fmt.Sprintf("%d state changes, %d blocked calls, %d CLU calls, %d errors",
@@ -574,10 +576,7 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 	}
 
 	// Only drafts whose current content passed its test, or an explicit untested promote (#432)
-	untested, err := s.untestedDrafts(paths)
-	if err != nil {
-		return toolError(err.Error()), nil
-	}
+	untested := s.untestedDrafts(paths)
 	allowUntested, _ := req.GetArguments()["untested"].(bool)
 	reason, _ := req.GetArguments()["reason"].(string)
 	reason = strings.TrimSpace(reason)
@@ -593,6 +592,7 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 		})
 	}
 	if len(untested) > 0 && reason == "" {
+		s.addAudit(ctx, "promote", "", paths, "workspace", false, "refused, untested without a reason: "+untestedText(untested))
 		return toolError(errUntestedReason.Error()), nil
 	}
 
@@ -629,7 +629,7 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 	var backupNames []string
 	var promoted []workspace.Promoted
 	for _, p := range paths {
-		backupName, err := s.workspace.Promote(p)
+		backupName, err := s.workspace.PromoteChecked(p, s.promoteCheck(p, untested))
 		if err != nil {
 			// Undo already-promoted files
 			msg := fmt.Sprintf("promote failed at %s: %v (rolled back %d files)", p, err, len(promoted))

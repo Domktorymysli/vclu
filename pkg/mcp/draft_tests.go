@@ -3,7 +3,6 @@ package mcp
 import (
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -84,7 +83,7 @@ type UntestedDraft struct {
 }
 
 // untestedDrafts lists the Lua drafts among paths whose current content has no passing test.
-func (s *MCPServer) untestedDrafts(paths []string) ([]UntestedDraft, error) {
+func (s *MCPServer) untestedDrafts(paths []string) []UntestedDraft {
 	var out []UntestedDraft
 	for _, p := range paths {
 		if !strings.HasSuffix(p, ".lua") {
@@ -92,14 +91,14 @@ func (s *MCPServer) untestedDrafts(paths []string) ([]UntestedDraft, error) {
 		}
 		content, err := s.workspace.GetDraft(p)
 		if err != nil {
-			return nil, fmt.Errorf("draft %s: %w", p, err)
+			continue // reported by the validation after the rate limit, as before
 		}
 		if why := s.draftTests.why(p, content); why != "" {
 			out = append(out, UntestedDraft{p, why})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	return out, nil
+	return out
 }
 
 func untestedText(u []UntestedDraft) string {
@@ -111,3 +110,22 @@ func untestedText(u []UntestedDraft) string {
 }
 
 var errUntestedReason = errors.New("untested: true needs a reason (what the user agreed to and why the test could not run)")
+
+// promoteCheck refuses, at the moment of writing, a draft that was tested at the check
+// but changed since; untested lists the drafts allowed without a test.
+func (s *MCPServer) promoteCheck(path string, untested []UntestedDraft) func(string) error {
+	return func(content string) error {
+		if !strings.HasSuffix(path, ".lua") {
+			return nil
+		}
+		for _, u := range untested {
+			if u.Path == path {
+				return nil
+			}
+		}
+		if why := s.draftTests.why(path, content); why != "" {
+			return errors.New("not tested: " + why + "; test it again")
+		}
+		return nil
+	}
+}
