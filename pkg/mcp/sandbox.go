@@ -747,6 +747,15 @@ func (se *SandboxEngine) registerBlockedStubs(L *lua.LState, result *SandboxResu
 			return 0
 		})
 	}
+	// Notify: each notification with the channels it would go to (the code's route or the
+	// default), nothing sent
+	L.SetGlobal("__sandbox_notify", L.NewFunction(func(L *lua.LState) int {
+		var args map[string]any
+		if json.Unmarshal([]byte(L.CheckString(1)), &args) == nil && len(result.BlockedCalls) < maxBlockedCalls {
+			result.BlockedCalls = append(result.BlockedCalls, BlockedCall{Type: "notify", Args: args})
+		}
+		return 0
+	}))
 	L.SetGlobal("__sandbox_plugin_call", recordCall("plugin"))
 	L.SetGlobal("__sandbox_calendar_call", recordCall("calendar"))
 	L.SetGlobal("__go_cloud_enabled", L.NewFunction(func(L *lua.LState) int {

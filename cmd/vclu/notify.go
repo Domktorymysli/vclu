@@ -6,6 +6,7 @@ import (
 
 	"github.com/Domktorymysli/vclu/pkg/logstream"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/mcp"
 	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 	"github.com/Domktorymysli/vclu/pkg/web"
@@ -56,4 +57,15 @@ func (n *notifications) Close() {
 	if err := n.store.Close(); err != nil {
 		log.Printf("Error writing notifications: %v", err)
 	}
+}
+
+// startNotifyRoutes loads the page's notification routes (decision 0006) and connects Lua, the
+// Powiadomienia page and the MCP schema to them. Before plugins load: their channels register then.
+func startNotifyRoutes(cluDir string, engine *lua.LuaEngine, webSrv *web.Server, mcpSrv *mcp.MCPServer) {
+	rs := notify.NewRouteStore(notify.RoutesPath(cluDir), nil)
+	engine.SetNotify(lua.NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON, Count: rs.Count})
+	webSrv.SetNotifyRoutes(rs, func(channel, title string) (string, error) {
+		return engine.Call("Notify._test", channel, title)
+	})
+	mcpSrv.SetNotifyRoutes(rs)
 }

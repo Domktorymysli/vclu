@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="{{.lang}}" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{index .t "notifyroutes.title"}} - Virtual CLU</title>
+    <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
+    <meta name="csrf-token" content="{{.csrfToken}}">
+    <style>
+        #nrRoutes td.nr-cell { width: 104px; text-align: center; }
+        .nr-route { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 84px; height: 30px;
+            border-radius: 6px; border: 1px dashed var(--bs-border-color); color: var(--bs-secondary-color); font-size: .8rem;
+            background: transparent; padding: 0 6px; }
+        button.nr-route { cursor: pointer; }
+        .nr-route.on { border: 1px solid #20c997; background: rgba(32,201,151,.15); color: #20c997; }
+        .nr-route.high { border: 1px solid #fd7e14; background: rgba(253,126,20,.15); color: #fd7e14; }
+        .nr-route.dflt { opacity: .55; }
+        .nr-legend .nr-route { min-width: 0; padding: 0 8px; }
+        .nr-src { font-size: .7rem; }
+        #nrRoutes th.nr-ch { font-weight: 500; font-size: .85rem; vertical-align: bottom; text-align: center; }
+        #nrRoutes th.nr-ch small { display: block; font-weight: 400; color: var(--bs-secondary-color); font-size: .72rem; }
+        #nrRoutes tr.nr-muted td { opacity: .55; }
+        #nrRoutes tr.nr-muted td:last-child { opacity: 1; }
+        .nr-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+        #nrRoutes code, #nrChannels code { font-size: .78rem; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        {{template "sidebar" .}}
+
+        <main class="main-content">
+            <header class="topbar">
+                <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
+                <h1 class="page-title"><i class="bi bi-bell"></i> {{index .t "notifyroutes.title"}}</h1>
+                <div class="topbar-actions">
+                    <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+                        <i class="bi bi-moon-fill"></i>
+                        <i class="bi bi-sun-fill"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn-icon dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-globe"></i>
+                            <span class="lang-label">{{if eq .lang "pl"}}PL{{else}}EN{{end}}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item {{if eq .lang "pl"}}active{{end}}" href="?lang=pl">Polski</a></li>
+                            <li><a class="dropdown-item {{if eq .lang "en"}}active{{end}}" href="?lang=en">English</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <div class="page-content">
+                <div class="content-wrapper wide">
+                    <p class="text-muted small mb-3">{{index .t "notifyroutes.intro"}}</p>
+
+                    <div class="card mb-4">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span><i class="bi bi-broadcast"></i> {{index .t "notifyroutes.channels"}}</span>
+                            <span class="small text-muted">{{index .t "notifyroutes.channels_hint"}}</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead><tr>
+                                    <th>{{index .t "notifyroutes.col_channel"}}</th><th>{{index .t "notifyroutes.col_source"}}</th>
+                                    <th>{{index .t "notifyroutes.col_state"}}</th><th>{{index .t "notifyroutes.col_day"}}</th><th></th>
+                                </tr></thead>
+                                <tbody id="nrChannels"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card mb-3">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span><i class="bi bi-diagram-3"></i> {{index .t "notifyroutes.routes"}}</span>
+                            <span class="nr-legend small d-flex gap-2 align-items-center">
+                                <span class="nr-route on"><i class="bi bi-check-lg"></i> {{index .t "notifyroutes.legend_all"}}</span>
+                                <span class="nr-route high"><i class="bi bi-exclamation-lg"></i> {{index .t "notifyroutes.legend_high"}}</span>
+                                <span class="nr-route">—</span>
+                                <span class="text-muted">{{index .t "notifyroutes.legend_click"}}</span>
+                            </span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0" id="nrRoutes"></table>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+                        <span class="small text-muted"><span>{{index .t "notifyroutes.footer"}}</span> <span id="nrSince"></span></span>
+                        <span class="d-flex align-items-center gap-2">
+                            <span class="small text-warning" id="nrUnsaved" style="display:none;">{{index .t "notifyroutes.unsaved"}}</span>
+                            <button class="btn btn-primary" id="nrSave"><i class="bi bi-check-lg"></i> {{index .t "notifyroutes.save"}}</button>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/utils.js"></script>
+    <script src="/static/js/csrf.js"></script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/sidebar.js"></script>
+    <script type="application/json" id="nrI18n">{{json (tprefix .t "notifyroutes.")}}</script>
+    <script src="/static/js/notifications.js?v={{.v}}"></script>
+</body>
+</html>

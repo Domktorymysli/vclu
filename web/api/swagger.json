@@ -2916,6 +2916,247 @@
                 }
             }
         },
+        "/api/notify/mute": {
+            "post": {
+                "description": "Nobody gets the notifications of `sender` (\"general\", a module's :from() id, \"plugin:\u003cid\u003e\", \"calendar:\u003cid\u003e\", \"system:maxOn\") for `for` (\"1h\", \"8h\", \"24h\" or \"forever\"); they are counted as muted. High priority from a module or vclu still goes; a plugin's does not. Kept with the routes. The panel's session only. Answers the routes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Mute a notification sender",
+                "parameters": [
+                    {
+                        "description": "What to mute",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "for": {
+                                    "type": "string"
+                                },
+                                "sender": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes the mute of `sender`. The panel's session only. Answers the routes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Unmute a notification sender",
+                "parameters": [
+                    {
+                        "description": "The sender",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "sender": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notify/routes": {
+            "get": {
+                "description": "Notify's channels (built-in push and push:admins, modules' and plugins' channels, and those routed to but not running) with their counters and last error, and the senders with their routes: in code (Notify.route), set on this page, and the one in effect (page, code or the default: a push to every member, a plugin's to the admins), their mutes and counters (in memory since countersSince). The panel's session only: an API key gets 403.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Notification routes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Replaces the page's routes: sender -\u003e its channels, each {channel, high} (high: high priority only). A sender left out follows the code's route again. The panel's session only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Save notification routes",
+                "parameters": [
+                    {
+                        "description": "The routes",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/notify.Routes"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notify/test": {
+            "post": {
+                "description": "Sends one notification with `title` through `channel` at once, without a retry, and answers whether it went ({ok, error}); counted in the channel's counters, not a sender's. Once in 5 s per channel. The panel's session only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Test a notification channel",
+                "parameters": [
+                    {
+                        "description": "The channel and the test's title",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "channel": {
+                                    "type": "string"
+                                },
+                                "title": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "error": {
+                                    "type": "string"
+                                },
+                                "ok": {
+                                    "type": "boolean"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/om/list": {
             "get": {
                 "security": [
@@ -4595,7 +4836,7 @@
                     "type": "integer"
                 },
                 "keptOff": {
-                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.",
+                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it is off: switched off on the\npanel, or never paired (the first start is the panel's).",
                     "type": "boolean"
                 },
                 "lastCommand": {
@@ -4640,6 +4881,37 @@
                 },
                 "unit": {
                     "type": "string"
+                }
+            }
+        },
+        "notify.ChannelCounts": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "lastError": {
+                    "type": "string"
+                },
+                "lastErrorAt": {
+                    "type": "string"
+                },
+                "lastSent": {
+                    "type": "string"
+                },
+                "sent": {
+                    "$ref": "#/definitions/notify.Count"
+                }
+            }
+        },
+        "notify.Count": {
+            "type": "object",
+            "properties": {
+                "day": {
+                    "type": "integer"
+                },
+                "week": {
+                    "type": "integer"
                 }
             }
         },
@@ -4716,6 +4988,56 @@
                 },
                 "until": {
                     "type": "string"
+                }
+            }
+        },
+        "notify.Route": {
+            "type": "object",
+            "properties": {
+                "channel": {
+                    "type": "string"
+                },
+                "high": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "notify.Routes": {
+            "type": "object",
+            "properties": {
+                "senders": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/notify.Route"
+                        }
+                    }
+                }
+            }
+        },
+        "notify.SenderCounts": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "per channel",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/notify.Count"
+                    }
+                },
+                "last": {
+                    "description": "the last one sent",
+                    "type": "string"
+                },
+                "limited": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "muted": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "sent": {
+                    "$ref": "#/definitions/notify.Count"
                 }
             }
         },
@@ -5415,12 +5737,6 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
                 -9223372036854775808,
                 9223372036854775807,
                 1,
@@ -5429,8 +5745,6 @@
                 1000000000,
                 60000000000,
                 3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -5439,12 +5753,6 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
                 "minDuration",
                 "maxDuration",
                 "Nanosecond",
@@ -5453,8 +5761,6 @@
                 "Second",
                 "Minute",
                 "Hour",
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5788,6 +6094,113 @@
                 },
                 "include_proxy": {
                     "type": "boolean"
+                }
+            }
+        },
+        "web.NotifyChannelView": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "$ref": "#/definitions/notify.ChannelCounts"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "module": {
+                    "description": "a module's channel: its file under modules/",
+                    "type": "string"
+                },
+                "owner": {
+                    "description": "OwnerModule, OwnerPlugin (OwnerBuiltin in Overview)",
+                    "type": "string"
+                },
+                "plugin": {
+                    "description": "a plugin's channel: the plugin's id",
+                    "type": "string"
+                },
+                "pluginName": {
+                    "description": "text or {pl, en}"
+                },
+                "running": {
+                    "description": "false: routed to, but not registered now (its plugin stopped)",
+                    "type": "boolean"
+                }
+            }
+        },
+        "web.NotifyRoutesView": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifyChannelView"
+                    }
+                },
+                "countersSince": {
+                    "description": "CountersSince: the counters are in memory and start again with vclu",
+                    "type": "string"
+                },
+                "senders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifySenderView"
+                    }
+                }
+            }
+        },
+        "web.NotifySenderView": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "null: none in code",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notify.Route"
+                    }
+                },
+                "counts": {
+                    "$ref": "#/definitions/notify.SenderCounts"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "module, general, plugin, calendar, system",
+                    "type": "string"
+                },
+                "label": {
+                    "description": "a calendar's name",
+                    "type": "string"
+                },
+                "mutedUntil": {
+                    "type": "string"
+                },
+                "page": {
+                    "description": "null: none on the page",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notify.Route"
+                    }
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "pluginName": {},
+                "route": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notify.Route"
+                    }
+                },
+                "running": {
+                    "description": "Running: a plugin sender whose plugin runs with the permission",
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
                 }
             }
         },

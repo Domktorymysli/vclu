@@ -521,6 +521,37 @@ function Plugin:widget(name, spec)
 end
 
 -- ============================================
+-- Notifications: notify and notifyChannel permissions
+-- ============================================
+
+--- A notification (permission notify). Its sender is the plugin ("plugin:<id>"): where it goes is
+-- the user's route for it on the Powiadomienia page, a push to the admins by default; the plugin
+-- names no channel or person. The user may mute it. Limited to 2 a minute and 10 an hour.
+-- @param opts table { title, body, priority = "normal"|"high", tag (a newer one with it replaces
+--   the older in the app), open (a dashboard of plugin.json "dashboards") }
+-- @return string|nil The notification's id; nil and why when no channel took it
+-- @usage plugin:notify({ title = "Zmywarka", body = "Skończyła", tag = "dishwasher" })
+-- @api public
+function Plugin:notify(opts)
+    return sandboxAPI(self, "notify").notify(opts)
+end
+
+--- A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>":
+-- the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an
+-- address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only
+-- what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's
+-- path, "/d/<id>", or nil; from: the sender's id), and returns true, or false and why (an error or
+-- false is tried once more). At most 4 channels a plugin.
+-- @param name string Lower-case letters, digits and _
+-- @param spec table { label = "Telegram: rodzina", send = function(msg) end }
+-- @return string The channel's id
+-- @usage plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) return sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")) end })
+-- @api public
+function Plugin:notifyChannel(name, spec)
+    return sandboxAPI(self, "notifyChannel").notifyChannel(name, spec)
+end
+
+-- ============================================
 -- udp, tcp, clu, tftp, serial: only in a plugin's sandbox, with the permission
 -- ============================================
 

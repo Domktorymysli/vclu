@@ -62,6 +62,11 @@ func runProd(t *testing.T, script string) string {
 		ObjectsChanged: func() {},
 		PINLocked:      func(lua.PINLock) {},
 	})
+	engine.SetNotify(lua.NotifyBridge{
+		Plan:     func(string) (string, error) { return `{}`, nil },
+		Registry: func(string) error { return nil },
+		Count:    func(string, string, string, string) {},
+	})
 	got, err := engine.Execute(script)
 	if err != nil {
 		t.Fatalf("production: %v", err)

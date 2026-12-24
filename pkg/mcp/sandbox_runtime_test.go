@@ -149,7 +149,7 @@ func TestSandboxRuntimeFunctions(t *testing.T) {
 	if hasLog(result, "ID:nil") {
 		t.Errorf("no state change id: %v", result.Logs)
 	}
-	if len(blockedOf(result, "cloud.notify")) != 1 || len(blockedOf(result, "satel.arm")) != 1 {
+	if len(blockedOf(result, "notify")) != 1 || len(blockedOf(result, "satel.arm")) != 1 {
 		t.Errorf("blocked calls: %v", result.BlockedCalls)
 	}
 }

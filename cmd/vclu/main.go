@@ -423,6 +423,9 @@ func main() {
 		}
 	})
 
+	// where Notify's notifications go: before Lua loads plugins and modules
+	startNotifyRoutes(cluDir, luaEngine, webSrv, mcpSrv)
+
 	// The vCLU app at home connects here on the LAN with a token issued through the cloud.
 	localAccess := startLocalAccess(webSrv, cluDir, masterConfig)
 

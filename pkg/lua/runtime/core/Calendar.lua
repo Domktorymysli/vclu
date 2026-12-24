@@ -389,10 +389,10 @@ function Builder:location(lat, lon)
     return self
 end
 
---- Default channel for reminders: function(e) or an object with :send(e). @api public
+--- Default channel for reminders: function(e) or an object with :send(e); false for none. Without it reminders go through Notify (the Powiadomienia page's routes). @api public
 function Builder:notify(channel)
-    if type(channel) ~= 'function' and not (type(channel) == 'table' and type(channel.send) == 'function') then
-        error('Calendar ' .. self._id .. ': notify expects a function or an object with :send(e)', 2)
+    if channel ~= false and type(channel) ~= 'function' and not (type(channel) == 'table' and type(channel.send) == 'function') then
+        error('Calendar ' .. self._id .. ': notify expects a function, an object with :send(e) or false', 2)
     end
     self._notify = channel
     return self
@@ -717,9 +717,9 @@ function Builder:build()
         local ev = { id = it.id, source = 'code', title = o.title or it.id, icon = o.icon,
             tags = list(o.tags), notify = o.notify, catchup = o.catchup == true,
             rule = compile(where .. ' event ' .. it.id, o, EVENT_KEYS, ctx) }
-        if o.notify ~= nil and type(o.notify) ~= 'function'
+        if o.notify ~= nil and o.notify ~= false and type(o.notify) ~= 'function'
             and not (type(o.notify) == 'table' and type(o.notify.send) == 'function') then
-            error(where .. ' event ' .. it.id .. ': notify expects a function or an object with :send(e)', 2)
+            error(where .. ' event ' .. it.id .. ': notify expects a function, an object with :send(e) or false', 2)
         end
         checkHolidaysNeeded(where .. ' event ' .. it.id, o, hol)
         ev.remind = {}
@@ -1627,12 +1627,20 @@ function Cal:_fire(m, extra)
     for k, v in pairs(extra or {}) do e[k] = v end
     if m.kind == 'reminder' then
         e.offset, e.text = m.r.label, self:_text(ev, o)
-        local ch = ev.notify or self._notify
-        if ch then
-            local ok, err
-            if type(ch) == 'function' then ok, err = pcall(ch, e) else ok, err = pcall(ch.send, ch, e) end
-            if not ok then log():error('[CALENDAR] %s %s notify: %s', self.id, ev.id, tostring(err)) end
+        local ch = ev.notify
+        if ch == nil then ch = self._notify end
+        local ok, err = true, nil
+        if ch == nil and Notify then
+            -- no channel of its own: through the routes, as the calendar
+            local title, body, tag = Notify._reminder(e)
+            ok, err = pcall(Notify._system, 'calendar:' .. self.id,
+                { title = title, body = body, tag = tag, label = self.name })
+        elseif type(ch) == 'function' then
+            ok, err = pcall(ch, e)
+        elseif ch then
+            ok, err = pcall(ch.send, ch, e)
         end
+        if not ok then log():error('[CALENDAR] %s %s notify: %s', self.id, ev.id, tostring(err)) end
     end
     self:_emit(m.kind, ev.id, e)
 end
