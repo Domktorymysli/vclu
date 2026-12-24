@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // The copies at the fixed widths (#441): made at upload, counted in the total, gone with the
@@ -220,13 +219,9 @@ func TestStore_ScaleMissingEnds(t *testing.T) {
 	a.Scaled = nil
 	s.items["a"] = a
 	s.mu.Unlock()
-	done := make(chan struct{})
-	go func() { s.ScaleMissing(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(60 * time.Second): // scaling takes seconds under -race; a loop never ends
-		t.Fatal("ScaleMissing did not end")
-	}
+	// a loop that never ends hits go test -timeout; a clock here only measured the runner
+	// (over 60 s of scaling under -race next to other packages)
+	s.ScaleMissing()
 }
 
 // noisePNG is a picture PNG cannot make smaller, with transparency so it stays PNG.
