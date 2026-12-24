@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -26,6 +27,8 @@ type fakeMatterCtl struct {
 	removed  []string
 	renamed  []string
 	refuse   error
+	reqs     []mc.CommissionRequest
+	budget   time.Duration // the time Remove was given
 }
 
 func (f *fakeMatterCtl) Status() mc.Status {
@@ -42,6 +45,7 @@ func (f *fakeMatterCtl) Commission(req mc.CommissionRequest) (mc.Job, error) {
 		return mc.Job{}, f.refuse
 	}
 	f.payloads = append(f.payloads, req.Payload+"|"+req.Name+"|"+req.Area+"|"+req.By)
+	f.reqs = append(f.reqs, req)
 	return mc.Job{ID: "job1", Status: mc.StatePending, Started: time.Now()}, nil
 }
 func (f *fakeMatterCtl) Job(id string) (mc.Job, bool) {
@@ -60,7 +64,12 @@ func (f *fakeMatterCtl) Update(id, name, area string) (mc.DeviceStatus, error) {
 	f.mu.Unlock()
 	return f.Devices()[0], nil
 }
-func (f *fakeMatterCtl) Remove(_ context.Context, id string, force bool) error {
+func (f *fakeMatterCtl) Remove(ctx context.Context, id string, force bool) error {
+	if dl, ok := ctx.Deadline(); ok {
+		f.mu.Lock()
+		f.budget = time.Until(dl)
+		f.mu.Unlock()
+	}
 	if id != "gniazdko" {
 		return mc.ErrUnknownDevice
 	}
@@ -80,6 +89,9 @@ func (f *fakeMatterCtl) calls() int {
 }
 
 const pairBody = `{"payload":"34970112332","name":"Gniazdko","area":"Salon"}`
+
+// passcodeBody is the other form: a passcode and the address where the device waits.
+const passcodeBody = `{"passcode":20202021,"address":"fe80::1c2:3ff:fe04:506","name":"Gniazdko","area":"Salon"}`
 
 // On the panel: the API key reads, only a person in a session pairs, renames and removes.
 func TestMatterCtlPanelAPI(t *testing.T) {
@@ -260,4 +272,72 @@ func ginCtx(w http.ResponseWriter, r *http.Request) *gin.Context {
 	c.Request = r
 	c.Set("auth_method", "session")
 	return c
+}
+
+// The passcode form: a passcode with an IP address (port 5540 unless given, ids 0 when not
+// known), never with a code too, never with a zone; the passcode is in no answer.
+func TestMatterCtlCommissionByPasscode(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatterCtl{}
+	e.s.SetMatterController(f)
+	for _, body := range []string{passcodeBody,
+		`{"passcode":20202021,"address":"192.168.0.77","port":0,"vendorId":null,"productId":-1}`,
+		`{"passcode":20202021,"address":"192.168.0.77","port":5541,"vendorId":5264,"productId":6245}`} {
+		w := e.do(t, "POST", "/api/matter/controller/commission", body, "session")
+		if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"status":"pending"`) || strings.Contains(w.Body.String(), "20202021") {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	want := []string{"20202021 [fe80::1c2:3ff:fe04:506]:5540 0 0 Gniazdko Salon panel", "20202021 192.168.0.77:5540 0 0   panel",
+		"20202021 192.168.0.77:5541 5264 6245   panel"}
+	for i, r := range f.reqs {
+		if got := fmt.Sprintf("%d %v %d %d %s %s %s", r.Passcode, r.Address, r.VendorID, r.ProductID, r.Name, r.Area, r.By); got != want[i] || r.Payload != "" {
+			t.Errorf("request %d: %q", i, got)
+		}
+	}
+	n := f.calls()
+	for _, bad := range []string{`{}`, `{"name":"x"}`,
+		`{"payload":"34970112332","passcode":20202021,"address":"192.168.0.77"}`,
+		`{"payload":"34970112332","address":"192.168.0.77"}`,
+		`{"passcode":20202021}`, `{"address":"192.168.0.77"}`,
+		`{"passcode":20202021,"address":"fe80::1%en0"}`,
+		`{"passcode":20202021,"address":"vclu.local"}`,
+		`{"passcode":20202021,"address":"192.168.0.77:5540"}`,
+		`{"passcode":"20202021","address":"192.168.0.77"}`,
+		`{"passcode":0,"address":"192.168.0.77"}`,
+		`{"passcode":-20202021,"address":"192.168.0.77"}`,
+		`{"passcode":99999999999,"address":"192.168.0.77"}`,
+		`{"passcode":20202021,"address":"192.168.0.77","port":70000}`,
+		`{"passcode":20202021,"address":"192.168.0.77","port":-1}`,
+	} {
+		w := e.do(t, "POST", "/api/matter/controller/commission", bad, "session")
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"code":"invalid_payload"`) ||
+			strings.Contains(w.Body.String(), "20202021") || strings.Contains(w.Body.String(), "99999999999") {
+			t.Errorf("%s: %d %s", bad, w.Code, w.Body)
+		}
+	}
+	if f.calls() != n {
+		t.Fatal("a bad body reached the controller")
+	}
+	for code, status := range map[string]int{mc.CodeBusy: http.StatusConflict, mc.CodeRateLimited: http.StatusTooManyRequests,
+		mc.CodeInvalidPayload: http.StatusBadRequest} {
+		f.refuse = &mc.Error{Code: code}
+		if w := e.do(t, "POST", "/api/matter/controller/commission", passcodeBody, "session"); w.Code != status || !strings.Contains(w.Body.String(), `"code":"`+code+`"`) {
+			t.Errorf("%s: %d %s", code, w.Code, w.Body)
+		}
+	}
+}
+
+// A device that does not answer is reported (503 unreachable) within 15 s, before a proxy's 20.
+func TestMatterCtlRemoveBudget(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatterCtl{}
+	e.s.SetMatterController(f)
+	w := e.do(t, "DELETE", "/api/matter/controller/devices/gniazdko", "", "session")
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"code":"unreachable"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if f.budget <= 0 || f.budget > 15*time.Second {
+		t.Fatalf("Remove was given %v", f.budget)
+	}
 }

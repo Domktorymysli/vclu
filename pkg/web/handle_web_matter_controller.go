@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -194,11 +196,11 @@ func (s *Server) handleAPIMatterCtlDevices(c *gin.Context) {
 // handleAPIMatterCtlCommission starts pairing a device.
 //
 //	@Summary		Pair a Matter device
-//	@Description	Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app), with its QR code text (MT:...) or its 11- or 21-digit manual code. Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code is never stored or logged. Panel session, or the home's owner and admins through the cloud or the LAN listener.
+//	@Description	Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code and the passcode are never stored, logged or returned. Panel session, or the home's owner and admins through the cloud or the LAN listener.
 //	@Tags			matter
 //	@Accept			json
 //	@Produce		json
-//	@Param			request	body		object	true	"{payload, name, area}"
+//	@Param			request	body		web.MatterCommissionRequest	true	"{payload, name, area} or {passcode, address, port?, vendorId?, productId?, name, area}"
 //	@Success		202		{object}	controller.Job
 //	@Failure		400		{object}	web.APIError	"code invalid_payload"
 //	@Failure		403		{object}	web.APIError	"code not_admin"
@@ -213,12 +215,14 @@ func (s *Server) handleAPIMatterCtlCommission(c *gin.Context) {
 	if !jsonBody(c) {
 		return
 	}
-	var req struct {
-		Payload string `json:"payload"`
-		Name    string `json:"name"`
-		Area    string `json:"area"`
+	var body MatterCommissionRequest
+	err := c.ShouldBindJSON(&body)
+	var req mc.CommissionRequest
+	if err == nil {
+		req, err = body.request()
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	body.Payload, body.Passcode = "", nil
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "code": mc.CodeInvalidPayload})
 		return
 	}
@@ -226,14 +230,66 @@ func (s *Server) handleAPIMatterCtlCommission(c *gin.Context) {
 	if a := c.GetString(ctxRemoteActor); a != "" {
 		by = a
 	}
-	j, err := s.matterCtl.Commission(mc.CommissionRequest{Payload: req.Payload, Name: req.Name, Area: req.Area, By: by})
-	req.Payload = ""
+	req.By = by
+	j, err := s.matterCtl.Commission(req)
+	req.Payload, req.Passcode = "", 0
 	if err != nil {
 		code := mc.CodeOf(err)
 		c.JSON(commissionStatus(code), gin.H{"error": code, "code": code})
 		return
 	}
 	c.JSON(http.StatusAccepted, j)
+}
+
+// MatterCommissionRequest is a pairing as a client sends it: a code (payload), or a passcode with the
+// address where the device waits (a phone's hand-off).
+type MatterCommissionRequest struct {
+	Payload   string `json:"payload,omitempty" example:"MT:Y.K9042C00KA0648G00"`
+	Passcode  *int64 `json:"passcode,omitempty" example:"20202021"`
+	Address   string `json:"address,omitempty" example:"fe80::1c2:3ff:fe04:506"`
+	Port      int64  `json:"port,omitempty" example:"5540"`
+	VendorID  int64  `json:"vendorId,omitempty" example:"5264"`
+	ProductID int64  `json:"productId,omitempty" example:"6245"`
+	Name      string `json:"name" example:"Gniazdko salon"`
+	Area      string `json:"area" example:"Salon"`
+}
+
+// matterPort is where a device waits in pairing mode unless the client says otherwise.
+const matterPort = 5540
+
+var errCommissionBody = errors.New("invalid pairing request")
+
+// request checks the form; the passcode's own checks are the controller's.
+func (b MatterCommissionRequest) request() (mc.CommissionRequest, error) {
+	r := mc.CommissionRequest{Payload: b.Payload, Name: b.Name, Area: b.Area}
+	if b.Passcode == nil && b.Address == "" {
+		if b.Payload == "" {
+			return r, errCommissionBody
+		}
+		return r, nil
+	}
+	if b.Payload != "" || b.Passcode == nil || *b.Passcode <= 0 || *b.Passcode > math.MaxUint32 || b.Port < 0 || b.Port > math.MaxUint16 {
+		return r, errCommissionBody
+	}
+	a, err := netip.ParseAddr(b.Address)
+	if err != nil || a.Zone() != "" {
+		return r, errCommissionBody
+	}
+	port := uint16(b.Port)
+	if port == 0 {
+		port = matterPort
+	}
+	r.Passcode, r.Address = uint32(*b.Passcode), netip.AddrPortFrom(a.Unmap(), port)
+	r.VendorID, r.ProductID = knownID(b.VendorID), knownID(b.ProductID)
+	return r, nil
+}
+
+// knownID is a vendor or product id, 0 (not known) for anything out of range.
+func knownID(v int64) uint16 {
+	if v <= 0 || v > math.MaxUint16 {
+		return 0
+	}
+	return uint16(v)
 }
 
 // jsonBody refuses a body that is not JSON: a cross-site form or text/plain post (no preflight)
@@ -325,7 +381,7 @@ func (s *Server) handleAPIMatterCtlUpdate(c *gin.Context) {
 // handleAPIMatterCtlRemove removes a device.
 //
 //	@Summary		Remove a Matter device
-//	@Description	Takes vclu off the device (the device stays in other apps it is in) and forgets it with its objects. A device that does not answer is kept (503, code unreachable) unless force=1: then vclu only forgets it.
+//	@Description	Takes vclu off the device (the device stays in other apps it is in) and forgets it with its objects. A device that does not answer within 15 s is kept (503, code unreachable) unless force=1: then vclu only forgets it.
 //	@Tags			matter
 //	@Produce		json
 //	@Param			id		path		string	true	"device id"
@@ -340,7 +396,7 @@ func (s *Server) handleAPIMatterCtlRemove(c *gin.Context) {
 	if !s.matterCtlAllowed(c) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 	err := s.matterCtl.Remove(ctx, c.Param("id"), c.Query("force") == "1" || c.Query("force") == "true")
 	switch {

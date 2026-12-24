@@ -1841,6 +1841,316 @@
                 }
             }
         },
+        "/api/matter/controller": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Whether vclu can pair Matter devices and whether the caller may (the panel in a session; through the cloud or the LAN listener the home's owner and admins), the number of paired devices and every error code of a pairing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Matter devices: what this person may do",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.MatterCtlInfo"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/areas": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The areas exposed objects are in, sorted: what a pairing's area may name.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Areas of the house",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/commission": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code and the passcode are never stored, logged or returned. Panel session, or the home's owner and admins through the cloud or the LAN listener.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Pair a Matter device",
+                "parameters": [
+                    {
+                        "description": "{payload, name, area} or {passcode, address, port?, vendorId?, productId?, name, area}",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/web.MatterCommissionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/controller.Job"
+                        }
+                    },
+                    "400": {
+                        "description": "code invalid_payload",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "code not_admin",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "409": {
+                        "description": "code busy",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "429": {
+                        "description": "code rate_limited",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/commission/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "status pending, commissioned or failed; error one of the codes of GET /api/matter/controller (timeout, attestation_failed, already_commissioned, fabric_full, unreachable, invalid_payload, busy, rate_limited, failed) or null; device once commissioned. Kept an hour.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "A pairing's state",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "job id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controller.Job"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/devices": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Each device vclu paired: id (the object matter.\u003cid\u003e), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values. Through the cloud or the LAN listener for the home's owner and admins.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Paired Matter devices",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/controller.DeviceStatus"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/devices/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Takes vclu off the device (the device stays in other apps it is in) and forgets it with its objects. A device that does not answer within 15 s is kept (503, code unreachable) unless force=1: then vclu only forgets it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Remove a Matter device",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "device id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "forget a device that does not answer",
+                        "name": "force",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIOK"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "503": {
+                        "description": "code unreachable",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Sets the device's name and area (its objects follow at once); the id, and so the object path, stays.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Rename a Matter device",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "device id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{name, area}",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controller.DeviceStatus"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/matter/fabrics/{index}/remove": {
             "post": {
                 "security": [
@@ -4442,6 +4752,114 @@
                 }
             }
         },
+        "controller.DeviceStatus": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "string"
+                },
+                "area": {
+                    "type": "string"
+                },
+                "fabrics": {
+                    "description": "controllers the device has (vclu among them), 0 unknown",
+                    "type": "integer"
+                },
+                "functions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/controller.Function"
+                    }
+                },
+                "id": {
+                    "description": "matter.\u003cid\u003e in the registry; never changes",
+                    "type": "string"
+                },
+                "lastSeen": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nodeId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "online": {
+                    "type": "boolean"
+                },
+                "productId": {
+                    "type": "integer"
+                },
+                "productName": {
+                    "type": "string"
+                },
+                "serialNumber": {
+                    "type": "string"
+                },
+                "values": {
+                    "description": "by function key, null while unknown",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number"
+                    }
+                },
+                "vendorId": {
+                    "type": "integer"
+                },
+                "vendorName": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.Function": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "description": "a dimmer with Color Control",
+                    "type": "boolean"
+                },
+                "endpoint": {
+                    "type": "integer"
+                },
+                "key": {
+                    "description": "Key names it within the device: \"\" for the device's first function, else its kind\n(\"power\"), with the endpoint when the kind repeats (\"temperature_3\").",
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.Job": {
+            "type": "object",
+            "properties": {
+                "device": {
+                    "description": "once commissioned",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/controller.DeviceStatus"
+                        }
+                    ]
+                },
+                "ended": {
+                    "type": "string"
+                },
+                "error": {
+                    "description": "a code of Codes, null unless failed",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "started": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "history.Entry": {
             "type": "object",
             "properties": {
@@ -4595,7 +5013,7 @@
                     "type": "integer"
                 },
                 "keptOff": {
-                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.",
+                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it is off: switched off on the\npanel, or never paired (the first start is the panel's).",
                     "type": "boolean"
                 },
                 "lastCommand": {
@@ -5415,12 +5833,6 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
                 -9223372036854775808,
                 9223372036854775807,
                 1,
@@ -5429,8 +5841,6 @@
                 1000000000,
                 60000000000,
                 3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -5439,12 +5849,6 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
                 "minDuration",
                 "maxDuration",
                 "Nanosecond",
@@ -5453,8 +5857,6 @@
                 "Second",
                 "Minute",
                 "Hour",
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5788,6 +6190,65 @@
                 },
                 "include_proxy": {
                     "type": "boolean"
+                }
+            }
+        },
+        "web.MatterCommissionRequest": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "fe80::1c2:3ff:fe04:506"
+                },
+                "area": {
+                    "type": "string",
+                    "example": "Salon"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Gniazdko salon"
+                },
+                "passcode": {
+                    "type": "integer",
+                    "example": 20202021
+                },
+                "payload": {
+                    "type": "string",
+                    "example": "MT:Y.K9042C00KA0648G00"
+                },
+                "port": {
+                    "type": "integer",
+                    "example": 5540
+                },
+                "productId": {
+                    "type": "integer",
+                    "example": 6245
+                },
+                "vendorId": {
+                    "type": "integer",
+                    "example": 5264
+                }
+            }
+        },
+        "web.MatterCtlInfo": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "commission": {
+                    "description": "this person may pair and remove",
+                    "type": "boolean"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "errors": {
+                    "description": "the error codes a commissioning may end with",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

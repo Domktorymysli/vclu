@@ -115,9 +115,14 @@ The other direction: vclu pairs other vendors' Matter devices (a Shelly Plug) on
 fabric and controls them. Library: vclu-loom's `controller` and `client`.
 
 ## Pairing
-- `Commission` checks the code (`ParsePayload`), the one running job and the hourly limit, then
-  returns a `Job`; the code lives only in that job's goroutine and is never logged, stored or
-  returned (`TestPairControlRestartRemove` greps the logs and every stored file for it).
+- `Commission` checks the code (`ParsePayload`), or a passcode with the address where the device
+  waits (`CommissionRequest.target`; never both), the one running job and the hourly limit, then
+  returns a `Job`; the code or passcode lives only in that job's goroutine and is never logged,
+  stored or returned (`TestPairControlRestartRemove` pairs both ways and greps the logs and every
+  stored file for them).
+- A link-local address without a zone goes out on `Options.Interface`, else the first LAN
+  interface with a link-local address (`withZone`, `TestLinkLocalZone`): the phone's zone means
+  nothing here.
 - Errors carry a code of `Codes` (`classify`): clients and the page show them, never the text.
   PASE failing on a found device is `invalid_payload`, on no answer `unreachable`; AddNOC's
   FabricConflict is `already_commissioned`, TableFull `fabric_full` (loom's `NOCError`).
@@ -156,6 +161,12 @@ fabric and controls them. Library: vclu-loom's `controller` and `client`.
 ## Who may pair
 Panel: a session (never the API key). Tunnel and LAN listener: owner and admin by the house's
 own members list (`LocalAccess.MemberRole`), not the cloud's role header.
+
+API (`pkg/web/handle_web_matter_controller.go`, the same on the panel, the tunnel and the LAN
+listener): `GET /api/matter/controller` (commission: may this person pair), `GET .../areas`,
+`GET .../devices`, `POST .../commission` (`{payload}` or `{passcode, address, port?, vendorId?,
+productId?}`, with name and area; 202 and a job), `GET .../commission/{id}`, `PATCH` and
+`DELETE .../devices/{id}` (15 s, then 503 `unreachable` unless `force=1`).
 
 ## Hardware notes
 Shelly Plug M Gen3 (VID 0x1490, PID 0x1865, fw 1.3.0): attests with the DCL roots; PASE over
