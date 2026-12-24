@@ -281,7 +281,7 @@ func TestWeekSchedulerWidgetMalformed(t *testing.T) {
 
 // The imported page's SCHEDULER is this tile on the object.
 func TestWeekSchedulerImportedWidget(t *testing.T) {
-	engine, _, _ := newWeekEngine(t)
+	engine, clu, _ := newWeekEngine(t)
 	readWeek(t, engine)
 	mustExec(t, engine, `_dashboards = {}; _dashboardOrder = {}`)
 	in := dashspec.Interface{ID: "if-1", Label: "Dom", Source: "myGrenton", Pages: []dashspec.Page{{ID: "9", Label: "Plan",
@@ -295,7 +295,18 @@ func TestWeekSchedulerImportedWidget(t *testing.T) {
 	}
 	var wk map[string]any
 	dashJSON(t, engine, `Dashboard.API.scheduleWeek("imported_9", "w60", {})`, &wk)
-	if wk["week"] == nil || wk["error"] != nil {
+	if wk["week"] == nil || wk["error"] != nil || wk["editable"] != false {
 		t.Errorf("imported week %v", wk)
+	}
+	// read-only until the format is checked on a CLU: a save is refused, nothing written
+	edit := weekEdit(t, engine, 1, `w.mo = {}`)
+	if r := widgetAction(t, engine, "imported_9", "w60", "set", "nil", "{ valueJSON = '"+edit+"' }"); r["status"] != 403.0 || r["error"] != "readonly" {
+		t.Errorf("save on the imported tile %v", r)
+	}
+	if r := widgetAction(t, engine, "imported_9", "w60", "stop", "nil", "{}"); r["status"] != 403.0 {
+		t.Errorf("stop on the imported tile %v", r)
+	}
+	if got := clu.planWrites(); got != "0" {
+		t.Errorf("written %s", got)
 	}
 }

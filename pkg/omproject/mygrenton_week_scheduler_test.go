@@ -69,10 +69,18 @@ func TestReadInterfaceWeekScheduler(t *testing.T) {
 	if strings.Contains(left, "no vclu widget") || strings.Contains(left, "not supported") {
 		t.Errorf("left out:\n%s", left)
 	}
-	// the page places the week tile on the scheduler
+	// the page places the week tile on the scheduler, read-only until the format is checked on a CLU
 	lua := dashspec.PageLua(p.Interfaces[0], *page)
-	if want := `s:schedule("w60", "Ogrzewanie", _:get("CLU221000002.SCH0001"))`; !strings.Contains(lua, want) {
-		t.Errorf("page has no %s:\n%s", want, lua)
+	for _, want := range []string{
+		`s:schedule("w60", "Ogrzewanie", _:get("CLU221000002.SCH0001"):readonly())`,
+		"-- remove :readonly() after _:get(...) in its s:schedule line.",
+	} {
+		if !strings.Contains(lua, want) {
+			t.Errorf("page has no %s:\n%s", want, lua)
+		}
+	}
+	if _, does := dashspec.Describe(page.Widgets[0]); len(does) != 0 {
+		t.Errorf("an imported scheduler does %q", does)
 	}
 	for _, c := range p.CLUs {
 		if c.ID == "CLU221000002" && !strings.Contains(p.OMLua(c), `SCH0001 = OBJECT:new(16, "SCH0001")`) {
