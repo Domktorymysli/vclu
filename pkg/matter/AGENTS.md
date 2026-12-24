@@ -108,3 +108,84 @@ a new one (the library has no window with another passcode), so every window has
 session while vclu's window is open; never to the API key (which also cannot save, open the
 window or remove an ecosystem), Lua or MCP, also with Dev Mode. Keys, the verifier and the
 passcode are never logged or returned (`TestStatusHasNoSecrets`).
+
+# pkg/matter/controller: Matter controller
+
+The other direction: vclu pairs other vendors' Matter devices (a Shelly Plug) onto its own
+fabric and controls them. Library: vclu-loom's `controller` and `client`.
+
+## Pairing
+- `Commission` checks the code (`ParsePayload`), or a passcode with the address where the device
+  waits (`CommissionRequest.target`; never both), the one running job and the hourly limit, then
+  returns a `Job`; the code or passcode lives only in that job's goroutine and is never logged,
+  stored or returned (`TestPairControlRestartRemove` pairs both ways and greps the logs and every
+  stored file for them).
+- A link-local address without a zone goes out on `Options.Interface`, else the first LAN
+  interface with a link-local address (`withZone`, `TestLinkLocalZone`): the phone's zone means
+  nothing here.
+- Errors carry a code of `Codes` (`classify`): clients and the page show them, never the text.
+  PASE failing on a found device is `invalid_payload`, on no answer `unreachable`; AddNOC's
+  FabricConflict is `already_commissioned`, TableFull `fabric_full` (loom's `NOCError`).
+- A device with the same vendor, product and serial paired again (after a reset) keeps its id,
+  name and area; its old node is forgotten.
+- The interview reads Descriptor of every endpoint: `functionsOf` makes the functions,
+  actuators first, so `matter.<id>` is the plug or the light. At most 64 endpoints and 32
+  functions; a device with none is unpaired again at once.
+
+## Attestation
+- `trust` is the TrustStore: the embedded DCL snapshot (`paa/dcl-paa.pem`, regenerate with
+  `go run ./tools/dclpaa`), plus a later DCL download kept as `vclu-paa-dcl`. Its `PAA` runs on
+  the library's loop: it never touches the network; a miss is noted, and the job downloads the
+  DCL's roots (at most every 6 h, `refreshFrom`) and pairs once more.
+- CD keys are loom's (the CSA's). Test PAAs and development CDs only with
+  `matter.controllerTestDevices` in .vclu.json, never from the panel or the API.
+
+## Subscriptions and commands
+- One subscription per device (`subscribeRequest`: the functions' attributes and
+  CommissionedFabrics), max interval 60 s. `client.Node.Subscribe` returns only once the first
+  one is established; a device that is off at start is retried with backoff (5 s to 5 min), and
+  so is one the library gave up on (`OnError` with a negative retry).
+- Commands go through a channel per device, so they run in order; their result is an event.
+- Lua polls events (`PollEvent`, `MatterDevices.pollEvents` every 100 ms), as Satel does; a
+  device added or removed reloads Lua (`OnDevicesChanged`), a rename is an event.
+
+## Lua objects (pkg/lua/runtime/integrations/matter/MatterDevices.lua)
+- Paths are `matter.<id>` and `matter.<id>.<key>`; the id is made from the name at pairing and
+  never changes (a rename keeps scripts working).
+- Availability: objects carry `_link = "matter.<id>"` and `_offline`; `ExposedHandle:_linkId`
+  and `isAvailable` treat the link as a CLU, so `availability_changed {clu = "matter.<id>"}`
+  reaches HomeKit, the Matter bridge, Home Assistant and dashboards.
+- A device paired here and also exposed to vclu's own bridge shows twice in Apple Home if it is
+  in Apple Home itself; the Matter access column decides.
+
+## Who may pair
+Panel: a session (never the API key). Tunnel and LAN listener: owner and admin by the house's
+own members list (`LocalAccess.MemberRole`), not the cloud's role header. An API client on the
+LAN listener only with *Matter pairing* on its page (`APIClient.MatterPairing`, off by default
+and for clients made before it); `lanClientViewer` puts the client, read from the config for
+this request, in `ctxClient`. `matterCtlMayChange` is the one decision; it also gives the ping's
+`matter_commission` cap (`TestMatterCtlClientPairing`).
+
+API (`pkg/web/handle_web_matter_controller.go`, the same on the panel, the tunnel and the LAN
+listener): `GET /api/matter/controller` (commission: may this person pair), `GET .../areas`,
+`GET .../devices`, `POST .../commission` (`{payload}` or `{passcode, address, port?, vendorId?,
+productId?}`, with name and area; 202 and a job), `GET .../commission/{id}`, `PATCH` and
+`DELETE .../devices/{id}` (15 s, then 503 `unreachable` unless `force=1`).
+
+## Hardware notes
+Shelly Plug M Gen3 (VID 0x1490, PID 0x1865, fw 1.3.0): attests with the DCL roots; PASE over
+IPv6 link-local, CASE over IPv4; OnOff on endpoint 1. With Matter on and no fabric it may still
+advertise no commissioning window until pairing is turned on (or Matter reset) in its own app.
+
+## Docs (draft for docs.vclu.pl)
+
+> **Urządzenia Matter w vclu.** vclu może sam sterować urządzeniami Matter innych firm, na
+> przykład gniazdkiem Shelly. Na stronie *Matter › Urządzenia Matter* wpisz kod z naklejki
+> (tekst kodu QR `MT:…` albo 11-cyfrowy kod), nazwę i pomieszczenie. Urządzenie musi być w
+> trybie parowania: nowe zwykle przyciskiem albo w aplikacji producenta, a takie, które już jest
+> w Apple Home czy Google Home, przez „Udostępnij” / „Włącz tryb parowania” tam (wtedy działa w
+> obu miejscach). Każde urządzenie staje się obiektem `matter.<id>`: gniazdko to przełącznik,
+> a jego moc i energia to osobne odczyty (`matter.<id>.power`, `matter.<id>.energy`). W Lua:
+> `Matter.device("gniazdko_salon"):switchOn()`. Obiekty pojawiają się w Kontroli dostępu jak
+> inne, więc trafiają do Home Assistant, HomeKit i na dashboardy. vclu sprawdza, czy urządzenie
+> ma certyfikat Matter (lista producentów CSA); urządzenia testowe są odrzucane.

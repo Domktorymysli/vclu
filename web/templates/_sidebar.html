@@ -9,7 +9,7 @@
             <i class="bi bi-graph-up"></i>
             <span class="nav-label">Stats</span>
         </a>
-        <div class="nav-group {{if or (eq .currentPage "grenton") (eq .currentPage "satel") (eq .currentPage "mqtt") (eq .currentPage "homekit") (eq .currentPage "matter") (eq .currentPage "mcp") (eq .currentPage "clients") (eq .currentPage "cloud")}}open{{end}}" id="navGroupIntegrations">
+        <div class="nav-group {{if or (eq .currentPage "grenton") (eq .currentPage "satel") (eq .currentPage "mqtt") (eq .currentPage "homekit") (eq .currentPage "matter") (eq .currentPage "matter-devices") (eq .currentPage "mcp") (eq .currentPage "clients") (eq .currentPage "cloud")}}open{{end}}" id="navGroupIntegrations">
             <div class="nav-group-header" data-tooltip="Integracje">
                 <i class="bi bi-stack"></i>
                 <span class="nav-label">Integracje</span>
@@ -35,6 +35,10 @@
                 <a href="/matter" class="nav-item nav-sub-item {{if eq .currentPage "matter"}}active{{end}}" data-tooltip="Matter">
                     <i class="bi bi-diagram-3"></i>
                     <span class="nav-label">Matter</span>
+                </a>
+                <a href="/matter/devices" class="nav-item nav-sub-item {{if eq .currentPage "matter-devices"}}active{{end}}" data-tooltip="{{index .t "matter_devices.title"}}">
+                    <i class="bi bi-plug"></i>
+                    <span class="nav-label">{{index .t "matter_devices.title"}}</span>
                 </a>
                 <a href="/mcp-dashboard" class="nav-item nav-sub-item {{if eq .currentPage "mcp"}}active{{end}}" data-tooltip="MCP">
                     <i class="bi bi-robot"></i>

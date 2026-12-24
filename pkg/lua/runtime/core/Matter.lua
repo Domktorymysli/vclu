@@ -5,6 +5,7 @@
 --   local s = Matter.bridge():status()      -- { enabled, running, name, port, devices, fabrics, windowOpen, keptOff,
 --                                           --   sessions, commands, failures, lastCommand }
 --   for _, f in ipairs(Matter.bridge():fabrics()) do print(f.name, f.added) end
+--   Matter.device("gniazdko_salon"):switchOn() -- a device paired on the Matter devices page
 --
 -- The bridge is off until turned on. :name() turns it on at every load of the script that calls
 -- it, once the load is complete (every module and auto-expose done), unless it was switched off
@@ -55,6 +56,22 @@ end
 function Bridge:status()
     if not __go_matter_status then return { enabled = false, running = false } end
     return JSON:decode(__go_matter_status())
+end
+
+--- A device paired on the Matter devices page (vclu as the controller): its first function
+-- (the plug, the light) for "gniazdko_salon", another of its functions for "gniazdko_salon.power".
+-- The object is the registry's matter.<id>: switchOn/switchOff/toggle/getValue/onChange like any
+-- switch, dimmer or sensor. nil when there is no such device.
+-- @param id string the device's id, shown on the Matter devices page
+-- @return table|nil
+-- @api public
+-- @usage Matter.device("gniazdko_salon"):switchOn()
+function Matter.device(id)
+    if type(id) ~= "string" or id == "" then
+        error("Matter.device: an id, got " .. tostring(id), 2)
+    end
+    if not MatterDevices then return nil end
+    return MatterDevices.get(id)
 end
 
 --- The paired ecosystems: { index, name, vendorId, added } each.

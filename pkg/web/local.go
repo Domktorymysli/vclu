@@ -246,6 +246,22 @@ func (a *LocalAccess) MemberRoles(actor string) (roles []string, member, known b
 	return nil, false, true
 }
 
+// MemberRole is actor's permission in the cloud's members list ("owner", "admin", "member");
+// known is false when the list does not name them or no list came.
+func (a *LocalAccess) MemberRole(actor string) (role string, known bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.members.Version == 0 {
+		return "", false
+	}
+	for _, m := range a.members.Members {
+		if m.User == actor && remoteRoles[m.Role] {
+			return m.Role, true
+		}
+	}
+	return "", false
+}
+
 // listed returns the role and the home's own roles of t's person while the members list names
 // them and t's app. mu held.
 func (a *LocalAccess) listed(t localTokenRec) (string, []string, bool) {
@@ -413,7 +429,11 @@ func (s *Server) LocalHandler() http.Handler {
 	r.UseRawPath, r.UnescapePathValues = true, true
 	r.Use(gin.Recovery(), limitBody, markLAN, s.localViewer, staticCache)
 	r.GET("/api/local/ping", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"ok": true, "role": remoteRole(c), "caps": []string{proto.CapIssuedAt}})
+		caps := []string{proto.CapIssuedAt}
+		if s.matterCtl != nil && s.matterCtlRemoteChange(c) {
+			caps = append(caps, CapMatterCommission)
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true, "role": remoteRole(c), "caps": caps})
 	})
 	// a camera's stream address carries its password: only here, never through the tunnel
 	r.GET("/api/camera/:id/stream", s.handleLocalCameraStream)
@@ -480,6 +500,7 @@ func (s *Server) lanClientViewer(c *gin.Context, token string) {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
+	c.Set(ctxClient, cl)
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, "member") // Lua only tells the house from a remote viewer (roleKey)
 	c.Set(ctxViewerRoles, roles)

@@ -10,6 +10,9 @@ var haDiscoveryRefresh string
 //go:embed lua/diag_devices.lua
 var diagDevicesLua string
 
+//go:embed lua/exposed_areas.lua
+var exposedAreasLua string
+
 // defaultInitLua is written to modules/init.lua when it is missing.
 //
 //go:embed lua/default_init.lua

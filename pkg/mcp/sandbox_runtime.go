@@ -98,7 +98,14 @@ var sandboxExcluded = map[string]string{
 	"__go_satel_get_output":    satelState,
 	"__go_satel_get_temp":      satelState,
 	"__go_satel_poll_event":    satelState,
+
+	// the matter.* objects come from the live snapshot (describe); commands are blocked stubs
+	"__go_matterctl_devices": matterState,
+	"__go_matterctl_poll":    matterState,
 }
+
+const matterState = "Matter devices paired by vclu: the sandbox rebuilds matter.* objects from the live snapshot " +
+	"(MatterDevices.fromDescriptor); no subscription runs, and __go_matterctl_cmd is a blocked stub (matter.command)"
 
 const satelState = "Satel panel state: the sandbox rebuilds satel.* objects from the live snapshot; " +
 	"Satel.isAvailable() stays false as without a panel (its commands are blocked stubs)"

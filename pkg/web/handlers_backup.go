@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	mc "github.com/Domktorymysli/vclu/pkg/matter/controller"
 	"io"
 	"log"
 	"net/http"
@@ -603,8 +604,9 @@ func createBackupZip(zipPath string, dataDir string) error {
 		if base := filepath.Base(path); base == localKeyFile || base == localCertFile {
 			return nil
 		}
-		// nor the Matter bridge's keys (pkg/matter): restored elsewhere, it pairs again
-		if info.IsDir() && path == filepath.Join(dataDir, "matter") {
+		// nor the Matter bridge's keys (pkg/matter) and the controller's fabric and CA
+		// (pkg/matter/controller): restored elsewhere, they pair again
+		if info.IsDir() && (path == filepath.Join(dataDir, "matter") || path == filepath.Join(dataDir, mc.DirName)) {
 			return filepath.SkipDir
 		}
 		// the bell's entries say what happened here, not how to set it up again
