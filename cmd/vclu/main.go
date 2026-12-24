@@ -468,6 +468,7 @@ func main() {
 		mcpSrv.SetAutomations(automations)
 		webSrv.SetAutomations(automations)
 		webSrv.SetAutomationViewer(automationViewer(luaEngine, roles))
+		webSrv.SetAutomationLevel(lua.AutomationAccess{Engine: luaEngine, Members: roles}.MemberLevel)
 	}
 
 	// HomeKit after the first load: started earlier it published an empty bridge
