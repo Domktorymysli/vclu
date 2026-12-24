@@ -135,6 +135,7 @@ type SandboxEngine struct {
 	media        vclulua.MediaResolver // the media library, for "media:<name>"
 	chunksMu     sync.Mutex
 	chunksIdle   *time.Timer // drops the compiled runtime files when no draft test ran for a while
+	runs         int         // runs going on, which keep the compiled runtime files
 }
 
 // runtimeChunksIdle is how long compiled runtime files (~50 MB) are kept after the last draft test.
@@ -142,14 +143,23 @@ var runtimeChunksIdle = 10 * time.Minute
 
 var dropRuntimeChunks = vclulua.DropRuntimeChunks // a var for tests
 
-// keepRuntimeChunks restarts the idle wait after which the compiled runtime files are dropped.
-func (se *SandboxEngine) keepRuntimeChunks() {
+// runStarted keeps the compiled runtime files while a run goes on.
+func (se *SandboxEngine) runStarted() {
 	se.chunksMu.Lock()
 	defer se.chunksMu.Unlock()
+	se.runs++
 	if se.chunksIdle != nil {
 		se.chunksIdle.Stop()
 	}
-	se.chunksIdle = time.AfterFunc(runtimeChunksIdle, func() { dropRuntimeChunks() })
+}
+
+// runEnded starts the idle wait after which the last run's compiled runtime files are dropped.
+func (se *SandboxEngine) runEnded() {
+	se.chunksMu.Lock()
+	defer se.chunksMu.Unlock()
+	if se.runs--; se.runs == 0 {
+		se.chunksIdle = time.AfterFunc(runtimeChunksIdle, dropRuntimeChunks)
+	}
 }
 
 // NewSandboxEngine creates a new sandbox engine.
@@ -193,8 +203,7 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 	memLimit := sandboxMemoryLimit
 	// compiled runtime files are shared by every run; warm first so the base counts them
 	budget.enter(phaseRuntime)
-	se.keepRuntimeChunks()
-	defer se.keepRuntimeChunks()
+	se.runStarted()
 	vclulua.WarmRuntimeChunks(se.runtimePath)
 	budget.enter(phaseGC)
 	runtime.GC() // a base without leftover garbage, the same every run
@@ -202,7 +211,9 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 
 	done := make(chan error, 1)
 	go func() {
-		done <- se.runScenario(ctx, budget, draftPaths, sc, result, memLimit)
+		err := se.runScenario(ctx, budget, draftPaths, sc, result, memLimit)
+		se.runEnded() // when the Lua stops, also after a limit
+		done <- err
 	}()
 
 	// limitErr is the error of whichever limit cancelled ctx, if any.

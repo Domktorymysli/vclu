@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	vclulua "github.com/Domktorymysli/vclu/pkg/lua"
 )
 
 // probeLogs runs one draft and returns its print output.
@@ -55,7 +57,7 @@ func TestSandbox_CompiledRuntimeSharesNoState(t *testing.T) {
 	}
 }
 
-// A runtime file changed on disk is compiled again on the next test.
+// Runtime files run from the cache, and one changed on disk is compiled again on the next test.
 func TestSandbox_ChangedRuntimeFileCompiledAgain(t *testing.T) {
 	se, ws, _ := newTestSandbox(t)
 	rt := filepath.Join(t.TempDir(), "runtime")
@@ -63,27 +65,42 @@ func TestSandbox_ChangedRuntimeFileCompiledAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	se.runtimePath = rt
+	t.Cleanup(vclulua.DropRuntimeChunks) // the copy's chunks would stay for the other tests
 	writeDraft(t, ws, "modules/probe.lua", `print("probe=" .. tostring(__probe_431))`)
 
-	if logs := probeLogs(t, se, "modules/probe.lua"); !strings.Contains(logs, "probe=nil") {
-		t.Fatalf("before the change: %s", logs)
+	// the same probe line in a required file and in bootstrap, with the value v
+	at := time.Now().Add(-time.Hour)
+	orig := map[string][]byte{}
+	write := func(v string, mtime time.Time) {
+		t.Helper()
+		for _, f := range []string{"core/Persist.lua", "bootstrap_go.lua"} {
+			path := filepath.Join(rt, f)
+			if orig[f] == nil {
+				src, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				orig[f] = src
+			}
+			probe := `__probe_431 = (__probe_431 or "") .. "` + v + filepath.Base(f) + `;"` + "\n"
+			if err := os.WriteFile(path, append([]byte(probe), orig[f]...), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, mtime, mtime); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	for _, f := range []string{"core/Persist.lua", "bootstrap_go.lua"} { // a required file and bootstrap
-		path := filepath.Join(rt, f)
-		src, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		probe := `__probe_431 = (__probe_431 or "") .. "` + filepath.Base(f) + `;"` + "\n"
-		if err := os.WriteFile(path, append([]byte(probe), src...), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		later := time.Now().Add(time.Minute)
-		if err := os.Chtimes(path, later, later); err != nil {
-			t.Fatal(err)
-		}
+	write("A", at)
+	if logs := probeLogs(t, se, "modules/probe.lua"); !strings.Contains(logs, "probe=Abootstrap_go.lua;APersist.lua;") {
+		t.Fatalf("first test: %s", logs)
 	}
-	if logs := probeLogs(t, se, "modules/probe.lua"); !strings.Contains(logs, "probe=bootstrap_go.lua;Persist.lua;") {
+	write("B", at) // same size and mtime: the compiled chunks stay
+	if logs := probeLogs(t, se, "modules/probe.lua"); !strings.Contains(logs, "probe=Abootstrap_go.lua;APersist.lua;") {
+		t.Fatalf("the runtime files did not run from the cache: %s", logs)
+	}
+	write("B", at.Add(time.Second))
+	if logs := probeLogs(t, se, "modules/probe.lua"); !strings.Contains(logs, "probe=Bbootstrap_go.lua;BPersist.lua;") {
 		t.Fatalf("the changed runtime files did not run: %s", logs)
 	}
 }
@@ -96,11 +113,17 @@ func TestSandbox_RuntimeChunksDroppedWhenIdle(t *testing.T) {
 	runtimeChunksIdle, dropRuntimeChunks = 300*time.Millisecond, func() { drops.Add(1) }
 
 	se, ws, _ := newTestSandbox(t)
-	writeDraft(t, ws, "modules/probe.lua", `local x = 1`)
+	t.Cleanup(func() {
+		se.chunksMu.Lock()
+		defer se.chunksMu.Unlock()
+		se.chunksIdle.Stop()
+	})
+	// a run longer than the idle wait keeps them
+	writeDraft(t, ws, "modules/probe.lua", `local t0 = os.clock() while os.clock() - t0 < 0.5 do end`)
 	probeLogs(t, se, "modules/probe.lua")
 	probeLogs(t, se, "modules/probe.lua")
 	if n := drops.Load(); n != 0 {
-		t.Fatalf("dropped %d times between draft tests", n)
+		t.Fatalf("dropped %d times during or between draft tests", n)
 	}
 	time.Sleep(600 * time.Millisecond)
 	if n := drops.Load(); n != 1 {
