@@ -1,0 +1,3 @@
+### Plugins
+
+- **A plugin places its own widgets on its own dashboard** - an app plugin (a shopping list, household jobs) puts the scene widget it defines with `plugin:widget` on its `plugin:dashboard` with `:widget(name, id, label, options, opts)`, so it works right after it is installed, without a module to paste. Only the plugin's own types; another plugin's or a module's type, `object` options, `opts.actions` and actions marked `"user"` are refused at the plugin's line. Who opens the dashboard stays the user's. `plugin:has("dashboard:widget")` tells a plugin whether the vclu can ([#481](https://github.com/Domktorymysli/vclu/issues/481)).
