@@ -1,0 +1,3 @@
+### Dashboards
+
+- **A list item can be edited in place** - `section:list` takes `opts.onEdit = function(itemId, text)`: a tap on an item's text in the panel turns it into a field with that text, Enter saves, Esc or leaving the field cancels. The text passes the same checks as `onAdd` (trimmed, not empty, `maxLength`), the id must be one `getItems()` gives now, and `onEdit` returns as `onAdd` does (`false, 'message'` refuses under the field, a string is a toast). The widget's `capabilities` gain `edit` and the action `edit` takes `{id, text}`; a `readonly` viewer through vclu cloud is refused as for the other list actions. The iOS and Android apps follow in their own releases ([#487](https://github.com/Domktorymysli/vclu/issues/487)).

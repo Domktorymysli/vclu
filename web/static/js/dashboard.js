@@ -3675,9 +3675,12 @@
         });
     }
 
-    // Redrawn only when the items changed; after an error the last items stay
+    // Redrawn only when the items changed; after an error the last items stay. Not while an item
+    // is edited: the newest items wait for the edit to end
     function updateList(el, w, d) {
         if (!Array.isArray(d.items)) return;
+        el._listLast = d;
+        if (el._listEditing) return;
         var key = JSON.stringify(d.items);
         if (el._listKey === key) return;
         el._listKey = key;
@@ -3699,8 +3702,16 @@
                 body.appendChild(box);
             }
             var text = calEl('span', 'dash-list-text');
-            text.appendChild(calEl('span', 'dash-list-label', it.label));
+            var label = calEl('span', 'dash-list-label', it.label);
+            text.appendChild(label);
             if (it.note) text.appendChild(calEl('span', 'dash-list-note', it.note));
+            if (caps.edit) {
+                label.classList.add('editable');
+                label.addEventListener('click', function(e) {
+                    e.preventDefault(); // inside the checkbox's label: not a toggle
+                    editListItem(el, w, id, text, it.label);
+                });
+            }
             body.appendChild(text);
             li.appendChild(body);
             if (caps['delete']) {
@@ -3717,6 +3728,64 @@
             ul.appendChild(li);
         });
         el.querySelector('.dash-list-empty').hidden = d.items.length > 0;
+    }
+
+    // The item's text as a field: Enter saves {id, text}, Esc or leaving it cancels; a refusal
+    // shows under the field and the field stays
+    function editListItem(el, w, id, text, current) {
+        if (el._listEditing) return;
+        el._listEditing = true;
+        var input = calEl('input', 'dash-text-input dash-list-edit');
+        input.type = 'text';
+        input.value = current;
+        input.maxLength = w.maxLength || 200;
+        input.autocomplete = 'off';
+        input.enterKeyHint = 'done';
+        input.setAttribute('aria-label', T.editItem + ': ' + current);
+        var err = calEl('div', 'dash-text-error');
+        err.setAttribute('role', 'alert');
+        err.hidden = true;
+        var saved = Array.prototype.slice.call(text.childNodes);
+        text.textContent = '';
+        text.classList.add('editing');
+        text.appendChild(input);
+        text.appendChild(err);
+        var sending = false;
+        function end() {
+            if (!el._listEditing) return;
+            el._listEditing = false;
+            el._listKey = null;
+            if (el._listLast) updateList(el, w, el._listLast);
+            if (input.isConnected) { // nothing new to draw: the item as it was
+                text.classList.remove('editing');
+                text.textContent = '';
+                saved.forEach(function(n) { text.appendChild(n); });
+            }
+        }
+        input.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); });
+        input.addEventListener('input', function() { err.hidden = true; });
+        input.addEventListener('blur', function() { if (!sending) end(); });
+        input.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') { e.preventDefault(); end(); return; }
+            if (e.key !== 'Enter' || e.isComposing) return;
+            e.preventDefault();
+            var v = input.value.trim();
+            if (sending) return;
+            if (!v || v === current) { end(); return; }
+            sending = true;
+            listAction(el, w, 'edit', { id: id, text: v }, function(error) {
+                sending = false;
+                if (error) {
+                    err.textContent = error;
+                    err.hidden = false;
+                    input.focus();
+                    return;
+                }
+                end();
+            });
+        });
+        input.focus();
+        input.select();
     }
 
     // ---- Event scheduler: a CLU's rules (minute, hour, days 0 Mon .. 6 Sun) ----
