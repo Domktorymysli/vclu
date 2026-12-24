@@ -524,10 +524,9 @@ end
 -- Notifications: notify and notifyChannel permissions
 -- ============================================
 
---- A notification to the house's people (permission notify). Who gets it and through which
--- channels (the app, Telegram, an SMS) is the user's setting on the Powiadomienia page, the owner
--- by default; the plugin never names them. Its topic there is the plugin itself (the user may turn it
--- off for a person or mute it). Limited to 2 a minute and 10 an hour.
+--- A notification (permission notify). Its sender is the plugin ("plugin:<id>"): where it goes is
+-- the user's route for it on the Powiadomienia page, a push to the admins by default; the plugin
+-- names no channel or person. The user may mute it. Limited to 2 a minute and 10 an hour.
 -- @param opts table { title, body, priority = "normal"|"high", tag (a newer one with it replaces
 --   the older in the app), open (a dashboard of plugin.json "dashboards") }
 -- @return string|nil The notification's id; nil and why when no channel took it
@@ -537,16 +536,16 @@ function Plugin:notify(opts)
     return sandboxAPI(self, "notify").notify(opts)
 end
 
---- A channel the house's notifications can go through (permission notifyChannel): the user
--- routes people to it and sets their address on the Powiadomienia page. send(msg, address) gets
--- only the notifications routed to it, msg = { id, title, body, priority, tag, link } (link: the
--- dashboard's path, "/d/<id>", or nil), and the address set for that person; it returns true, or
--- false and why (an error or false is tried once more). The channel's id is "<plugin id>:<name>";
--- address.pattern starts with ^ and has at most 3 of * + - ?; at most 4 channels a plugin.
+--- A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>":
+-- the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an
+-- address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only
+-- what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's
+-- path, "/d/<id>", or nil; from: the sender's id), and returns true, or false and why (an error or
+-- false is tried once more). At most 4 channels a plugin.
 -- @param name string Lower-case letters, digits and _
--- @param spec table { label = "Telegram", send = function(msg, address) end, address = { label = "Chat id", pattern = "^-?%d+$" } }
+-- @param spec table { label = "Telegram: rodzina", send = function(msg) end }
 -- @return string The channel's id
--- @usage plugin:notifyChannel("telegram", { label = "Telegram", address = { label = "Chat id", pattern = "^-?%d+$" }, send = function(msg, chat) return sendMessage(chat, msg.title .. "\n" .. (msg.body or "")) end })
+-- @usage plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) return sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")) end })
 -- @api public
 function Plugin:notifyChannel(name, spec)
     return sandboxAPI(self, "notifyChannel").notifyChannel(name, spec)

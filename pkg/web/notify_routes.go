@@ -2,10 +2,9 @@ package web
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Domktorymysli/vclu/pkg/config"
@@ -13,14 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// The Powiadomienia page (decision 0006): who gets Notify's notifications and through which
-// channels. Read and changed only with the panel's own session: it holds people's phone numbers
-// and chat ids, which the panel's API key (an agent, an integration) has no need of.
+// The Powiadomienia page (decision 0006): Notify's channels, its senders and the routes between
+// them. Read and changed only with the panel's own session: a route decides who reads what.
 
-// SetNotifyRoutes connects the page to the routes; check asks Lua which addresses do not fit
-// their channel (Notify._badAddresses). Without it the page answers 503.
-func (s *Server) SetNotifyRoutes(rs *notify.RouteStore, check func(addressesJSON string) (string, error)) {
-	s.notifyRoutes, s.notifyCheck = rs, check
+// SetNotifyRoutes connects the page to the routes; test sends a channel's test through Lua
+// (Notify._test, JSON {ok, error}). Without them the page answers 503.
+func (s *Server) SetNotifyRoutes(rs *notify.RouteStore, test func(channel, title string) (string, error)) {
+	s.notifyRoutes, s.notifyTest = rs, test
 }
 
 // handleNotifyRoutesPage renders the Powiadomienia page.
@@ -36,51 +34,24 @@ func (s *Server) handleNotifyRoutesPage(c *gin.Context) {
 
 // NotifyRoutesView is GET /api/notify/routes.
 type NotifyRoutesView struct {
-	People   []NotifyPersonView  `json:"people"`
 	Channels []NotifyChannelView `json:"channels"`
 	Senders  []NotifySenderView  `json:"senders"`
-	// MembersKnown: false before the first members list from vclu cloud (not paired yet)
-	MembersKnown bool `json:"membersKnown"`
-	// Topics: general, :maxOn, the plugins that send and every topic seen, with counters and mutes
-	Topics []NotifyTopicView `json:"topics"`
 	// CountersSince: the counters are in memory and start again with vclu
 	CountersSince time.Time `json:"countersSince"`
 }
 
-// NotifyTopicView is a topic: who sends it, its counters of the last day and 7 days, its mute.
-type NotifyTopicView struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`            // general, system, calendar, plugin, module
-	Label      string `json:"label,omitempty"` // a calendar's name
-	Plugin     string `json:"plugin,omitempty"`
-	PluginName any    `json:"pluginName,omitempty"` // text or {pl, en}
-	// MutedUntil: RFC 3339 or "forever"; none when not muted
-	MutedUntil string              `json:"mutedUntil,omitempty"`
-	Counts     *notify.TopicCounts `json:"counts,omitempty"`
-}
-
-// NotifyPersonView is a person with their routes; a member without a route shows the default.
-type NotifyPersonView struct {
-	notify.Person
-	Member bool   `json:"member"`
-	Role   string `json:"role,omitempty"`   // a member's: owner, admin, member
-	Left   bool   `json:"left,omitempty"`   // a member with routes who is no longer in the home
-	Routed bool   `json:"routed,omitempty"` // has routes of their own (else the default)
-}
-
-// NotifyChannelView is a channel to route to: push, or one a plugin offers.
+// NotifyChannelView is a channel with its counters of the last day and 7 days and its last error.
 type NotifyChannelView struct {
-	notify.Channel
-	Builtin bool `json:"builtin,omitempty"`
-	Missing bool `json:"missing,omitempty"` // routed to, but its plugin is not running
+	notify.ChannelInfo
+	PluginName any                   `json:"pluginName,omitempty"` // text or {pl, en}
+	Counts     *notify.ChannelCounts `json:"counts,omitempty"`
 }
 
-// NotifySenderView is a plugin allowed "notify", or one with routes saved.
+// NotifySenderView is a sender with its routes (code's, page's, in effect), mute and counters.
 type NotifySenderView struct {
-	Plugin  string   `json:"plugin"`
-	People  []string `json:"people"`
-	Default bool     `json:"default,omitempty"` // nothing set: the owner
-	Running bool     `json:"running,omitempty"`
+	notify.SenderInfo
+	PluginName any                  `json:"pluginName,omitempty"`
+	Counts     *notify.SenderCounts `json:"counts,omitempty"`
 }
 
 // notifyAdmin answers 503 without the routes and 403 to the panel's API key.
@@ -98,166 +69,44 @@ func (s *Server) notifyAdmin(c *gin.Context) bool {
 
 func (s *Server) notifyRoutesView() NotifyRoutesView {
 	rs := s.notifyRoutes
-	routes := rs.Routes()
-	members, known := rs.Members()
-	channels, senders := rs.Registry()
-	v := NotifyRoutesView{MembersKnown: known, People: []NotifyPersonView{}, Senders: []NotifySenderView{}}
-
-	routed := map[string]notify.Person{}
-	for _, p := range routes.People {
-		routed[p.ID] = p
-	}
-	inHome := map[string]bool{}
-	for _, m := range members {
-		inHome[m.User] = true
-		p, ok := routed[m.User]
-		if !ok {
-			p = notify.Person{ID: m.User, Normal: []string{notify.ChannelPush}, High: []string{notify.ChannelPush}}
+	o := rs.Overview()
+	senderCounts, channelCounts := rs.Stats().View(), rs.Stats().Channels()
+	namer, _ := s.pluginController.(interface{ PluginName(id string) any })
+	name := func(id string) any {
+		if namer == nil || id == "" {
+			return nil
 		}
-		p.Name = m.Name
-		v.People = append(v.People, NotifyPersonView{Person: p, Member: true, Role: m.Role, Routed: ok})
+		return namer.PluginName(id)
 	}
-	for _, p := range routes.People {
-		member := strings.HasPrefix(p.ID, "cloud:")
-		if member && inHome[p.ID] {
-			continue
+	v := NotifyRoutesView{Channels: []NotifyChannelView{}, Senders: []NotifySenderView{}, CountersSince: rs.Stats().Since()}
+	for _, ch := range o.Channels {
+		cv := NotifyChannelView{ChannelInfo: ch, PluginName: name(ch.Plugin)}
+		if c, ok := channelCounts[ch.ID]; ok {
+			cv.Counts = &c
 		}
-		v.People = append(v.People, NotifyPersonView{Person: p, Member: member, Left: member && known, Routed: true})
+		v.Channels = append(v.Channels, cv)
 	}
-
-	v.Channels = append(v.Channels, NotifyChannelView{Channel: notify.Channel{ID: notify.ChannelPush}, Builtin: true})
-	running := map[string]bool{}
-	for _, ch := range channels {
-		running[ch.ID] = true
-		v.Channels = append(v.Channels, NotifyChannelView{Channel: ch})
-	}
-	var missing []string
-	for _, p := range routes.People {
-		for _, list := range [][]string{p.Normal, p.High} {
-			for _, ch := range list {
-				if ch != notify.ChannelPush && !running[ch] {
-					running[ch] = true
-					missing = append(missing, ch)
-				}
-			}
+	for _, in := range o.Senders {
+		sv := NotifySenderView{SenderInfo: in, PluginName: name(in.Plugin)}
+		if c, ok := senderCounts[in.ID]; ok {
+			sv.Counts = &c
 		}
-		for ch := range p.Addresses {
-			if !running[ch] {
-				running[ch] = true
-				missing = append(missing, ch)
-			}
-		}
+		v.Senders = append(v.Senders, sv)
 	}
-	sort.Strings(missing)
-	for _, ch := range missing {
-		plugin, _, _ := strings.Cut(ch, ":")
-		v.Channels = append(v.Channels, NotifyChannelView{Channel: notify.Channel{ID: ch, Plugin: plugin}, Missing: true})
-	}
-
-	ids := map[string]bool{}
-	for _, id := range senders {
-		ids[id] = true
-	}
-	for id := range routes.Senders {
-		ids[id] = true
-	}
-	running = map[string]bool{}
-	for _, id := range senders {
-		running[id] = true
-	}
-	list := make([]string, 0, len(ids))
-	for id := range ids {
-		list = append(list, id)
-	}
-	sort.Strings(list)
-	for _, id := range list {
-		people, set := routes.Senders[id]
-		if people == nil {
-			people = []string{}
-		}
-		v.Senders = append(v.Senders, NotifySenderView{Plugin: id, People: people, Default: !set, Running: running[id]})
-	}
-	v.Topics = s.notifyTopicsView(list, routes)
-	v.CountersSince = rs.Stats().Since()
 	return v
 }
 
-// notifyTopicsView lists the topics: vclu's two, the plugins that send, then those seen, counted,
-// muted or turned off for someone.
-func (s *Server) notifyTopicsView(plugins []string, routes notify.Routes) []NotifyTopicView {
-	rs := s.notifyRoutes
-	counts, mutes := rs.Stats().View(), rs.Mutes()
-	labels := map[string]string{}
-	ids := []string{notify.TopicGeneral, notify.TopicMaxOn}
-	for _, id := range plugins {
-		ids = append(ids, "plugin:"+id)
-	}
-	for _, t := range rs.Topics() {
-		ids = append(ids, t.ID)
-		labels[t.ID] = t.Label
-	}
-	var more []string
-	for id := range counts {
-		more = append(more, id)
-	}
-	for id := range mutes {
-		more = append(more, id)
-	}
-	for _, p := range routes.People {
-		more = append(more, p.TopicsOff...)
-	}
-	sort.Strings(more)
-	ids = append(ids, more...)
-
-	namer, _ := s.pluginController.(interface{ PluginName(id string) any })
-	out := []NotifyTopicView{}
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		kind, rest, ok := strings.Cut(id, ":")
-		if !ok {
-			kind = "module"
-			if id == notify.TopicGeneral {
-				kind = "general"
-			}
-		}
-		v := NotifyTopicView{ID: id, Kind: kind, Label: labels[id], MutedUntil: mutes[id]}
-		if kind == "plugin" {
-			v.Plugin = rest
-			if namer != nil {
-				v.PluginName = namer.PluginName(rest)
-			}
-		}
-		if c, ok := counts[id]; ok {
-			v.Counts = &c
-		}
-		out = append(out, v)
-	}
-	// vclu's, then calendars, plugins and modules, each by id
-	order := map[string]int{"general": 0, "system": 1, "calendar": 2, "plugin": 3, "module": 4}
-	sort.SliceStable(out, func(i, j int) bool {
-		if order[out[i].Kind] != order[out[j].Kind] {
-			return order[out[i].Kind] < order[out[j].Kind]
-		}
-		return out[i].ID < out[j].ID
-	})
-	return out
-}
-
-// notifyMuteFor is how long the page mutes a topic for; 0 until unmuted.
+// notifyMuteFor is how long the page mutes a sender for; 0 until unmuted.
 var notifyMuteFor = map[string]time.Duration{"1h": time.Hour, "8h": 8 * time.Hour, "24h": 24 * time.Hour, "forever": 0}
 
-// handleAPINotifyMute mutes a topic
+// handleAPINotifyMute mutes a sender
 //
-//	@Summary		Mute a notification topic
-//	@Description	Nobody gets the notifications of `topic` (a plugin's "plugin:<id>", a calendar's "calendar:<id>", "system:maxOn", "general" or a module's own) for `for` ("1h", "8h", "24h" or "forever"); they are counted as muted. High priority from a module or vclu still goes; a plugin's does not. Kept with the routes. The panel's session only. Answers the routes.
+//	@Summary		Mute a notification sender
+//	@Description	Nobody gets the notifications of `sender` ("general", a module's :from() id, "plugin:<id>", "calendar:<id>", "system:maxOn") for `for` ("1h", "8h", "24h" or "forever"); they are counted as muted. High priority from a module or vclu still goes; a plugin's does not. Kept with the routes. The panel's session only. Answers the routes.
 //	@Tags			system
 //	@Accept			json
 //	@Produce		json
-//	@Param			body	body		object{topic=string,for=string}	true	"What to mute"
+//	@Param			body	body		object{sender=string,for=string}	true	"What to mute"
 //	@Success		200		{object}	web.NotifyRoutesView
 //	@Failure		400		{object}	web.APIError
 //	@Failure		403		{object}	web.APIError
@@ -267,11 +116,11 @@ func (s *Server) handleAPINotifyMute(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Topic string `json:"topic"`
-		For   string `json:"for"`
+		Sender string `json:"sender"`
+		For    string `json:"for"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil || body.Topic == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"topic": "...", "for": "1h"|"8h"|"24h"|"forever"}`})
+	if err := c.ShouldBindJSON(&body); err != nil || body.Sender == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"sender": "...", "for": "1h"|"8h"|"24h"|"forever"}`})
 		return
 	}
 	d, ok := notifyMuteFor[body.For]
@@ -279,21 +128,21 @@ func (s *Server) handleAPINotifyMute(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": `"for" is "1h", "8h", "24h" or "forever"`})
 		return
 	}
-	if err := s.notifyRoutes.Mute(body.Topic, d); err != nil {
+	if err := s.notifyRoutes.Mute(body.Sender, d); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, s.notifyRoutesView())
 }
 
-// handleAPINotifyUnmute lets a muted topic go again
+// handleAPINotifyUnmute lets a muted sender go again
 //
-//	@Summary		Unmute a notification topic
-//	@Description	Removes the mute of `topic`. The panel's session only. Answers the routes.
+//	@Summary		Unmute a notification sender
+//	@Description	Removes the mute of `sender`. The panel's session only. Answers the routes.
 //	@Tags			system
 //	@Accept			json
 //	@Produce		json
-//	@Param			body	body		object{topic=string}	true	"The topic"
+//	@Param			body	body		object{sender=string}	true	"The sender"
 //	@Success		200		{object}	web.NotifyRoutesView
 //	@Failure		400		{object}	web.APIError
 //	@Failure		403		{object}	web.APIError
@@ -303,23 +152,23 @@ func (s *Server) handleAPINotifyUnmute(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Topic string `json:"topic"`
+		Sender string `json:"sender"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil || body.Topic == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"topic": "..."}`})
+	if err := c.ShouldBindJSON(&body); err != nil || body.Sender == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"sender": "..."}`})
 		return
 	}
-	if err := s.notifyRoutes.Unmute(body.Topic); err != nil {
+	if err := s.notifyRoutes.Unmute(body.Sender); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, s.notifyRoutesView())
 }
 
-// handleAPINotifyRoutes answers the routes
+// handleAPINotifyRoutes answers the channels, senders and routes
 //
 //	@Summary		Notification routes
-//	@Description	Who gets notifications (Notify, Cloud.notify, plugins) and through which channels: the people (members of vclu cloud and contacts), per person the channels for normal and high priority, an address per plugin channel and the topics turned off, the channels (push and those plugins offer), the plugins that send, with the people they reach (the owner by default), and the topics with their counters (in memory since countersSince) and mutes. The panel's session only: an API key gets 403.
+//	@Description	Notify's channels (built-in push and push:admins, modules' and plugins' channels, and those routed to but not running) with their counters and last error, and the senders with their routes: in code (Notify.route), set on this page, and the one in effect (page, code or the default: a push to every member, a plugin's to the admins), their mutes and counters (in memory since countersSince). The panel's session only: an API key gets 403.
 //	@Tags			system
 //	@Produce		json
 //	@Success		200	{object}	web.NotifyRoutesView
@@ -333,10 +182,10 @@ func (s *Server) handleAPINotifyRoutes(c *gin.Context) {
 	c.JSON(http.StatusOK, s.notifyRoutesView())
 }
 
-// handleAPINotifyRoutesSave saves the routes
+// handleAPINotifyRoutesSave saves the page's routes
 //
 //	@Summary		Save notification routes
-//	@Description	Replaces the routes with people and senders. An address must fit its channel's pattern (when the channel's plugin is running). The panel's session only.
+//	@Description	Replaces the page's routes: sender -> its channels, each {channel, high} (high: high priority only). A sender left out follows the code's route again. The panel's session only.
 //	@Tags			system
 //	@Accept			json
 //	@Produce		json
@@ -356,53 +205,86 @@ func (s *Server) handleAPINotifyRoutesSave(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request: " + err.Error()})
 		return
 	}
-	if err := notify.ValidateRoutes(r); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	if bad, err := s.badNotifyAddresses(r); err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "addresses not checked: " + err.Error()})
-		return
-	} else if bad != "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": bad, "code": "address"})
-		return
-	}
 	if err := s.notifyRoutes.SetRoutes(r); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		code := http.StatusInternalServerError
+		if notify.ValidateRoutes(r) != nil {
+			code = http.StatusBadRequest
+		}
+		c.JSON(code, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, s.notifyRoutesView())
 }
 
-// badNotifyAddresses names the first address that does not fit its channel, "" when all fit.
-func (s *Server) badNotifyAddresses(r notify.Routes) (string, error) {
-	type addr struct {
-		Person  string `json:"person"`
+// notifyTestLimit lets a channel be tested once in notifyTestEvery.
+type notifyTestLimit struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+const notifyTestEvery = 5 * time.Second
+
+func (l *notifyTestLimit) allow(channel string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if at, ok := l.last[channel]; ok && now.Sub(at) < notifyTestEvery {
+		return false
+	}
+	if l.last == nil || len(l.last) > 100 {
+		l.last = map[string]time.Time{}
+	}
+	l.last[channel] = now
+	return true
+}
+
+// handleAPINotifyTest sends a test notification through one channel
+//
+//	@Summary		Test a notification channel
+//	@Description	Sends one notification with `title` through `channel` at once, without a retry, and answers whether it went ({ok, error}); counted in the channel's counters, not a sender's. Once in 5 s per channel. The panel's session only.
+//	@Tags			system
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		object{channel=string,title=string}	true	"The channel and the test's title"
+//	@Success		200		{object}	object{ok=bool,error=string}
+//	@Failure		400		{object}	web.APIError
+//	@Failure		403		{object}	web.APIError
+//	@Failure		429		{object}	web.APIError
+//	@Router			/api/notify/test [post]
+func (s *Server) handleAPINotifyTest(c *gin.Context) {
+	if !s.notifyAdmin(c) {
+		return
+	}
+	var body struct {
 		Channel string `json:"channel"`
-		Address string `json:"address"`
+		Title   string `json:"title"`
 	}
-	var list []addr
-	for _, p := range r.People {
-		for ch, a := range p.Addresses {
-			if a != "" {
-				list = append(list, addr{p.ID, ch, a})
-			}
-		}
+	if err := c.ShouldBindJSON(&body); err != nil || !notify.ValidChannel(body.Channel) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": `send {"channel": "<channel id>", "title": "..."}`})
+		return
 	}
-	if len(list) == 0 || s.notifyCheck == nil {
-		return "", nil
+	title := strings.TrimSpace(body.Title)
+	if title == "" || len([]rune(title)) > 100 || strings.ContainsAny(title, "\r\n\t") {
+		title = "Test"
 	}
-	in, _ := json.Marshal(list)
-	out, err := s.notifyCheck(string(in))
+	if s.notifyTest == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "notifications are not available"})
+		return
+	}
+	if !s.notifyTests.allow(body.Channel, time.Now()) {
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "one test of a channel in 5 s"})
+		return
+	}
+	out, err := s.notifyTest(body.Channel, title)
 	if err != nil {
-		return "", err
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
 	}
-	var bad []addr
-	if err := json.Unmarshal([]byte(out), &bad); err != nil {
-		return "", err
+	var res struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error,omitempty"`
 	}
-	if len(bad) == 0 {
-		return "", nil
+	if json.Unmarshal([]byte(out), &res) != nil {
+		res.Error = "bad answer"
 	}
-	return fmt.Sprintf("%s: the address for %s does not fit the channel", bad[0].Person, bad[0].Channel), nil
+	c.JSON(http.StatusOK, res)
 }

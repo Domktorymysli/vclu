@@ -401,7 +401,11 @@ Contract: `pkg/lua/expose_click_test.go`, `pkg/homekit/click_test.go`.
 Home Assistant sends brightness 0..100 (`brightness_scale`); a dimmer's value is 0..1; an on/off
 light has no brightness at all. See `runtime/integrations/homeassistant/Commands.lua`.
 
-## Notify: an empty Lua table encodes as `[]`
-`JSON.encode({})` gives `[]`, which Go refuses to read as an object: a request whose fields may
-all be nil needs one that is always set (`Notify.lua`'s `priority`) or a Go side that takes `[]`
-(`notify.RouteStore.PlanJSON`).
+## Notify: senders, channels, routes (decision 0006)
+`runtime/core/Notify.lua` keeps the channels and the code's routes and tells Go after every change
+(`__go_notify_registry`); Go keeps the page's routes and mutes and answers per notification
+(`__go_notify_plan`: the page's route if set, muted). Lua resolves page, code, then default; one
+resolver, so the draft sandbox (no plan, `__sandbox_notify` reports instead of sending) and
+production agree. `JSON.encode({})` gives `[]`, which Go refuses as an object: Go reads Lua's
+tables with `notify.unmarshalLua`, and a request whose fields may all be nil keeps one always set
+(`priority`). Contract: `notify_routes_test.go`.

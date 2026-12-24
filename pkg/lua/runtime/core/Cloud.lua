@@ -18,8 +18,8 @@
 --
 --   Cloud.disable(); Cloud.enable(); if Cloud.enabled() then ... end
 --
--- Cloud.notify goes through Notify (core/Notify.lua): the Powiadomienia page may route it to
--- other channels too; with nothing set it is a push, as here.
+-- Cloud.notify goes through Notify (core/Notify.lua) as the sender "general": its route may take
+-- other channels too; with none it is a push, as here, and its to narrows the push.
 -- vCLU sends the notification to the cloud, which picks the people (to) and sends a push to
 -- their phones; the cloud never sees the buttons' code, only their labels. A pressed button
 -- comes back with who pressed it, and its run(who) runs here, as that person (origin "remote",
@@ -66,7 +66,7 @@ local function prune(t)
     end
 end
 
---- Sends a notification, through Notify: to the members' phones unless the Powiadomienia page routes it elsewhere. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+--- Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 -- @param opts table|string The options, or the title
 -- @param body string|nil The body, with a title
 -- @return string|nil The notification's id; nil and the reason when not sent
@@ -97,7 +97,7 @@ function Cloud.notify(opts, body)
         n.open = '/d/' .. d
     end
     if opts.actions ~= nil then n.actions = Cloud._checkActions(opts.actions, 'Cloud.notify', 3) end
-    return Notify._deliver('module', n)
+    return Notify._deliver('general', n)
 end
 
 --- Checks buttons as Cloud.notify and Notify's :actions take them: a list of { id, label, run, roles }.

@@ -63,9 +63,9 @@ func runProd(t *testing.T, script string) string {
 		PINLocked:      func(lua.PINLock) {},
 	})
 	engine.SetNotify(lua.NotifyBridge{
-		Plan:     func(string) (string, error) { return `{"push":{}}`, nil },
+		Plan:     func(string) (string, error) { return `{}`, nil },
 		Registry: func(string) error { return nil },
-		Count:    func(string, string, string) {},
+		Count:    func(string, string, string, string) {},
 	})
 	got, err := engine.Execute(script)
 	if err != nil {

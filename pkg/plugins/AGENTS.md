@@ -337,8 +337,10 @@ hand is documentation, not a plugin file.
 
 ## Notifications: notify and notifyChannel (#363, decision 0006)
 Plain permissions allowed on install like `modbus`; an update adding one waits (`allowedBy`), and
-`WithinRequest` drops a grant plugin.json does not ask for. A plugin sends through `Notify._plugin`
-and never names people or channels; a channel's id is `<plugin id>:<name>`, so another plugin with
-the same name never gets its routes. Routes live in Go (`pkg/notify/routes.go`) and reach Lua only
-as a plan per notification; nothing of them is in a plugin's environment. Tests:
-`pkg/lua/notify_routes_test.go`, `pkg/plugins/notify_permission_test.go`.
+`WithinRequest` drops a grant plugin.json does not ask for. A plugin's sender is always
+`plugin:<id>` (`Notify._plugin`, from the sandbox's id) and it names no channel or person; its
+channel's id is `<plugin id>:<name>` with a name without `:`, so it never takes another plugin's
+routes, and a plugin named `push` offers none (`push:admins` is built in). Where a channel
+delivers is the plugin's own config, never the routes. Routes live in Go (`pkg/notify/routes.go`)
+and reach Lua only as the page's word per notification; nothing of them is in a plugin's
+environment. Tests: `pkg/lua/notify_routes_test.go`, `pkg/plugins/notify_permission_test.go`.

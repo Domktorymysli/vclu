@@ -4,9 +4,9 @@ import (
 	"log"
 	"path/filepath"
 
-	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 	"github.com/Domktorymysli/vclu/pkg/logstream"
 	"github.com/Domktorymysli/vclu/pkg/lua"
+	"github.com/Domktorymysli/vclu/pkg/mcp"
 	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 	"github.com/Domktorymysli/vclu/pkg/web"
@@ -59,35 +59,13 @@ func (n *notifications) Close() {
 	}
 }
 
-// startNotifyRoutes loads who gets Notify's notifications (decision 0006) and connects Lua and
-// the Powiadomienia page to it. Before plugins load: their channels register on the first load.
-func startNotifyRoutes(cluDir string, engine *lua.LuaEngine, webSrv *web.Server) *notify.RouteStore {
+// startNotifyRoutes loads the page's notification routes (decision 0006) and connects Lua, the
+// Powiadomienia page and the MCP schema to them. Before plugins load: their channels register then.
+func startNotifyRoutes(cluDir string, engine *lua.LuaEngine, webSrv *web.Server, mcpSrv *mcp.MCPServer) {
 	rs := notify.NewRouteStore(notify.RoutesPath(cluDir), nil)
 	engine.SetNotify(lua.NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON, Count: rs.Count})
-	webSrv.SetNotifyRoutes(rs, func(js string) (string, error) { return engine.Call("Notify._badAddresses", js) })
-	return rs
-}
-
-// notifyMembers hands each members list from the cloud to the routes, then to next.
-func notifyMembers(rs *notify.RouteStore, next func(proto.Members)) func(proto.Members) {
-	return func(ms proto.Members) {
-		list := make([]notify.Member, 0, len(ms.Members))
-		for _, m := range ms.Members {
-			list = append(list, notify.Member{User: m.User, Name: m.Name, Role: m.Role})
-		}
-		rs.SetMembers(list)
-		if next != nil {
-			next(ms)
-		}
-	}
-}
-
-// notifyForgotten drops the members with the pairing, then calls next.
-func notifyForgotten(rs *notify.RouteStore, next func()) func() {
-	return func() {
-		rs.Forget()
-		if next != nil {
-			next()
-		}
-	}
+	webSrv.SetNotifyRoutes(rs, func(channel, title string) (string, error) {
+		return engine.Call("Notify._test", channel, title)
+	})
+	mcpSrv.SetNotifyRoutes(rs)
 }

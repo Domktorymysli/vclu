@@ -4,22 +4,25 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"unicode"
 )
 
-// Counters of Notify's notifications per topic, for the Powiadomienia page: kept in memory only
-// (a restart starts them again), in hourly buckets of the last 7 days.
+// Counters of Notify's notifications per sender and per channel, for the Powiadomienia page:
+// kept in memory only (a restart starts them again), in hourly buckets of the last 7 days.
 
 // Events Notify.lua counts (__go_notify_count).
 const (
-	EventSent    = "sent"    // at least one channel took it
-	EventFailed  = "failed"  // one channel's delivery did not go (after its retry)
-	EventLimited = "limited" // over the sender's limit
-	EventMuted   = "muted"   // its topic is muted
+	EventSent      = "sent"      // at least one channel took it
+	EventDelivered = "delivered" // one channel delivered it
+	EventFailed    = "failed"    // one channel's delivery did not go (after its retry)
+	EventLimited   = "limited"   // over the sender's limit
+	EventMuted     = "muted"     // its sender is muted
 )
 
 const (
-	maxStatTopics   = 100
-	maxStatChannels = 16 // per bucket; more are counted as "other"
+	maxStatSenders  = 100
+	maxStatChannels = 32 // per sender's bucket and channels kept; more are counted as "other"
+	maxErrorText    = 200
 	statHours       = 7 * 24
 )
 
@@ -29,13 +32,22 @@ type Count struct {
 	Week int `json:"week"`
 }
 
-// TopicCounts is what the page shows for one topic.
-type TopicCounts struct {
+// SenderCounts is what the page shows for one sender.
+type SenderCounts struct {
 	Sent    Count            `json:"sent"`
 	Last    time.Time        `json:"last,omitzero"`    // the last one sent
-	Failed  map[string]Count `json:"failed,omitempty"` // per channel ("push", "<plugin id>:<name>")
+	Failed  map[string]Count `json:"failed,omitempty"` // per channel
 	Limited Count            `json:"limited"`
 	Muted   Count            `json:"muted"`
+}
+
+// ChannelCounts is what the page shows for one channel: deliveries, failures and the last error.
+type ChannelCounts struct {
+	Sent        Count     `json:"sent"`
+	Failed      Count     `json:"failed"`
+	LastSent    time.Time `json:"lastSent,omitzero"`
+	LastError   string    `json:"lastError,omitempty"`
+	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
 }
 
 type statBucket struct {
@@ -44,22 +56,36 @@ type statBucket struct {
 	failed               map[string]int
 }
 
-type topicStats struct {
+type senderStats struct {
 	buckets []statBucket // oldest first, at most statHours
 	last    time.Time    // the last one sent
 	seen    time.Time    // the last event: the oldest is dropped when the table is full
 }
 
-// Stats counts events per topic; a fixed number of topics, buckets older than 7 days dropped.
+type channelBucket struct {
+	hour         int64
+	sent, failed int
+}
+
+type channelStats struct {
+	buckets           []channelBucket
+	lastSent, lastErr time.Time
+	err               string
+	seen              time.Time
+}
+
+// Stats counts events per sender and per channel; a fixed number of each, buckets older than
+// 7 days dropped.
 type Stats struct {
-	mu     sync.Mutex
-	now    func() time.Time
-	since  time.Time
-	topics map[string]*topicStats
+	mu        sync.Mutex
+	now       func() time.Time
+	since     time.Time
+	bySender  map[string]*senderStats
+	byChannel map[string]*channelStats
 }
 
 func newStats(now func() time.Time) *Stats {
-	return &Stats{now: now, since: now(), topics: map[string]*topicStats{}}
+	return &Stats{now: now, since: now(), bySender: map[string]*senderStats{}, byChannel: map[string]*channelStats{}}
 }
 
 // Since is when counting started (the start of vclu).
@@ -69,46 +95,54 @@ func (s *Stats) Since() time.Time {
 	return s.since
 }
 
-// Count adds one event of topic; channel names the channel of a failure.
-func (s *Stats) Count(topic, event, channel string) {
-	if !validTopic(topic) {
-		return
-	}
+// Count adds one event of sender ("" for a channel's test: the channel's counters only);
+// channel and why name a delivery's channel and a failure's reason.
+func (s *Stats) Count(sender, event, channel, why string) {
 	switch event {
-	case EventSent, EventFailed, EventLimited, EventMuted:
+	case EventSent, EventLimited, EventMuted:
+		if !ValidSender(sender) {
+			return
+		}
+	case EventDelivered, EventFailed:
+		if sender != "" && !ValidSender(sender) || !ValidChannel(channel) {
+			return
+		}
 	default:
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.now()
-	ts := s.topics[topic]
-	if ts == nil {
-		if len(s.topics) >= maxStatTopics {
-			s.dropOldestLocked()
-		}
-		ts = &topicStats{}
-		s.topics[topic] = ts
-	}
-	ts.seen = t
 	hour := t.Unix() / 3600
-	ts.prune(hour)
-	if n := len(ts.buckets); n == 0 || ts.buckets[n-1].hour != hour {
-		ts.buckets = append(ts.buckets, statBucket{hour: hour})
+	if event == EventDelivered || event == EventFailed {
+		s.countChannelLocked(t, hour, event, channel, why)
+		if event == EventDelivered || sender == "" {
+			return
+		}
 	}
-	b := &ts.buckets[len(ts.buckets)-1]
+	ss := s.bySender[sender]
+	if ss == nil {
+		if len(s.bySender) >= maxStatSenders {
+			dropOldest(s.bySender, func(v *senderStats) time.Time { return v.seen })
+		}
+		ss = &senderStats{}
+		s.bySender[sender] = ss
+	}
+	ss.seen = t
+	ss.prune(hour)
+	if n := len(ss.buckets); n == 0 || ss.buckets[n-1].hour != hour {
+		ss.buckets = append(ss.buckets, statBucket{hour: hour})
+	}
+	b := &ss.buckets[len(ss.buckets)-1]
 	switch event {
 	case EventSent:
 		b.sent++
-		ts.last = t
+		ss.last = t
 	case EventLimited:
 		b.limited++
 	case EventMuted:
 		b.muted++
 	case EventFailed:
-		if channel == "" || len(channel) > 200 {
-			channel = "other"
-		}
 		if b.failed == nil {
 			b.failed = map[string]int{}
 		}
@@ -119,37 +153,91 @@ func (s *Stats) Count(topic, event, channel string) {
 	}
 }
 
-func (s *Stats) dropOldestLocked() {
+func (s *Stats) countChannelLocked(t time.Time, hour int64, event, channel, why string) {
+	cs := s.byChannel[channel]
+	if cs == nil {
+		if len(s.byChannel) >= maxStatChannels {
+			dropOldest(s.byChannel, func(v *channelStats) time.Time { return v.seen })
+		}
+		cs = &channelStats{}
+		s.byChannel[channel] = cs
+	}
+	cs.seen = t
+	cs.buckets = slices.DeleteFunc(cs.buckets, func(b channelBucket) bool { return b.hour <= hour-statHours || b.hour > hour })
+	if n := len(cs.buckets); n == 0 || cs.buckets[n-1].hour != hour {
+		cs.buckets = append(cs.buckets, channelBucket{hour: hour})
+	}
+	b := &cs.buckets[len(cs.buckets)-1]
+	if event == EventDelivered {
+		b.sent++
+		cs.lastSent = t
+		return
+	}
+	b.failed++
+	cs.lastErr, cs.err = t, errorText(why)
+}
+
+// errorText: a channel's reason, one line of at most maxErrorText characters.
+func errorText(why string) string {
+	out := make([]rune, 0, len(why))
+	for _, r := range why {
+		if len(out) >= maxErrorText {
+			break
+		}
+		if unicode.IsControl(r) || r == '�' {
+			r = ' '
+		}
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return "failed"
+	}
+	return string(out)
+}
+
+func dropOldest[T any](m map[string]T, seen func(T) time.Time) {
 	var oldest string
 	var at time.Time
-	for k, ts := range s.topics {
-		if oldest == "" || ts.seen.Before(at) {
-			oldest, at = k, ts.seen
+	for k, v := range m {
+		if oldest == "" || seen(v).Before(at) {
+			oldest, at = k, seen(v)
 		}
 	}
-	delete(s.topics, oldest)
+	delete(m, oldest)
 }
 
 // prune drops the buckets older than 7 days before hour, and those after it (a clock set back).
-func (ts *topicStats) prune(hour int64) {
-	ts.buckets = slices.DeleteFunc(ts.buckets, func(b statBucket) bool { return b.hour <= hour-statHours || b.hour > hour })
+func (ss *senderStats) prune(hour int64) {
+	ss.buckets = slices.DeleteFunc(ss.buckets, func(b statBucket) bool { return b.hour <= hour-statHours || b.hour > hour })
 }
 
-// View is the counters of every topic with something in the last 7 days.
-func (s *Stats) View() map[string]TopicCounts {
+// senders is the senders counted, for the page's list.
+func (s *Stats) senders() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.bySender))
+	for k := range s.bySender {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// View is the counters of every sender with something in the last 7 days.
+func (s *Stats) View() map[string]SenderCounts {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hour := s.now().Unix() / 3600
-	out := map[string]TopicCounts{}
-	for k, ts := range s.topics {
-		ts.prune(hour)
-		if len(ts.buckets) == 0 {
-			delete(s.topics, k)
+	out := map[string]SenderCounts{}
+	for k, ss := range s.bySender {
+		ss.prune(hour)
+		if len(ss.buckets) == 0 {
+			delete(s.bySender, k)
 			continue
 		}
-		var c TopicCounts
-		c.Last = ts.last
-		for _, b := range ts.buckets {
+		var c SenderCounts
+		c.Last = ss.last
+		for _, b := range ss.buckets {
 			day := b.hour > hour-24
 			add := func(n *Count, v int) {
 				n.Week += v
@@ -167,6 +255,32 @@ func (s *Stats) View() map[string]TopicCounts {
 				n := c.Failed[ch]
 				add(&n, v)
 				c.Failed[ch] = n
+			}
+		}
+		out[k] = c
+	}
+	return out
+}
+
+// Channels is the counters of every channel with something in the last 7 days.
+func (s *Stats) Channels() map[string]ChannelCounts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hour := s.now().Unix() / 3600
+	out := map[string]ChannelCounts{}
+	for k, cs := range s.byChannel {
+		cs.buckets = slices.DeleteFunc(cs.buckets, func(b channelBucket) bool { return b.hour <= hour-statHours || b.hour > hour })
+		if len(cs.buckets) == 0 && cs.err == "" {
+			delete(s.byChannel, k)
+			continue
+		}
+		c := ChannelCounts{LastSent: cs.lastSent, LastError: cs.err, LastErrorAt: cs.lastErr}
+		for _, b := range cs.buckets {
+			c.Sent.Week += b.sent
+			c.Failed.Week += b.failed
+			if b.hour > hour-24 {
+				c.Sent.Day += b.sent
+				c.Failed.Day += b.failed
 			}
 		}
 		out[k] = c

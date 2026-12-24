@@ -19,8 +19,9 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 )
 
-// Routes: who gets the notifications of Notify (runtime/core/Notify.lua), and through which
-// channels (decision 0006). Lua asks for a plan per notification; plugins never reach this.
+// Routes of Notify (runtime/core/Notify.lua, decision 0006): a sender's list of channels. Code
+// sets a sender's default (Notify.route), the Powiadomienia page may set its own, which wins.
+// Lua asks for the page's word per notification; plugins and the draft sandbox never reach this.
 
 // RoutesFileName is the routes' file in the data directory's workspace/.
 const RoutesFileName = "notify-routes.json"
@@ -28,139 +29,116 @@ const RoutesFileName = "notify-routes.json"
 // RoutesPath is where the routes of the data directory dir are kept.
 func RoutesPath(dir string) string { return filepath.Join(dir, "workspace", RoutesFileName) }
 
-// ChannelPush is the built-in channel: a push to the app through vclu cloud.
-const ChannelPush = "push"
-
-// Topics vclu gives on its own: modules without :topic() and Cloud.notify, and :maxOn. A plugin's
-// is "plugin:<id>", a calendar's "calendar:<id>", a module's own is its text (no ':').
+// Built-in channels: a push to every member of the home in the app, or to its admins.
 const (
-	TopicGeneral = "general"
-	TopicMaxOn   = "system:maxOn"
+	ChannelPush       = "push"
+	ChannelPushAdmins = "push:admins"
+)
+
+// Senders vclu has on its own: modules without :from() and Cloud.notify, and :maxOn. A plugin's
+// is "plugin:<id>", a calendar's "calendar:<id>", a module's :from() its text (no ':').
+const (
+	SenderGeneral = "general"
+	SenderMaxOn   = "system:maxOn"
+)
+
+// Owners of a channel.
+const (
+	OwnerBuiltin = "builtin"
+	OwnerModule  = "module"
+	OwnerPlugin  = "plugin"
+)
+
+// Where a sender's route comes from.
+const (
+	RoutePage    = "page"
+	RouteCode    = "code"
+	RouteDefault = "default"
 )
 
 // MuteForever is a mute's until when it lasts until unmuted.
 const MuteForever = "forever"
 
 const (
-	maxPeople      = 50
-	maxChannels    = 8 // per priority, and addresses per person
-	maxName        = 80
-	maxAddress     = 128
-	maxSenders     = 100
-	maxTopics      = 100 // known, muted, and off per person
-	maxTopic       = 160 // bytes
-	routesVersion  = 1
-	priorityHigh   = "high"
-	roleOwner      = "owner"
-	roleAdmin      = "admin"
-	toAll, toUsers = "all", "users"
-	toAdmins       = "admins"
+	maxSenders    = 100 // routed, seen, muted
+	maxRoute      = 16  // channels in one route
+	maxRegistered = 64  // channels Lua tells
+	maxName       = 80
+	maxSender     = 160 // bytes
+	routesVersion = 2
+	priorityHigh  = "high"
 )
 
-var (
-	cloudIDRe     = regexp.MustCompile(`^cloud:[0-9]{1,18}$`)
-	contactIDRe   = regexp.MustCompile(`^contact:[a-z0-9][a-z0-9_-]{0,31}$`)
-	channelNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-)
+var channelNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
-// Routes is what the user set on the Powiadomienia page.
+// Route is one channel of a sender's route; High: for high priority only.
+type Route struct {
+	Channel string `json:"channel"`
+	High    bool   `json:"high,omitempty"`
+}
+
+// Routes is what the user set on the Powiadomienia page: sender -> its channels. A sender not
+// listed follows the code's route, else the default.
 type Routes struct {
-	People []Person `json:"people"`
-	// Senders: plugin id -> the people its notifications reach; a plugin not listed reaches the owner
-	Senders map[string][]string `json:"senders,omitempty"`
+	Senders map[string][]Route `json:"senders"`
 }
 
-// Person is a cloud member ("cloud:<id>") or a contact without the app ("contact:<id>").
-type Person struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"` // a contact's; a member's comes from the cloud
-	// Normal and High: the channels per priority ("push" or "<plugin id>:<name>")
-	Normal    []string          `json:"normal"`
-	High      []string          `json:"high"`
-	Addresses map[string]string `json:"addresses,omitempty"` // channel -> address (Telegram chat id, phone)
-	// TopicsOff: the topics this person does not get (high priority still comes); none: all
-	TopicsOff []string `json:"topicsOff,omitempty"`
+// Channel is a channel Lua has (no code, no messages): a module's or a plugin's.
+type Channel struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Owner  string `json:"owner"`            // OwnerModule, OwnerPlugin (OwnerBuiltin in Overview)
+	Plugin string `json:"plugin,omitempty"` // a plugin's channel: the plugin's id
+	Module string `json:"module,omitempty"` // a module's channel: its file under modules/
 }
 
-// Topic is a topic notifications came with, for the page's list; Label: a calendar's name.
-type Topic struct {
+// Seen is a sender that sent, for the page's list; Label: a calendar's name.
+type Seen struct {
 	ID    string `json:"id"`
 	Label string `json:"label,omitempty"`
 }
 
-// Member is one of the home's people from the cloud's members list.
-type Member struct {
-	User string `json:"user"`
-	Name string `json:"name"`
-	Role string `json:"role"`
-}
-
-// Channel is a channel a plugin registered (Lua tells, for the page): no code, no messages.
-type Channel struct {
-	ID           string `json:"id"`
-	Plugin       string `json:"plugin"`
-	Label        string `json:"label"`
-	AddressLabel string `json:"addressLabel,omitempty"`
-}
-
 // PlanRequest is what Notify.lua asks for one notification.
 type PlanRequest struct {
-	Plugin   string   `json:"plugin,omitempty"` // a plugin sends: its audience is the user's setting
-	To       string   `json:"to,omitempty"`     // "", "all", "admins" or "users" (a module's :to)
-	Users    []string `json:"users,omitempty"`  // with "users"
-	Priority string   `json:"priority,omitempty"`
-	Topic    string   `json:"topic,omitempty"` // "" is general; a plugin's is always its own
-	Label    string   `json:"label,omitempty"` // the topic's name (a calendar's)
+	Sender   string `json:"sender"`
+	Priority string `json:"priority,omitempty"`
+	Plugin   bool   `json:"plugin,omitempty"` // the sender is a plugin: muted means silent, even high priority
+	Label    string `json:"label,omitempty"`  // the sender's name (a calendar's)
 }
 
-// Plan is where one notification goes.
+// Plan is the page's word on one notification: its route when the page set one, or muted.
 type Plan struct {
-	Push  *PlanPush  `json:"push,omitempty"`
-	Sends []PlanSend `json:"sends,omitempty"`
-	Muted bool       `json:"muted,omitempty"` // its topic is muted: nobody gets it
-	Topic string     `json:"topic,omitempty"` // PlanTopic, for Notify's counters (PlanJSON)
+	Page  bool    `json:"page,omitempty"`
+	Route []Route `json:"route,omitempty"`
+	Muted bool    `json:"muted,omitempty"`
 }
 
-// PlanPush is the push through the cloud: with To "" or "all"/"admins" the cloud picks the people.
-type PlanPush struct {
-	To    string   `json:"to,omitempty"`
-	Users []string `json:"users,omitempty"`
-}
-
-// PlanSend is one plugin channel's delivery: the address set for that person on that channel.
-type PlanSend struct {
-	Person  string `json:"person"`
-	Channel string `json:"channel"`
-	Address string `json:"address"`
-}
-
-// RouteStore keeps the routes on disk and what the cloud and Lua tell about people and channels.
+// RouteStore keeps the page's routes and mutes on disk and what Lua tells about channels.
 type RouteStore struct {
 	path  string
 	logf  func(string, ...any)
 	now   func() time.Time
 	stats *Stats
 
-	mu           sync.Mutex
-	routes       Routes
-	members      []Member
-	membersKnown bool
-	channels     []Channel
-	senders      []string          // plugins allowed "notify", as Lua last told
-	mutes        map[string]string // topic -> until (RFC 3339 or MuteForever)
-	topics       []Topic           // topics seen, oldest first
+	mu       sync.Mutex
+	routes   Routes
+	channels []Channel
+	plugins  []string           // plugins allowed "notify", as Lua last told
+	code     map[string][]Route // routes set in code (Notify.route), as Lua last told
+	mutes    map[string]string  // sender -> until (RFC 3339 or MuteForever)
+	seen     []Seen             // senders that sent, oldest first
 }
 
 type routesFile struct {
 	Version int               `json:"version"`
-	Routes  Routes            `json:"routes"`
-	Members []Member          `json:"members,omitempty"` // the cloud's last list, for a start without the cloud
+	Routes  json.RawMessage   `json:"routes,omitempty"`
 	Mutes   map[string]string `json:"mutes,omitempty"`
-	Topics  []Topic           `json:"topics,omitempty"`
+	Seen    []Seen            `json:"seen,omitempty"`
+	Topics  []Seen            `json:"topics,omitempty"` // version 1 (people), read once
 }
 
 // NewRouteStore loads the routes from path ("" keeps them in memory); a broken file is logged
-// and the defaults apply.
+// and the defaults apply. A file of version 1 (people) keeps its mutes and senders only.
 func NewRouteStore(path string, logf func(string, ...any)) *RouteStore {
 	if logf == nil {
 		logf = log.Printf
@@ -182,22 +160,37 @@ func NewRouteStore(path string, logf func(string, ...any)) *RouteStore {
 		logf("[NOTIFY] routes not read, using the defaults: %v", err)
 		return s
 	}
-	if err := ValidateRoutes(f.Routes); err != nil {
-		logf("[NOTIFY] routes not used, using the defaults: %v", err)
+	switch f.Version {
+	case routesVersion:
+		var r Routes
+		if err := json.Unmarshal(f.Routes, &r); err != nil {
+			logf("[NOTIFY] routes not read, using the defaults: %v", err)
+		} else if err := ValidateRoutes(r); err != nil {
+			logf("[NOTIFY] routes not used, using the defaults: %v", err)
+		} else {
+			s.routes = cloneRoutes(r)
+		}
+	case 1:
+		logf("[NOTIFY] routes of people are no longer used; mutes kept")
+		f.Seen = f.Topics
+	default:
+		logf("[NOTIFY] routes of version %d not read, using the defaults", f.Version)
 		return s
 	}
-	s.routes, s.members, s.membersKnown = f.Routes, f.Members, f.Members != nil
 	for t, until := range f.Mutes {
-		if validTopic(t) && len(s.mutes) < maxTopics {
+		if ValidSender(t) && len(s.mutes) < maxSenders {
 			if s.mutes == nil {
 				s.mutes = map[string]string{}
 			}
 			s.mutes[t] = until
 		}
 	}
-	for _, t := range f.Topics {
-		if validTopic(t.ID) && len(s.topics) < maxTopics {
-			s.topics = append(s.topics, t)
+	for _, t := range f.Seen {
+		if ValidSender(t.ID) && len(s.seen) < maxSenders {
+			if checkText("label", t.Label, maxName) != nil {
+				t.Label = ""
+			}
+			s.seen = append(s.seen, t)
 		}
 	}
 	s.pruneMutesLocked()
@@ -214,14 +207,14 @@ func (s *RouteStore) SetClock(now func() time.Time) {
 	s.stats.mu.Unlock()
 }
 
-// Routes is a copy of the routes.
+// Routes is a copy of the page's routes.
 func (s *RouteStore) Routes() Routes {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return cloneRoutes(s.routes)
 }
 
-// SetRoutes checks and saves the routes.
+// SetRoutes checks and saves the page's routes.
 func (s *RouteStore) SetRoutes(r Routes) error {
 	if err := ValidateRoutes(r); err != nil {
 		return err
@@ -232,74 +225,31 @@ func (s *RouteStore) SetRoutes(r Routes) error {
 	return s.saveLocked()
 }
 
-// SetMembers takes the cloud's members list.
-func (s *RouteStore) SetMembers(ms []Member) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.membersKnown && slices.Equal(s.members, ms) {
-		return
-	}
-	s.members, s.membersKnown = slices.Clone(ms), true
-	if s.members == nil {
-		s.members = []Member{}
-	}
-	if err := s.saveLocked(); err != nil {
-		s.logf("[NOTIFY] members not saved: %v", err)
-	}
-}
-
-// Forget drops the members of a pairing that ended.
-func (s *RouteStore) Forget() { s.SetMembers([]Member{}) }
-
-// ForgetPlugin drops what the routes hold for a plugin: its audience as a sender, its channels in
-// everyone's lists and the addresses set for them (an uninstall).
+// ForgetPlugin drops what the routes hold for a plugin (an uninstall): its page route as a
+// sender, its channels in every page route, its mute and its place among senders seen.
 func (s *RouteStore) ForgetPlugin(plugin string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prefix := plugin + ":"
-	drop := func(list []string) []string {
-		out := list[:0:0]
-		for _, ch := range list {
-			if !strings.HasPrefix(ch, prefix) {
-				out = append(out, ch)
-			}
-		}
-		if list != nil && out == nil {
-			out = []string{}
-		}
-		return out
-	}
+	prefix, sender := plugin+":", "plugin:"+plugin
 	changed := false
-	if _, ok := s.routes.Senders[plugin]; ok {
-		delete(s.routes.Senders, plugin)
+	if _, ok := s.routes.Senders[sender]; ok {
+		delete(s.routes.Senders, sender)
 		changed = true
 	}
-	topic := "plugin:" + plugin
-	if _, ok := s.mutes[topic]; ok {
-		delete(s.mutes, topic)
-		changed = true
-	}
-	if i := slices.IndexFunc(s.topics, func(t Topic) bool { return t.ID == topic }); i >= 0 {
-		s.topics = slices.Delete(s.topics, i, i+1)
-		changed = true
-	}
-	for i := range s.routes.People {
-		p := &s.routes.People[i]
-		n, h := drop(p.Normal), drop(p.High)
-		if len(n) != len(p.Normal) || len(h) != len(p.High) {
+	for id, list := range s.routes.Senders {
+		kept := slices.DeleteFunc(slices.Clone(list), func(r Route) bool { return strings.HasPrefix(r.Channel, prefix) })
+		if len(kept) != len(list) {
+			s.routes.Senders[id] = kept
 			changed = true
 		}
-		p.Normal, p.High = n, h
-		if i := slices.Index(p.TopicsOff, topic); i >= 0 {
-			p.TopicsOff = slices.Delete(p.TopicsOff, i, i+1)
-			changed = true
-		}
-		for ch := range p.Addresses {
-			if strings.HasPrefix(ch, prefix) {
-				delete(p.Addresses, ch)
-				changed = true
-			}
-		}
+	}
+	if _, ok := s.mutes[sender]; ok {
+		delete(s.mutes, sender)
+		changed = true
+	}
+	if i := slices.IndexFunc(s.seen, func(t Seen) bool { return t.ID == sender }); i >= 0 {
+		s.seen = slices.Delete(s.seen, i, i+1)
+		changed = true
 	}
 	if !changed {
 		return nil
@@ -307,198 +257,316 @@ func (s *RouteStore) ForgetPlugin(plugin string) error {
 	return s.saveLocked()
 }
 
-// Members is the cloud's last members list; known is false before the first.
-func (s *RouteStore) Members() (ms []Member, known bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.members), s.membersKnown
+// Registry is what Lua tells after every change: its channels, the plugins allowed "notify"
+// and the routes set in code.
+type Registry struct {
+	Channels []Channel          `json:"channels"`
+	Plugins  []string           `json:"senders"`
+	Code     map[string][]Route `json:"code"`
 }
 
-// SetRegistry takes the channels and senders Lua has now (Notify.lua, after every change).
-func (s *RouteStore) SetRegistry(channels []Channel, senders []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.channels, s.senders = slices.Clone(channels), slices.Clone(senders)
-}
-
-// Registry is the channels and plugin senders Lua last told.
-func (s *RouteStore) Registry() ([]Channel, []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.channels), slices.Clone(s.senders)
-}
-
-// SetRegistryJSON is SetRegistry from Lua's JSON {channels, senders}.
-func (s *RouteStore) SetRegistryJSON(js string) error {
-	var r struct {
-		Channels []Channel `json:"channels"`
-		Senders  []string  `json:"senders"`
+// SetRegistry takes what Lua has now; entries that are not well formed are dropped.
+func (s *RouteStore) SetRegistry(r Registry) {
+	var chans []Channel
+	for _, ch := range r.Channels {
+		if len(chans) >= maxRegistered || !ValidChannel(ch.ID) || isBuiltin(ch.ID) {
+			continue
+		}
+		if checkText("label", ch.Label, maxName) != nil {
+			ch.Label = ch.ID
+		}
+		if checkText("module", ch.Module, maxSender) != nil {
+			ch.Module = ""
+		}
+		chans = append(chans, ch)
 	}
-	if err := json.Unmarshal([]byte(js), &r); err != nil {
+	code := map[string][]Route{}
+	for sender, list := range r.Code {
+		if len(code) < maxSenders && ValidSender(sender) && validRoute(list) == nil {
+			code[sender] = slices.Clone(list)
+		}
+	}
+	var ps []string
+	for _, p := range r.Plugins {
+		if validPluginID(p) && len(ps) < maxSenders {
+			ps = append(ps, p)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.channels, s.plugins, s.code = chans, ps, code
+}
+
+// SetRegistryJSON is SetRegistry from Lua's JSON (an empty Lua table comes as []).
+func (s *RouteStore) SetRegistryJSON(js string) error {
+	var raw struct {
+		Channels json.RawMessage `json:"channels"`
+		Plugins  json.RawMessage `json:"senders"`
+		Code     json.RawMessage `json:"code"`
+	}
+	if err := json.Unmarshal([]byte(js), &raw); err != nil {
 		return err
 	}
-	s.SetRegistry(r.Channels, r.Senders)
+	var r Registry
+	if err := unmarshalLua(raw.Channels, &r.Channels); err != nil {
+		return err
+	}
+	if err := unmarshalLua(raw.Plugins, &r.Plugins); err != nil {
+		return err
+	}
+	if err := unmarshalLua(raw.Code, &r.Code); err != nil {
+		return err
+	}
+	s.SetRegistry(r)
 	return nil
+}
+
+// unmarshalLua reads a Lua table's JSON into v: nothing, null and [] leave it empty.
+func unmarshalLua(b json.RawMessage, v any) error {
+	if t := strings.TrimSpace(string(b)); t == "" || t == "null" || t == "[]" {
+		return nil
+	}
+	return json.Unmarshal(b, v)
 }
 
 // PlanJSON is Plan for Lua: the request and the plan as JSON.
 func (s *RouteStore) PlanJSON(req string) (string, error) {
 	var r PlanRequest
-	if strings.TrimSpace(req) == "[]" { // Lua's empty table
+	if strings.TrimSpace(req) == "[]" {
 		req = "{}"
 	}
 	if err := json.Unmarshal([]byte(req), &r); err != nil {
 		return "", fmt.Errorf("notify: bad plan request: %w", err)
 	}
-	p := s.Plan(r)
-	p.Topic = PlanTopic(r)
-	b, err := json.Marshal(p)
+	if !ValidSender(r.Sender) {
+		return "", fmt.Errorf("notify: %q is not a sender", r.Sender)
+	}
+	b, err := json.Marshal(s.Plan(r))
 	return string(b), err
+}
+
+// Plan is the page's word on one notification. A muted sender reaches nobody, except high
+// priority from a module or vclu (a plugin's priority is its own word).
+func (s *RouteStore) Plan(req PlanRequest) Plan {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seeLocked(req.Sender, req.Label)
+	plugin := req.Plugin || strings.HasPrefix(req.Sender, "plugin:")
+	if s.mutedLocked(req.Sender) && (plugin || req.Priority != priorityHigh) {
+		return Plan{Muted: true}
+	}
+	if list, ok := s.routes.Senders[req.Sender]; ok {
+		return Plan{Page: true, Route: slices.Clone(list)}
+	}
+	return Plan{}
+}
+
+// DefaultRoute is where a sender with no route sends: a push to every member, a plugin's to
+// the admins.
+func DefaultRoute(sender string) []Route {
+	if strings.HasPrefix(sender, "plugin:") {
+		return []Route{{Channel: ChannelPushAdmins}}
+	}
+	return []Route{{Channel: ChannelPush}}
+}
+
+// Effective is the route of sender in effect and where it comes from (RoutePage, RouteCode,
+// RouteDefault).
+func (s *RouteStore) Effective(sender string) ([]Route, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.effectiveLocked(sender)
+}
+
+func (s *RouteStore) effectiveLocked(sender string) ([]Route, string) {
+	if list, ok := s.routes.Senders[sender]; ok {
+		return slices.Clone(list), RoutePage
+	}
+	if list, ok := s.code[sender]; ok {
+		return slices.Clone(list), RouteCode
+	}
+	return DefaultRoute(sender), RouteDefault
+}
+
+// SenderInfo is a sender as the page and vclu_runtime_schema show it.
+type SenderInfo struct {
+	ID     string  `json:"id"`
+	Kind   string  `json:"kind"`            // module, general, plugin, calendar, system
+	Label  string  `json:"label,omitempty"` // a calendar's name
+	Plugin string  `json:"plugin,omitempty"`
+	Code   []Route `json:"code"` // null: none in code
+	Page   []Route `json:"page"` // null: none on the page
+	Route  []Route `json:"route"`
+	Source string  `json:"source"`
+	// Running: a plugin sender whose plugin runs with the permission
+	Running    bool   `json:"running,omitempty"`
+	MutedUntil string `json:"mutedUntil,omitempty"`
+}
+
+// ChannelInfo is a channel as the page and vclu_runtime_schema show it.
+type ChannelInfo struct {
+	Channel
+	Running bool `json:"running"` // false: routed to, but not registered now (its plugin stopped)
+}
+
+// Overview is every channel and sender with the routes in effect.
+type Overview struct {
+	Channels []ChannelInfo `json:"channels"`
+	Senders  []SenderInfo  `json:"senders"`
+}
+
+// Overview lists the channels (built-in, registered, then routed to but not running) and the
+// senders: vclu's two, plugins allowed "notify", those seen, routed, muted or counted.
+func (s *RouteStore) Overview() Overview {
+	counted := s.stats.senders()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pruneMutesLocked() {
+		s.saveQuietLocked()
+	}
+	var o Overview
+	o.Channels = []ChannelInfo{
+		{Channel: Channel{ID: ChannelPush, Label: ChannelPush, Owner: OwnerBuiltin}, Running: true},
+		{Channel: Channel{ID: ChannelPushAdmins, Label: ChannelPushAdmins, Owner: OwnerBuiltin}, Running: true},
+	}
+	known := map[string]bool{ChannelPush: true, ChannelPushAdmins: true}
+	for _, ch := range s.channels {
+		if !known[ch.ID] {
+			known[ch.ID] = true
+			o.Channels = append(o.Channels, ChannelInfo{Channel: ch, Running: true})
+		}
+	}
+	var missing []string
+	note := func(list []Route) {
+		for _, r := range list {
+			if !known[r.Channel] {
+				known[r.Channel] = true
+				missing = append(missing, r.Channel)
+			}
+		}
+	}
+	for _, list := range s.routes.Senders {
+		note(list)
+	}
+	for _, list := range s.code {
+		note(list)
+	}
+	sort.Strings(missing)
+	for _, id := range missing {
+		ch := Channel{ID: id, Label: id, Owner: OwnerModule}
+		if p, _, ok := strings.Cut(id, ":"); ok {
+			ch.Owner, ch.Plugin = OwnerPlugin, p
+		}
+		o.Channels = append(o.Channels, ChannelInfo{Channel: ch})
+	}
+
+	labels := map[string]string{}
+	ids := []string{SenderGeneral, SenderMaxOn}
+	for _, p := range s.plugins {
+		ids = append(ids, "plugin:"+p)
+	}
+	for _, t := range s.seen {
+		ids = append(ids, t.ID)
+		labels[t.ID] = t.Label
+	}
+	for id := range s.code {
+		ids = append(ids, id)
+	}
+	for id := range s.routes.Senders {
+		ids = append(ids, id)
+	}
+	for id := range s.mutes {
+		ids = append(ids, id)
+	}
+	ids = append(ids, counted...)
+	running := map[string]bool{}
+	for _, p := range s.plugins {
+		running["plugin:"+p] = true
+	}
+	done := map[string]bool{}
+	for _, id := range ids {
+		if done[id] || !ValidSender(id) {
+			continue
+		}
+		done[id] = true
+		in := SenderInfo{ID: id, Kind: senderKind(id), Label: labels[id], MutedUntil: s.mutes[id], Running: running[id]}
+		if in.Kind == "plugin" {
+			in.Plugin = strings.TrimPrefix(id, "plugin:")
+		}
+		if list, ok := s.code[id]; ok {
+			in.Code = nonNil(list)
+		}
+		if list, ok := s.routes.Senders[id]; ok {
+			in.Page = nonNil(list)
+		}
+		in.Route, in.Source = s.effectiveLocked(id)
+		in.Route = nonNil(in.Route)
+		o.Senders = append(o.Senders, in)
+	}
+	// modules' own, then general, plugins, calendars, vclu's, each by id
+	order := map[string]int{"module": 0, "general": 1, "plugin": 2, "calendar": 3, "system": 4}
+	sort.SliceStable(o.Senders, func(i, j int) bool {
+		a, b := o.Senders[i], o.Senders[j]
+		if order[a.Kind] != order[b.Kind] {
+			return order[a.Kind] < order[b.Kind]
+		}
+		return a.ID < b.ID
+	})
+	return o
+}
+
+func nonNil(l []Route) []Route {
+	if l == nil {
+		return []Route{}
+	}
+	return slices.Clone(l)
+}
+
+func senderKind(id string) string {
+	if id == SenderGeneral {
+		return "general"
+	}
+	kind, _, ok := strings.Cut(id, ":")
+	if !ok {
+		return "module"
+	}
+	return kind
 }
 
 func (s *RouteStore) saveLocked() error {
 	if s.path == "" {
 		return nil
 	}
-	b, err := json.MarshalIndent(routesFile{Version: routesVersion, Routes: s.routes, Members: s.members, Mutes: s.mutes,
-		Topics: s.topics}, "", "  ")
+	r, err := json.Marshal(s.routes)
+	if err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(routesFile{Version: routesVersion, Routes: r, Mutes: s.mutes, Seen: s.seen}, "", "  ")
 	if err != nil {
 		return err
 	}
 	return writeAtomic(s.path, b)
 }
 
-// Plan says where one notification goes. People without a route keep today's behaviour: a
-// member gets a push for every priority, a contact nothing. A person with the topic off does not
-// get it unless it is high priority; a muted topic reaches nobody, except a module's or vclu's
-// high priority (a plugin's priority is its own word).
-func (s *RouteStore) Plan(req PlanRequest) Plan {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	topic := PlanTopic(req)
-	s.seeLocked(topic, req.Label)
-	high := req.Priority == priorityHigh
-	if s.mutedLocked(topic) && (req.Plugin != "" || !high) {
-		return Plan{Muted: true}
-	}
-	people := map[string]Person{}
-	for _, p := range s.routes.People {
-		people[p.ID] = p
-	}
-
-	var ids []string
-	viaCloud, cloudTo := false, "" // the cloud may pick the people itself, with this to
-	if req.Plugin != "" {
-		if list, ok := s.routes.Senders[req.Plugin]; ok {
-			ids = list
-		} else if owner := s.ownerLocked(); owner != "" {
-			ids = []string{owner}
-		} else {
-			// no members list yet: the cloud knows the owner, among the admins
-			viaCloud, cloudTo = true, toAdmins
-		}
-	} else {
-		switch req.To {
-		case toUsers:
-			ids = req.Users
-		case toAdmins:
-			viaCloud, cloudTo = true, toAdmins
-			for _, m := range s.members {
-				if m.Role == roleOwner || m.Role == roleAdmin {
-					ids = append(ids, m.User)
-				}
-			}
-		default: // "" or "all": everyone
-			viaCloud, cloudTo = true, req.To
-			for _, m := range s.members {
-				ids = append(ids, m.User)
-			}
-			for _, p := range s.routes.People {
-				if !strings.HasPrefix(p.ID, "cloud:") || !s.membersKnown {
-					ids = append(ids, p.ID)
-				}
-			}
-		}
-	}
-
-	var plan Plan
-	var pushUsers []string
-	pushOff := false
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		member := strings.HasPrefix(id, "cloud:")
-		p, routed := people[id]
-		var chans []string
-		switch {
-		case !routed && member:
-			chans = []string{ChannelPush}
-		case routed && high:
-			chans = p.High
-		case routed && slices.Contains(p.TopicsOff, topic):
-			// this topic is off for them
-		case routed:
-			chans = p.Normal
-		}
-		if member && !slices.Contains(chans, ChannelPush) {
-			pushOff = true
-		}
-		// someone who left the home keeps no channel of a plugin (the cloud checks the push)
-		gone := member && s.membersKnown && !s.memberLocked(id)
-		for _, ch := range chans {
-			if ch == ChannelPush {
-				if member {
-					pushUsers = append(pushUsers, id)
-				}
-				continue
-			}
-			if addr := p.Addresses[ch]; addr != "" && !gone {
-				plan.Sends = append(plan.Sends, PlanSend{Person: id, Channel: ch, Address: addr})
-			}
-		}
-	}
-	switch {
-	case viaCloud && (!pushOff || !s.membersKnown):
-		plan.Push = &PlanPush{To: cloudTo}
-	case len(pushUsers) > 0:
-		plan.Push = &PlanPush{To: toUsers, Users: pushUsers}
-	}
-	return plan
-}
-
-// PlanTopic is the topic of a request: a plugin's own whatever it asks, general without one.
-func PlanTopic(req PlanRequest) string {
-	if req.Plugin != "" {
-		return "plugin:" + req.Plugin
-	}
-	if req.Topic == "" || !validTopic(req.Topic) || strings.HasPrefix(req.Topic, "plugin:") {
-		return TopicGeneral
-	}
-	return req.Topic
-}
-
-// seeLocked notes a topic for the page's list, kept with the routes; the oldest goes when full.
-func (s *RouteStore) seeLocked(topic, label string) {
+// seeLocked notes a sender for the page's list, kept with the routes; the oldest goes when full.
+func (s *RouteStore) seeLocked(sender, label string) {
 	if checkText("label", label, maxName) != nil {
 		label = ""
 	}
-	for i, t := range s.topics {
-		if t.ID == topic {
+	for i, t := range s.seen {
+		if t.ID == sender {
 			if label == "" || t.Label == label {
 				return
 			}
-			s.topics[i].Label = label
+			s.seen[i].Label = label
 			s.saveQuietLocked()
 			return
 		}
 	}
-	if len(s.topics) >= maxTopics {
-		s.topics = slices.Delete(s.topics, 0, 1)
+	if len(s.seen) >= maxSenders {
+		s.seen = slices.Delete(s.seen, 0, 1)
 	}
-	s.topics = append(s.topics, Topic{ID: topic, Label: label})
+	s.seen = append(s.seen, Seen{ID: sender, Label: label})
 	s.saveQuietLocked()
 }
 
@@ -508,9 +576,9 @@ func (s *RouteStore) saveQuietLocked() {
 	}
 }
 
-// mutedLocked: whether topic is muted now.
-func (s *RouteStore) mutedLocked(topic string) bool {
-	until, ok := s.mutes[topic]
+// mutedLocked: whether sender is muted now.
+func (s *RouteStore) mutedLocked(sender string) bool {
+	until, ok := s.mutes[sender]
 	if !ok {
 		return false
 	}
@@ -533,10 +601,10 @@ func (s *RouteStore) pruneMutesLocked() bool {
 	return changed
 }
 
-// Mute stops topic's notifications for d (0: until Unmute).
-func (s *RouteStore) Mute(topic string, d time.Duration) error {
-	if !validTopic(topic) {
-		return fmt.Errorf("%q is not a topic", topic)
+// Mute stops sender's notifications for d (0: until Unmute).
+func (s *RouteStore) Mute(sender string, d time.Duration) error {
+	if !ValidSender(sender) {
+		return fmt.Errorf("%q is not a sender", sender)
 	}
 	if d < 0 {
 		return errors.New("a mute lasts a while or until unmuted")
@@ -544,8 +612,8 @@ func (s *RouteStore) Mute(topic string, d time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneMutesLocked()
-	if _, ok := s.mutes[topic]; !ok && len(s.mutes) >= maxTopics {
-		return fmt.Errorf("at most %d topics muted", maxTopics)
+	if _, ok := s.mutes[sender]; !ok && len(s.mutes) >= maxSenders {
+		return fmt.Errorf("at most %d senders muted", maxSenders)
 	}
 	until := MuteForever
 	if d > 0 {
@@ -554,23 +622,23 @@ func (s *RouteStore) Mute(topic string, d time.Duration) error {
 	if s.mutes == nil {
 		s.mutes = map[string]string{}
 	}
-	s.mutes[topic] = until
+	s.mutes[sender] = until
 	return s.saveLocked()
 }
 
-// Unmute lets topic's notifications go again.
-func (s *RouteStore) Unmute(topic string) error {
+// Unmute lets sender's notifications go again.
+func (s *RouteStore) Unmute(sender string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, was := s.mutes[topic]
-	delete(s.mutes, topic)
+	_, was := s.mutes[sender]
+	delete(s.mutes, sender)
 	if !s.pruneMutesLocked() && !was {
 		return nil
 	}
 	return s.saveLocked()
 }
 
-// Mutes is the topics muted now, with their until (RFC 3339 or MuteForever).
+// Mutes is the senders muted now, with their until (RFC 3339 or MuteForever).
 func (s *RouteStore) Mutes() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -584,116 +652,55 @@ func (s *RouteStore) Mutes() map[string]string {
 	return out
 }
 
-// Topics is the topics notifications came with, oldest first.
-func (s *RouteStore) Topics() []Topic {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.topics)
-}
-
 // Count is Stats.Count, for Notify.lua (__go_notify_count).
-func (s *RouteStore) Count(topic, event, channel string) { s.stats.Count(topic, event, channel) }
+func (s *RouteStore) Count(sender, event, channel, why string) {
+	s.stats.Count(sender, event, channel, why)
+}
 
-// Stats is the counters per topic.
+// Stats is the counters per sender and per channel.
 func (s *RouteStore) Stats() *Stats { return s.stats }
-
-func (s *RouteStore) memberLocked(user string) bool {
-	return slices.ContainsFunc(s.members, func(m Member) bool { return m.User == user })
-}
-
-func (s *RouteStore) ownerLocked() string {
-	for _, m := range s.members {
-		if m.Role == roleOwner {
-			return m.User
-		}
-	}
-	return ""
-}
 
 // ValidateRoutes checks what the page saves.
 func ValidateRoutes(r Routes) error {
-	if len(r.People) > maxPeople {
-		return fmt.Errorf("at most %d people", maxPeople)
-	}
-	ids := map[string]bool{}
-	for _, p := range r.People {
-		member := cloudIDRe.MatchString(p.ID)
-		if !member && !contactIDRe.MatchString(p.ID) {
-			return fmt.Errorf("%q is not a person (cloud:<id> or contact:<id>)", p.ID)
-		}
-		if ids[p.ID] {
-			return fmt.Errorf("%s twice", p.ID)
-		}
-		ids[p.ID] = true
-		if err := checkText("name", p.Name, maxName); err != nil {
-			return fmt.Errorf("%s: %w", p.ID, err)
-		}
-		if !member && strings.TrimSpace(p.Name) == "" {
-			return fmt.Errorf("%s: a contact needs a name", p.ID)
-		}
-		for _, list := range [][]string{p.Normal, p.High} {
-			if len(list) > maxChannels {
-				return fmt.Errorf("%s: at most %d channels", p.ID, maxChannels)
-			}
-			for _, ch := range list {
-				if ch == ChannelPush {
-					if !member {
-						return fmt.Errorf("%s: push is for members of vclu cloud", p.ID)
-					}
-					continue
-				}
-				if !validChannel(ch) {
-					return fmt.Errorf("%s: %q is not a channel", p.ID, ch)
-				}
-			}
-		}
-		if len(p.TopicsOff) > maxTopics {
-			return fmt.Errorf("%s: at most %d topics off", p.ID, maxTopics)
-		}
-		for _, t := range p.TopicsOff {
-			if !validTopic(t) {
-				return fmt.Errorf("%s: %q is not a topic", p.ID, t)
-			}
-		}
-		if len(p.Addresses) > maxChannels {
-			return fmt.Errorf("%s: at most %d addresses", p.ID, maxChannels)
-		}
-		for ch, a := range p.Addresses {
-			if !validChannel(ch) {
-				return fmt.Errorf("%s: %q is not a channel", p.ID, ch)
-			}
-			if err := checkText("address", a, maxAddress); err != nil {
-				return fmt.Errorf("%s: %w", p.ID, err)
-			}
-		}
-	}
 	if len(r.Senders) > maxSenders {
-		return fmt.Errorf("at most %d plugins", maxSenders)
+		return fmt.Errorf("at most %d senders", maxSenders)
 	}
-	for plugin, list := range r.Senders {
-		if !validPluginID(plugin) {
-			return fmt.Errorf("%q is not a plugin id", plugin)
+	for sender, list := range r.Senders {
+		if !ValidSender(sender) {
+			return fmt.Errorf("%q is not a sender", sender)
 		}
-		if len(list) > maxPeople {
-			return fmt.Errorf("%s: at most %d people", plugin, maxPeople)
-		}
-		for _, id := range list {
-			if !cloudIDRe.MatchString(id) && !contactIDRe.MatchString(id) {
-				return fmt.Errorf("%s: %q is not a person", plugin, id)
-			}
+		if err := validRoute(list); err != nil {
+			return fmt.Errorf("%s: %w", sender, err)
 		}
 	}
 	return nil
 }
 
-// validTopic: general, a module's own text (no ':'), or plugin:<id>, calendar:<id>, system:<name>.
-func validTopic(t string) bool {
-	if t == "" || len(t) > maxTopic || strings.TrimSpace(t) != t || checkText("topic", t, maxTopic) != nil {
+func validRoute(list []Route) error {
+	if len(list) > maxRoute {
+		return fmt.Errorf("at most %d channels", maxRoute)
+	}
+	seen := map[string]bool{}
+	for _, r := range list {
+		if !ValidChannel(r.Channel) {
+			return fmt.Errorf("%q is not a channel", r.Channel)
+		}
+		if seen[r.Channel] {
+			return fmt.Errorf("%s twice", r.Channel)
+		}
+		seen[r.Channel] = true
+	}
+	return nil
+}
+
+// ValidSender: general, a module's :from() text (no ':'), plugin:<id>, calendar:<id>, system:<name>.
+func ValidSender(t string) bool {
+	if t == "" || len(t) > maxSender || strings.TrimSpace(t) != t || checkText("sender", t, maxSender) != nil {
 		return false
 	}
 	kind, rest, ok := strings.Cut(t, ":")
 	if !ok {
-		return true
+		return utf8.RuneCountInString(t) <= 40
 	}
 	switch kind {
 	case "plugin":
@@ -703,6 +710,20 @@ func validTopic(t string) bool {
 	}
 	return false
 }
+
+// ValidChannel: push, push:admins, a module's name, or "<plugin id>:<name>".
+func ValidChannel(ch string) bool {
+	if isBuiltin(ch) {
+		return true
+	}
+	i := strings.LastIndexByte(ch, ':')
+	if i < 0 {
+		return channelNameRe.MatchString(ch)
+	}
+	return ch[:i] != "push" && validPluginID(ch[:i]) && channelNameRe.MatchString(ch[i+1:])
+}
+
+func isBuiltin(ch string) bool { return ch == ChannelPush || ch == ChannelPushAdmins }
 
 func checkText(what, s string, max int) error {
 	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > max {
@@ -717,39 +738,14 @@ func checkText(what, s string, max int) error {
 }
 
 func cloneRoutes(r Routes) Routes {
-	out := Routes{People: make([]Person, len(r.People))}
-	for i, p := range r.People {
-		c := p
-		c.Normal, c.High, c.TopicsOff = slices.Clone(p.Normal), slices.Clone(p.High), slices.Clone(p.TopicsOff)
-		if p.Addresses != nil {
-			c.Addresses = make(map[string]string, len(p.Addresses))
-			for k, v := range p.Addresses {
-				c.Addresses[k] = v
-			}
-		}
-		out.People[i] = c
-	}
-	if r.Senders != nil {
-		out.Senders = make(map[string][]string, len(r.Senders))
-		keys := make([]string, 0, len(r.Senders))
-		for k := range r.Senders {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			out.Senders[k] = slices.Clone(r.Senders[k])
-		}
+	out := Routes{Senders: make(map[string][]Route, len(r.Senders))}
+	for k, v := range r.Senders {
+		out.Senders[k] = nonNil(v)
 	}
 	return out
 }
 
-// validPluginID: the loader's grammar (dots too), short enough for its topic "plugin:<id>".
+// validPluginID: the loader's grammar (dots too), short enough for its sender "plugin:<id>".
 func validPluginID(id string) bool {
-	return len(id) <= maxTopic-len("plugin:") && plugins.ValidPluginID(id)
-}
-
-// validChannel: "<plugin id>:<name>", as plugin:notifyChannel makes it.
-func validChannel(ch string) bool {
-	i := strings.LastIndexByte(ch, ':')
-	return i > 0 && validPluginID(ch[:i]) && channelNameRe.MatchString(ch[i+1:])
+	return len(id) <= maxSender-len("plugin:") && plugins.ValidPluginID(id)
 }

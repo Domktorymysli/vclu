@@ -1,59 +1,94 @@
---- Notify - one notification API, whatever the channel (#363, decision 0006).
+--- Notify - one notification API: channels, senders and the routes between them (#363, decision 0006).
 --
---   Notify.send("Pralka", "Skończyła")
---   Notify.new("Śmieci jutro"):topic("dom"):send()
+--   Notify.send("Pralka", "Skończyła")                                   -- sender "general"
 --   Notify.new("Alarm!"):body("Strefa 2: ruch"):priority("high"):tag("alarm"):open("alarm")
 --       :actions{ { label = "Rozbrój", roles = { "admin" }, run = function(who) Satel.partition(1):disarm() end } }
---       :to("admins")
---       :send()
+--       :from("alarm"):send()
+--   Notify.channel("ntfy_tytus", { label = "ntfy: Tytus", send = function(msg) ... return true end })
+--   Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_tytus", high = true } })
 --
--- Who gets it, and how (a push to the app, Telegram, an SMS), is the user's setting on the
--- Powiadomienia page, not the sender's code: each person has channels for normal and for high
--- priority. Nothing set: a push to the members, as Cloud.notify always did. A module may name the
--- people (:to("all" | "admins" | { "cloud:12", "contact:mama" })), never the channel. Buttons
--- work in the app only; other channels get the text and a link to the dashboard.
+-- A sender says what, a channel knows where, a route joins them. A route set on the Powiadomienia
+-- page wins over the code's; a sender with neither sends a push to every member, a plugin to the
+-- admins. Built-in channels: "push" (every member in the app) and "push:admins"; buttons go with
+-- push only. Senders: "general" (Notify.send, Cloud.notify), a module's :from(id), "plugin:<id>",
+-- "calendar:<id>", "system:maxOn".
 --
--- A topic says what it is about: a module's :topic("dom"), else "general"; each plugin's is its own
--- ("plugin:<id>"), a calendar's "calendar:<id>", :maxOn's "system:maxOn". On the page each person can
--- turn topics off and a topic can be muted; high priority is never held by a topic, nor by a mute
--- unless it comes from a plugin. Every outcome is counted per topic (__go_notify_count).
---
--- Push goes at once; each plugin channel (plugin:notifyChannel) in a timer of its own: one that
--- fails is logged and tried once more after RETRY_MS, the others go on. Every sender has its own
--- limit (a module's code, each plugin, each of vclu's own): 5 a minute and 30 an hour, a plugin 2
--- and 10, all plugins together 3 and 20. send() returns the notification's id when at least one channel took it, else nil and why.
+-- Push goes at once; every other channel in a timer of its own: one that fails is logged and tried
+-- once more after RETRY_MS, the others go on. Mutes and counters are per sender (Go keeps them);
+-- limits per sender: 5 a minute and 30 an hour, a plugin 2 and 10, all plugins together 3 and 20.
+-- send() returns the id when at least one channel took it, else nil and why.
 -- @module core.Notify
 
-local Notify = { RETRY_MS = 10000, MAX_TITLE = 200, MAX_BODY = 2000, MAX_TAG = 120, MAX_ADDRESS = 128, MAX_TOPIC = 40, MAX_CHANNELS = 4,
+local Notify = { RETRY_MS = 10000, MAX_TITLE = 200, MAX_BODY = 2000, MAX_TAG = 120, MAX_FROM = 40, MAX_CHANNELS = 4,
+    MAX_MODULE_CHANNELS = 16, MAX_ROUTE = 16,
     LIMITS = { minute = 5, hour = 30 }, PLUGIN_LIMITS = { minute = 2, hour = 10 },
     ALL_PLUGINS_LIMITS = { minute = 3, hour = 20 } }
 
-local channels = {}   -- "<plugin id>:<name>" -> { id, plugin, label, addressLabel, pattern, send }
+local PUSH = { push = 'all', ['push:admins'] = 'admins' } -- built-in channels: the cloud's audience
+local channels = {}   -- id -> { id, owner, plugin, module, label, send }
+local routes = {}     -- sender -> { { channel, high }, ... }: Notify.route
 local senders = {}    -- plugin id -> true: plugins allowed "notify"
 local windows = {}    -- sender -> { times = { unix s, ... } }
 local warned = {}     -- what was logged once: "push" -> reason, "missing:<channel>" -> true
 local seq = { n = 0 }
 
 local function log() return Logger:getShared() end
-local function count(topic, event, channel)
-    if __go_notify_count then __go_notify_count(topic, event, channel) end
+local function count(sender, event, channel, why)
+    if __go_notify_count then __go_notify_count(sender, event, channel or '', why and tostring(why) or '') end
 end
 local function now() return __go_time_ms and __go_time_ms() / 1000 or os.time() end
 
 local function registry()
     if not __go_notify_registry then return end
-    local out = { channels = {}, senders = {} }
+    local out = { channels = {}, senders = {}, code = {} }
     for id, ch in pairs(channels) do
-        out.channels[#out.channels + 1] = { id = id, plugin = ch.plugin, label = ch.label, addressLabel = ch.addressLabel }
+        out.channels[#out.channels + 1] = { id = id, label = ch.label, owner = ch.owner, plugin = ch.plugin, module = ch.module }
     end
     table.sort(out.channels, function(a, b) return a.id < b.id end)
     for id in pairs(senders) do out.senders[#out.senders + 1] = id end
     table.sort(out.senders)
+    for s, list in pairs(routes) do out.code[s] = list end
     __go_notify_registry(JSON.encode(out))
 end
 
+-- A sender's id: a module's :from() text (no ':'), or plugin:<id>, calendar:<id>, system:<name>
+local function validSender(s)
+    if type(s) ~= 'string' or s == '' or #s > 160 or s:find('%c') or s ~= s:match('^%s*(.-)%s*$') then return false end
+    local kind, rest = s:match('^([^:]*):(.*)$')
+    if not kind then return #s <= Notify.MAX_FROM end
+    return (kind == 'plugin' or kind == 'calendar' or kind == 'system') and rest ~= ''
+        and (kind == 'plugin' or not rest:find(':', 1, true))
+end
+
+local function validChannel(id)
+    if type(id) ~= 'string' or #id > 200 then return false end
+    if PUSH[id] then return true end
+    local owner, name = id:match('^([^:]+):([a-z][a-z0-9_]*)$')
+    if owner then return owner ~= 'push' and #name <= 32 end
+    return id:match('^[a-z][a-z0-9_]*$') ~= nil and #id <= 32
+end
+
+-- A route's list as Notify.route takes it: { "push", { "email", high = true } }
+local function parseRoute(list, where)
+    if type(list) ~= 'table' then error(where .. ': the route is a list of channel ids', 3) end
+    if #list > Notify.MAX_ROUTE then error(where .. ': at most ' .. Notify.MAX_ROUTE .. ' channels', 3) end
+    local out, seen = {}, {}
+    for i, e in ipairs(list) do
+        local id, high = e, nil
+        if type(e) == 'table' then id, high = e[1], e.high end
+        if not validChannel(id) then
+            error(where .. ': ' .. tostring(id) .. ' is not a channel id ("push", "push:admins", a module\'s channel or "<plugin id>:<name>")', 3)
+        end
+        if high ~= nil and type(high) ~= 'boolean' then error(where .. ': high is true or false', 3) end
+        if seen[id] then error(where .. ': ' .. id .. ' twice', 3) end
+        seen[id] = true
+        out[i] = { channel = id, high = high or nil }
+    end
+    return out
+end
+
 -- Whether sender may send one more now within lim; counts it when count
-local function fits(sender, lim, count)
+local function fits(sender, lim, add)
     local t = now()
     local w = windows[sender]
     if not w then w = { times = {} } windows[sender] = w end
@@ -71,7 +106,7 @@ local function fits(sender, lim, count)
     if #kept >= lim.hour then
         return false, 'rate limited: at most ' .. lim.hour .. ' notifications an hour from ' .. sender
     end
-    if count then kept[#kept + 1] = t end
+    if add then kept[#kept + 1] = t end
     return true
 end
 
@@ -85,141 +120,202 @@ local function allow(sender, isPlugin)
     return fits('plugins', Notify.ALL_PLUGINS_LIMITS, true)
 end
 
-local function pushFailed(reason)
-    if warned.push ~= reason then
-        warned.push = reason
-        log():warn('[NOTIFY] push not sent: %s', tostring(reason))
-    end
+-- The page's word on n from Go: { page, route, muted }; {} without Go (the draft sandbox)
+local function plan(sender, n, plugin)
+    if not __go_notify_plan then return {} end
+    local js, err = __go_notify_plan(JSON.encode({ sender = sender, priority = n.priority or 'normal',
+        plugin = plugin ~= nil or nil, label = n.label }))
+    if not js then return nil, err end
+    local ok, p = pcall(JSON.decode, js)
+    if ok and type(p) == 'table' then return p end
+    return nil, 'bad plan'
 end
 
--- Where n goes: the user's routes from Go, or the default (a push to whom the sender names)
-local function plan(n, plugin, topic)
-    local req = { plugin = plugin, to = n.to, users = n.users, priority = n.priority or 'normal', topic = topic,
-        label = n.topicLabel }
-    if __go_notify_plan then
-        local js, err = __go_notify_plan(JSON.encode(req))
-        if not js then return nil, err end
-        local ok, p = pcall(JSON.decode, js)
-        if ok and type(p) == 'table' then return p end
-        return nil, 'bad plan'
-    end
-    if plugin then return { push = { to = 'admins' } } end
-    if n.to ~= 'users' then return { push = { to = n.to } } end
-    local users = {}
-    for _, u in ipairs(n.users or {}) do
-        if u:match('^cloud:') then users[#users + 1] = u end -- a contact has no app
-    end
-    if #users == 0 then return {} end
-    return { push = { to = 'users', users = users } }
+-- The route in effect: the page's, the code's, or the default; and which
+local function resolve(sender, p, plugin)
+    if p.page then return p.route or {}, 'page' end
+    if routes[sender] then return routes[sender], 'code' end
+    return { { channel = plugin and 'push:admins' or 'push' } }, 'default'
 end
 
-local function addressFits(ch, address)
-    if type(address) ~= 'string' or address == '' or #address > Notify.MAX_ADDRESS then return false end
-    if not ch.pattern then return true end
-    local ok, found = pcall(string.find, address, ch.pattern)
-    return ok and found ~= nil
-end
-
-local function message(id, n)
+local function message(id, n, sender)
     return { id = id, title = n.title, body = n.body, priority = n.priority or 'normal', tag = n.tag,
-        link = n.open }
+        link = n.open, from = sender }
 end
 
--- One try of a channel; the first failure plans a second, the second is logged as an error
-local function attempt(ch, msg, address, person, try, topic)
-    if channels[ch.id] ~= ch then
-        log():warn('[NOTIFY] %s for %s: the channel stopped, not delivered', ch.id, person)
-        count(topic, 'failed', ch.id)
-        return
-    end
+-- One call of a channel's send with a fresh copy of msg: nil when it took it, else why
+local function call(ch, msg)
     local copy = {}
     for k, v in pairs(msg) do copy[k] = v end
-    local ok, r1, r2 = pcall(ch.send, copy, address)
-    local why
-    if not ok then why = tostring(r1)
-    elseif r1 == false then why = type(r2) == 'string' and r2 or 'refused' end
-    if not why then return end
-    if try == 1 then
-        log():warn('[NOTIFY] %s for %s: %s; trying again in %d s', ch.id, person, why, math.floor(Notify.RETRY_MS / 1000))
-        TIMERS:setTimeout(Notify.RETRY_MS, function() attempt(ch, msg, address, person, 2, topic) end, 'Notify.retry')
+    local ok, r1, r2 = pcall(ch.send, copy)
+    if not ok then return tostring(r1) end
+    if r1 == false then return type(r2) == 'string' and r2 or 'refused' end
+end
+
+-- One try of channel id (looked up again: a restarted plugin's new channel takes the retry)
+local function attempt(id, msg, try, sender)
+    local ch = channels[id]
+    local why = 'the channel stopped'
+    if ch then why = call(ch, msg) end
+    if not why then
+        count(sender, 'delivered', id)
+        return
+    end
+    if try == 1 and ch then
+        log():warn('[NOTIFY] %s from %s: %s; trying again in %d s', id, sender, why, math.floor(Notify.RETRY_MS / 1000))
+        TIMERS:setTimeout(Notify.RETRY_MS, function() attempt(id, msg, 2, sender) end, 'Notify.retry')
     else
-        log():error('[NOTIFY] %s for %s: not delivered: %s', ch.id, person, why)
-        count(topic, 'failed', ch.id)
+        log():error('[NOTIFY] %s from %s: not delivered: %s', id, sender, why)
+        count(sender, 'failed', id, why)
     end
 end
 
---- Sends n from sender (called by Cloud.notify, the chain, plugin:notify and vclu's own senders).
--- n: { title, body, priority, tag, open ("/d/<id>"), to, users, actions, expires, id, topic, topicLabel };
--- plugin: the sending plugin's id, whose audience is the user's setting and whose topic is its own.
+local function push(id, n, cid, sender)
+    local to = PUSH[cid]
+    local users
+    if cid == 'push' and n.to then to, users = n.to, n.users end -- Cloud.notify's to narrows it
+    local ok, e = Cloud._push(id, n, { to = to ~= 'all' and to or nil, users = users })
+    if ok then
+        warned.push = nil
+        count(sender, 'delivered', cid)
+        return true
+    end
+    if warned.push ~= e then
+        warned.push = e
+        log():warn('[NOTIFY] push not sent: %s', tostring(e))
+    end
+    count(sender, 'failed', cid, e)
+    return false, e
+end
+
+--- Sends n from sender (Cloud.notify, the chain, plugin:notify and vclu's own senders).
+-- n: { title, body, priority, tag, open ("/d/<id>"), actions, expires, id, label, to, users };
+-- plugin: the sending plugin's id (its sender is plugin:<id>).
 function Notify._deliver(sender, n, plugin)
-    local topic = plugin and ('plugin:' .. plugin) or n.topic or (sender == 'module' and 'general' or sender)
-    local p, perr = plan(n, plugin, topic)
+    local p, perr = plan(sender, n, plugin)
     if not p then
         log():error('[NOTIFY] no plan for %s: %s', sender, tostring(perr))
         return nil, perr
     end
-    topic = p.topic or topic -- the routes' word on it (one they do not take is general)
     if p.muted then
-        count(topic, 'muted')
-        return nil, 'muted: ' .. topic .. ' is muted on the Powiadomienia page'
+        count(sender, 'muted')
+        return nil, 'muted: ' .. sender .. ' is muted on the Powiadomienia page'
     end
     local ok, why = allow(sender, plugin ~= nil)
     if not ok then
         log():warn('[NOTIFY] %s', why)
-        count(topic, 'limited')
+        count(sender, 'limited')
         return nil, why
     end
-    local t = now()
-    seq.n = seq.n + 1
-    local id = n.id or string.format('n%d-%d', math.floor(t), seq.n)
-    local took, err = false, nil
-    if p.push then
-        local pok, e = Cloud._push(id, n, p.push)
-        if pok then
-            took, warned.push = true, nil
-        else
-            err = e
-            pushFailed(e)
-            count(topic, 'failed', 'push')
+    local list, source = resolve(sender, p, plugin)
+    local high = n.priority == 'high'
+    local targets, all = {}, false
+    for _, r in ipairs(list) do
+        if high or not r.high then
+            targets[#targets + 1] = r.channel
+            if r.channel == 'push' and n.to ~= 'users' then all = true end
         end
     end
+    if __sandbox_notify then
+        __sandbox_notify(JSON.encode({ sender = sender, title = n.title, priority = n.priority or 'normal',
+            channels = targets, route = source }))
+        return nil, 'blocked: sandbox mode'
+    end
+    if #targets == 0 then return nil, 'no channel for ' .. sender .. ' at this priority' end
+    seq.n = seq.n + 1
+    local id = n.id or string.format('n%d-%d', math.floor(now()), seq.n)
+    local took, err = false, nil
     local msg
-    for _, s in ipairs(p.sends or {}) do
-        local ch = channels[s.channel]
-        if not ch then
-            if not warned['missing:' .. tostring(s.channel)] then
-                warned['missing:' .. tostring(s.channel)] = true
-                log():warn('[NOTIFY] channel %s is not running (its plugin is stopped or removed)', tostring(s.channel))
+    for _, cid in ipairs(targets) do
+        if PUSH[cid] then
+            if not (cid == 'push:admins' and all) then -- push reaches the admins already
+                local pok, e = push(id, n, cid, sender)
+                took, err = took or pok, err or e
             end
-            count(topic, 'failed', tostring(s.channel))
-        elseif not addressFits(ch, s.address) then
-            log():warn('[NOTIFY] %s for %s: the address does not fit the channel, not sent', ch.id, tostring(s.person))
-            count(topic, 'failed', ch.id)
-        else
-            msg = msg or message(id, n)
-            local m, a, who = msg, s.address, tostring(s.person)
-            TIMERS:setTimeout(0, function() attempt(ch, m, a, who, 1, topic) end, 'Notify.send')
+        elseif channels[cid] then
+            msg = msg or message(id, n, sender)
+            local m, c = msg, cid
+            TIMERS:setTimeout(0, function() attempt(c, m, 1, sender) end, 'Notify.send')
             took = true
+        else
+            if not warned['missing:' .. cid] then
+                warned['missing:' .. cid] = true
+                log():warn('[NOTIFY] channel %s is not running (its plugin is stopped or removed)', cid)
+            end
+            count(sender, 'failed', cid, 'not running')
+            err = err or (cid .. ' is not running')
         end
     end
     if took then
-        count(topic, 'sent')
+        count(sender, 'sent')
         return id
     end
-    if not p.push and #(p.sends or {}) == 0 then return nil, 'nobody gets notifications from ' .. sender end
     return nil, err or 'no channel took it'
 end
 
 -- ============================================
--- Modules: the chain
+-- Modules: channels, routes and the chain
 -- ============================================
+
+-- The module file (under modules/) that called, for the page
+local function moduleFile()
+    if not (debug and debug.getinfo) then return nil end
+    for level = 3, 12 do
+        local info = debug.getinfo(level, 'S')
+        if not info then return nil end
+        local file = tostring(info.source or ''):match('.*[/\\]modules[/\\](.+%.lua)$')
+        if file then return file end
+    end
+end
+
+--- A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true, or false and why (an error or false is tried once more). Routes name it by its name.
+-- @param name string Lower-case letters, digits and _ (at most 32), not "push"
+-- @param spec table { label = "ntfy: Tytus", send = function(msg) ... return true end }
+-- @return string The channel's id (its name)
+-- @usage Notify.channel("ntfy_tytus", { label = "ntfy: Tytus", send = function(msg) return HTTP:new():post("https://ntfy.sh/dom-tytus", msg.title).status == 200 end })
+-- @api public
+function Notify.channel(name, spec)
+    if type(name) ~= 'string' or #name > 32 or not name:match('^[a-z][a-z0-9_]*$') or PUSH[name] then
+        error('Notify.channel: name is lower-case letters, digits and _ (at most 32), not "push"', 2)
+    end
+    if type(spec) ~= 'table' or type(spec.send) ~= 'function' then
+        error('Notify.channel(name, { label, send = function(msg) end })', 2)
+    end
+    for k in pairs(spec) do
+        if k ~= 'label' and k ~= 'send' then error('Notify.channel: unknown field ' .. tostring(k) .. ' (label, send)', 2) end
+    end
+    if spec.label ~= nil and (type(spec.label) ~= 'string' or spec.label:match('^%s*$') or #spec.label > 60) then
+        error('Notify.channel: label is a string of 1 to 60 bytes', 2)
+    end
+    if channels[name] then error('Notify.channel: ' .. name .. ' is already registered', 2) end
+    local own = 0
+    for _, ch in pairs(channels) do if ch.owner == 'module' then own = own + 1 end end
+    if own >= Notify.MAX_MODULE_CHANNELS then error('Notify.channel: at most ' .. Notify.MAX_MODULE_CHANNELS .. ' channels from modules', 2) end
+    channels[name] = { id = name, owner = 'module', module = moduleFile(), label = spec.label or name, send = spec.send }
+    warned['missing:' .. name] = nil
+    registry()
+    return name
+end
+
+--- Where a sender's notifications go unless the Powiadomienia page says otherwise: a list of channel ids; { id, high = true } takes high priority only. Again replaces it.
+-- @param sender string "general", a module's :from() id, "plugin:<id>", "calendar:<id>" or "system:maxOn"
+-- @param list table Channel ids: "push", "push:admins", a module's channel, "<plugin id>:<name>"
+-- @usage Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_tytus", high = true } })
+-- @api public
+function Notify.route(sender, list)
+    if not validSender(sender) then
+        error('Notify.route: ' .. tostring(sender) .. ' is not a sender ("general", a :from() id, "plugin:<id>", "calendar:<id>", "system:maxOn")', 2)
+    end
+    routes[sender] = parseRoute(list, 'Notify.route')
+    registry()
+end
 
 local Builder = {}
 Builder.__index = Builder
 
 local function nonEmpty(s) return type(s) == 'string' and not s:match('^%s*$') end
 
---- A notification to build: :body(text), :priority("high"), :tag(t), :topic(name), :open(dashboardId), :actions{...}, :to(who), then :send().
+--- A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :from(id), then :send().
 -- @param title string The title
 -- @return table The builder
 -- @api public
@@ -235,7 +331,7 @@ function Builder:body(text)
     return self
 end
 
---- "normal" (default) or "high": the person's channels for that priority; high sounds at once in the app. @api public
+--- "normal" (default) or "high": a route's channels marked high get high only; high sounds at once in the app. @api public
 function Builder:priority(p)
     if p ~= 'normal' and p ~= 'high' then error('Notify: priority is "normal" or "high"', 2) end
     self._n.priority = p
@@ -249,16 +345,16 @@ function Builder:tag(t)
     return self
 end
 
---- What it is about ("dom", "pranie"): on the Powiadomienia page each person can turn a topic off and a topic can be muted; high priority still comes. Without it: "general". @api public
-function Builder:topic(name)
-    if not nonEmpty(name) or #name > Notify.MAX_TOPIC or name:find('[%c:]') or name ~= name:match('^%s*(.-)%s*$') then
-        error('Notify: topic is a name of at most ' .. Notify.MAX_TOPIC .. ' bytes, without ":" or spaces around', 2)
+--- Who speaks ("alarm", "pralka"): its route, mute and counters; without it "general". @api public
+function Builder:from(id)
+    if not nonEmpty(id) or #id > Notify.MAX_FROM or id:find('[%c:]') or id ~= id:match('^%s*(.-)%s*$') then
+        error('Notify: from is a name of at most ' .. Notify.MAX_FROM .. ' bytes, without ":" or spaces around', 2)
     end
-    self._n.topic = name
+    self._n.from = id
     return self
 end
 
---- The dashboard a tap opens (its id); other channels get it as a link. @api public
+--- The dashboard a tap opens (its id); other channels get it as msg.link. @api public
 function Builder:open(dashboardId)
     if not nonEmpty(dashboardId) then error('Notify: open takes a dashboard id', 2) end
     local d = (tostring(dashboardId):gsub('^/d/', ''))
@@ -266,56 +362,34 @@ function Builder:open(dashboardId)
     return self
 end
 
---- Up to 3 buttons in the app, as Cloud.notify's actions: { label, run = function(who) ... end, roles = { "admin" }, id }. @api public
+--- Up to 3 buttons in the app (push only), as Cloud.notify's actions: { label, run = function(who) ... end, roles = { "admin" }, id }. @api public
 function Builder:actions(list)
     self._n.actions = Cloud._checkActions(list, 'Notify', 3)
     return self
 end
 
---- Who gets it: "all" (default), "admins" or a list of "cloud:<id>" (or numbers) and "contact:<id>". @api public
-function Builder:to(who)
-    if who == 'all' or who == 'admins' then
-        self._n.to, self._n.users = who, nil
-    elseif type(who) == 'table' then
-        local out = {}
-        for i, u in ipairs(who) do
-            if type(u) == 'number' then
-                out[i] = 'cloud:' .. string.format('%d', u)
-            elseif type(u) == 'string' and (u:match('^cloud:%d+$') or u:match('^contact:[%w_-]+$')) then
-                out[i] = u
-            else
-                error('Notify: to lists people as cloud:<id>, contact:<id> or numbers, got ' .. tostring(u), 2)
-            end
-        end
-        self._n.to, self._n.users = 'users', out
-    else
-        error('Notify: to is "all", "admins" or a list of people', 2)
-    end
-    return self
-end
-
 --- Sends it. @return string|nil The id; nil and why when no channel took it @api public
 function Builder:send()
-    return Notify._deliver('module', self._n)
+    return Notify._deliver(self._n.from or 'general', self._n)
 end
 
---- Notify.new(title):body(body):send(). @return string|nil The id; nil and why @api public
+--- Notify.new(title):body(body):send(), sender "general". @return string|nil The id; nil and why @api public
 function Notify.send(title, body)
     if not nonEmpty(title) then error('Notify.send: title is required', 2) end
     if body ~= nil and type(body) ~= 'string' then error('Notify.send: body is a string', 2) end
-    return Notify._deliver('module', { title = title, body = body })
+    return Notify._deliver('general', { title = title, body = body })
 end
 
 -- ============================================
--- vclu's own senders and plugins
+-- vclu's own senders, plugins and the page
 -- ============================================
 
---- A notification from vclu itself (sender "system:maxOn", "calendar:<id>", also its topic): n as _deliver takes it.
+--- A notification from vclu itself (sender "system:maxOn", "calendar:<id>"): n as _deliver takes it.
 function Notify._system(sender, n)
     return Notify._deliver(sender, n)
 end
 
---- A calendar reminder's title, body and tag (Calendar's default channel and Cloud.channel).
+--- A calendar reminder's title, body and tag (Calendar's default and Cloud.channel).
 function Notify._reminder(e)
     local kinds = { reminder = 'Przypomnienie', start = 'Teraz', ['end'] = 'Koniec' }
     local when = e.at and os.date and os.date('%H:%M', math.floor(e.at)) or nil
@@ -335,15 +409,15 @@ function Notify._sender(pluginId)
     registry()
 end
 
---- A channel of a plugin (PluginSandbox's plugin:notifyChannel): spec { label, addressLabel, pattern, send }.
+--- A channel of a plugin (PluginSandbox's plugin:notifyChannel): spec { label, send }; id "<plugin id>:<name>".
 function Notify._register(pluginId, name, spec)
+    if pluginId == 'push' then return nil, 'a plugin named push offers no channels' end
     local id = pluginId .. ':' .. name
     if channels[id] then return nil, 'channel ' .. name .. ' is already registered' end
     local own = 0
     for _, ch in pairs(channels) do if ch.plugin == pluginId then own = own + 1 end end
     if own >= Notify.MAX_CHANNELS then return nil, 'at most ' .. Notify.MAX_CHANNELS .. ' channels a plugin' end
-    channels[id] = { id = id, plugin = pluginId, label = spec.label, addressLabel = spec.addressLabel,
-        pattern = spec.pattern, send = spec.send }
+    channels[id] = { id = id, owner = 'plugin', plugin = pluginId, label = spec.label, send = spec.send }
     warned['missing:' .. id] = nil
     registry()
     return id
@@ -358,18 +432,21 @@ function Notify._dropPlugin(pluginId)
     registry()
 end
 
---- Which addresses do not fit their channel's pattern (the page's save, called by Go): JSON
--- [{person, channel, address}] in, JSON [{person, channel}] out; a channel not running is not checked.
-function Notify._badAddresses(json)
-    local ok, list = pcall(JSON.decode, json)
-    local out = {}
-    if not ok or type(list) ~= 'table' then return JSON.encode(out) end
-    for _, a in ipairs(list) do
-        local ch = type(a) == 'table' and channels[a.channel]
-        if ch and not addressFits(ch, a.address) then out[#out + 1] = { person = a.person, channel = a.channel } end
+--- The page's Test: one notification through channel id at once, no retry: JSON { ok, error }.
+function Notify._test(id, title)
+    seq.n = seq.n + 1
+    local n = { id = string.format('t%d-%d', math.floor(now()), seq.n), title = nonEmpty(title) and title or 'Test' }
+    local why
+    if PUSH[id] then
+        local ok, e = Cloud._push(n.id, n, { to = PUSH[id] ~= 'all' and PUSH[id] or nil })
+        if not ok then why = tostring(e) end
+    elseif channels[id] then
+        why = call(channels[id], message(n.id, n, 'test'))
+    else
+        why = 'not running'
     end
-    if #out == 0 then return '[]' end
-    return JSON.encode(out)
+    count('', why and 'failed' or 'delivered', id, why)
+    return JSON.encode({ ok = why == nil, error = why })
 end
 
 registry()

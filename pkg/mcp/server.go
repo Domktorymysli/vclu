@@ -116,6 +116,7 @@ type MCPServer struct {
 	automations      *automation.Engine
 	media            *media.Store
 	matter           MatterBridge
+	notifyRoutes     NotifyRoutes
 	enabled          atomic.Bool
 }
 

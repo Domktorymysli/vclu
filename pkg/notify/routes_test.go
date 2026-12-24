@@ -4,309 +4,221 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-const tg = "@vclu/telegram:telegram"
-
-func home() []Member {
-	return []Member{{User: "cloud:1", Name: "Tytus", Role: "owner"}, {User: "cloud:2", Name: "Anna", Role: "admin"},
-		{User: "cloud:3", Name: "Ola", Role: "member"}}
-}
-
-func planOf(t *testing.T, rs *RouteStore, req PlanRequest) string {
+func planOf(t *testing.T, rs *RouteStore, req string) string {
 	t.Helper()
-	b, err := json.Marshal(rs.Plan(req))
+	out, err := rs.PlanJSON(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return out
 }
 
-// Nothing set: the same push as before routes existed, with the sender's to; the cloud picks.
-func TestPlan_DefaultsAreToday(t *testing.T) {
+// No page route: Lua follows the code's route or the default; a page route wins and may be empty.
+func TestPlan_PageRoute(t *testing.T) {
 	rs := NewRouteStore("", nil)
-	for _, c := range []struct {
-		req  PlanRequest
-		want string
-	}{
-		{PlanRequest{}, `{"push":{}}`},
-		{PlanRequest{To: "all", Priority: "high"}, `{"push":{"to":"all"}}`},
-		{PlanRequest{To: "admins"}, `{"push":{"to":"admins"}}`},
-		{PlanRequest{Plugin: "@jan/pralka"}, `{"push":{"to":"admins"}}`}, // no members list yet: the owner is among the admins
-		{PlanRequest{To: "users"}, `{}`},
-	} {
-		if got := planOf(t, rs, c.req); got != c.want {
-			t.Errorf("%+v: %s, want %s", c.req, got, c.want)
+	if got := planOf(t, rs, `{"sender":"general","priority":"normal"}`); got != `{}` {
+		t.Errorf("nothing set: %s", got)
+	}
+	if err := rs.SetRoutes(Routes{Senders: map[string][]Route{"pralka": {{Channel: tg}, {Channel: "email", High: true}}, "pompa": {}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := planOf(t, rs, `{"sender":"pralka"}`); got != `{"page":true,"route":[{"channel":"`+tg+`"},{"channel":"email","high":true}]}` {
+		t.Errorf("page route: %s", got)
+	}
+	if got := planOf(t, rs, `{"sender":"pompa"}`); got != `{"page":true}` {
+		t.Errorf("empty page route: %s", got)
+	}
+	for _, bad := range []string{`{"sender":"a:b"}`, `{}`, `[]`, `x`} {
+		if _, err := rs.PlanJSON(bad); err == nil {
+			t.Errorf("%s accepted", bad)
 		}
 	}
-	if got := planOf(t, rs, PlanRequest{To: "users", Users: []string{"cloud:7"}}); got != `{"push":{"to":"users","users":["cloud:7"]}}` {
-		t.Errorf("users: %s", got)
-	}
-	rs.SetMembers(home())
-	if got := planOf(t, rs, PlanRequest{}); got != `{"push":{}}` {
-		t.Errorf("with members, nobody routed: %s", got)
-	}
-	// a plugin reaches the owner only
-	if got := planOf(t, rs, PlanRequest{Plugin: "@jan/pralka"}); got != `{"push":{"to":"users","users":["cloud:1"]}}` {
-		t.Errorf("plugin: %s", got)
-	}
 }
 
-func routed(t *testing.T) *RouteStore {
-	t.Helper()
+// Effective: the page's, else the code's, else the default (a plugin's to the admins).
+func TestEffective(t *testing.T) {
 	rs := NewRouteStore("", nil)
-	rs.SetMembers(home())
-	err := rs.SetRoutes(Routes{
-		People: []Person{
-			{ID: "cloud:2", Normal: []string{tg}, High: []string{ChannelPush, tg}, Addresses: map[string]string{tg: "555"}},
-			{ID: "contact:mama", Name: "Mama", Normal: []string{}, High: []string{"@vclu/sms:sms"}, Addresses: map[string]string{"@vclu/sms:sms": "+48600"}},
-			{ID: "cloud:3", Normal: []string{}, High: []string{}},
-		},
-		Senders: map[string][]string{"@jan/pralka": {"cloud:2", "contact:mama"}},
+	if err := rs.SetRegistryJSON(`{"channels":[{"id":"email","label":"E-mail","owner":"module","module":"alarm.lua"},
+		{"id":"` + tg + `","label":"Telegram","owner":"plugin","plugin":"@vclu/telegram"},{"id":"push","label":"x","owner":"module"}],
+		"senders":["@jan/pralka"],"code":{"alarm":[{"channel":"push"},{"channel":"email","high":true}],"bad:x":[{"channel":"push"}],"zly":[{"channel":"Bad"}]}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rs.SetRoutes(Routes{Senders: map[string][]Route{"general": {{Channel: tg}}}}); err != nil {
+		t.Fatal(err)
+	}
+	for sender, want := range map[string]string{
+		"alarm":              `code [{push false} {email true}]`,
+		"general":            `page [{` + tg + ` false}]`,
+		"pralka":             `default [{push false}]`,
+		"plugin:@jan/pralka": `default [{push:admins false}]`,
+		"zly":                `default [{push false}]`,
+	} {
+		r, src := rs.Effective(sender)
+		if got := fmt.Sprintf("%s %v", src, r); got != want {
+			t.Errorf("%s: %s, want %s", sender, got, want)
+		}
+	}
+	if err := rs.SetRegistryJSON(`{"channels":[],"senders":[],"code":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, src := rs.Effective("alarm"); src != RouteDefault {
+		t.Errorf("a reload without the code's route: %s", src)
+	}
+}
+
+// Overview: built-in channels first, then Lua's, then those routed to but not running; senders:
+// modules' own, general, plugins, calendars, vclu's, with each one's routes.
+func TestOverview(t *testing.T) {
+	rs := NewRouteStore("", nil)
+	rs.SetRegistry(Registry{
+		Channels: []Channel{{ID: "email", Label: "E-mail", Owner: OwnerModule, Module: "alarm.lua"}},
+		Plugins:  []string{"@jan/pralka"},
+		Code:     map[string][]Route{"alarm": {{Channel: "email"}, {Channel: "@vclu/sms:tytus", High: true}}},
 	})
-	if err != nil {
+	if err := rs.SetRoutes(Routes{Senders: map[string][]Route{"pralka": {{Channel: tg}}}}); err != nil {
 		t.Fatal(err)
 	}
-	return rs
-}
-
-func TestPlan_RoutesPerPersonAndPriority(t *testing.T) {
-	rs := routed(t)
-	// normal: Tytus keeps the default push, Anna only Telegram, Ola nothing, Mama nothing
-	if got := planOf(t, rs, PlanRequest{}); got != `{"push":{"to":"users","users":["cloud:1"]},"sends":[{"person":"cloud:2","channel":"`+tg+`","address":"555"}]}` {
-		t.Errorf("normal: %s", got)
-	}
-	// high: Anna also gets the push, Mama an SMS
-	want := `{"push":{"to":"users","users":["cloud:1","cloud:2"]},"sends":[{"person":"cloud:2","channel":"` + tg + `","address":"555"},{"person":"contact:mama","channel":"@vclu/sms:sms","address":"+48600"}]}`
-	if got := planOf(t, rs, PlanRequest{Priority: "high"}); got != want {
-		t.Errorf("high: %s", got)
-	}
-	// admins: Tytus and Anna, never Ola or a contact; both keep push, so the cloud picks them
-	if got := planOf(t, rs, PlanRequest{To: "admins", Priority: "high"}); got != `{"push":{"to":"admins"},"sends":[{"person":"cloud:2","channel":"`+tg+`","address":"555"}]}` {
-		t.Errorf("admins: %s", got)
-	}
-	// normal: Anna turned push off, so the push names the admins who keep it
-	if got := planOf(t, rs, PlanRequest{To: "admins"}); got != `{"push":{"to":"users","users":["cloud:1"]},"sends":[{"person":"cloud:2","channel":"`+tg+`","address":"555"}]}` {
-		t.Errorf("admins normal: %s", got)
-	}
-	// named people, a contact among them
-	if got := planOf(t, rs, PlanRequest{To: "users", Users: []string{"contact:mama", "contact:mama"}, Priority: "high"}); got != `{"sends":[{"person":"contact:mama","channel":"@vclu/sms:sms","address":"+48600"}]}` {
-		t.Errorf("named: %s", got)
-	}
-	// a plugin's audience is the user's setting
-	if got := planOf(t, rs, PlanRequest{Plugin: "@jan/pralka", Priority: "high"}); got != want[:strings.Index(want, `"users":[`)]+`"users":["cloud:2"]},"sends":[{"person":"cloud:2","channel":"`+tg+`","address":"555"},{"person":"contact:mama","channel":"@vclu/sms:sms","address":"+48600"}]}` {
-		t.Errorf("plugin: %s", got)
-	}
-	// a plugin set to nobody reaches nobody
-	r := rs.Routes()
-	r.Senders["@jan/cisza"] = []string{}
-	if err := rs.SetRoutes(r); err != nil {
+	rs.Plan(PlanRequest{Sender: "calendar:smieci", Label: "Śmieci"})
+	if err := rs.Mute("calendar:smieci", time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if got := planOf(t, rs, PlanRequest{Plugin: "@jan/cisza"}); got != `{}` {
-		t.Errorf("nobody: %s", got)
+	o := rs.Overview()
+	var ids []string
+	for _, c := range o.Channels {
+		ids = append(ids, fmt.Sprintf("%s/%s/%v", c.ID, c.Owner, c.Running))
 	}
-}
-
-// Someone who left the home keeps no plugin channel; the push the cloud checks itself.
-func TestPlan_LeftMemberGetsNoChannel(t *testing.T) {
-	rs := routed(t)
-	rs.SetMembers([]Member{{User: "cloud:1", Name: "Tytus", Role: "owner"}})
-	if got := planOf(t, rs, PlanRequest{Priority: "high"}); strings.Contains(got, "555") || strings.Contains(got, "cloud:2") {
-		t.Errorf("a member who left: %s", got)
+	if got := strings.Join(ids, " "); got != "push/builtin/true push:admins/builtin/true email/module/true @vclu/sms:tytus/plugin/false "+tg+"/plugin/false" {
+		t.Errorf("channels %s", got)
 	}
-	if got := planOf(t, rs, PlanRequest{To: "users", Users: []string{"cloud:2"}, Priority: "high"}); strings.Contains(got, "555") {
-		t.Errorf("named, left: %s", got)
+	ids = nil
+	for _, s := range o.Senders {
+		ids = append(ids, s.ID+"/"+s.Source)
+	}
+	if got := strings.Join(ids, " "); got != "alarm/code pralka/page general/default plugin:@jan/pralka/default calendar:smieci/default system:maxOn/default" {
+		t.Errorf("senders %s", got)
+	}
+	b, _ := json.Marshal(o.Senders[0])
+	if !strings.Contains(string(b), `"code":[{"channel":"email"},{"channel":"@vclu/sms:tytus","high":true}],"page":null`) {
+		t.Errorf("alarm %s", b)
+	}
+	cal := o.Senders[4]
+	if cal.Label != "Śmieci" || cal.MutedUntil == "" || cal.Kind != "calendar" || !o.Senders[3].Running || o.Senders[3].Plugin != "@jan/pralka" {
+		t.Errorf("senders %+v", o.Senders)
 	}
 }
 
 func TestValidateRoutes(t *testing.T) {
-	for _, r := range []Routes{
-		{People: []Person{{ID: "anna"}}},
-		{People: []Person{{ID: "contact:Mama", Name: "M"}}},
-		{People: []Person{{ID: "contact:mama"}}},
-		{People: []Person{{ID: "contact:mama", Name: "M", Normal: []string{"push"}}}},
-		{People: []Person{{ID: "cloud:1", Normal: []string{"telegram"}}}},
-		{People: []Person{{ID: "cloud:1", Addresses: map[string]string{tg: "a\nb"}}}},
-		{People: []Person{{ID: "cloud:1", Addresses: map[string]string{tg: strings.Repeat("1", 129)}}}},
-		{People: []Person{{ID: "cloud:1"}, {ID: "cloud:1"}}},
-		{Senders: map[string][]string{"../x": {"cloud:1"}}},
-		{Senders: map[string][]string{"@jan/x": {"owner"}}},
+	ok := Routes{Senders: map[string][]Route{
+		"general":            {{Channel: "push"}, {Channel: "push:admins"}, {Channel: "email_tytus", High: true}, {Channel: tg}},
+		"plugin:@jan/pralka": {}, "calendar:smieci": {{Channel: "@a.b/c-d:x1"}}, "system:maxOn": {{Channel: "push"}},
+	}}
+	if err := ValidateRoutes(ok); err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]map[string][]Route{
+		"bad sender":        {"a:b": {}},
+		"bad plugin sender": {"plugin:../x": {}},
+		"spaces":            {" dom": {}},
+		"bad channel":       {"general": {{Channel: "Email"}}},
+		"push owner":        {"general": {{Channel: "push:x"}}},
+		"twice":             {"general": {{Channel: "push"}, {Channel: "push"}}},
+		"two colons":        {"general": {{Channel: "a:b:c"}}},
+		"too many": {"general": func() []Route {
+			var l []Route
+			for i := range maxRoute + 1 {
+				l = append(l, Route{Channel: fmt.Sprintf("c%d", i)})
+			}
+			return l
+		}()},
 	} {
-		if err := ValidateRoutes(r); err == nil {
-			t.Errorf("accepted %+v", r)
+		if err := ValidateRoutes(Routes{Senders: r}); err == nil {
+			t.Errorf("%s accepted", name)
 		}
-	}
-	if err := ValidateRoutes(Routes{People: []Person{{ID: "cloud:12", Normal: []string{"push", tg}, Addresses: map[string]string{tg: "-100"}}},
-		Senders: map[string][]string{"@jan/x": {"cloud:12"}, "local": {}}}); err != nil {
-		t.Errorf("refused: %v", err)
-	}
-	// a plugin id with a dot, as the loader allows, can be routed, turned off and muted
-	dotted := "@jan/my.plugin"
-	if err := ValidateRoutes(Routes{People: []Person{{ID: "cloud:12", Normal: []string{dotted + ":sms"},
-		Addresses: map[string]string{dotted + ":sms": "1"}, TopicsOff: []string{"plugin:" + dotted}}},
-		Senders: map[string][]string{dotted: {}}}); err != nil {
-		t.Errorf("dotted plugin id refused: %v", err)
-	}
-	if err := NewRouteStore("", nil).Mute("plugin:"+dotted, time.Hour); err != nil {
-		t.Errorf("dotted plugin not muted: %v", err)
-	}
-	if validPluginID("@jan/a..b") || validChannel("@jan/x:") || validChannel("@jan/x:Sms") {
-		t.Error("a bad id passes")
 	}
 }
 
-// The routes and the last members list survive a restart, in a file only the owner reads.
+// The page's routes, mutes and senders seen survive a restart in workspace/; a file of the first
+// version (people) keeps its mutes and senders, not its routes.
 func TestRouteStore_Persists(t *testing.T) {
 	dir := t.TempDir()
 	path := RoutesPath(dir)
 	rs := NewRouteStore(path, nil)
-	rs.SetMembers(home())
-	r := Routes{People: []Person{{ID: "contact:mama", Name: "Mama", Normal: []string{"@vclu/sms:sms"}, High: []string{}, Addresses: map[string]string{"@vclu/sms:sms": "+48600"}}}}
+	r := Routes{Senders: map[string][]Route{"pralka": {{Channel: tg, High: true}}}}
 	if err := rs.SetRoutes(r); err != nil {
 		t.Fatal(err)
 	}
-	st, err := os.Stat(path)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	rs.Plan(PlanRequest{Sender: "calendar:smieci", Label: "Śmieci"})
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("file %v %v", st, err)
 	}
 	again := NewRouteStore(path, nil)
-	if got := again.Routes(); !reflect.DeepEqual(got.People, r.People) {
-		t.Errorf("routes %+v", got)
+	if !reflect.DeepEqual(again.Routes(), r) || again.Overview().Senders[2].Label != "Śmieci" {
+		t.Errorf("after restart %+v %+v", again.Routes(), again.Overview().Senders)
 	}
-	if ms, known := again.Members(); !known || len(ms) != 3 {
-		t.Errorf("members %v %v", ms, known)
-	}
-	// a broken file keeps the defaults
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+	v1 := `{"version":1,"routes":{"people":[{"id":"cloud:1","normal":["push"],"high":["push"]}],"senders":{"@jan/x":["cloud:1"]}},
+		"mutes":{"dom":"forever"},"topics":[{"id":"calendar:smieci","label":"Śmieci"},{"id":"dom"}]}`
+	if err := os.WriteFile(path, []byte(v1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewRouteStore(path, func(string, ...any) {}).Routes(); len(got.People) != 0 {
-		t.Errorf("broken file: %+v", got)
+	var logged []string
+	old := NewRouteStore(path, func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
+	if len(old.Routes().Senders) != 0 || old.Mutes()["dom"] != MuteForever || len(logged) != 1 {
+		t.Errorf("version 1: %+v %v %v", old.Routes(), old.Mutes(), logged)
 	}
-	if filepath.Dir(path) != filepath.Join(dir, "workspace") {
-		t.Errorf("path %s", path)
+	if !old.Plan(PlanRequest{Sender: "dom"}).Muted {
+		t.Error("version 1's mute dropped")
+	}
+	if err := os.WriteFile(path, []byte(`{"version":2,"routes":{"senders":{"a:b":[]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if bad := NewRouteStore(path, func(string, ...any) {}); len(bad.Routes().Senders) != 0 {
+		t.Errorf("an invalid file used: %+v", bad.Routes())
 	}
 }
 
-func TestRouteStore_Registry(t *testing.T) {
-	rs := NewRouteStore("", nil)
-	if err := rs.SetRegistryJSON(`{"channels":[{"id":"` + tg + `","plugin":"@vclu/telegram","label":"Telegram","addressLabel":"Chat id"}],"senders":["@jan/pralka"]}`); err != nil {
-		t.Fatal(err)
-	}
-	ch, senders := rs.Registry()
-	if len(ch) != 1 || ch[0].Label != "Telegram" || len(senders) != 1 {
-		t.Errorf("%+v %v", ch, senders)
-	}
-	if _, err := rs.PlanJSON("{"); err == nil {
-		t.Error("bad request accepted")
-	}
-}
-
-// An uninstall forgets the plugin: a plugin installed later under its id gets no addresses.
+// An uninstall forgets the plugin: its page route, its channels in other routes, its mute and
+// its place among senders seen.
 func TestRouteStore_ForgetPlugin(t *testing.T) {
-	rs := routed(t)
+	rs := NewRouteStore(RoutesPath(t.TempDir()), nil)
+	if err := rs.SetRoutes(Routes{Senders: map[string][]Route{
+		"plugin:@vclu/telegram": {{Channel: "push"}},
+		"general":               {{Channel: "push"}, {Channel: tg}},
+		"pralka":                {{Channel: "@vclu/telegram2:x"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	rs.Plan(PlanRequest{Sender: "plugin:@vclu/telegram", Plugin: true})
+	if err := rs.Mute("plugin:@vclu/telegram", 0); err != nil {
+		t.Fatal(err)
+	}
 	if err := rs.ForgetPlugin("@vclu/telegram"); err != nil {
 		t.Fatal(err)
 	}
-	r := rs.Routes()
-	for _, p := range r.People {
-		if slices.Contains(p.Normal, tg) || slices.Contains(p.High, tg) || p.Addresses[tg] != "" {
-			t.Errorf("%s keeps telegram: %+v", p.ID, p)
+	want := map[string][]Route{"general": {{Channel: "push"}}, "pralka": {{Channel: "@vclu/telegram2:x"}}}
+	if got := rs.Routes().Senders; !reflect.DeepEqual(got, want) || len(rs.Mutes()) != 0 {
+		t.Errorf("after uninstall %+v %v", got, rs.Mutes())
+	}
+	for _, s := range rs.Overview().Senders {
+		if s.ID == "plugin:@vclu/telegram" {
+			t.Error("still among senders")
 		}
-	}
-	if err := rs.ForgetPlugin("@jan/pralka"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := rs.Routes().Senders["@jan/pralka"]; ok || len(rs.Routes().People[1].High) != 1 {
-		t.Errorf("after the sender: %+v", rs.Routes())
 	}
 }
 
-// A person with a topic off does not get it; nothing set gets every topic; high priority comes
-// whatever the topics.
-func TestPlan_TopicsOff(t *testing.T) {
-	rs := routed(t)
-	r := rs.Routes()
-	r.People[0].TopicsOff = []string{"dom", "plugin:@jan/pralka"} // Anna
-	if err := rs.SetRoutes(r); err != nil {
-		t.Fatal(err)
-	}
-	anna := `{"person":"cloud:2","channel":"` + tg + `","address":"555"}`
-	for _, c := range []struct {
-		req  PlanRequest
-		anna bool
-	}{
-		{PlanRequest{Topic: "dom"}, false},
-		{PlanRequest{Topic: "dom", Priority: "high"}, true},
-		{PlanRequest{}, true}, // general
-		{PlanRequest{Topic: "pranie"}, true},
-		{PlanRequest{Plugin: "@jan/pralka"}, false},
-		{PlanRequest{Plugin: "@jan/pralka", Priority: "high"}, true},
-	} {
-		if got := planOf(t, rs, c.req); strings.Contains(got, anna) != c.anna {
-			t.Errorf("%+v: %s, Anna %v", c.req, got, c.anna)
-		}
-	}
-	// Anna's high push is named: the cloud must not pick everyone when she has a topic off
-	r.People[0].Normal = []string{ChannelPush}
-	if err := rs.SetRoutes(r); err != nil {
-		t.Fatal(err)
-	}
-	if got := planOf(t, rs, PlanRequest{Topic: "dom"}); got != `{"push":{"to":"users","users":["cloud:1"]}}` {
-		t.Errorf("topic off, push: %s", got)
-	}
-	if got := planOf(t, rs, PlanRequest{Topic: "pranie"}); got != `{"push":{"to":"users","users":["cloud:1","cloud:2"]}}` {
-		t.Errorf("topic on, push: %s", got)
-	}
-}
-
-// The topic comes from the sender: a plugin's is its own whatever it asks, a module's own text
-// or general; nothing may pass for a plugin's.
-func TestPlanTopic(t *testing.T) {
-	for _, c := range []struct {
-		req  PlanRequest
-		want string
-	}{
-		{PlanRequest{}, TopicGeneral},
-		{PlanRequest{Topic: "dom"}, "dom"},
-		{PlanRequest{Topic: "calendar:smieci"}, "calendar:smieci"},
-		{PlanRequest{Topic: TopicMaxOn}, TopicMaxOn},
-		{PlanRequest{Plugin: "@jan/pralka", Topic: "dom"}, "plugin:@jan/pralka"},
-		{PlanRequest{Plugin: "@jan/pralka", Topic: "plugin:@vclu/telegram"}, "plugin:@jan/pralka"},
-		{PlanRequest{Topic: "plugin:@jan/pralka"}, TopicGeneral},
-		{PlanRequest{Topic: "x:y"}, TopicGeneral},
-		{PlanRequest{Topic: " dom"}, TopicGeneral},
-	} {
-		if got := PlanTopic(c.req); got != c.want {
-			t.Errorf("%+v: %s, want %s", c.req, got, c.want)
-		}
-	}
-	if err := ValidateRoutes(Routes{People: []Person{{ID: "cloud:1", TopicsOff: []string{"x:y"}}}}); err == nil {
-		t.Error("a topic of no sender accepted")
-	}
-	if err := ValidateRoutes(Routes{People: []Person{{ID: "cloud:1", TopicsOff: []string{"dom", "calendar:smieci", "plugin:@jan/x", TopicMaxOn, TopicGeneral}}}}); err != nil {
-		t.Errorf("topics refused: %v", err)
-	}
-}
-
-// A mute lasts its time or until unmuted, survives a restart in the routes' file and is gone once
-// over. A module's or vclu's high priority goes through it; a muted plugin is silent entirely.
 func TestRouteStore_Mutes(t *testing.T) {
 	path := RoutesPath(t.TempDir())
 	rs := NewRouteStore(path, nil)
-	rs.SetMembers(home())
 	// now, not a fixed date: a new store prunes ended mutes by the wall clock before SetClock
 	at := time.Now().UTC().Truncate(time.Second)
 	ends := at.Add(time.Hour).Format(time.RFC3339)
 	rs.SetClock(func() time.Time { return at })
-	if err := rs.Mute(TopicGeneral, time.Hour); err != nil {
+	if err := rs.Mute(SenderGeneral, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if err := rs.Mute("plugin:@jan/pralka", 0); err != nil {
@@ -316,31 +228,27 @@ func TestRouteStore_Mutes(t *testing.T) {
 		req   PlanRequest
 		muted bool
 	}{
-		{PlanRequest{}, true},
-		{PlanRequest{Priority: "high"}, false},
-		{PlanRequest{Topic: "dom"}, false},
-		{PlanRequest{Plugin: "@jan/pralka"}, true},
-		{PlanRequest{Plugin: "@jan/pralka", Priority: "high"}, true},
-		{PlanRequest{Plugin: "@jan/inna"}, false},
+		{PlanRequest{Sender: "general"}, true},
+		{PlanRequest{Sender: "general", Priority: "high"}, false},
+		{PlanRequest{Sender: "dom"}, false},
+		{PlanRequest{Sender: "plugin:@jan/pralka", Plugin: true}, true},
+		{PlanRequest{Sender: "plugin:@jan/pralka", Priority: "high"}, true},
+		{PlanRequest{Sender: "plugin:@jan/inna", Plugin: true}, false},
 	} {
-		if got := rs.Plan(c.req); got.Muted != c.muted || (got.Muted && (got.Push != nil || len(got.Sends) > 0)) {
+		if got := rs.Plan(c.req); got.Muted != c.muted || (got.Muted && got.Page) {
 			t.Errorf("%+v: %+v, muted %v", c.req, got, c.muted)
 		}
 	}
-	if m := rs.Mutes(); m[TopicGeneral] != ends || m["plugin:@jan/pralka"] != MuteForever {
+	if m := rs.Mutes(); m[SenderGeneral] != ends || m["plugin:@jan/pralka"] != MuteForever {
 		t.Errorf("mutes %v", m)
-	}
-	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("file %v %v", st, err)
 	}
 	again := NewRouteStore(path, nil)
 	again.SetClock(func() time.Time { return at.Add(30 * time.Minute) })
-	if !again.Plan(PlanRequest{}).Muted || len(again.Mutes()) != 2 {
+	if !again.Plan(PlanRequest{Sender: "general"}).Muted || len(again.Mutes()) != 2 {
 		t.Errorf("after a restart: %v", again.Mutes())
 	}
-	// over: ignored, then dropped from the file
 	again.SetClock(func() time.Time { return at.Add(time.Hour) })
-	if again.Plan(PlanRequest{}).Muted {
+	if again.Plan(PlanRequest{Sender: "general"}).Muted {
 		t.Error("an ended mute still holds")
 	}
 	if m := again.Mutes(); len(m) != 1 {
@@ -350,7 +258,7 @@ func TestRouteStore_Mutes(t *testing.T) {
 	if strings.Contains(string(b), ends) {
 		t.Errorf("ended mute kept in the file: %s", b)
 	}
-	if err := again.Unmute("plugin:@jan/pralka"); err != nil || again.Plan(PlanRequest{Plugin: "@jan/pralka"}).Muted {
+	if err := again.Unmute("plugin:@jan/pralka"); err != nil || again.Plan(PlanRequest{Sender: "plugin:@jan/pralka", Plugin: true}).Muted {
 		t.Errorf("unmute: %v", err)
 	}
 	for _, bad := range []string{"", "x:y", "plugin:../x", " dom"} {
@@ -363,34 +271,32 @@ func TestRouteStore_Mutes(t *testing.T) {
 	}
 }
 
-// Topics seen are kept for the page with a calendar's name, at most maxTopics; an uninstall
-// forgets the plugin's topic, its mute and who turned it off.
-func TestRouteStore_TopicsSeen(t *testing.T) {
-	path := RoutesPath(t.TempDir())
-	rs := NewRouteStore(path, nil)
-	rs.Plan(PlanRequest{Topic: "calendar:smieci", Label: "Śmieci"})
-	rs.Plan(PlanRequest{Plugin: "@jan/pralka", Topic: "dom"})
-	rs.Plan(PlanRequest{Topic: "calendar:smieci"})
-	want := []Topic{{ID: "calendar:smieci", Label: "Śmieci"}, {ID: "plugin:@jan/pralka"}}
-	if got := NewRouteStore(path, nil).Topics(); !reflect.DeepEqual(got, want) {
-		t.Errorf("topics %+v", got)
+// Senders seen are kept for the page with a calendar's name, at most maxSenders.
+func TestRouteStore_SendersSeen(t *testing.T) {
+	rs := NewRouteStore("", nil)
+	for i := range maxSenders + 5 {
+		rs.Plan(PlanRequest{Sender: fmt.Sprintf("t%d", i)})
 	}
-	if err := rs.SetRoutes(Routes{People: []Person{{ID: "cloud:1", Normal: []string{}, High: []string{}, TopicsOff: []string{"plugin:@jan/pralka", "dom"}}}}); err != nil {
-		t.Fatal(err)
+	if n := len(rs.seen); n != maxSenders || rs.seen[n-1].ID != fmt.Sprintf("t%d", maxSenders+4) {
+		t.Errorf("%d senders, last %+v", n, rs.seen[n-1])
 	}
-	if err := rs.Mute("plugin:@jan/pralka", 0); err != nil {
-		t.Fatal(err)
+}
+
+func TestValidChannelAndSender(t *testing.T) {
+	for ch, want := range map[string]bool{
+		"push": true, "push:admins": true, "email": true, "@vclu/telegram:rodzina": true, "pralka.x:a_1": true,
+		"push:x": false, "Email": false, "a:b:c": false, "": false, "@vclu/telegram:": false, ":x": false,
+	} {
+		if ValidChannel(ch) != want {
+			t.Errorf("channel %q: %v", ch, !want)
+		}
 	}
-	if err := rs.ForgetPlugin("@jan/pralka"); err != nil {
-		t.Fatal(err)
-	}
-	if got := rs.Topics(); len(got) != 1 || len(rs.Mutes()) != 0 || !reflect.DeepEqual(rs.Routes().People[0].TopicsOff, []string{"dom"}) {
-		t.Errorf("after uninstall: %+v %v %+v", got, rs.Mutes(), rs.Routes().People)
-	}
-	for i := range maxTopics + 5 {
-		rs.Plan(PlanRequest{Topic: fmt.Sprintf("t%d", i)})
-	}
-	if got := rs.Topics(); len(got) != maxTopics || got[len(got)-1].ID != fmt.Sprintf("t%d", maxTopics+4) {
-		t.Errorf("%d topics, last %+v", len(got), got[len(got)-1])
+	for s, want := range map[string]bool{
+		"general": true, "alarm": true, "pranie w łazience": true, "plugin:@jan/x": true, "calendar:smieci": true, "system:maxOn": true,
+		"a:b": false, "calendar:a:b": false, "plugin:": false, " x": false, "x\n": false, strings.Repeat("a", 41): false,
+	} {
+		if ValidSender(s) != want {
+			t.Errorf("sender %q: %v", s, !want)
+		}
 	}
 }

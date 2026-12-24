@@ -230,9 +230,10 @@ type Server struct {
 	loginLocks       *lockout             // panel logins per address
 	pluginCheck      atomic.Bool          // a background check of the plugin registries runs
 
-	// who gets Notify's notifications (notify_routes.go), nil: 503; which addresses do not fit (Lua)
+	// Notify's routes (notify_routes.go), nil: 503; a channel's test through Lua, one a channel at a time
 	notifyRoutes *notify.RouteStore
-	notifyCheck  func(string) (string, error)
+	notifyTest   func(channel, title string) (string, error)
+	notifyTests  notifyTestLimit
 }
 
 // NewServer creates a new web server
@@ -1115,6 +1116,7 @@ func (s *Server) setupRoutes() {
 		api.GET("/notify/routes", s.handleAPINotifyRoutes)
 		api.PUT("/notify/routes", s.handleAPINotifyRoutesSave)
 		api.POST("/notify/mute", s.handleAPINotifyMute)
+		api.POST("/notify/test", s.handleAPINotifyTest)
 		api.DELETE("/notify/mute", s.handleAPINotifyUnmute)
 		api.PUT("/notifications/settings", s.handleAPINotificationsSettingsSave)
 

@@ -757,7 +757,10 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 			"when":    "a new entry of the panel's bell, its count reaching 10 or 100, a state that is over (resolved=true); never errors from the log, nothing from before a reload; runs as origin 'system'",
 			"forward": "Notifications.on(function(n) if not n.resolved and n.level ~= 'info' then Cloud.notify{title=n.title, body=n.body, tag=n.key} end end)",
 			"sandbox": "vclu_draft_test delivers no notifications",
-			"send":    "Notify.send(title, body) or Notify.new(title):body(s):priority('normal'|'high'):tag(t):topic('dom'):open(dashboardId):actions{{label, run=function(who) end, roles}}:to('all'|'admins'|{'cloud:12','contact:mama'}):send() → id | nil, why; the user's Powiadomienia page picks each person's channels (app push, Telegram, SMS from plugins), never the code; a person may turn a topic off and the user may mute one (high priority still comes); without :topic it is 'general'; Cloud.notify goes the same way; 5 a minute, 30 an hour per sender",
+			"send":    "Notify.send(title, body) (sender 'general') or Notify.new(title):body(s):priority('normal'|'high'):tag(t):open(dashboardId):actions{{label, run=function(who) end, roles}} (push only):from('alarm'):send() → id | nil, why; a sender never names a channel; Cloud.notify is the sender 'general' (its to narrows the push); 5 a minute, 30 an hour per sender",
+			"channel": "Notify.channel('email_tytus', {label='E-mail Tytusa', send=function(msg) ... return true end}) → id; msg = {id, title, body, priority, tag, link ('/d/<id>'), from (the sender)}; return true, or false and why (tried once more after 10 s); a channel knows where it delivers: one recipient more is one channel more; built in: 'push' (every member in the app), 'push:admins'; plugins' channels are '<plugin id>:<name>'",
+			"route":   "Notify.route(sender, {'push', '@vclu/telegram:rodzina', {'email_tytus', high=true}}) — sender 'general', a :from() id, 'plugin:<id>', 'calendar:<id>', 'system:maxOn'; high=true: high priority only; a route set on the Powiadomienia page wins over the code's; no route: a push to every member (a plugin: 'push:admins'); the user may mute a sender there (high priority from a module or vclu still goes, a muted plugin is silent); the live part of this schema, 'notify', has the routes in effect",
+			"test":    "vclu_draft_test sends nothing: blocked_calls has a 'notify' entry per notification with the channels it would go to by the code's route or the default (the page's routes are not seen there)",
 		},
 		"crypto": map[string]any{
 			"Crypto": "binary in and out as Lua strings: sha256(s), sha1(s), md5(s), hmac('sha256'|'sha1'|'md5', key, s); aesGcmEncrypt(key, nonce12, plain[, aad]) → cipher..tag16, aesGcmDecrypt(...) → plain | nil, err; aesEcbEncrypt/Decrypt(key, s[, 'pkcs7'|'none']), aesCbcEncrypt/Decrypt(key, iv16, s[, padding]) (bad padding raises; it does not detect a wrong key); random(1..1024); toHex, fromHex, toBase64(s[, urlSafe]), fromBase64 → nil, err on bad input; keys 16/24/32 bytes",
@@ -833,6 +836,10 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 			pluginsInfo = append(pluginsInfo, info)
 		}
 		schema["plugins"] = pluginsInfo
+	}
+
+	if live := s.notifyLive(); live != nil {
+		schema["notify"] = live
 	}
 
 	s.recordActivity("vclu_runtime_schema", "", true, start, "", ctx)

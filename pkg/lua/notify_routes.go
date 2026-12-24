@@ -6,21 +6,21 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// NotifyBridge connects Notify (runtime/core/Notify.lua) to the user's routes (pkg/notify).
+// NotifyBridge connects Notify (runtime/core/Notify.lua) to the page's routes (pkg/notify).
 type NotifyBridge struct {
-	// Plan answers where one notification goes: the request and the plan as JSON
+	// Plan answers the page's word on one notification: the request and the plan as JSON
 	// (notify.PlanRequest, notify.Plan).
 	Plan func(reqJSON string) (string, error)
-	// Registry is told the channels and plugin senders after every change, as JSON
-	// {channels, senders}. It runs on the Lua loop: it must not call back into Lua.
+	// Registry is told the channels, plugin senders and code's routes after every change, as
+	// JSON {channels, senders, code}. It runs on the Lua loop: it must not call back into Lua.
 	Registry func(registryJSON string) error
-	// Count adds one event of a topic to the page's counters (notify.Event*); channel names
-	// a failed one. It runs on the Lua loop.
-	Count func(topic, event, channel string)
+	// Count adds one event to the page's counters (notify.Event*): a sender's ("" for a
+	// channel's test), with the channel and why of a delivery. It runs on the Lua loop.
+	Count func(sender, event, channel, why string)
 }
 
-// SetNotify connects Notify to the routes. Without it every notification goes the default
-// way: a push to whom the sender names (the cloud picks), no plugin channels.
+// SetNotify connects Notify to the page's routes. Without it a notification follows the code's
+// route or the default, never muted.
 func (le *LuaEngine) SetNotify(b NotifyBridge) {
 	_, err := le.executeFast("SetNotify", func(L *lua.LState) (string, error) {
 		le.notify = &b
@@ -33,7 +33,7 @@ func (le *LuaEngine) SetNotify(b NotifyBridge) {
 }
 
 // registerNotifyFunctions registers __go_notify_plan(json) -> json | nil, err,
-// __go_notify_registry(json) and __go_notify_count(topic, event, channel).
+// __go_notify_registry(json) and __go_notify_count(sender, event, channel, why).
 func registerNotifyFunctions(L *lua.LState, b *NotifyBridge) {
 	if b == nil {
 		return
@@ -52,7 +52,7 @@ func registerNotifyFunctions(L *lua.LState, b *NotifyBridge) {
 	}
 	if b.Count != nil {
 		L.SetGlobal("__go_notify_count", L.NewFunction(func(L *lua.LState) int {
-			b.Count(L.CheckString(1), L.CheckString(2), L.OptString(3, ""))
+			b.Count(L.CheckString(1), L.CheckString(2), L.OptString(3, ""), L.OptString(4, ""))
 			return 0
 		}))
 	}
