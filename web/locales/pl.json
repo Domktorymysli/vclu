@@ -1204,6 +1204,28 @@
     "configure": "Ustawienia"
   },
   "plugins": {
+    "panel": {
+      "running": "Działa",
+      "disabled": "Wyłączony",
+      "suspended": "Zatrzymany: przekroczył limit czasu",
+      "needs_config": "Czeka na konfigurację",
+      "stopped": "Nie uruchomił się, przyczyna jest w logu",
+      "version": "Wersja",
+      "author": "Autor",
+      "origin": "Pochodzenie",
+      "allowed": "Ma zgodę",
+      "waiting": "Czeka na Twoją zgodę",
+      "none": "nic",
+      "actions": "akcje",
+      "wizard": "Kreator",
+      "readme": "README",
+      "plugins_page": "Strona pluginów",
+      "allow": "Zezwól na stronie pluginów",
+      "not_running": "Plugin nie działa, więc nie ma tu czego pokazać; dlaczego, mówi znaczek obok nazwy i strona pluginów.",
+      "dash_missing": "Plugin nie zbudował jeszcze tej strony albo moduł ją wyłączył.",
+      "dash_foreign": "Dashboard o tej nazwie nie należy do tego pluginu, więc panel go tu nie pokaże.",
+      "open_page": "Strona w panelu"
+    },
     "perm": {
       "permissions_title": "Uprawnienia",
       "permissions_intro": "Internet: tylko serwery, które plugin wymienia (plugin sprzed uprawnień łączy się z każdym). Lista poniżej zawęża uprawnienie; pusta oznacza dowolny host lub temat.",

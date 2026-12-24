@@ -849,6 +849,7 @@ func (s *Server) setupRoutes() {
 
 	// Satel page
 	s.router.GET("/satel", s.handleSatel)
+	s.router.GET("/integrations/*id", s.handlePluginPanel) // a plugin's page (#409); needs the login
 
 	// API documentation (Redoc UI; spec served inside the /api group below)
 	s.router.GET("/api-docs", s.handleAPIDocs)
@@ -1235,6 +1236,8 @@ func (s *Server) renderHTML(c *gin.Context, code int, name string, data gin.H) {
 	data["csrfToken"] = s.getCSRFToken(c)
 	data["appVersion"] = s.version
 	data["v"] = s.assetVersion()
+	lang, _ := data["lang"].(string)
+	data["pluginPanels"] = s.pluginPanels(lang)
 	c.HTML(code, name, data)
 }
 

@@ -228,6 +228,38 @@ end
 -- :auth("off"): not served (404) and not listed; without :roles() every member sees it in the app
 ```
 
+## A plugin's page under Integracje
+
+A plugin on API 2 may give itself an entry under **Integracje** in the panel, next to Grenton and
+Satel, by naming one of its own dashboards in plugin.json `"panel"`. The panel draws the page at
+`/integrations/<plugin id>` (panel login, like every other page): a header with the name, icon,
+version, author, origin, running or stopped, the consents it has and those waiting, links to its
+wizard and README; then that dashboard as the plugin built it. Nothing of the plugin's own markup:
+no HTML and no frame (a plugin's dashboard cannot frame a page anyway).
+
+```json
+{
+  "id": "zakupy", "api": 2, "permissions": {},
+  "dashboards": [{"id": "lista", "name": {"pl": "Zakupy", "en": "Shopping"}}],
+  "panel": {"name": {"pl": "Zakupy", "en": "Shopping"}, "icon": "cart", "dashboard": "lista"}
+}
+```
+
+```lua
+-- init.lua: the page shows what this dashboard shows
+plugin:dashboard("lista"):section("Lista", "cart")
+    :status("n", "Do kupienia", "hash", function() return #items end)
+    :build()
+```
+
+`name` is a text or `{pl, en}` with both, up to 32 characters; `icon` a Bootstrap Icons name
+without `bi-`; `dashboard` an id of its `"dashboards"`. A key not listed, an icon outside the set,
+or the name or icon of a built-in integration (Grenton, Satel, MQTT, HomeKit, Matter, MCP, Klienci,
+Chmura) refuses the manifest. The entry shows only while the plugin runs (installed, enabled,
+loaded), after the built-in ones, by name; the page of a stopped plugin says so. A dashboard with
+that id built by a module or another plugin is not shown. Who opens the dashboard at `/d/` stays
+the user's (above).
+
 ## Devices in the cloud app and in automations
 
 What the app reaches and what automations may use can be set in code instead of the Access page

@@ -1204,6 +1204,28 @@
     "configure": "Settings"
   },
   "plugins": {
+    "panel": {
+      "running": "Running",
+      "disabled": "Disabled",
+      "suspended": "Stopped: over its time limit",
+      "needs_config": "Waiting for its configuration",
+      "stopped": "Did not start, the log says why",
+      "version": "Version",
+      "author": "Author",
+      "origin": "Origin",
+      "allowed": "Allowed",
+      "waiting": "Waiting for your consent",
+      "none": "nothing",
+      "actions": "actions",
+      "wizard": "Wizard",
+      "readme": "README",
+      "plugins_page": "Plugins page",
+      "allow": "Allow on the plugins page",
+      "not_running": "The plugin is not running, so there is nothing to show here; the badge by its name and the plugins page say why.",
+      "dash_missing": "The plugin has not built this page yet, or a module turned it off.",
+      "dash_foreign": "The dashboard with this name is not this plugin's own, so the panel does not show it here.",
+      "open_page": "Page in the panel"
+    },
     "perm": {
       "permissions_title": "Permissions",
       "permissions_intro": "Internet: only the servers the plugin lists (a plugin written before permissions reaches any). A list below narrows a permission; leave it empty for any host or topic.",

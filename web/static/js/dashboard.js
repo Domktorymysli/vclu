@@ -471,6 +471,8 @@
     }
 
     function renderDashboard(def) {
+        // a plugin's page in the panel (#409): another dashboard took the id, the server says so
+        if (appEl.dataset.plugin && def.plugin !== appEl.dataset.plugin) { location.reload(); return; }
         definition = def;
         document.body.classList.toggle('dash-full', def.width === 'full');
         pollInterval = (def.poll || 2) * 1000;

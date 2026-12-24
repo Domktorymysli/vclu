@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="{{.lang}}" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.name}} - vclu</title>
+    <link href="/static/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
+    {{if and (eq .state "running") (not .dashNote)}}<link rel="stylesheet" href="/static/css/dashboard.css?v={{.v}}">{{end}}
+    <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
+    <style>
+        /* dashboard.css styles the body of a dashboard of its own: here the panel's stays */
+        body { background: var(--bs-body-bg); color: var(--bs-body-color); font-family: var(--bs-body-font-family);
+               min-height: 0; user-select: auto; -webkit-user-select: auto; }
+        .plugin-panel-dash { background: var(--dash-bg, #1a1a2e); color: var(--dash-text, #eee); border-radius: var(--bs-border-radius-lg); padding: 0.5rem 0; }
+    </style>
+    <meta name="csrf-token" content="{{.csrfToken}}">
+</head>
+<body>
+    <div class="app-container">
+        {{template "sidebar" .}}
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="topbar">
+                <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
+                <h1 class="page-title">{{.name}}</h1>
+                <div class="topbar-actions">
+                    <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+                        <i class="bi bi-moon-fill"></i>
+                        <i class="bi bi-sun-fill"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn-icon dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-globe"></i>
+                            <span class="lang-label">{{if eq .lang "pl"}}PL{{else}}EN{{end}}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item {{if eq .lang "pl"}}active{{end}}" href="?lang=pl">Polski</a></li>
+                            <li><a class="dropdown-item {{if eq .lang "en"}}active{{end}}" href="?lang=en">English</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <div class="page-content">
+                <div class="content-wrapper wide">
+
+                    <!-- Header: what the core knows about the plugin, never the plugin's own markup -->
+                    <div class="card mb-3" id="pluginPanelHeader">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-{{.icon}}"></i> {{.name}} <small class="text-muted ms-1"><code>{{.pluginID}}</code></small></span>
+                            <span id="pluginPanelState" data-state="{{.state}}" class="badge {{if eq .state "running"}}bg-success{{else if eq .state "disabled"}}bg-secondary{{else}}bg-warning text-dark{{end}}">
+                                {{index .t (printf "plugins.panel.%s" .state)}}
+                            </span>
+                        </div>
+                        <div class="card-body">
+                            <div class="row text-center mb-3">
+                                <div class="col-4">
+                                    <div class="fs-6 fw-bold">{{if .version}}{{.version}}{{else}}—{{end}}</div>
+                                    <small class="text-muted">{{index .t "plugins.panel.version"}}</small>
+                                </div>
+                                <div class="col-4">
+                                    <div class="fs-6 fw-bold text-break">{{if .author}}{{.author}}{{else}}—{{end}}</div>
+                                    <small class="text-muted">{{index .t "plugins.panel.author"}}</small>
+                                </div>
+                                <div class="col-4">
+                                    <div class="fs-6 fw-bold text-break">{{if .origin}}@{{.origin}}{{else}}—{{end}}</div>
+                                    <small class="text-muted">{{index .t "plugins.panel.origin"}}</small>
+                                </div>
+                            </div>
+                            <div class="mb-2" id="pluginPanelAllowed">
+                                <small class="text-muted me-1">{{index .t "plugins.panel.allowed"}}:</small>
+                                {{range .permsGranted}}<span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle fw-normal me-1">{{index $.t (printf "plugins.perm.title_%s" .)}}</span>{{end}}
+                                {{range .actionsGranted}}<span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle fw-normal me-1"><i class="bi bi-lightning"></i> {{.}}</span>{{end}}
+                                {{if not (or .permsGranted .actionsGranted)}}<small class="text-muted">{{index .t "plugins.panel.none"}}</small>{{end}}
+                            </div>
+                            {{if or .permsWaiting .actionsWaiting}}
+                            <div class="mb-2" id="pluginPanelWaiting">
+                                <small class="text-muted me-1">{{index .t "plugins.panel.waiting"}}:</small>
+                                {{range .permsWaiting}}<span class="badge bg-warning text-dark fw-normal me-1"><i class="bi bi-shield-exclamation"></i> {{index $.t (printf "plugins.perm.title_%s" .)}}</span>{{end}}
+                                {{range .actionsWaiting}}<span class="badge bg-warning text-dark fw-normal me-1"><i class="bi bi-lightning"></i> {{.}}</span>{{end}}
+                            </div>
+                            {{end}}
+                            <div class="d-flex flex-wrap gap-2 mt-3">
+                                <a class="btn btn-sm btn-outline-primary" href="{{.pluginsURL}}&amp;open=wizard"><i class="bi bi-magic"></i> {{index .t "plugins.panel.wizard"}}</a>
+                                {{if .hasDocs}}<a class="btn btn-sm btn-outline-info" href="{{.pluginsURL}}&amp;open=docs"><i class="bi bi-book"></i> {{index .t "plugins.panel.readme"}}</a>{{end}}
+                                {{if or .permsWaiting .actionsWaiting}}<a class="btn btn-sm btn-danger" href="{{.pluginsURL}}"><i class="bi bi-shield-check"></i> {{index .t "plugins.panel.allow"}}</a>{{end}}
+                                <a class="btn btn-sm btn-outline-secondary" href="{{.pluginsURL}}"><i class="bi bi-plug"></i> {{index .t "plugins.panel.plugins_page"}}</a>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{if ne .state "running"}}
+                    <div class="alert alert-secondary" id="pluginPanelNote"><i class="bi bi-pause-circle"></i> {{index .t "plugins.panel.not_running"}}</div>
+                    {{else if .dashNote}}
+                    <div class="alert alert-warning" id="pluginPanelNote"><i class="bi bi-exclamation-triangle"></i> {{index .t (printf "plugins.panel.dash_%s" .dashNote)}}</div>
+                    {{else}}
+                    <!-- The plugin's declared dashboard, drawn by the dashboard renderer -->
+                    <div class="plugin-panel-dash">
+                        <div id="dashboardApp" data-id="{{.dashID}}" data-plugin="{{.pluginID}}">
+                            <div id="dashboardContent" class="dash-loading">
+                                <div class="spinner-border text-light" role="status">
+                                    <span class="visually-hidden">{{index .t "dashboard.loading"}}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="dashboardOverlay" class="dash-overlay" style="display:none;">
+                        <div class="dash-overlay-content">
+                            <i class="bi bi-arrow-repeat dash-spin"></i>
+                            <p>{{index .t "dashboard.reloading"}}</p>
+                        </div>
+                    </div>
+                    {{end}}
+
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/sidebar.js"></script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/utils.js"></script>
+    <script src="/static/js/csrf.js"></script>
+    {{if and (eq .state "running") (not .dashNote)}}
+    <script type="application/json" id="dashTexts">{{json .dashTexts}}</script>
+    <script src="/static/vendor/chartjs/chart.js?v={{.v}}"></script>
+    <script src="/static/js/dashboard-live.js?v={{.v}}"></script>
+    <script src="/static/js/dashboard.js?v={{.v}}"></script>
+    {{end}}
+</body>
+</html>
