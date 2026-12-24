@@ -1,4 +1,4 @@
-# #NNNN: Automations: a spoken phrase as a trigger
+# #507: Automations: a spoken phrase as a trigger
 
 - **Type:** feature
 - **Area:** sandbox, web, mcp
