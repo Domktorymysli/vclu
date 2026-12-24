@@ -34,7 +34,7 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Cloud](#corecloud) (9 functions)
 - [core.Matter](#corematter) (4 functions)
 - [core.Notifications](#corenotifications) (1 functions)
-- [core.Notify](#corenotify) (10 functions)
+- [core.Notify](#corenotify) (11 functions)
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
 - [lib.tasmota](#libtasmota) (5 functions)
@@ -2903,7 +2903,7 @@ plugin:widget("aquarium", { options = { temp = { type = "value" } }, draw = func
 
 ### `Plugin:notify(opts) → string|nil The notification's id; nil and why when no channel took it`
 
-A notification to the house's people (permission notify). Who gets it and through which channels (the app, Telegram, an SMS) is the user's setting on the Powiadomienia page, the owner by default; the plugin never names them. Its topic there is the plugin itself (the user may turn it off for a person or mute it). Limited to 2 a minute and 10 an hour.
+A notification (permission notify). Its sender is the plugin ("plugin:<id>"): where it goes is the user's route for it on the Powiadomienia page, a push to the admins by default; the plugin names no channel or person. The user may mute it. Limited to 2 a minute and 10 an hour.
 
 - `opts` (table) — { title, body, priority = "normal"|"high", tag (a newer one with it replaces the older in the app), open (a dashboard of plugin.json "dashboards") }
 
@@ -2915,15 +2915,15 @@ plugin:notify({ title = "Zmywarka", body = "Skończyła", tag = "dishwasher" })
 
 ### `Plugin:notifyChannel(name, spec) → string The channel's id`
 
-A channel the house's notifications can go through (permission notifyChannel): the user routes people to it and sets their address on the Powiadomienia page. send(msg, address) gets only the notifications routed to it, msg = { id, title, body, priority, tag, link } (link: the dashboard's path, "/d/<id>", or nil), and the address set for that person; it returns true, or false and why (an error or false is tried once more). The channel's id is "<plugin id>:<name>"; address.pattern starts with ^ and has at most 3 of * + - ?; at most 4 channels a plugin.
+A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>": the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's path, "/d/<id>", or nil; from: the sender's id), and returns true, or false and why (an error or false is tried once more). At most 4 channels a plugin.
 
 - `name` (string) — Lower-case letters, digits and _
-- `spec` (table) — { label = "Telegram", send = function(msg, address) end, address = { label = "Chat id", pattern = "^-?%d+$" } }
+- `spec` (table) — { label = "Telegram: rodzina", send = function(msg) end }
 
 **Returns:** string The channel's id
 
 ```lua
-plugin:notifyChannel("telegram", { label = "Telegram", address = { label = "Chat id", pattern = "^-?%d+$" }, send = function(msg, chat) return sendMessage(chat, msg.title .. "\n" .. (msg.body or "")) end })
+plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) return sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")) end })
 ```
 
 ---
@@ -3070,7 +3070,7 @@ bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) r
 
 ### `Cloud.notify(opts, body) → string|nil The notification's id; nil and the reason when not sent`
 
-Sends a notification, through Notify: to the members' phones unless the Powiadomienia page routes it elsewhere. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 
 - `opts` (table) — |string The options, or the title
 - `body` (string) — |nil The body, with a title
@@ -3177,9 +3177,33 @@ Calls fn(n) for each notification of the panel's bell: n = { id, kind ("state"|"
 
 ## core.Notify
 
+### `Notify.channel(name, spec) → string The channel's id (its name)`
+
+A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true, or false and why (an error or false is tried once more). Routes name it by its name.
+
+- `name` (string) — Lower-case letters, digits and _ (at most 32), not "push"
+- `spec` (table) — { label = "ntfy: Tytus", send = function(msg) ... return true end }
+
+**Returns:** string The channel's id (its name)
+
+```lua
+Notify.channel("ntfy_tytus", { label = "ntfy: Tytus", send = function(msg) return HTTP:new():post("https://ntfy.sh/dom-tytus", msg.title).status == 200 end })
+```
+
+### `Notify.route(sender, list)`
+
+Where a sender's notifications go unless the Powiadomienia page says otherwise: a list of channel ids; { id, high = true } takes high priority only. Again replaces it.
+
+- `sender` (string) — "general", a module's :from() id, "plugin:<id>", "calendar:<id>" or "system:maxOn"
+- `list` (table) — Channel ids: "push", "push:admins", a module's channel, "<plugin id>:<name>"
+
+```lua
+Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_tytus", high = true } })
+```
+
 ### `Notify.new(title) → table The builder`
 
-A notification to build: :body(text), :priority("high"), :tag(t), :topic(name), :open(dashboardId), :actions{...}, :to(who), then :send().
+A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :from(id), then :send().
 
 - `title` (string) — The title
 
@@ -3191,27 +3215,23 @@ The text under the title. @api public
 
 ### `Builder:priority(p)`
 
-"normal" (default) or "high": the person's channels for that priority; high sounds at once in the app. @api public
+"normal" (default) or "high": a route's channels marked high get high only; high sounds at once in the app. @api public
 
 ### `Builder:tag(t)`
 
 A newer notification with the same tag replaces the older (in the app). @api public
 
-### `Builder:topic(name)`
+### `Builder:from(id)`
 
-What it is about ("dom", "pranie"): on the Powiadomienia page each person can turn a topic off and a topic can be muted; high priority still comes. Without it: "general". @api public
+Who speaks ("alarm", "pralka"): its route, mute and counters; without it "general". @api public
 
 ### `Builder:open(dashboardId)`
 
-The dashboard a tap opens (its id); other channels get it as a link. @api public
+The dashboard a tap opens (its id); other channels get it as msg.link. @api public
 
 ### `Builder:actions(list)`
 
-Up to 3 buttons in the app, as Cloud.notify's actions: { label, run = function(who) ... end, roles = { "admin" }, id }. @api public
-
-### `Builder:to(who)`
-
-Who gets it: "all" (default), "admins" or a list of "cloud:<id>" (or numbers) and "contact:<id>". @api public
+Up to 3 buttons in the app (push only), as Cloud.notify's actions: { label, run = function(who) ... end, roles = { "admin" }, id }. @api public
 
 ### `Builder:send()`
 
@@ -3219,7 +3239,7 @@ Sends it. @return string|nil The id; nil and why when no channel took it @api pu
 
 ### `Notify.send(title, body)`
 
-Notify.new(title):body(body):send(). @return string|nil The id; nil and why @api public
+Notify.new(title):body(body):send(), sender "general". @return string|nil The id; nil and why @api public
 
 ---
 
