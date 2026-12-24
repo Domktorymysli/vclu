@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -132,6 +133,23 @@ type SandboxEngine struct {
 	// objectSource returns SandboxObjects.export() of the live runtime
 	objectSource func() (string, error)
 	media        vclulua.MediaResolver // the media library, for "media:<name>"
+	chunksMu     sync.Mutex
+	chunksIdle   *time.Timer // drops the compiled runtime files when no draft test ran for a while
+}
+
+// runtimeChunksIdle is how long compiled runtime files (~50 MB) are kept after the last draft test.
+var runtimeChunksIdle = 10 * time.Minute
+
+var dropRuntimeChunks = vclulua.DropRuntimeChunks // a var for tests
+
+// keepRuntimeChunks restarts the idle wait after which the compiled runtime files are dropped.
+func (se *SandboxEngine) keepRuntimeChunks() {
+	se.chunksMu.Lock()
+	defer se.chunksMu.Unlock()
+	if se.chunksIdle != nil {
+		se.chunksIdle.Stop()
+	}
+	se.chunksIdle = time.AfterFunc(runtimeChunksIdle, func() { dropRuntimeChunks() })
 }
 
 // NewSandboxEngine creates a new sandbox engine.
@@ -173,6 +191,12 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 	budget := newSandboxBudget(cancel)
 	defer budget.stop()
 	memLimit := sandboxMemoryLimit
+	// compiled runtime files are shared by every run; warm first so the base counts them
+	budget.enter(phaseRuntime)
+	se.keepRuntimeChunks()
+	defer se.keepRuntimeChunks()
+	vclulua.WarmRuntimeChunks(se.runtimePath)
+	budget.enter(phaseGC)
 	runtime.GC() // a base without leftover garbage, the same every run
 	go guardMemory(ctx, cancel, memLimit, liveBytes())
 
@@ -337,6 +361,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	// Disable dangerous globals
 	L.SetGlobal("dofile", lua.LNil)
 	L.SetGlobal("loadfile", lua.LNil)
+	vclulua.InstallRuntimeLoader(L, se.runtimePath) // runtime files run from compiled chunks
 
 	L.SetGlobal("_VCLU_RUNTIME_PATH", lua.LString(se.runtimePath))
 	L.SetGlobal("_CLU", lua.LString("VCLU"))
@@ -389,7 +414,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 
 	// 7. Load bootstrap (initializes core Lua modules: Logger, EventBus, CLU, etc.)
 	bootstrapPath := se.runtimePath + "/bootstrap_go.lua"
-	if err := L.DoFile(bootstrapPath); err != nil {
+	if err := vclulua.DoRuntimeFile(L, bootstrapPath); err != nil {
 		return L, fmt.Errorf("bootstrap failed: %w", err)
 	}
 
