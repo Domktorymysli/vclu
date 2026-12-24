@@ -37,7 +37,7 @@ func TestManifestPanel(t *testing.T) {
 		"long name":       `{"name": "` + strings.Repeat("ż", maxPanelName+1) + `", "icon": "cart", "dashboard": "lista"}`,
 		"newline":         `{"name": "Zakupy\nlista", "icon": "cart", "dashboard": "lista"}`,
 		"markup":          `{"name": "<img src=x onerror=alert(1)>", "icon": "cart", "dashboard": "lista"}`,
-		"rtl override":    `{"name": "Zakupy‮", "icon": "cart", "dashboard": "lista"}`,
+		"rtl override":    `{"name": "Zakupy\u202e", "icon": "cart", "dashboard": "lista"}`,
 		"built-in name":   `{"name": {"pl": "Satel", "en": "Satel"}, "icon": "cart", "dashboard": "lista"}`,
 		"built-in name 2": `{"name": {"pl": "Zakupy", "en": " grenton "}, "icon": "cart", "dashboard": "lista"}`,
 		"unknown icon":    `{"name": "Zakupy", "icon": "no-such-icon", "dashboard": "lista"}`,
