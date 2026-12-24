@@ -2317,9 +2317,9 @@ function PluginSandbox:buildAPI(sandbox)
         if pattern ~= nil and (type(pattern) ~= "string" or #pattern > 200 or not pcall(string.find, "", pattern)) then
             error("plugin:notifyChannel: address.pattern is a Lua pattern", 0)
         end
-        -- the core matches it, outside the plugin's time budget: few repeats keep it quick
-        if pattern and select(2, pattern:gsub("%%.", ""):gsub("[%*%+%-]", "")) > 3 then
-            error("plugin:notifyChannel: address.pattern has at most 3 of * + -", 0)
+        -- the core matches it in one uninterruptible call: anchored, few repeats keep it quick
+        if pattern and (pattern:sub(1, 1) ~= "^" or select(2, pattern:gsub("%%.", ""):gsub("[%*%+%-%?]", "")) > 3) then
+            error("plugin:notifyChannel: address.pattern starts with ^ and has at most 3 of * + - ?", 0)
         end
         local function deliver(msg, addr)
             if sandbox.dead then return false, "plugin " .. pluginId .. " is stopped" end

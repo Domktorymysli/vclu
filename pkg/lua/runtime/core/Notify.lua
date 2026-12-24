@@ -24,7 +24,7 @@
 -- and 10, all plugins together 3 and 20. send() returns the notification's id when at least one channel took it, else nil and why.
 -- @module core.Notify
 
-local Notify = { RETRY_MS = 10000, MAX_TITLE = 200, MAX_BODY = 2000, MAX_TAG = 120, MAX_ADDRESS = 128, MAX_TOPIC = 40,
+local Notify = { RETRY_MS = 10000, MAX_TITLE = 200, MAX_BODY = 2000, MAX_TAG = 120, MAX_ADDRESS = 128, MAX_TOPIC = 40, MAX_CHANNELS = 4,
     LIMITS = { minute = 5, hour = 30 }, PLUGIN_LIMITS = { minute = 2, hour = 10 },
     ALL_PLUGINS_LIMITS = { minute = 3, hour = 20 } }
 
@@ -339,6 +339,9 @@ end
 function Notify._register(pluginId, name, spec)
     local id = pluginId .. ':' .. name
     if channels[id] then return nil, 'channel ' .. name .. ' is already registered' end
+    local own = 0
+    for _, ch in pairs(channels) do if ch.plugin == pluginId then own = own + 1 end end
+    if own >= Notify.MAX_CHANNELS then return nil, 'at most ' .. Notify.MAX_CHANNELS .. ' channels a plugin' end
     channels[id] = { id = id, plugin = pluginId, label = spec.label, addressLabel = spec.addressLabel,
         pattern = spec.pattern, send = spec.send }
     warned['missing:' .. id] = nil

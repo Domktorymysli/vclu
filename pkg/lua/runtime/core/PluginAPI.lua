@@ -541,7 +541,8 @@ end
 -- routes people to it and sets their address on the Powiadomienia page. send(msg, address) gets
 -- only the notifications routed to it, msg = { id, title, body, priority, tag, link } (link: the
 -- dashboard's path, "/d/<id>", or nil), and the address set for that person; it returns true, or
--- false and why (an error or false is tried once more). The channel's id is "<plugin id>:<name>".
+-- false and why (an error or false is tried once more). The channel's id is "<plugin id>:<name>";
+-- address.pattern starts with ^ and has at most 3 of * + - ?; at most 4 channels a plugin.
 -- @param name string Lower-case letters, digits and _
 -- @param spec table { label = "Telegram", send = function(msg, address) end, address = { label = "Chat id", pattern = "^-?%d+$" } }
 -- @return string The channel's id

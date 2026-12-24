@@ -45,8 +45,9 @@ routed to it.
   cloud, logged once). Each plugin channel runs in a timer of its own: an error, false, a stopped
   plugin or a time limit is logged and retried once after `RETRY_MS`, other channels go on. An
   address that does not match the channel's pattern is not sent. The core matches the pattern
-  outside the plugin's time budget, so a pattern has at most 3 of `* + -`. `send` returns the id when at
-  least one channel took it.
+  outside the plugin's time budget, in one call nothing interrupts, so a pattern starts with `^`
+  and has at most 3 of `* + - ?`; a plugin offers at most 4 channels. `send` returns the id when
+  at least one channel took it.
 - **Topics.** Every notification has a topic: a module's `:topic('dom')` (text without `:`), else
   `general` (also `Cloud.notify`); each plugin's is `plugin:<id>`, whatever it asks (`plugin:notify`
   refuses a `topic` field: one topic per plugin, so a plugin cannot fill the page's bounded list or

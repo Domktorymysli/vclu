@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Domktorymysli/vclu/pkg/plugins"
 )
 
 // Routes: who gets the notifications of Notify (runtime/core/Notify.lua), and through which
@@ -56,10 +58,9 @@ const (
 )
 
 var (
-	cloudIDRe   = regexp.MustCompile(`^cloud:[0-9]{1,18}$`)
-	contactIDRe = regexp.MustCompile(`^contact:[a-z0-9][a-z0-9_-]{0,31}$`)
-	pluginIDRe  = regexp.MustCompile(`^(@[a-z0-9][a-z0-9_-]{0,63}/)?[a-z0-9][a-z0-9_-]{0,63}$`)
-	channelRe   = regexp.MustCompile(`^(@[a-z0-9][a-z0-9_-]{0,63}/)?[a-z0-9][a-z0-9_-]{0,63}:[a-z][a-z0-9_]{0,31}$`)
+	cloudIDRe     = regexp.MustCompile(`^cloud:[0-9]{1,18}$`)
+	contactIDRe   = regexp.MustCompile(`^contact:[a-z0-9][a-z0-9_-]{0,31}$`)
+	channelNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 )
 
 // Routes is what the user set on the Powiadomienia page.
@@ -641,7 +642,7 @@ func ValidateRoutes(r Routes) error {
 					}
 					continue
 				}
-				if !channelRe.MatchString(ch) {
+				if !validChannel(ch) {
 					return fmt.Errorf("%s: %q is not a channel", p.ID, ch)
 				}
 			}
@@ -658,7 +659,7 @@ func ValidateRoutes(r Routes) error {
 			return fmt.Errorf("%s: at most %d addresses", p.ID, maxChannels)
 		}
 		for ch, a := range p.Addresses {
-			if !channelRe.MatchString(ch) {
+			if !validChannel(ch) {
 				return fmt.Errorf("%s: %q is not a channel", p.ID, ch)
 			}
 			if err := checkText("address", a, maxAddress); err != nil {
@@ -670,7 +671,7 @@ func ValidateRoutes(r Routes) error {
 		return fmt.Errorf("at most %d plugins", maxSenders)
 	}
 	for plugin, list := range r.Senders {
-		if !pluginIDRe.MatchString(plugin) {
+		if !validPluginID(plugin) {
 			return fmt.Errorf("%q is not a plugin id", plugin)
 		}
 		if len(list) > maxPeople {
@@ -696,7 +697,7 @@ func validTopic(t string) bool {
 	}
 	switch kind {
 	case "plugin":
-		return pluginIDRe.MatchString(rest)
+		return validPluginID(rest)
 	case "calendar", "system":
 		return rest != "" && !strings.Contains(rest, ":")
 	}
@@ -740,4 +741,15 @@ func cloneRoutes(r Routes) Routes {
 		}
 	}
 	return out
+}
+
+// validPluginID: the loader's grammar (dots too), short enough for its topic "plugin:<id>".
+func validPluginID(id string) bool {
+	return len(id) <= maxTopic-len("plugin:") && plugins.ValidPluginID(id)
+}
+
+// validChannel: "<plugin id>:<name>", as plugin:notifyChannel makes it.
+func validChannel(ch string) bool {
+	i := strings.LastIndexByte(ch, ':')
+	return i > 0 && validPluginID(ch[:i]) && channelNameRe.MatchString(ch[i+1:])
 }

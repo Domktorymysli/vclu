@@ -342,6 +342,16 @@ func TestNotify_SandboxIsolation(t *testing.T) {
 	if _, e := runPlugin(t, engine, "@jan/slow", `Plugin:new("x", {}):notifyChannel("s", { label = "S", send = print, address = { label = "a", pattern = "^" .. (".-"):rep(14) .. "x$" } })`); !strings.Contains(e, "at most 3") {
 		t.Errorf("slow pattern: %s", e)
 	}
+	for _, p := range []string{`"^" .. ("%d?"):rep(66) .. "x"`, `".*.*.*x"`} { // ? repeats too; unanchored backtracks
+		if _, e := runPlugin(t, engine, "@jan/slow", `Plugin:new("x", {}):notifyChannel("q", { label = "S", send = print, address = { label = "a", pattern = `+p+` } })`); !strings.Contains(e, "starts with ^") {
+			t.Errorf("pattern %s: %s", p, e)
+		}
+	}
+	// at most MAX_CHANNELS a plugin
+	if _, e := runPlugin(t, engine, "@jan/slow", `local p = Plugin:new("x", {})
+		for i = 1, 5 do p:notifyChannel("c" .. i, { label = "C", send = print, address = { label = "a" } }) end`); !strings.Contains(e, "at most 4 channels") {
+		t.Errorf("fifth channel: %s", e)
+	}
 	// without the permission no channel
 	mustExec(t, engine, `PluginSandbox:create("@jan/nic", {api = 2})`)
 	if _, e := runPlugin(t, engine, "@jan/nic", `Plugin:new("x", {}):notifyChannel("sms", { label = "S", send = print, address = { label = "a" } })`); !strings.Contains(e, `needs "notifyChannel"`) {

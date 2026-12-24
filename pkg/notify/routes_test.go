@@ -147,6 +147,19 @@ func TestValidateRoutes(t *testing.T) {
 		Senders: map[string][]string{"@jan/x": {"cloud:12"}, "local": {}}}); err != nil {
 		t.Errorf("refused: %v", err)
 	}
+	// a plugin id with a dot, as the loader allows, can be routed, turned off and muted
+	dotted := "@jan/my.plugin"
+	if err := ValidateRoutes(Routes{People: []Person{{ID: "cloud:12", Normal: []string{dotted + ":sms"},
+		Addresses: map[string]string{dotted + ":sms": "1"}, TopicsOff: []string{"plugin:" + dotted}}},
+		Senders: map[string][]string{dotted: {}}}); err != nil {
+		t.Errorf("dotted plugin id refused: %v", err)
+	}
+	if err := NewRouteStore("", nil).Mute("plugin:"+dotted, time.Hour); err != nil {
+		t.Errorf("dotted plugin not muted: %v", err)
+	}
+	if validPluginID("@jan/a..b") || validChannel("@jan/x:") || validChannel("@jan/x:Sms") {
+		t.Error("a bad id passes")
+	}
 }
 
 // The routes and the last members list survive a restart, in a file only the owner reads.
