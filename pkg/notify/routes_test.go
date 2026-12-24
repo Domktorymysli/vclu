@@ -190,6 +190,7 @@ func TestRouteStore_ForgetPlugin(t *testing.T) {
 		"plugin:@vclu/telegram": {{Channel: "push"}},
 		"general":               {{Channel: "push"}, {Channel: tg}},
 		"pralka":                {{Channel: "@vclu/telegram2:x"}},
+		"brama":                 {{Channel: "push:admins"}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +201,10 @@ func TestRouteStore_ForgetPlugin(t *testing.T) {
 	if err := rs.ForgetPlugin("@vclu/telegram"); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string][]Route{"general": {{Channel: "push"}}, "pralka": {{Channel: "@vclu/telegram2:x"}}}
+	if err := rs.ForgetPlugin("push"); err != nil { // a plugin named push never owned push:admins
+		t.Fatal(err)
+	}
+	want := map[string][]Route{"general": {{Channel: "push"}}, "pralka": {{Channel: "@vclu/telegram2:x"}}, "brama": {{Channel: "push:admins"}}}
 	if got := rs.Routes().Senders; !reflect.DeepEqual(got, want) || len(rs.Mutes()) != 0 {
 		t.Errorf("after uninstall %+v %v", got, rs.Mutes())
 	}

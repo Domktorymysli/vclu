@@ -104,7 +104,9 @@
     function renderChannels() {
         var html = '';
         view.channels.forEach(function(ch) {
-            html += '<tr><td><i class="bi ' + channelIcon(ch) + '"></i> ' + esc(channelLabel(ch)) + '</td>' +
+            // the id too: a plugin picks its label, the id says whose channel it is
+            var id = ch.owner === 'builtin' || ch.label === ch.id ? '' : ' <code class="text-muted">' + esc(ch.id) + '</code>';
+            html += '<tr><td><i class="bi ' + channelIcon(ch) + '"></i> ' + esc(channelLabel(ch)) + id + '</td>' +
                 '<td>' + sourceBadge(ch) + '</td><td>' + channelState(ch) + '</td><td>' + channelDay(ch) + '</td>' +
                 '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" data-test="' + esc(ch.id) + '"' + (ch.running ? '' : ' disabled') + '>' +
                 '<i class="bi bi-send"></i> ' + esc(t('test')) + '</button></td></tr>';

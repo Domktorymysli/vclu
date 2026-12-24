@@ -51,20 +51,28 @@ local function registry()
     __go_notify_registry(JSON.encode(out))
 end
 
+-- A plugin's id as the loader takes it: [@namespace/]name, lower-case letters, digits and . _ -
+local function validPlugin(id)
+    local function part(p) return p:match('^[a-z0-9][a-z0-9._-]*$') ~= nil and not p:match('[._-]$') end
+    local ns, name = id:match('^@([^/]+)/(.+)$')
+    if ns then return part(ns) and part(name) end
+    return id:sub(1, 1) ~= '@' and part(id)
+end
+
 -- A sender's id: a module's :from() text (no ':'), or plugin:<id>, calendar:<id>, system:<name>
 local function validSender(s)
     if type(s) ~= 'string' or s == '' or #s > 160 or s:find('%c') or s ~= s:match('^%s*(.-)%s*$') then return false end
     local kind, rest = s:match('^([^:]*):(.*)$')
     if not kind then return #s <= Notify.MAX_FROM end
-    return (kind == 'plugin' or kind == 'calendar' or kind == 'system') and rest ~= ''
-        and (kind == 'plugin' or not rest:find(':', 1, true))
+    if kind == 'plugin' then return validPlugin(rest) end
+    return (kind == 'calendar' or kind == 'system') and rest ~= '' and not rest:find(':', 1, true)
 end
 
 local function validChannel(id)
     if type(id) ~= 'string' or #id > 200 then return false end
     if PUSH[id] then return true end
     local owner, name = id:match('^([^:]+):([a-z][a-z0-9_]*)$')
-    if owner then return owner ~= 'push' and #name <= 32 end
+    if owner then return owner ~= 'push' and #name <= 32 and validPlugin(owner) end
     return id:match('^[a-z][a-z0-9_]*$') ~= nil and #id <= 32
 end
 
@@ -87,11 +95,12 @@ local function parseRoute(list, where)
     return out
 end
 
--- Whether sender may send one more now within lim; counts it when count
-local function fits(sender, lim, add)
+-- Whether sender may send one more now within lim; counts it when add (key: its window, default sender)
+local function fits(sender, lim, add, key)
     local t = now()
-    local w = windows[sender]
-    if not w then w = { times = {} } windows[sender] = w end
+    key = key or sender
+    local w = windows[key]
+    if not w then w = { times = {} } windows[key] = w end
     local kept, inMinute = {}, 0
     for _, at in ipairs(w.times) do
         if at > t - 3600 then
@@ -110,14 +119,14 @@ local function fits(sender, lim, add)
     return true
 end
 
--- Every sender has its window; plugins also share one, so together they leave pushes for the rest
+-- Every sender has its window; plugins also share one (a key no sender has), so they leave pushes for the rest
 local function allow(sender, isPlugin)
     if not isPlugin then return fits(sender, Notify.LIMITS, true) end
     local ok, why = fits(sender, Notify.PLUGIN_LIMITS, false)
-    if ok then ok, why = fits('plugins', Notify.ALL_PLUGINS_LIMITS, false) end
+    if ok then ok, why = fits('plugins', Notify.ALL_PLUGINS_LIMITS, false, ' plugins') end
     if not ok then return false, why end
     fits(sender, Notify.PLUGIN_LIMITS, true)
-    return fits('plugins', Notify.ALL_PLUGINS_LIMITS, true)
+    return fits('plugins', Notify.ALL_PLUGINS_LIMITS, true, ' plugins')
 end
 
 -- The page's word on n from Go: { page, route, muted }; {} without Go (the draft sandbox)
@@ -138,9 +147,11 @@ local function resolve(sender, p, plugin)
     return { { channel = plugin and 'push:admins' or 'push' } }, 'default'
 end
 
+-- What a channel gets: text only, whatever a module put in n
 local function message(id, n, sender)
-    return { id = id, title = n.title, body = n.body, priority = n.priority or 'normal', tag = n.tag,
-        link = n.open, from = sender }
+    local function text(v) return type(v) == 'string' and v or nil end
+    return { id = tostring(id), title = tostring(n.title), body = text(n.body), priority = n.priority == 'high' and 'high' or 'normal',
+        tag = text(n.tag), link = text(n.open), from = sender }
 end
 
 -- One call of a channel's send with a fresh copy of msg: nil when it took it, else why

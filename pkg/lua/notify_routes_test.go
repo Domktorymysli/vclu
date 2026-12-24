@@ -444,11 +444,13 @@ func TestNotify_LimitsPerSender(t *testing.T) {
 	if out := mustExec(t, engine, `return select(2, Notify.send("m6"))`); !strings.Contains(out, "5 notifications a minute from general") {
 		t.Errorf("general's sixth: %s", out)
 	}
+	// a module's sender named plugins does not share the plugins' window
+	luaOK(t, engine, `assert(Notify.new("p"):from("plugins"):send())`)
 	// another sender of a module, and vclu's own, have their own windows
 	luaOK(t, engine, `assert(Notify.new("p"):from("pralka"):send())`)
 	luaOK(t, engine, `assert(Notify._system("system:maxOn", { title = "Wyjście", priority = "high", tag = "maxon:x" }))`)
-	if n := sent.count(); n != 2+1+5+1+1 {
-		t.Errorf("%d pushes, want 10", n)
+	if n := sent.count(); n != 2+1+5+1+1+1 {
+		t.Errorf("%d pushes, want 11", n)
 	}
 	if v := rs.Stats().View()["general"]; v.Limited.Day != 1 {
 		t.Errorf("limited counted %+v", v)
@@ -514,6 +516,40 @@ func TestNotify_SandboxIsolation(t *testing.T) {
 	mustExec(t, engine, `runTimers(); runTimers()`)
 	if e := rs.Stats().Channels()["@jan/sec:t"].LastError; strings.Contains(e, "s3cr3t") || e == "" {
 		t.Errorf("last error %q", e)
+	}
+	// a long reason with lines of its own is cut to one line of 200 bytes before the log
+	runPlugin(t, engine, "@jan/sec", `Plugin:new("x", {}):notifyChannel("long", { label = "L", send = function() error(("x"):rep(100000) .. "\nforged s3cr3t-token") end })`)
+	if out := mustExec(t, engine, `return Notify._test("@jan/sec:long")`); strings.Contains(out, "forged") || !strings.Contains(out, `"ok":false`) {
+		t.Fatalf("test: %.80s", out)
+	}
+	if e := rs.Stats().Channels()["@jan/sec:long"].LastError; len(e) != 200 || strings.ContainsAny(e, "\n") {
+		t.Errorf("long reason %d bytes: %.40q", len(e), e)
+	}
+	// a channel's label is one line
+	if _, e := runPlugin(t, engine, "@jan/sec", `Plugin:new("x", {}):notifyChannel("nl", { label = "a\nb", send = print })`); !strings.Contains(e, "label is") {
+		t.Errorf("label with a new line: %s", e)
+	}
+}
+
+// A module's body that is not text never reaches a channel; a route names a plugin's channel only
+// by an id the loader takes.
+func TestNotify_ChannelGetsTextOnly(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, _ := notifyEngine(t, rs)
+	moduleChannel(t, engine, "sms", "")
+	luaOK(t, engine, `Notify.route("general", { "sms" })
+		assert(Cloud.notify{ title = "x", body = { secret = print }, tag = 5 })`)
+	mustExec(t, engine, `runTimers()`)
+	if got := msgs(t, engine, "sms"); got != "x|general|from,id,priority,title" {
+		t.Errorf("channel got %q", got)
+	}
+	for _, bad := range []string{"@x:sms", "@x/y/z:sms", "X:sms", "a.:sms"} {
+		if _, err := engine.Execute(`Notify.route("general", { "` + bad + `" })`); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+	if _, err := engine.Execute(`Notify.route("plugin:@x", { "push" })`); err == nil {
+		t.Error("a sender plugin:@x accepted")
 	}
 }
 

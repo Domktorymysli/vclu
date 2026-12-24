@@ -2308,16 +2308,21 @@ function PluginSandbox:buildAPI(sandbox)
             end
         end
         local label, send = rawget(spec, "label"), rawget(spec, "send")
-        if type(label) ~= "string" or label:match("^%s*$") or #label > 40 then
+        if type(label) ~= "string" or label:match("^%s*$") or #label > 40 or label:find("%c") then
             error("plugin:notifyChannel: label is a string of 1 to 40 bytes", 0)
         end
         if type(send) ~= "function" then error("plugin:notifyChannel: send is function(msg)", 0) end
+        -- a reason goes to the log and the panel: masked, one line of at most 200 bytes
+        local function reason(v)
+            local text = maskSecrets(sandbox, tostring(v):sub(1, 400)):sub(1, 200)
+            return (text:gsub("%c", " "))
+        end
         local function deliver(msg)
             if sandbox.dead then return false, "plugin " .. pluginId .. " is stopped" end
             local res = pack(pcall(send, msg))
-            if not res[1] then error(maskSecrets(sandbox, tostring(res[2])), 0) end
+            if not res[1] then error(reason(res[2]), 0) end
             local why = res[3]
-            if type(why) == "string" then why = maskSecrets(sandbox, why) end
+            if why ~= nil then why = reason(why) end
             return res[2], why
         end
         local id, err = Notify._register(pluginId, name, { label = label, send = deliver })

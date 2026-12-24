@@ -62,7 +62,7 @@ const MuteForever = "forever"
 const (
 	maxSenders    = 100 // routed, seen, muted
 	maxRoute      = 16  // channels in one route
-	maxRegistered = 64  // channels Lua tells
+	maxRegistered = 256 // channels Lua tells: 16 from modules, 4 a plugin
 	maxName       = 80
 	maxSender     = 160 // bytes
 	routesVersion = 2
@@ -230,14 +230,18 @@ func (s *RouteStore) SetRoutes(r Routes) error {
 func (s *RouteStore) ForgetPlugin(plugin string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prefix, sender := plugin+":", "plugin:"+plugin
+	sender := "plugin:" + plugin
+	owned := func(r Route) bool {
+		i := strings.LastIndexByte(r.Channel, ':')
+		return i > 0 && !isBuiltin(r.Channel) && r.Channel[:i] == plugin
+	}
 	changed := false
 	if _, ok := s.routes.Senders[sender]; ok {
 		delete(s.routes.Senders, sender)
 		changed = true
 	}
 	for id, list := range s.routes.Senders {
-		kept := slices.DeleteFunc(slices.Clone(list), func(r Route) bool { return strings.HasPrefix(r.Channel, prefix) })
+		kept := slices.DeleteFunc(slices.Clone(list), owned)
 		if len(kept) != len(list) {
 			s.routes.Senders[id] = kept
 			changed = true

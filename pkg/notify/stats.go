@@ -179,7 +179,7 @@ func (s *Stats) countChannelLocked(t time.Time, hour int64, event, channel, why 
 
 // errorText: a channel's reason, one line of at most maxErrorText characters.
 func errorText(why string) string {
-	out := make([]rune, 0, len(why))
+	out := make([]rune, 0, min(len(why), maxErrorText))
 	for _, r := range why {
 		if len(out) >= maxErrorText {
 			break
