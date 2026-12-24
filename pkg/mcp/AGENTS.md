@@ -40,6 +40,12 @@ wall-clock bounds tighter than that.
 during it: a draft that churns garbage under CPU load must not be stopped as a leak. Test changes
 here under load (see the `fix-flaky-test` skill).
 
+## Promote needs a passing test
+`vclu_draft_promote` takes a Lua draft only if its current content (sha256) passed its last
+`vclu_draft_test` (`draft_tests.go`, in memory: a restart needs a new test). Otherwise it refuses
+with each file and why; `untested: true` with a `reason` promotes anyway and adds a
+`promote_untested` audit entry. The panel's own promote (`pkg/web`) is a person's and not checked.
+
 ## A tool reads only the arguments in its schema
 `addTool` (`tools.go`) refuses an argument the schema does not name and a missing required one,
 before the handler runs. A `number` argument reaches the handler as float64 (a numeric string

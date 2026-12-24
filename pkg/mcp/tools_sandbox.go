@@ -149,10 +149,20 @@ func (s *MCPServer) registerSandboxTools() {
 			},
 		}, []string{"path"})
 
-	s.addTool("vclu_draft_promote", "Promote drafts to production (backup + replace + reload). Omit path or pass \"all\" to promote all drafts atomically. Files of one change (a module, its dashboard, the require in modules/init.lua) go in one call: one reload, and one of the promotes allowed per hour.", s.handleDraftPromote,
+	s.addTool("vclu_draft_promote", "Promote drafts to production (backup + replace + reload). Omit path or pass \"all\" to promote all drafts atomically. Files of one change (a module, its dashboard, the require in modules/init.lua) go in one call: one reload, and one of the promotes allowed per hour. "+
+		"Every Lua draft needs a passing vclu_draft_test of its current content; otherwise the promote is refused with each file and why (no test, the last test failed or timed out, the draft changed after its test). "+
+		"untested: true with a reason promotes them anyway, logged in the audit log as an untested promote: only after the user agreed, e.g. when the test environment does not answer.", s.handleDraftPromote,
 		map[string]any{
 			"path": map[string]any{
 				"description": "Draft file path (string), array of paths, or \"all\" to promote everything. Omit to promote all drafts.",
+			},
+			"untested": map[string]any{
+				"type":        "boolean",
+				"description": "Promote drafts without a passing test of their current content (needs reason; ask the user first)",
+			},
+			"reason": map[string]any{
+				"type":        "string",
+				"description": "Why the drafts go untested, for the audit log (required with untested: true)",
 			},
 		}, nil)
 
@@ -502,11 +512,22 @@ func (s *MCPServer) handleDraftTest(ctx context.Context, req mcplib.CallToolRequ
 		return toolError("rate limit exceeded: max 30 sandbox executions per minute"), nil
 	}
 
+	// the content as tested, read before the run: an edit during the test needs a new one
+	tested := make(map[string]string, len(paths))
+	for _, p := range paths {
+		if content, err := s.workspace.GetDraft(p); err == nil {
+			tested[p] = content
+		}
+	}
 	result, err := s.sandbox.RunScenario(paths, sc)
 	if err != nil {
 		pathStr := strings.Join(paths, ", ")
 		s.recordActivity("vclu_draft_test", pathStr, false, start, err.Error(), ctx)
 		return toolError(err.Error()), nil
+	}
+	outcome := testOutcome(result)
+	for p, content := range tested {
+		s.draftTests.record(p, content, outcome)
 	}
 
 	details := fmt.Sprintf("%d state changes, %d blocked calls, %d CLU calls, %d errors",
@@ -550,6 +571,29 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 		if err != nil {
 			return toolError(err.Error()), nil
 		}
+	}
+
+	// Only drafts whose current content passed its test, or an explicit untested promote (#432)
+	untested, err := s.untestedDrafts(paths)
+	if err != nil {
+		return toolError(err.Error()), nil
+	}
+	allowUntested, _ := req.GetArguments()["untested"].(bool)
+	reason, _ := req.GetArguments()["reason"].(string)
+	reason = strings.TrimSpace(reason)
+	if len(untested) > 0 && !allowUntested {
+		s.addAudit(ctx, "promote", "", paths, "workspace", false, "refused, not tested: "+untestedText(untested))
+		return toolJSON(map[string]any{
+			"env":      "workspace",
+			"status":   "rejected",
+			"reason":   "drafts without a passing test of their current content",
+			"untested": untested,
+			"hint": "Run vclu_draft_test on these drafts and promote once it passes. If the test environment does not answer, " +
+				"tell the user and ask before promoting with untested: true and a reason.",
+		})
+	}
+	if len(untested) > 0 && reason == "" {
+		return toolError(errUntestedReason.Error()), nil
 	}
 
 	// Rate limit: every promote reloads the runtime; this stops a looping agent, not normal work
@@ -601,6 +645,11 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 		if backupName != "" {
 			backupNames = append(backupNames, backupName)
 		}
+	}
+	s.draftTests.forget(paths) // the drafts are gone; a new draft with the same path needs its own test
+	if len(untested) > 0 {
+		s.addAudit(ctx, "promote_untested", "", paths, "runtime", true,
+			fmt.Sprintf("reason: %s; untested: %s", reason, untestedText(untested)))
 	}
 
 	// Auto-reload the Lua runtime after promote so changes take effect immediately.
@@ -666,6 +715,9 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 	if !promoteOK {
 		auditMsg = fmt.Sprintf("%d files promoted but %d module(s) failed to load", len(paths), len(moduleErrors))
 	}
+	if len(untested) > 0 {
+		auditMsg += fmt.Sprintf(", %d untested", len(untested))
+	}
 	s.addAudit(ctx, "promote", "", paths, "runtime", promoteOK, auditMsg)
 	// No automatic rollback: the agent fixes the module; the incident keeps
 	// the logs and audit trail of the failed load for it
@@ -678,7 +730,7 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 	if !promoteOK && s.incidents != nil {
 		incident = "vclu://incidents/latest"
 	}
-	return toolJSON(PromoteResult{
+	res := PromoteResult{
 		Incident:          incident,
 		OK:                promoteOK,
 		Paths:             paths,
@@ -686,7 +738,12 @@ func (s *MCPServer) handleDraftPromote(ctx context.Context, req mcplib.CallToolR
 		PreexistingErrors: preexistingErrors,
 		Warnings:          warnings,
 		ModuleErrors:      moduleErrors,
-	})
+	}
+	if len(untested) > 0 {
+		res.Untested, res.UntestedReason = untested, reason
+		res.Note = "Promoted without a passing test (logged as an untested promote): tell the user, and check the module on the house."
+	}
+	return toolJSON(res)
 }
 
 // requireCallRe matches require "mod", require("mod") and require('mod'), and the same with

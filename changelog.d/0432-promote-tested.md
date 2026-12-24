@@ -1,0 +1,3 @@
+### MCP
+
+- Contract change: **An agent promotes only a module that passed its test** - `vclu_draft_promote` now refuses a draft whose current content has no passing `vclu_draft_test`, and says why for each file: no test, the last test failed or timed out, or the draft changed after its test. When the test environment does not answer, the agent has to ask you first and promote with `untested: true` and a reason; the audit log then shows an untested promote with that reason, and the agent is told to say so. `promote "all"` checks every draft. Test results are kept in memory, so after a vclu restart a draft is tested again. Promoting from the panel is not affected ([#432](https://github.com/Domktorymysli/vclu/issues/432)).
