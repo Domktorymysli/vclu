@@ -3584,7 +3584,7 @@ _:get("CLU212345678.SCH0001"):label(0, "off"):label(1, "on")
 
 ### `RemoteScheduler:week() → table`
 
-The plan as the week tile has it: { format = 1, version, week = { mo = { {from, to, value}, ... }, ..., su }, values, default, step = 15, running }; values are text (names given by label). Raises before the first read and for a plan that does not read.
+The plan as the week tile has it: { format = 1, version, week = { mo = { {from, to, value}, ... }, ..., su }, values, default, step = 15, running, omitted }; values are text (names given by label), omitted the Min or Max the plan's scale cannot write exactly. Raises before the first read and for a plan that does not read.
 
 **Returns:** table
 
@@ -3644,7 +3644,7 @@ Whether changes are refused (readonly()).
 
 ### `RemoteScheduler:setWeek(week, opts) → number the version the edit was made on`
 
-Saves a week from the tile on the CLU (Data, feature 0): setWeek({ mo = { { from = "06:00", to = "08:00", value = "21" } }, ... }, { version = n }). Times in steps of 15 minutes, values from week().values; a stretch left out is the default. Unchanged slots keep their codes. The plan is written in the background, only when the CLU still has the plan of that version, and read again; raises when refused (nothing is sent).
+Saves a week from the tile on the CLU (Data, feature 0): setWeek({ mo = { { from = "06:00", to = "08:00", value = "21" } }, ... }, { version = n }). Times in steps of 15 minutes, values from week().values; all 7 days, a stretch left out is the default. Unchanged slots keep their codes. The plan is written in the background, only when the CLU still has the plan of that version, and read again; raises when refused (nothing is sent).
 
 **Returns:** number the version the edit was made on
 

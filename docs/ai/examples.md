@@ -1504,15 +1504,23 @@ Dashboard.new('ogrzewanie'):auth('session'):remote()
     :build()
 ```
 
-- The tile's values are those in the plan with Min and Max; `label(value, name)` names them. A
-  stretch left out is Min.
+- The tile's values are those in the plan with Min and Max; `label(value, name)` names them. Min or
+  Max the plan's scale cannot write exactly (a negative Min, Max 100 on some scales) is not offered;
+  the tile says so.
+- A stretch cleared on the tile gets the scheduler's Min: on a heating plan with Min 0 that is 0 °C.
+- A save sends all 7 days (`mo`..`su`, an empty list for a day of Min only); a week missing a day
+  is refused, so a day left out is never cleared.
 - An edit is written to the CLU only onto the plan it was made on (one changed in myGrenton
-  meanwhile is not overwritten), then read back: what the CLU says is shown.
+  meanwhile is not overwritten), then read back: what the CLU says is shown. The panel shows
+  "Saving…" until then, and a warning when the edit was not written (the plan changed on the CLU,
+  or the CLU did not answer).
 - `remote = 'readonly'` shows the week without controls through vclu cloud;
   `_:get('CLU212345678.SCH0001'):readonly()` does that for everyone, also for code.
 - opts: `span`, `visible`, `disabled`, `remote` (no `step`: always 15 minutes).
-- The myGrenton import places this widget for a `SCHEDULER` tile. The plan's format is Object
-  Manager's editor's (days from Sunday, 96 quarter-hours); not yet checked on a real CLU.
+- The myGrenton import places this widget for a `SCHEDULER` tile, read-only: the plan's format is
+  Object Manager's editor's (days from Sunday, 96 quarter-hours), not yet checked on a real CLU.
+  Once the tile shows your CLU's plan right, remove `:readonly()` from its `s:schedule` line in
+  the imported dashboard to edit it.
 
 ### Gauge (arc or bar)
 
