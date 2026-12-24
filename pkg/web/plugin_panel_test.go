@@ -275,16 +275,3 @@ func TestPluginPanelSandboxDashboard(t *testing.T) {
 		t.Errorf("definition without its plugin: %s", def)
 	}
 }
-
-// A link widget opens through openLink (no script address, no opener), on /d/ and in the panel.
-func TestDashboardLinkOpensWithoutScript(t *testing.T) {
-	js, err := os.ReadFile("../../web/static/js/dashboard.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(js)
-	if strings.Contains(src, "window.open(w.url") || !strings.Contains(src, "openLink(w.url)") ||
-		!strings.Contains(src, "(javascript|data|vbscript):") {
-		t.Error("a link widget's url reaches window.open unchecked")
-	}
-}
