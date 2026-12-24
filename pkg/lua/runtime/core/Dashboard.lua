@@ -2146,18 +2146,38 @@ function SectionHandle:latency(id, label, icon, opts)
     return self
 end
 
+-- A link's address: http(s):// or a path as is (not // or /\), a dashboard id as /d/<id>; tel
+-- also takes tel: and mailto:. Anything else is an error at level (default 3), or nil and why with no where
+local function checkLink(where, link, level, tel)
+    local why
+    local low = type(link) == 'string' and link:lower() or ''
+    if low == '' then
+        why = 'must be a URL or a dashboard id'
+    elseif link:match('^/[/\\]') then
+        why = '"' .. link .. '" leaves the site; give an http(s):// URL'
+    elseif low:match('^https?://') or link:sub(1, 1) == '/' or (tel and (low:match('^tel:') or low:match('^mailto:'))) then
+        return link
+    elseif link:find('[:%s/?#]') then
+        why = 'must be http(s)://..., ' .. (tel and 'tel:, mailto:, ' or '')
+            .. 'a path starting with / or a dashboard id, got "' .. link .. '"'
+    else
+        return '/d/' .. link
+    end
+    if where then error(where .. ' ' .. why, level or 3) end
+    return nil, why
+end
+
 --- Add a link widget to this section.
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param icon string Bootstrap icon name
--- @param url string|function URL string or function() -> string
+-- @param url string|function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 -- @param opts table Optional: {disabled=function()->bool, visible=function()->bool}
 -- @api public
 function SectionHandle:link(id, label, icon, url, opts)
-    self._builder:_addWidget(self._sectionIndex, {
-        id = id, type = 'link', label = label, icon = icon,
-        url = url, opts = opts or {}
-    })
+    if type(url) ~= 'function' then url = checkLink('link("' .. tostring(id) .. '"): url', url, 3, true) end
+    self._builder:_addWidget(self._sectionIndex, { id = id, type = 'link', label = label, icon = icon,
+        url = url, opts = opts or {} })
     return self
 end
 
@@ -2573,22 +2593,6 @@ end
 
 local CHIP_KEYS = { color = true, link = true, disabled = true, visible = true, remote = true }
 
--- opts.link: an http(s) URL or a path as is, anything else is a dashboard id; level as error()'s, default 3
-local function chipLink(where, link, level)
-    level = level or 3
-    if type(link) ~= 'string' or link == '' then
-        error(where .. ': opts.link must be a URL or a dashboard id', level)
-    end
-    if link:match('^/[/\\]') then
-        error(where .. ': opts.link "' .. link .. '" leaves the site; give an http(s):// URL', level)
-    end
-    if link:lower():match('^https?://') or link:sub(1, 1) == '/' then return link end
-    if link:find('[:%s/?#]') then
-        error(where .. ': opts.link must be http(s)://..., a path starting with / or a dashboard id, got "' .. link .. '"', level)
-    end
-    return '/d/' .. link
-end
-
 local ROOM_KEYS = { 'color', 'disabled', 'humidity', 'icon', 'kinds', 'link', 'remote', 'size', 'skip', 'span', 'temperature',
     'title', 'visible' }
 
@@ -2615,7 +2619,7 @@ local function roomWidget(id, area, opts)
         error(where .. ': opts.icon must be a Bootstrap icon name (letters, digits and -)', 3)
     end
     if opts.disabled ~= nil and type(opts.disabled) ~= 'function' then error(where .. ': opts.disabled must be a function', 3) end
-    local link = opts.link ~= nil and chipLink(where, opts.link, 4) or nil
+    local link = opts.link ~= nil and checkLink(where .. ': opts.link', opts.link, 4) or nil
     return { id = id, type = 'room', label = opts.title or areas[1], icon = opts.icon or 'door-open', link = link,
         opts = opts, _spec = spec, _temperature = opts.temperature, _humidity = opts.humidity }
 end
@@ -2647,7 +2651,7 @@ function SectionHandle:chip(id, icon, fn, opts)
     if opts.disabled ~= nil and type(opts.disabled) ~= 'function' then
         error(where .. ': opts.disabled must be a function', 2)
     end
-    local link = opts.link ~= nil and chipLink(where, opts.link) or nil
+    local link = opts.link ~= nil and checkLink(where .. ': opts.link', opts.link) or nil
     self._builder:_addWidget(self._sectionIndex, {
         id = id, type = 'chip', icon = icon, chipFn = fn, link = link, opts = opts
     })
@@ -3184,17 +3188,16 @@ end
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param icon string Bootstrap icon name
--- @param url string|function URL string or function() -> string
+-- @param url string|function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 -- @param opts table Optional: {disabled=function()->bool, visible=function()->bool}
 -- @api public
 function DashboardBuilder:link(id, label, icon, url, opts)
     if not self._currentSection then
         error('Call :section() before adding widgets (dash:floor() ends the current section)', 2)
     end
-    self:_addWidget(self._currentSection, {
-        id = id, type = 'link', label = label, icon = icon,
-        url = url, opts = opts or {}
-    })
+    if type(url) ~= 'function' then url = checkLink('link("' .. tostring(id) .. '"): url', url, 3, true) end
+    self:_addWidget(self._currentSection, { id = id, type = 'link', label = label, icon = icon,
+        url = url, opts = opts or {} })
     return self
 end
 
@@ -3769,7 +3772,7 @@ local function sectionCoverCounts(dashId, sec, cache, hidden)
     return coverCounts(readings)
 end
 
--- Colour errors already logged, by "dashboard/widget"
+-- Colour errors already logged, by "dashboard/widget"; a link tile's refused address as "link:dashboard/widget"
 local _colorErrorLogged = {}
 
 -- Safe colour: a string as is, a status tile's function's current string result, nil on error
@@ -4799,9 +4802,19 @@ function DashboardAPI.getDefinition(id, role)
                 end
             end
 
-            -- Link URL
-            if w.type == 'link' then
+            -- Link URL: a function's answer checked on every read; none (nil, refused, an error) disables the tile
+            if w.type == 'link' and type(w.url) ~= 'function' then
                 widget.url = w.url
+            elseif w.type == 'link' and live then
+                local ok, u = pcall(w.url)
+                local why
+                if ok and u ~= nil then widget.url, why = checkLink(nil, u, nil, true) end
+                if not ok then why = __dash_error_text(u) end
+                local key = tostring(id) .. '/' .. tostring(w.id)
+                if why and not _colorErrorLogged['link:' .. key] then
+                    _colorErrorLogged['link:' .. key] = true
+                    Logger:getShared():warn("[DASHBOARD] Link '%s' has no address: %s", key, tostring(why))
+                end
             end
 
             -- Chip: the link, and its state as a poll gives it; none while fn gives nil
@@ -5097,8 +5110,9 @@ function DashboardAPI.getDefinition(id, role)
             -- Press and hold, in ms
             widget.hold = w.hold
 
-            -- Disabled state
+            -- Disabled state; a link with no address has nothing to open
             widget.disabled = live and safeDisabled(w.opts)
+            if live and w.type == 'link' and widget.url == nil then widget.disabled = true end
 
             -- A remote viewer: what it may not change is shown without controls; a confirmed
             -- button asks first (and executeAction wants confirmed)

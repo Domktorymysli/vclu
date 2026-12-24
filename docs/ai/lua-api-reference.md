@@ -1359,7 +1359,7 @@ Add a link widget to this section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `icon` (string) — Bootstrap icon name
-- `url` (string) — |function URL string or function() -> string
+- `url` (string) — |function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 - `opts` (table) — Optional: {disabled=function()->bool, visible=function()->bool}
 
 ### `SectionHandle:chart(id, label, metricPath, opts)`
@@ -1843,7 +1843,7 @@ Add a link widget to the current section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `icon` (string) — Bootstrap icon name
-- `url` (string) — |function URL string or function() -> string
+- `url` (string) — |function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 - `opts` (table) — Optional: {disabled=function()->bool, visible=function()->bool}
 
 ### `DashboardBuilder:chart(id, label, metricPath, opts)`
