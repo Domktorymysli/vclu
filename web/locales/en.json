@@ -1083,6 +1083,8 @@
     "expires": "Expires",
     "expires_hint": "Empty: never.",
     "expired": "expired",
+    "matter_pairing": "Matter pairing",
+    "matter_pairing_hint": "May pair, rename and remove Matter devices, on the local network. Only for an app you trust: a script does not need it.",
     "never": "never",
     "created": "Created",
     "name_required": "Enter the client's name.",

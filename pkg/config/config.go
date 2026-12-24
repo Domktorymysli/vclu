@@ -204,6 +204,8 @@ type APIClient struct {
 	Roles     []string `json:"roles,omitempty"`
 	ExpiresAt int64    `json:"expiresAt,omitempty"` // unix seconds, 0 for never
 	CreatedAt string   `json:"createdAt"`
+	// MatterPairing lets it pair, rename and remove Matter devices on the LAN listener; off unless the owner allows it
+	MatterPairing bool `json:"matterPairing,omitempty"`
 }
 
 // VCLUMetricsConfig contains Prometheus metrics endpoint settings

@@ -856,7 +856,7 @@
         },
         "/api/clients/{id}": {
             "put": {
-                "description": "Sets the client's name, profiles, roles and expiry, all of them; its token stays. Needs a panel password and the panel's session.",
+                "description": "Sets the client's name, profiles, roles, expiry and Matter pairing, all of them (matterPairing left out turns it off); its token stays. Needs a panel password and the panel's session.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1848,7 +1848,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Whether vclu can pair Matter devices and whether the caller may (the panel in a session; through the cloud or the LAN listener the home's owner and admins), the number of paired devices and every error code of a pairing.",
+                "description": "Whether vclu can pair Matter devices and whether the caller may (the panel in a session; through the cloud or the LAN listener the home's owner and admins; an API client on the LAN listener allowed Matter pairing), the number of paired devices and every error code of a pairing.",
                 "produces": [
                     "application/json"
                 ],
@@ -1907,7 +1907,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code and the passcode are never stored, logged or returned. Panel session, or the home's owner and admins through the cloud or the LAN listener.",
+                "description": "Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code and the passcode are never stored, logged or returned. Panel session, or through the cloud or the LAN listener the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2010,7 +2010,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Each device vclu paired: id (the object matter.\u003cid\u003e), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values. Through the cloud or the LAN listener for the home's owner and admins.",
+                "description": "Each device vclu paired: id (the object matter.\u003cid\u003e), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values. Through the cloud or the LAN listener for the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.",
                 "produces": [
                     "application/json"
                 ],
@@ -5841,6 +5841,8 @@
                 1000000000,
                 60000000000,
                 3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -5857,6 +5859,8 @@
                 "Second",
                 "Minute",
                 "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -6074,6 +6078,10 @@
                 "expiresAt": {
                     "type": "integer"
                 },
+                "matterPairing": {
+                    "description": "MatterPairing allows pairing Matter devices on the LAN listener; false when left out",
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -6155,6 +6163,10 @@
                 },
                 "id": {
                     "type": "string"
+                },
+                "matterPairing": {
+                    "description": "MatterPairing: it may pair, rename and remove Matter devices on the LAN listener",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string"

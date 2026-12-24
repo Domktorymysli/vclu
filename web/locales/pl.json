@@ -1083,6 +1083,8 @@
     "expires": "Wygasa",
     "expires_hint": "Puste: bez końca.",
     "expired": "wygasł",
+    "matter_pairing": "Parowanie Matter",
+    "matter_pairing_hint": "Może parować, zmieniać nazwy i usuwać urządzenia Matter, w sieci lokalnej. Tylko dla aplikacji, której ufasz: skrypt tego nie potrzebuje.",
     "never": "nigdy",
     "created": "Utworzony",
     "name_required": "Podaj nazwę klienta.",

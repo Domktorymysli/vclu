@@ -160,7 +160,11 @@ fabric and controls them. Library: vclu-loom's `controller` and `client`.
 
 ## Who may pair
 Panel: a session (never the API key). Tunnel and LAN listener: owner and admin by the house's
-own members list (`LocalAccess.MemberRole`), not the cloud's role header.
+own members list (`LocalAccess.MemberRole`), not the cloud's role header. An API client on the
+LAN listener only with *Matter pairing* on its page (`APIClient.MatterPairing`, off by default
+and for clients made before it); `lanClientViewer` puts the client, read from the config for
+this request, in `ctxClient`. `matterCtlMayChange` is the one decision; it also gives the ping's
+`matter_commission` cap (`TestMatterCtlClientPairing`).
 
 API (`pkg/web/handle_web_matter_controller.go`, the same on the panel, the tunnel and the LAN
 listener): `GET /api/matter/controller` (commission: may this person pair), `GET .../areas`,

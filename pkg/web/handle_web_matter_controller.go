@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	mc "github.com/Domktorymysli/vclu/pkg/matter/controller"
 )
 
@@ -57,12 +58,25 @@ func (s *Server) handleMatterDevices(c *gin.Context) {
 
 // Who may pair and remove: on the panel a person in a session (as the bridge's pairing); away
 // from the panel (tunnel, LAN listener) the home's owner and admins as the cloud's last members
-// list names them, never a member, a client of the device API or anyone while no list came.
+// list names them, or an API client on the LAN listener the owner allowed to pair; never a
+// member, another client or anyone while no list came.
 func (s *Server) matterCtlMayChange(c *gin.Context) bool {
 	if remote(c) {
-		return s.remoteAdmin(c)
+		return s.matterCtlRemoteChange(c)
 	}
 	return s.matterSession(c)
+}
+
+func (s *Server) matterCtlRemoteChange(c *gin.Context) bool {
+	return s.remoteAdmin(c) || clientMayPair(c)
+}
+
+// clientMayPair: an API client on the LAN listener with Matter pairing (its token checked and
+// the config read for this request by lanClientViewer).
+func clientMayPair(c *gin.Context) bool {
+	v, _ := c.Get(ctxClient)
+	cl, ok := v.(config.APIClient)
+	return ok && c.GetBool(ctxLAN) && cl.MatterPairing
 }
 
 // remote reports whether c came through the tunnel or the LAN listener.
@@ -130,14 +144,14 @@ type MatterCtlInfo struct {
 // handleAPIMatterCtl tells a client what it may do.
 //
 //	@Summary		Matter devices: what this person may do
-//	@Description	Whether vclu can pair Matter devices and whether the caller may (the panel in a session; through the cloud or the LAN listener the home's owner and admins), the number of paired devices and every error code of a pairing.
+//	@Description	Whether vclu can pair Matter devices and whether the caller may (the panel in a session; through the cloud or the LAN listener the home's owner and admins; an API client on the LAN listener allowed Matter pairing), the number of paired devices and every error code of a pairing.
 //	@Tags			matter
 //	@Produce		json
 //	@Success		200	{object}	web.MatterCtlInfo
 //	@Security		ApiKeyAuth
 //	@Router			/api/matter/controller [get]
 func (s *Server) handleAPIMatterCtl(c *gin.Context) {
-	if remote(c) && !s.remoteMember(c) {
+	if remote(c) && !s.remoteMember(c) && !clientMayPair(c) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
@@ -159,7 +173,7 @@ func (s *Server) handleAPIMatterCtl(c *gin.Context) {
 //	@Security		ApiKeyAuth
 //	@Router			/api/matter/controller/areas [get]
 func (s *Server) handleAPIMatterCtlAreas(c *gin.Context) {
-	if remote(c) && !s.remoteAdmin(c) {
+	if remote(c) && !s.matterCtlRemoteChange(c) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden", "code": "not_admin"})
 		return
 	}
@@ -175,7 +189,7 @@ func (s *Server) handleAPIMatterCtlAreas(c *gin.Context) {
 // handleAPIMatterCtlDevices lists the paired devices.
 //
 //	@Summary		Paired Matter devices
-//	@Description	Each device vclu paired: id (the object matter.<id>), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values. Through the cloud or the LAN listener for the home's owner and admins.
+//	@Description	Each device vclu paired: id (the object matter.<id>), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values. Through the cloud or the LAN listener for the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.
 //	@Tags			matter
 //	@Produce		json
 //	@Success		200	{array}		controller.DeviceStatus
@@ -186,7 +200,7 @@ func (s *Server) handleAPIMatterCtlDevices(c *gin.Context) {
 	if !s.matterCtlReady(c) {
 		return
 	}
-	if remote(c) && !s.remoteAdmin(c) {
+	if remote(c) && !s.matterCtlRemoteChange(c) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden", "code": "not_admin"})
 		return
 	}
@@ -196,7 +210,7 @@ func (s *Server) handleAPIMatterCtlDevices(c *gin.Context) {
 // handleAPIMatterCtlCommission starts pairing a device.
 //
 //	@Summary		Pair a Matter device
-//	@Description	Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code and the passcode are never stored, logged or returned. Panel session, or the home's owner and admins through the cloud or the LAN listener.
+//	@Description	Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code and the passcode are never stored, logged or returned. Panel session, or through the cloud or the LAN listener the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.
 //	@Tags			matter
 //	@Accept			json
 //	@Produce		json

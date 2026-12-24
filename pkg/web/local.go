@@ -430,7 +430,7 @@ func (s *Server) LocalHandler() http.Handler {
 	r.Use(gin.Recovery(), limitBody, markLAN, s.localViewer, staticCache)
 	r.GET("/api/local/ping", func(c *gin.Context) {
 		caps := []string{proto.CapIssuedAt}
-		if s.matterCtl != nil && s.remoteAdmin(c) {
+		if s.matterCtl != nil && s.matterCtlRemoteChange(c) {
 			caps = append(caps, CapMatterCommission)
 		}
 		c.JSON(http.StatusOK, gin.H{"ok": true, "role": remoteRole(c), "caps": caps})
@@ -500,6 +500,7 @@ func (s *Server) lanClientViewer(c *gin.Context, token string) {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
+	c.Set(ctxClient, cl)
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, "member") // Lua only tells the house from a remote viewer (roleKey)
 	c.Set(ctxViewerRoles, roles)

@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/lua"
 	mc "github.com/Domktorymysli/vclu/pkg/matter/controller"
 )
@@ -339,5 +340,124 @@ func TestMatterCtlRemoveBudget(t *testing.T) {
 	}
 	if f.budget <= 0 || f.budget > 15*time.Second {
 		t.Fatalf("Remove was given %v", f.budget)
+	}
+}
+
+// An API client on the LAN listener pairs only when the owner allowed it on its page: then it
+// has the admin's API (both forms, the job, rename, remove, commission true, the ping's cap);
+// without it, as every client made before, nothing changes and no cap. Headers prove nothing.
+func TestMatterCtlClientPairing(t *testing.T) {
+	s, panel := clientsSite(t)
+	f := &fakeMatterCtl{}
+	s.SetMatterController(f)
+	s.SetLocalAccess(newLocal(t, t.TempDir()))
+	s.local.SetMembers(members(1, "member", install12)) // cloud:12, whom the forged headers name, is a member
+	lan, tunnel := s.LocalHandler(), s.TunnelHandler()
+	_, script := newClient(t, panel, `{"name":"Skrypt","profiles":["wszystko"]}`)
+	appID, app := newClient(t, panel, `{"name":"Telefon","profiles":["podglad"],"matterPairing":true}`)
+
+	// a client from before the permission: its config entry has no field
+	oldTok := clientTokenPrefix + "olderclienttoken0123456789abcdef"
+	if err := config.UpdateMasterConfig(s.serverDir, func(mc *config.VCLUConfig) error {
+		var cl config.APIClient
+		if err := json.Unmarshal([]byte(`{"id":"0ld","name":"Stary","tokenHash":"`+config.HashAPIKey(oldTok)+`","profiles":["wszystko"]}`), &cl); err != nil {
+			return err
+		}
+		mc.Clients = append(mc.Clients, cl)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list := call(panel, "GET", "/api/clients", "", "", "X-Test-Auth", "session")
+	for _, cl := range list.body["clients"].([]any) {
+		m := cl.(map[string]any)
+		if m["matterPairing"] != (m["name"] == "Telefon") {
+			t.Errorf("%v: matterPairing %v", m["name"], m["matterPairing"])
+		}
+	}
+
+	type route struct{ method, path, body string }
+	changes := []route{{"POST", "/api/matter/controller/commission", pairBody}, {"POST", "/api/matter/controller/commission", passcodeBody},
+		{"GET", "/api/matter/controller/commission/job1", ""}, {"PATCH", "/api/matter/controller/devices/gniazdko", `{"name":"Lampa","area":"Biuro"}`},
+		{"DELETE", "/api/matter/controller/devices/gniazdko?force=1", ""},
+		{"GET", "/api/matter/controller/devices", ""}, {"GET", "/api/matter/controller/areas", ""}}
+	caps := func(token string) []string {
+		var out struct{ Caps []string }
+		b, _ := json.Marshal(call(lan, "GET", "/api/local/ping", token, "").body)
+		_ = json.Unmarshal(b, &out)
+		return out.Caps
+	}
+	forged := []string{proto.HeaderActor, "cloud:12", proto.HeaderRole, "owner"}
+	for _, tok := range []string{script, oldTok} {
+		for _, r := range changes {
+			if res := call(lan, r.method, r.path, tok, r.body, forged...); res.code != http.StatusForbidden || res.body["code"] != "not_admin" {
+				t.Errorf("%s %s by a client without the permission: %d %v", r.method, r.path, res.code, res.body)
+			}
+		}
+		if res := call(lan, "GET", "/api/matter/controller", tok, ""); res.code != http.StatusNotFound {
+			t.Errorf("info for a client without the permission: %d %v", res.code, res.body)
+		}
+		if slices.Contains(caps(tok), CapMatterCommission) {
+			t.Errorf("ping's cap for a client without the permission")
+		}
+	}
+	if f.calls() != 0 {
+		t.Fatal("a client without the permission changed something")
+	}
+
+	// the permitted client: what an admin gets through the tunnel
+	if !slices.Contains(caps(app), CapMatterCommission) {
+		t.Fatalf("ping for the permitted client: %v", caps(app))
+	}
+	if res := call(lan, "GET", "/api/matter/controller", app, ""); res.code != http.StatusOK || res.body["commission"] != true {
+		t.Fatalf("info: %d %v", res.code, res.body)
+	}
+	for _, body := range []string{pairBody, passcodeBody} {
+		if res := call(lan, "POST", "/api/matter/controller/commission", app, body); res.code != http.StatusAccepted || res.body["id"] != "job1" {
+			t.Fatalf("commission %s: %d %v", body, res.code, res.body)
+		}
+	}
+	if f.reqs[0].Payload != "34970112332" || f.reqs[1].Passcode != 20202021 || f.reqs[1].By != "client:"+appID {
+		t.Fatalf("asked %+v", f.reqs)
+	}
+	if res := call(lan, "GET", "/api/matter/controller/commission/job1", app, ""); res.code != http.StatusOK || res.body["error"] != "attestation_failed" {
+		t.Fatalf("job: %d %v", res.code, res.body)
+	}
+	if res := call(lan, "PATCH", "/api/matter/controller/devices/gniazdko", app, `{"name":"Lampa","area":"Biuro"}`); res.code != http.StatusOK {
+		t.Fatalf("rename: %d %v", res.code, res.body)
+	}
+	if res := call(lan, "DELETE", "/api/matter/controller/devices/gniazdko", app, ""); res.code != http.StatusServiceUnavailable || res.body["code"] != "unreachable" {
+		t.Fatalf("remove of a device that does not answer: %d %v", res.code, res.body)
+	}
+	if res := call(lan, "DELETE", "/api/matter/controller/devices/gniazdko?force=1", app, ""); res.code != http.StatusOK {
+		t.Fatalf("force remove: %d %v", res.code, res.body)
+	}
+	for _, p := range []string{"/api/matter/controller/devices", "/api/matter/controller/areas"} {
+		if res := call(lan, "GET", p, app, ""); res.code != http.StatusOK {
+			t.Errorf("%s: %d", p, res.code)
+		}
+	}
+
+	// the permitted client's token through the tunnel, or its id as the tunnel's actor: nobody
+	n := f.calls()
+	for h, want := range map[int]int{0: http.StatusNotFound, 1: http.StatusForbidden, 2: http.StatusNotFound} {
+		hdr := [][]string{nil, forged, {proto.HeaderActor, "client:" + appID, proto.HeaderRole, "owner"}}[h]
+		if res := call(tunnel, "POST", "/api/matter/controller/commission", app, pairBody, hdr...); res.code != want {
+			t.Errorf("through the tunnel with %v: %d", hdr, res.code)
+		}
+	}
+	// headers alone on the LAN listener: nobody
+	if res := call(lan, "POST", "/api/matter/controller/commission", "", pairBody, forged...); res.code != http.StatusUnauthorized {
+		t.Errorf("headers alone on the LAN: %d", res.code)
+	}
+	// a save of the client without the field turns it off, at once
+	if res := call(panel, "PUT", "/api/clients/"+appID, "", `{"name":"Telefon","profiles":["podglad"]}`, "X-Test-Auth", "session"); res.code != http.StatusOK {
+		t.Fatalf("update: %d %v", res.code, res.body)
+	}
+	if res := call(lan, "POST", "/api/matter/controller/commission", app, pairBody); res.code != http.StatusForbidden || slices.Contains(caps(app), CapMatterCommission) {
+		t.Fatalf("after the permission was taken: %d %v", res.code, res.body)
+	}
+	if f.calls() != n {
+		t.Fatal("something was changed without the permission")
 	}
 }
