@@ -304,6 +304,8 @@ func TestMatterCtlCommissionByPasscode(t *testing.T) {
 		`{"passcode":20202021,"address":"fe80::1%en0"}`,
 		`{"passcode":20202021,"address":"vclu.local"}`,
 		`{"passcode":20202021,"address":"192.168.0.77:5540"}`,
+		`{"passcode":20202021,"address":"127.0.0.1"}`, `{"passcode":20202021,"address":"::1"}`,
+		`{"passcode":20202021,"address":"::ffff:127.0.0.1"}`, `{"passcode":20202021,"address":"255.255.255.255"}`,
 		`{"passcode":"20202021","address":"192.168.0.77"}`,
 		`{"passcode":0,"address":"192.168.0.77"}`,
 		`{"passcode":-20202021,"address":"192.168.0.77"}`,

@@ -286,14 +286,16 @@ func (b MatterCommissionRequest) request() (mc.CommissionRequest, error) {
 		return r, errCommissionBody
 	}
 	a, err := netip.ParseAddr(b.Address)
-	if err != nil || a.Zone() != "" {
+	a = a.Unmap()
+	// a device on the network: not vclu itself, not a broadcast
+	if err != nil || a.Zone() != "" || a.IsLoopback() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
 		return r, errCommissionBody
 	}
 	port := uint16(b.Port)
 	if port == 0 {
 		port = matterPort
 	}
-	r.Passcode, r.Address = uint32(*b.Passcode), netip.AddrPortFrom(a.Unmap(), port)
+	r.Passcode, r.Address = uint32(*b.Passcode), netip.AddrPortFrom(a, port)
 	r.VendorID, r.ProductID = knownID(b.VendorID), knownID(b.ProductID)
 	return r, nil
 }

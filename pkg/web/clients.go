@@ -32,7 +32,7 @@ import (
 
 const clientTokenPrefix = "vclu_client_"
 
-// ctxClient holds the request's *config.APIClient.
+// ctxClient holds the request's config.APIClient.
 const ctxClient = "api_client"
 
 // apiClient is the client a token is for, false when no client has it or it expired. The
