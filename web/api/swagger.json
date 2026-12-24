@@ -4055,7 +4055,7 @@
                         "ClientToken": []
                     }
                 ],
-                "description": "The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. They open only on the LAN listener (https://\u003cvclu\u003e:9443), at /d/\u003cid\u003e and /api/dashboard/\u003cid\u003e/..., with the same token; a dashboard naming no roles is not for clients.",
+                "description": "The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. A car dashboard (:car()) has car: true and its widgets in items ({id, name, icon, type, confirm, close, stop, readonly}; no state: ask its values). They open only on the LAN listener (https://\u003cvclu\u003e:9443), at /d/\u003cid\u003e and /api/dashboard/\u003cid\u003e/..., with the same token; a dashboard naming no roles is not for clients.",
                 "produces": [
                     "application/json"
                 ],
@@ -4757,6 +4757,40 @@
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "proto.CarItem": {
+            "type": "object",
+            "properties": {
+                "close": {
+                    "description": "gate and cover: Open always, Close and Stop when set",
+                    "type": "boolean"
+                },
+                "confirm": {
+                    "description": "the app asks before acting",
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "description": "the widget's id, as in the dashboard's actions",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "readonly": {
+                    "description": "remote = 'readonly': shown, never acted on",
+                    "type": "boolean"
+                },
+                "stop": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "CarTypes",
                     "type": "string"
                 }
             }
@@ -5555,6 +5589,10 @@
         "web.ClientDashboard": {
             "type": "object",
             "properties": {
+                "car": {
+                    "description": "Car: a car dashboard (:car()), Items its widgets for a car's screen, as in the cloud's list",
+                    "type": "boolean"
+                },
                 "icon": {
                     "type": "string",
                     "example": "door-open"
@@ -5562,6 +5600,12 @@
                 "id": {
                     "type": "string",
                     "example": "brama"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/proto.CarItem"
+                    }
                 },
                 "name": {
                     "type": "string",

@@ -57,6 +57,7 @@ const (
 	CapMetrics    = "metrics" // enabled only for homes whose flag allows it; Welcome.Metrics has the limits
 	CapAppActions = "app_actions"
 	CapIssuedAt   = "issued_at" // HTTP actions take issuedAt (unix ms, vclu's time); over 60 s off or before the start: 409 expired
+	CapCar        = "car"       // DashboardInfo carries Car and Items; the cloud drops them from a vCLU without it
 )
 
 // HealthIntervalSeconds is how often vCLU sends Health.
@@ -143,7 +144,29 @@ type DashboardInfo struct {
 	Roles    []string `json:"roles"`              // roles that see it, expanded by vCLU
 	Readonly []string `json:"readonly,omitempty"` // roles that see it without acting
 	Pin      bool     `json:"pin,omitempty"`      // remote viewers also enter the dashboard PIN
+	// Car marks a dashboard for the apps' car screens (Lua :car()); Items are its widgets, so a
+	// phone draws the car's grid from the list. Only with CapCar, never on a Pin dashboard.
+	Car   bool      `json:"car,omitempty"`
+	Items []CarItem `json:"items,omitempty"`
 }
+
+// CarItem is one widget of a car dashboard. No state: the list is sent after Welcome and on a
+// reload only, so the apps ask the dashboard's values for that.
+type CarItem struct {
+	ID       string `json:"id"` // the widget's id, as in the dashboard's actions
+	Name     string `json:"name"`
+	Icon     string `json:"icon,omitempty"`
+	Type     string `json:"type"`              // CarTypes
+	Confirm  bool   `json:"confirm,omitempty"` // the app asks before acting
+	Close    bool   `json:"close,omitempty"`   // gate and cover: Open always, Close and Stop when set
+	Stop     bool   `json:"stop,omitempty"`
+	Readonly bool   `json:"readonly,omitempty"` // remote = 'readonly': shown, never acted on
+}
+
+// Car dashboard bounds: at most MaxCarItems items, of CarTypes only.
+const MaxCarItems = 6
+
+var CarTypes = []string{"toggle", "button", "gate", "cover"}
 
 // MaxDashboards bounds the list in one Dashboards message.
 const MaxDashboards = 100
