@@ -36,6 +36,7 @@
         if ((m = /^change(?: of|:) (.*)$/.exec(s))) return t('l_change') + ' ' + m[1];
         if ((m = /^at (.*)$/.exec(s))) return t('l_at') + ' ' + m[1];
         if ((m = /^every (.*)$/.exec(s))) return t('l_every') + ' ' + m[1];
+        if ((m = /^phrase (.*)$/.exec(s))) return t('l_phrase') + ' "' + m[1] + '"';
         if (s === 'after') return t('l_after');
         return s;
     }

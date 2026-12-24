@@ -250,7 +250,7 @@ func (c *core) sortedIDs() []string {
 	return ids
 }
 
-// runTrigger is a run of on(), at() or every(): it counts towards ends.runs.
+// runTrigger is a run of on(), at(), every() or phrase(): it counts towards ends.runs.
 func (c *core) runTrigger(a *automation, cause string, fn *lua.LFunction, args ...lua.LValue) {
 	c.runOnce(a, cause, fn, args...)
 	if c.autos[a.spec.ID] != a {
@@ -444,10 +444,10 @@ func (c *core) pauseFight(path string, ids []string) {
 	}
 }
 
-// finishTriggers stops on(), at() and every(); after() timers run out, then it is done.
+// finishTriggers stops on(), at(), every() and phrase(); after() timers run out, then it is done.
 func (c *core) finishTriggers(a *automation) {
 	a.triggered = true
-	a.subs = nil
+	a.subs, a.phrases = nil, nil
 	for id, t := range a.timers {
 		if t.kind != timerAfter {
 			c.unschedule(t)
@@ -459,7 +459,7 @@ func (c *core) finishTriggers(a *automation) {
 
 // maybeDone halts a with nothing left to run: its triggers finished, or it had only after().
 func (c *core) maybeDone(a *automation) {
-	if (a.triggered || len(a.subs) == 0) && len(a.timers) == 0 && c.autos[a.spec.ID] == a {
+	if (a.triggered || len(a.subs)+len(a.phrases) == 0) && len(a.timers) == 0 && c.autos[a.spec.ID] == a {
 		c.halt(a, StatusDone, "")
 	}
 }

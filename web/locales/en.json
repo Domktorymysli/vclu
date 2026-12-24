@@ -1412,6 +1412,7 @@
     "l_change": "change:",
     "l_at": "at",
     "l_every": "every",
+    "l_phrase": "phrase",
     "l_after": "countdown",
     "not_enabled": "not turned on",
     "switch_home": "Automations in this home",
