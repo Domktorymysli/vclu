@@ -3719,7 +3719,10 @@
                 del.type = 'button';
                 del.setAttribute('aria-label', T.deleteItem + ': ' + it.label);
                 del.appendChild(calEl('i', 'bi bi-x-lg'));
+                // the field keeps focus on the press, so its blur does not redraw the button away
+                del.addEventListener('pointerdown', function(e) { if (el._listEditing) e.preventDefault(); });
                 del.addEventListener('click', function() {
+                    if (el._listEndEdit) el._listEndEdit();
                     li.classList.add('removing');
                     listAction(el, w, 'delete', { id: id });
                 });
@@ -3751,9 +3754,11 @@
         text.appendChild(input);
         text.appendChild(err);
         var sending = false;
+        el._listEndEdit = function() { end(); };
         function end() {
             if (!el._listEditing) return;
             el._listEditing = false;
+            el._listEndEdit = null;
             el._listKey = null;
             if (el._listLast) updateList(el, w, el._listLast);
             if (input.isConnected) { // nothing new to draw: the item as it was
