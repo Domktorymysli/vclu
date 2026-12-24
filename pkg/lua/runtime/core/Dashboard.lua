@@ -1701,11 +1701,14 @@ end)()
 ;(function()
 local function clean(e) return (tostring(e):gsub('^[^\n]-:%d+: ', '')) end
 
--- Values: the value now and the next change as text, the version, running, readonly
+-- Values: the value now and the next change as text, the version, running, readonly, and how
+-- the last write ended (write = { id, ok, why }; ok nil while it is on its way)
 function TextW.cluWeekState(o)
+    local lw = o._lastWrite
+    local write = lw and { id = lw.id, ok = lw.ok, why = lw.why } or nil
     local ok, wk = pcall(o.week, o)
-    if not ok then return { error = clean(wk), version = o._version > 0 and o._version or nil } end
-    local entry = { version = wk.version, running = wk.running, readonly = o:isReadOnly() or nil }
+    if not ok then return { error = clean(wk), version = o._version > 0 and o._version or nil, write = write } end
+    local entry = { version = wk.version, running = wk.running, readonly = o:isReadOnly() or nil, write = write }
     local now = o:getValue()
     if now == nil then entry.value = '…' return entry end
     entry.now = o:_text(now)
@@ -1759,7 +1762,7 @@ function TextW.cluWeekAction(o, action, valueJSON, may)
     local sent, res = pcall(o.setWeek, o, value.week, { version = value.version })
     if not sent and tostring(res):find(RemoteScheduler.BUSY, 1, true) then return fail(409, 'the week changed', { week = wk }) end
     if not sent then return fail(400, clean(res)) end
-    return JSON.encode({ success = true, value = { version = res } })
+    return JSON.encode({ success = true, value = { version = res, write = o._lastWrite and o._lastWrite.id } })
 end
 end)()
 

@@ -222,27 +222,36 @@ local function texts(self, plan)
     return out
 end
 
--- The palette: the values in the plan, Min and Max, as text sorted by number
+-- Whether a value is written as itself: its code read back shows the same number
+local function exact(plan, v)
+    return fmt(valueOf(plan, codeOf(plan, v))) == fmt(v)
+end
+
+-- The palette: the values in the plan, Min and Max, as text sorted by number; Min or Max the
+-- scale cannot write exactly is left out and listed in the second result
 local function palette(self, plan)
-    local seen, nums = {}, {}
-    local function add(v)
+    local seen, nums, omitted = {}, {}, {}
+    local function add(v, check)
         v = tonumber(v)
         if v == nil then return end
         local t = fmt(v)
-        if not seen[t] then
-            seen[t] = true
-            nums[#nums + 1] = tonumber(t)
+        if seen[t] then return end
+        if check and not exact(plan, v) then
+            omitted[#omitted + 1] = t
+            return
         end
+        seen[t] = true
+        nums[#nums + 1] = tonumber(t)
     end
     for d = 0, 6 do
         for s = 1, RemoteScheduler.SLOTS do add(valueOf(plan, plan.days[d][s])) end
     end
-    add(self._min)
-    add(self._max)
+    add(self._min, true)
+    add(self._max, true)
     table.sort(nums)
     local out = {}
     for i, v in ipairs(nums) do out[i] = self:_text(v) end
-    return out
+    return out, omitted
 end
 
 local function hhmm(slot)
@@ -250,15 +259,16 @@ local function hhmm(slot)
     return string.format("%02d:%02d", math.floor(m / 60), m % 60)
 end
 
--- The text an empty stretch has on the tile: Min, else the lowest value
+-- The text an empty stretch has on the tile: Min when it can be written, else the lowest value
 local function default(self, values)
-    if self._min ~= nil then return self:_text(self._min) end
+    if self._min ~= nil and self._decoded and exact(self._decoded, self._min) then return self:_text(self._min) end
     return values[1]
 end
 
 --- The plan as the week tile has it: { format = 1, version, week = { mo = { {from, to, value},
--- ... }, ..., su }, values, default, step = 15, running }; values are text (names given by
--- label). Raises before the first read and for a plan that does not read.
+-- ... }, ..., su }, values, default, step = 15, running, omitted }; values are text (names given by
+-- label), omitted the Min or Max the plan's scale cannot write exactly. Raises before the first
+-- read and for a plan that does not read.
 -- @return table
 -- @api public
 function RemoteScheduler:week()
@@ -266,7 +276,7 @@ function RemoteScheduler:week()
     if self._error then error(tostring(self._objId) .. ": " .. self._error, 2) end
     local plan = self._decoded
     if not plan then error(tostring(self._objId) .. ": the plan is being read from the CLU", 2) end
-    local values = palette(self, plan)
+    local values, omitted = palette(self, plan)
     local def = default(self, values)
     local all = texts(self, plan)
     local week = {}
@@ -282,7 +292,8 @@ function RemoteScheduler:week()
         week[name] = list
     end
     return { format = 1, version = self._version, edited = false, week = week, values = values, default = def,
-        step = RemoteScheduler.STEP, running = self:isRunning(), title = self._name }
+        step = RemoteScheduler.STEP, running = self:isRunning(), title = self._name,
+        omitted = #omitted > 0 and omitted or nil }
 end
 
 --- The next change of the plan from now: { value (text), at (timestamp) }, nil when the plan
@@ -302,8 +313,11 @@ function RemoteScheduler:nextChange()
         local k = slot + i
         local v = all[(day + math.floor(k / RemoteScheduler.SLOTS)) % 7][k % RemoteScheduler.SLOTS + 1]
         if v ~= cur then
-            local startOfSlot = now.timestamp - (now.hour * 60 + now.minute - slot * RemoteScheduler.STEP) * 60 - now.second
-            return { value = v, at = startOfSlot + i * RemoteScheduler.STEP * 60 }
+            -- the wall clock of that slot, so a day with a DST change is right too
+            local m = (k % RemoteScheduler.SLOTS) * RemoteScheduler.STEP
+            local at = datetime.add({ year = now.year, month = now.month, day = now.day + math.floor(k / RemoteScheduler.SLOTS),
+                hour = math.floor(m / 60), minute = m % 60 }, {})
+            return { value = v, at = at.timestamp }
         end
     end
     return nil
@@ -325,14 +339,15 @@ local function ask(self, index, done)
             log():warn("[Scheduler] %s: read failed: %s", tostring(self._objId), tostring(e))
         end
     end
-    local ok = pcall(self._clu.executeAsync, self._clu, self._objId .. ":get(" .. index .. ")", function(result, err)
+    local ok, sent = pcall(self._clu.executeAsync, self._clu, self._objId .. ":get(" .. index .. ")", function(result, err)
         if err then
             log():debug("[Scheduler] %s:get(%d): %s", tostring(self._objId), index, tostring(err))
             return finish(nil)
         end
         finish(result)
     end)
-    if not ok then finish(nil) end
+    -- not sent (no sender): no answer will come
+    if not ok or sent == false then finish(nil) end
 end
 
 -- Takes Data as read: the plan, or the reason it does not read; a new text is a new version
@@ -362,8 +377,13 @@ local function after(self, fn)
     return true
 end
 
--- Min, Max, State and Value, then Data (a plan without its scale needs Max)
-local function readAll(self)
+-- How a write ended, by the Data read back after it
+local function outcome(self, w, ok, why)
+    self._lastWrite = { id = w.id, version = w.version, ok = ok, why = why }
+end
+
+-- Min, Max, State and Value, then Data (a plan without its scale needs Max); w, a write sent
+local function readAll(self, w)
     ask(self, RemoteScheduler.FEATURE_MIN, function(min)
         if tonumber(min) then self._min = tonumber(min) end
         ask(self, RemoteScheduler.FEATURE_MAX, function(max)
@@ -373,6 +393,8 @@ local function readAll(self)
                 ask(self, RemoteScheduler.FEATURE_VALUE, function(value)
                     if tonumber(value) then self:updateState(tonumber(value)) end
                     ask(self, RemoteScheduler.FEATURE_DATA, function(text)
+                        if w and text == nil then outcome(self, w, false, "no answer")
+                        elseif w then outcome(self, w, unquote(text) == w.text, unquote(text) ~= w.text and "not written" or nil) end
                         self:_takeData(text)
                         self._reading, self._writing = false, false
                         if self._again or self._write then
@@ -395,18 +417,29 @@ run = function(self)
     if not w then return readAll(self) end
     self._writing = true
     ask(self, RemoteScheduler.FEATURE_DATA, function(text)
-        if text == nil or unquote(text) ~= w.base then
+        if text == nil then
+            log():warn("[Scheduler] %s: no answer from the CLU, the edit is not written", tostring(self._objId))
+            outcome(self, w, false, "no answer")
+            return readAll(self)
+        end
+        if unquote(text) ~= w.base then
             log():warn("[Scheduler] %s: the plan changed on the CLU, the edit is not written", tostring(self._objId))
+            outcome(self, w, false, "changed")
             self:_takeData(text)
             return readAll(self)
         end
-        after(self, function()
-            local sent = pcall(self._clu.executeAsync, self._clu, w.script, function(_, err)
+        local queued = after(self, function()
+            local ok, sent = pcall(self._clu.executeAsync, self._clu, w.script, function(_, err)
                 if err then log():warn("[Scheduler] %s: the plan was not written: %s", tostring(self._objId), tostring(err)) end
-                after(self, function() readAll(self) end)
+                after(self, function() readAll(self, w) end)
             end)
-            if not sent then readAll(self) end
+            if not ok or sent == false then
+                log():warn("[Scheduler] %s: the plan was not sent", tostring(self._objId))
+                outcome(self, w, false, "no answer")
+                readAll(self)
+            end
         end)
+        if not queued then outcome(self, w, false, "not written") end
     end)
 end
 
@@ -509,18 +542,25 @@ local function slotOf(s, allow24)
 end
 
 -- The plan of a week from the tile: days of value texts, or nil and what is wrong
-local function weekTexts(self, week, values, def)
+local function weekTexts(self, week, values, def, omitted)
     if type(week) ~= "table" then return nil, "week expected as { mo = { {from, to, value}, ... }, ... }" end
     for k in pairs(week) do
         if not CLU_DAY[k] then return nil, 'unknown day "' .. tostring(k) .. '" (mo, tu, we, th, fr, sa, su)' end
     end
-    local known = {}
+    -- the whole week, so a day left out is not cleared to the default
+    local missing = {}
+    for _, name in ipairs(WEEK) do
+        if week[name] == nil then missing[#missing + 1] = name end
+    end
+    if #missing > 0 then return nil, "the week needs all 7 days (mo..su), missing: " .. table.concat(missing, ", ") end
+    local known, inexact = {}, {}
     for _, v in ipairs(values) do known[v] = true end
+    for _, v in ipairs(omitted) do inexact[self:_text(tonumber(v))] = true end
     local out = {}
     for _, name in ipairs(WEEK) do
         local day = {}
         for s = 1, RemoteScheduler.SLOTS do day[s] = def end
-        local list = week[name] or {}
+        local list = week[name]
         if type(list) ~= "table" then return nil, name .. ": expected a list of intervals" end
         local prev = 0
         for i, iv in ipairs(list) do
@@ -530,6 +570,7 @@ local function weekTexts(self, week, values, def)
             if not a or not b then return nil, at .. ": times are HH:MM in steps of 15 minutes" end
             if a >= b then return nil, at .. ": from must be before to" end
             if a < prev then return nil, at .. ": overlaps the one before or is out of order" end
+            if inexact[iv.value] then return nil, at .. ": value " .. tostring(iv.value) .. " cannot be written exactly on this plan's scale" end
             if not known[iv.value] then return nil, at .. ": value " .. tostring(iv.value) .. " is not one of the scheduler's values" end
             for s = a + 1, b do day[s] = iv.value end
             prev = b
@@ -541,7 +582,7 @@ end
 
 --- Saves a week from the tile on the CLU (Data, feature 0): setWeek({ mo = { { from = "06:00",
 -- to = "08:00", value = "21" } }, ... }, { version = n }). Times in steps of 15 minutes, values
--- from week().values; a stretch left out is the default. Unchanged slots keep their codes.
+-- from week().values; all 7 days, a stretch left out is the default. Unchanged slots keep their codes.
 -- The plan is written in the background, only when the CLU still has the plan of that version,
 -- and read again; raises when refused (nothing is sent).
 -- @return number the version the edit was made on
@@ -561,8 +602,8 @@ function RemoteScheduler:setWeek(week, opts)
     if v ~= nil and v ~= self._version then
         error(where .. "version " .. tostring(v) .. " is not the current one (" .. self._version .. "): the week changed", 2)
     end
-    local values = palette(self, plan)
-    local wanted, bad = weekTexts(self, week, values, default(self, values))
+    local values, omitted = palette(self, plan)
+    local wanted, bad = weekTexts(self, week, values, default(self, values), omitted)
     if not wanted then error(where .. bad, 2) end
     local old = texts(self, plan)
     -- a slot keeps its code when its text stays: an unchanged plan is the same Data
@@ -578,17 +619,29 @@ function RemoteScheduler:setWeek(week, opts)
         for s = 1, RemoteScheduler.SLOTS do
             local t = wanted[d][s]
             if t == old[d][s] then day[s] = plan.days[d][s]
-            else day[s] = codeFor[t] or codeOf(plan, self:_number(t)) end
+            else
+                day[s] = codeFor[t]
+                if not day[s] then
+                    local n = self:_number(t)
+                    if not n or not exact(plan, n) then error(where .. "value " .. tostring(t) .. " cannot be written exactly on this plan's scale", 2) end
+                    day[s] = codeOf(plan, n)
+                end
+            end
         end
         new.days[d] = day
     end
     local text = RemoteScheduler.encode(new)
-    if text == self._dataText then return self._version end
+    self._writeId = (self._writeId or 0) + 1
+    if text == self._dataText then
+        self._lastWrite = { id = self._writeId, version = self._version, ok = true }
+        return self._version
+    end
     local script = self._objId .. ":set(" .. RemoteScheduler.FEATURE_DATA .. ", " .. RemoteObject.literal(text) .. ")"
     if #script > RemoteScheduler.MAX_SCRIPT then error(where .. "the plan is too long for one CLU packet", 2) end
     local refusal = RemoteObject.refusal(self, "set", RemoteScheduler.FEATURE_DATA, text)
     if refusal then error(where .. refusal, 2) end
-    self._write = { script = script, base = self._dataText }
+    self._write = { script = script, base = self._dataText, text = text, id = self._writeId, version = self._version }
+    self._lastWrite = { id = self._writeId, version = self._version }
     if self._reading then self._again = true else self:refresh() end
     return self._version
 end

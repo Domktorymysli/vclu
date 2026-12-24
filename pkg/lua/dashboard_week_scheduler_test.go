@@ -1,6 +1,7 @@
 package lua
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -66,9 +67,9 @@ func TestWeekSchedulerWidget(t *testing.T) {
 		t.Errorf("read-only remote %v", wk)
 	}
 
-	// set: the page's edit as valueJSON is written to Data and read back
-	edit := `{"version":1,"week":{"mo":[{"from":"00:00","to":"06:00","value":"18"},{"from":"06:00","to":"09:00","value":"21"},` +
-		`{"from":"09:00","to":"24:00","value":"18"}]}}`
+	// set: the page's edit as valueJSON (all 7 days, as the panel sends) is written to Data and read back
+	edit := weekEdit(t, engine, 1, `w.mo = { { from = "00:00", to = "06:00", value = "18" }, { from = "06:00", to = "09:00", value = "21" },
+		{ from = "09:00", to = "24:00", value = "18" } }`)
 	r := widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+edit+"' }")
 	if r["success"] != true {
 		t.Fatalf("set %v", r)
@@ -77,8 +78,13 @@ func TestWeekSchedulerWidget(t *testing.T) {
 	if got := clu.planWrites(); got != "1" {
 		t.Errorf("writes %s", got)
 	}
-	if got := mustExec(t, engine, `return `+weekText+`(WEEK:week()):match("^mo [^|]*")`); got != "mo 00:00-06:00=18 06:00-09:00=21 09:00-24:00=18" {
-		t.Errorf("after set: %s", got)
+	// Monday changed, every other day as it was
+	want := strings.Replace(sampleWeekText(), "mo "+sampleWorkday, "mo 00:00-06:00=18 06:00-09:00=21 09:00-24:00=18", 1)
+	if got := mustExec(t, engine, `return `+weekText+`(WEEK:week())`); got != want {
+		t.Errorf("after set:\n got %s\nwant %s", got, want)
+	}
+	if v := schedulerValues(t, engine, "w", ""); v["write"] == nil || v["write"].(map[string]any)["ok"] != true || v["version"] != 2.0 {
+		t.Errorf("values after the write %v", v)
 	}
 	// a stale version: 409 with the current week
 	r = widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+edit+"' }")
@@ -132,6 +138,124 @@ func TestWeekSchedulerWidget(t *testing.T) {
 	}
 	if got := clu.planWrites(); got != "1" {
 		t.Errorf("writes %s", got)
+	}
+}
+
+// weekEdit is the set action's valueJSON: the week now with change applied to w (its days), at version.
+func weekEdit(t *testing.T, engine *LuaEngine, version int, change string) string {
+	t.Helper()
+	return mustExec(t, engine, `local w = WEEK:week().week `+change+`
+		return JSON.encode({ version = `+strconv.Itoa(version)+`, week = w })`)
+}
+
+// A week without all 7 days is refused (400) and nothing is written: a day left out is not
+// cleared to Min.
+func TestWeekSchedulerPartialWeekRefused(t *testing.T) {
+	engine, clu, _ := newWeekEngine(t)
+	readWeek(t, engine)
+	mustExec(t, engine, weekDash)
+	for _, tc := range []struct{ edit, want string }{
+		{`{"version":1,"week":{"mo":[{"from":"00:00","to":"06:00","value":"18"},{"from":"06:00","to":"09:00","value":"21"},` +
+			`{"from":"09:00","to":"24:00","value":"18"}]}}`, "missing: tu, we, th, fr, sa, su"},
+		{`{"version":1,"week":{}}`, "missing: mo, tu, we, th, fr, sa, su"},
+		{`{"version":1,"week":{"mo":[],"tu":[],"we":[],"th":[],"fr":[],"sa":[]}}`, "missing: su"},
+	} {
+		r := widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+tc.edit+"' }")
+		if msg, _ := r["error"].(string); r["status"] != 400.0 || !strings.Contains(msg, "all 7 days") || !strings.Contains(msg, tc.want) {
+			t.Errorf("%s: %v, want 400 with %q", tc.edit, r, tc.want)
+		}
+	}
+	weekSettled(t, engine)
+	for _, s := range clu.sentScripts() {
+		if strings.Contains(s, ":set(") {
+			t.Errorf("sent %q", s)
+		}
+	}
+	if got := clu.planWrites() + " " + mustExec(t, engine, `return `+weekText+`(WEEK:week())`); got != "0 "+sampleWeekText() {
+		t.Errorf("after the refusals: %s", got)
+	}
+	// all 7 days with some empty: the empty ones are Min, on purpose
+	edit := weekEdit(t, engine, 1, `w.sa = {}`)
+	if r := widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+edit+"' }"); r["success"] != true {
+		t.Fatalf("a whole week %v", r)
+	}
+	weekSettled(t, engine)
+	if got := mustExec(t, engine, `return `+weekText+`(WEEK:week())`); got != strings.Replace(sampleWeekText(), "sa "+sampleWeekend, "sa", 1) {
+		t.Errorf("an empty Saturday: %s", got)
+	}
+}
+
+// A plan changed on the CLU after the read: the save answers 200 (it is checked in the
+// background), nothing is written, the tile's values say why, and the next save is a conflict.
+func TestWeekSchedulerSaveChangedOnCLU(t *testing.T) {
+	engine, clu, _ := newWeekEngine(t)
+	readWeek(t, engine)
+	mustExec(t, engine, weekDash)
+	logs := captureLog(t)
+	other := samplePlan()
+	other[3][0] = 0
+	clu.setPlan(planData(other, "+00:30"))
+	edit := weekEdit(t, engine, 1, `w.mo[2].to = "09:00"; w.mo[3].from = "09:00"`)
+	r := widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+edit+"' }")
+	if r["success"] != true {
+		t.Fatalf("set %v", r)
+	}
+	id := r["value"].(map[string]any)["write"]
+	if id == nil {
+		t.Fatalf("no write id in %v", r)
+	}
+	weekSettled(t, engine)
+	v := schedulerValues(t, engine, "w", "")
+	if wr, _ := v["write"].(map[string]any); wr == nil || wr["id"] != id || wr["ok"] != false || wr["why"] != "changed" || v["version"] != 2.0 {
+		t.Errorf("values %v", v)
+	}
+	if got := clu.planWrites(); got != "0" {
+		t.Errorf("written %s", got)
+	}
+	if l := logs.String(); !strings.Contains(l, "the plan changed on the CLU") || strings.Contains(l, "no answer") {
+		t.Errorf("log:\n%s", l)
+	}
+	if r = widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+edit+"' }"); r["status"] != 409.0 || r["week"] == nil {
+		t.Errorf("next save %v", r)
+	}
+	if got := clu.planWrites(); got != "0" {
+		t.Errorf("written %s", got)
+	}
+}
+
+// The check read before the write gets no answer: nothing is written, the values say "no
+// answer", the log says so (not "changed"), and a save on the same version may go again.
+func TestWeekSchedulerSaveNoAnswer(t *testing.T) {
+	engine, clu, _ := newWeekEngine(t)
+	readWeek(t, engine)
+	mustExec(t, engine, weekDash)
+	logs := captureLog(t)
+	mustExec(t, engine, `local orig = CLU212345678.executeAsync
+		CLU212345678.executeAsync = function(self, s, done)
+			if s == "SCH0001:get(0)" and not SILENT.done then SILENT.done = true return done(nil, "timeout") end
+			return orig(self, s, done)
+		end
+		SILENT = {}`)
+	edit := weekEdit(t, engine, 1, `w.mo[2].to = "09:00"; w.mo[3].from = "09:00"`)
+	if r := widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+edit+"' }"); r["success"] != true {
+		t.Fatalf("set %v", r)
+	}
+	weekSettled(t, engine)
+	v := schedulerValues(t, engine, "w", "")
+	if wr, _ := v["write"].(map[string]any); wr == nil || wr["ok"] != false || wr["why"] != "no answer" || v["version"] != 1.0 {
+		t.Errorf("values %v", v)
+	}
+	if got := clu.planWrites(); got != "0" {
+		t.Errorf("written %s", got)
+	}
+	if l := logs.String(); !strings.Contains(l, "no answer from the CLU, the edit is not written") || strings.Contains(l, "the plan changed on the CLU") {
+		t.Errorf("log:\n%s", l)
+	}
+	// the plan did not change: the same save goes now
+	r := widgetAction(t, engine, "plan", "w", "set", "nil", "{ valueJSON = '"+edit+"' }")
+	weekSettled(t, engine)
+	if wr, _ := schedulerValues(t, engine, "w", "")["write"].(map[string]any); r["success"] != true || clu.planWrites() != "1" || wr["ok"] != true {
+		t.Errorf("again %v, writes %s, outcome %v", r, clu.planWrites(), wr)
 	}
 }
 

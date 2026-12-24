@@ -228,7 +228,10 @@ editor writes it: 7 days (0 Sunday) x 96 quarter-hours, two base-90 digits a slo
 scale `+00:kk` (value = code / k) or `+00*kk`; 1350 characters, so `set(0, Data)` fits one packet
 (about 1370 bytes of script) and the answer to `get(0)` stays under 2047. Subscribe only 2 and 1,
 never 0; `_lacksFeature` refuses 5 and up. A write first reads Data again and goes only onto the plan it
-was made on; a second edit before the read-back is a conflict (409). The decoded plan is `_decoded`:
+was made on; a second edit before the read-back is a conflict (409). A save names all 7 days; how it
+ended is `_lastWrite` (the tile's `write`), as the action answers before the write. Min or Max that
+does not read back as itself is not offered. `CLU_REMOTE:executeAsync` returns false when nothing was
+sent (no sender): no answer comes, so a chain of reads must end there. The decoded plan is `_decoded`:
 an object field `_plan` is RemoteSubscription's firmware hook (a method). Unchecked on a CLU.
 
 `PresenceSensor` (class 40, `PRE…`, Z-Wave CLUs only; `RemotePresenceSensor`): the value is feature 2

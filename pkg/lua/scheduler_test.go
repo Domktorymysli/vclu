@@ -448,3 +448,97 @@ func TestSchedulerSubscribesAndRefusesOtherFeatures(t *testing.T) {
 		t.Errorf("sent %q", s)
 	}
 }
+
+// setFakeLimits sets Min and Max on the fake CLU's scheduler.
+func (c *fakeCLU) setFakeLimits(min, max float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.L.SetField(c.L.GetGlobal("SCH0001"), "min", glua.LNumber(min))
+	c.L.SetField(c.L.GetGlobal("SCH0001"), "max", glua.LNumber(max))
+}
+
+// Max 100 on a scale of 81: its code would be 8100, one past the last, so it is not offered
+// and refused on save instead of being written as 99.99.
+func TestSchedulerMaxNotExact(t *testing.T) {
+	engine, clu, _ := newWeekEngine(t)
+	clu.setFakeLimits(0, 100)
+	var days [7][96]int
+	for d := range days {
+		for s := range days[d] {
+			days[d][s] = 18 * 81
+		}
+	}
+	clu.setPlan(planData(days, "+00:0[")) // "0[" is 81
+	readWeek(t, engine)
+	if got := mustExec(t, engine, `local w = WEEK:week() return table.concat(w.values, ",") .. " omitted=" .. table.concat(w.omitted or {}, ",")`); got != "0,18 omitted=100" {
+		t.Errorf("palette: %s", got)
+	}
+	got := mustExec(t, engine, `local w = WEEK:week() w.week.mo = { { from = "00:00", to = "24:00", value = "100" } }
+		local ok, e = pcall(WEEK.setWeek, WEEK, w.week, { version = w.version }) return tostring(ok) .. " " .. tostring(e)`)
+	if !strings.HasPrefix(got, "false") || !strings.Contains(got, "value 100 cannot be written exactly") {
+		t.Errorf("save of 100: %s", got)
+	}
+	weekSettled(t, engine)
+	if got := clu.planWrites(); got != "0" {
+		t.Errorf("written %s", got)
+	}
+	// Max 30 on its own scale of 270 reads back as 30 (8099 / 270 shows 30): offered
+	clu.setFakeLimits(0, 30)
+	clu.setPlan(samplePlanData)
+	readWeek(t, engine)
+	if got := mustExec(t, engine, `local w = WEEK:week() return table.concat(w.values, ",") .. " " .. tostring(w.omitted)`); got != "0,18,21,21.5,30 nil" {
+		t.Errorf("Max 30: %s", got)
+	}
+}
+
+// A negative Min has no code on a "/ k" scale: not offered, not the default of a cleared
+// stretch (the lowest value is), refused on save.
+func TestSchedulerNegativeMinNotExact(t *testing.T) {
+	engine, clu, _ := newWeekEngine(t)
+	clu.setFakeLimits(-5, 30)
+	readWeek(t, engine)
+	if got := mustExec(t, engine, `local w = WEEK:week() return table.concat(w.values, ",") .. " default=" .. w.default .. " omitted=" .. table.concat(w.omitted or {}, ",")`); got != "18,21,21.5,30 default=18 omitted=-5" {
+		t.Errorf("palette: %s", got)
+	}
+	got := mustExec(t, engine, `local w = WEEK:week() w.week.mo = { { from = "00:00", to = "24:00", value = "-5" } }
+		local ok, e = pcall(WEEK.setWeek, WEEK, w.week, { version = w.version }) return tostring(ok) .. " " .. tostring(e)`)
+	if !strings.HasPrefix(got, "false") || !strings.Contains(got, "value -5 cannot be written exactly") {
+		t.Errorf("save of -5: %s", got)
+	}
+	// a cleared Monday is the default, 18, not code 0
+	mustExec(t, engine, `local w = WEEK:week() w.week.mo = {} WEEK:setWeek(w.week, { version = w.version })`)
+	weekSettled(t, engine)
+	if got := clu.planWrites() + " " + mustExec(t, engine, `local p = RemoteScheduler.decode(WEEK:getData()) return p.days[1][1] .. " " .. p.days[1][30]`); got != "1 4860 4860" {
+		t.Errorf("cleared Monday: %s", got)
+	}
+}
+
+// No sender: executeAsync says the command did not go and never answers; the read ends
+// instead of leaving the scheduler reading for good.
+func TestSchedulerReadEndsWhenNotSent(t *testing.T) {
+	engine, clu, _ := newWeekEngine(t)
+	mustExec(t, engine, `SENDER = __go_send_command_async
+		__go_send_command_async = function() return false end
+		WEEK:refresh()`)
+	if got := mustExec(t, engine, `local n = 0 for _ in pairs(CLU_REMOTE._pending) do n = n + 1 end
+		return tostring(WEEK._reading) .. " " .. n`); got != "false 0" {
+		t.Errorf("after a send that did not go: %s", got)
+	}
+	mustExec(t, engine, `__go_send_command_async = SENDER`)
+	readWeek(t, engine)
+	if got := mustExec(t, engine, `return WEEK:week().version`); got != "1" || len(clu.sentScripts()) == 0 {
+		t.Errorf("read after the sender is back: %s", got)
+	}
+}
+
+// "→ next" is on the wall clock: on the day clocks go forward, Sunday's 8:00 is 6:00 UTC.
+func TestSchedulerNextChangeDST(t *testing.T) {
+	engine, _, _ := newWeekEngine(t)
+	readWeek(t, engine)
+	SetClock(engine.state, fixedClock{time.Date(2027, 3, 27, 23, 30, 0, 0, time.UTC)}) // Sunday 0:30 CET
+	mustExec(t, engine, `datetime.setTimezone("Europe/Warsaw")`)
+	want := time.Date(2027, 3, 28, 6, 0, 0, 0, time.UTC).Unix()
+	if got := mustExec(t, engine, `local n = WEEK:nextChange() return n.value .. " " .. string.format("%d", n.at)`); got != "21 "+strconv.FormatInt(want, 10) {
+		t.Errorf("next change: %s, want 21 at %d", got, want)
+	}
+}
