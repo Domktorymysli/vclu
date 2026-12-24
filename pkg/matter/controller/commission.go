@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -73,12 +74,36 @@ func CodeOf(err error) string {
 	return CodeFailed
 }
 
-// CommissionRequest is a pairing asked by a person.
+// CommissionRequest is a pairing asked by a person: a Payload, or a Passcode with the
+// Address where the device waits (a phone's hand-off). Never both.
 type CommissionRequest struct {
-	Payload string // QR ("MT:...") or the 11- or 21-digit manual code; never logged or stored
-	Name    string // shown name; the object id is made from it
-	Area    string // vclu area name, as expose() takes it
-	By      string // who asked, for the log ("panel", "cloud:12")
+	Payload   string         // QR ("MT:...") or the 11- or 21-digit manual code; never logged or stored
+	Passcode  uint32         // the setup passcode; never logged or stored
+	Address   netip.AddrPort // with Passcode; a link-local one without a zone goes out on vclu's LAN interface
+	VendorID  uint16         // with Passcode, 0 when unknown
+	ProductID uint16         // with Passcode, 0 when unknown
+	Name      string         // shown name; the object id is made from it
+	Area      string         // vclu area name, as expose() takes it
+	By        string         // who asked, for the log ("panel", "cloud:12")
+}
+
+// target is what the library pairs with: the code's payload, or the passcode's and its address.
+func (r CommissionRequest) target() (onboarding.Payload, netip.AddrPort, error) {
+	byPasscode := r.Passcode != 0 || r.Address.IsValid()
+	switch {
+	case r.Payload != "" && byPasscode:
+		return onboarding.Payload{}, netip.AddrPort{}, codeErr(CodeInvalidPayload, errors.New("both a code and a passcode"))
+	case r.Payload != "":
+		p, err := ParsePayload(r.Payload)
+		return p, netip.AddrPort{}, err
+	case !onboarding.ValidPasscode(r.Passcode):
+		return onboarding.Payload{}, netip.AddrPort{}, codeErr(CodeInvalidPayload, errors.New("invalid passcode"))
+	}
+	a := r.Address.Addr()
+	if !r.Address.IsValid() || r.Address.Port() == 0 || a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() {
+		return onboarding.Payload{}, netip.AddrPort{}, codeErr(CodeInvalidPayload, errors.New("invalid address"))
+	}
+	return onboarding.Payload{Passcode: r.Passcode, VendorID: r.VendorID, ProductID: r.ProductID}, r.Address, nil
 }
 
 // Job is one commissioning as a client follows it.

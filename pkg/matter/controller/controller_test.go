@@ -43,6 +43,11 @@ type testDevice struct {
 
 func newTestDevice(t *testing.T, serial string) *testDevice {
 	t.Helper()
+	return newTestDeviceCode(t, serial, 20202021)
+}
+
+func newTestDeviceCode(t *testing.T, serial string, passcode uint32) *testDevice {
+	t.Helper()
 	d := &testDevice{done: make(chan struct{})}
 	loop := make(chan func(), 256)
 	post := func(f func()) {
@@ -51,7 +56,7 @@ func newTestDevice(t *testing.T, serial string) *testDevice {
 		case <-d.done:
 		}
 	}
-	d.code = onboarding.Payload{Passcode: 20202021, Discriminator: onboarding.LongDiscriminator(3840),
+	d.code = onboarding.Payload{Passcode: passcode, Discriminator: onboarding.LongDiscriminator(3840),
 		VendorID: devcreds.VendorID, ProductID: devcreds.ProductID, Capabilities: onboarding.CapOnNetwork, HasCapabilities: true}
 	n, err := node.New(node.Config{Store: storage.NewMemory(), Clock: clock.Real(), Post: post,
 		Passcode: d.code.Passcode, Discriminator: 3840,
@@ -222,7 +227,8 @@ func events(m *Manager) []event {
 
 // The whole way: a device is paired by its manual code, its endpoints become functions, its
 // state comes by subscription, commands drive it, a restart resumes, and Remove leaves the
-// device without vclu's fabric. The code is in no log line and in no stored file.
+// device without vclu's fabric. A second one is paired by its passcode and address. Neither
+// code is in a log line or a stored file.
 func TestPairControlRestartRemove(t *testing.T) {
 	if testing.Short() {
 		t.Skip("commissions over loopback")
@@ -251,6 +257,21 @@ func TestPairControlRestartRemove(t *testing.T) {
 		t.Fatal("OnDevicesChanged not called")
 	}
 	eventually(t, "online", func() bool { d, _ := m.Device(st.ID); return d.Online })
+
+	// by passcode and address, as a phone hands a device over
+	dev2 := newTestDeviceCode(t, "SN-1b", 24681357)
+	j, err := m.Commission(CommissionRequest{Passcode: 24681357, Address: dev2.addr, VendorID: devcreds.VendorID, Name: "Druga", By: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j = waitJob(t, m, j.ID); j.Status != StateCommissioned || j.Device == nil || j.Device.ID != "druga" || dev2.fabrics() != 1 {
+		t.Fatalf("pairing by passcode: %+v", j)
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("OnDevicesChanged not called for the second device")
+	}
 
 	// state from the device: a wall press on the plug, a temperature
 	if err := dev.plug.OnOff.Report(true); err != nil {
@@ -336,7 +357,7 @@ func TestPairControlRestartRemove(t *testing.T) {
 			t.Errorf("%s is %v", e.Name(), fi.Mode().Perm())
 		}
 		b, _ := os.ReadFile(filepath.Join(sd, e.Name()))
-		if bytes.Contains(b, []byte(code)) || bytes.Contains(b, []byte("20202021")) {
+		if bytes.Contains(b, []byte(code)) || bytes.Contains(b, []byte("20202021")) || bytes.Contains(b, []byte("24681357")) {
 			t.Errorf("%s holds the pairing code", e.Name())
 		}
 	}
@@ -353,7 +374,7 @@ func TestPairControlRestartRemove(t *testing.T) {
 	if n := dev.fabrics(); n != 0 {
 		t.Fatalf("device keeps %d fabrics", n)
 	}
-	if l := logs.String(); strings.Contains(l, code) || strings.Contains(l, "20202021") {
+	if l := logs.String(); strings.Contains(l, code) || strings.Contains(l, "20202021") || strings.Contains(l, "24681357") {
 		t.Fatalf("the log has the code:\n%s", l)
 	}
 }
@@ -434,9 +455,30 @@ func TestCommissionRefusals(t *testing.T) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
+	addr := netip.MustParseAddrPort("[fe80::1]:5540")
+	for i, bad := range []CommissionRequest{
+		{Payload: "34970112332", Passcode: 20202021, Address: addr}, // both
+		{Payload: "34970112332", Address: addr},
+		{Passcode: 20202021},
+		{Address: addr},
+		{Passcode: 11111111, Address: addr},
+		{Passcode: 1 << 27, Address: addr},
+		{Passcode: 20202021, Address: netip.MustParseAddrPort("[fe80::1%eth0]:5540")},
+		{Passcode: 20202021, Address: netip.MustParseAddrPort("[::]:5540")},
+		{Passcode: 20202021, Address: netip.MustParseAddrPort("[ff02::fb]:5540")},
+		{Passcode: 20202021, Address: netip.MustParseAddrPort("192.168.0.5:0")},
+	} {
+		_, err := m.Commission(bad)
+		if CodeOf(err) != CodeInvalidPayload || strings.Contains(err.Error(), "20202021") || strings.Contains(err.Error(), "11111111") {
+			t.Errorf("request %d: %v", i, err)
+		}
+	}
 	m.mu.Lock()
 	m.running = &Job{ID: "x"}
 	m.mu.Unlock()
+	if _, err := m.Commission(CommissionRequest{Passcode: 20202021, Address: addr}); CodeOf(err) != CodeBusy {
+		t.Fatal(err)
+	}
 	valid, _ := (&onboarding.Payload{Passcode: 20202021, Discriminator: onboarding.LongDiscriminator(3840)}).ManualCode()
 	if _, err := m.Commission(CommissionRequest{Payload: valid}); CodeOf(err) != CodeBusy {
 		t.Fatal(err)
@@ -450,6 +492,32 @@ func TestCommissionRefusals(t *testing.T) {
 	m.mu.Unlock()
 	if _, err := m.Commission(CommissionRequest{Payload: valid}); CodeOf(err) != CodeRateLimited {
 		t.Fatal(err)
+	}
+}
+
+// A link-local address without a zone goes out on the configured interface, else the first LAN
+// one with a link-local address; any other address is left as it is.
+func TestLinkLocalZone(t *testing.T) {
+	ifs := []zoneCandidate{{name: "lo"}, {name: "docker0", linkLocal: true}, {name: "wlan0", usable: true},
+		{name: "eth0", usable: true, linkLocal: true}, {name: "eth1", usable: true, linkLocal: true}}
+	if z := pickZone(ifs, ""); z != "eth0" {
+		t.Fatalf("picked %q", z)
+	}
+	if z := pickZone(ifs, "eth1"); z != "eth1" {
+		t.Fatalf("configured: %q", z)
+	}
+	if z := pickZone(ifs[:3], ""); z != "" {
+		t.Fatalf("no LAN link-local interface: %q", z)
+	}
+	m := &Manager{}
+	for _, s := range []string{"192.168.0.5:5540", "[fd00::5]:5540", "[fe80::5%eth9]:5540"} {
+		if got := m.withZone(netip.MustParseAddrPort(s)); got.String() != s {
+			t.Errorf("%s became %s", s, got)
+		}
+	}
+	m.opts.Interface = "eth1"
+	if got := m.withZone(netip.MustParseAddrPort("[fe80::5]:5540")); got.String() != "[fe80::5%eth1]:5540" {
+		t.Fatalf("got %s", got)
 	}
 }
 

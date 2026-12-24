@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/client"
@@ -16,8 +17,8 @@ import (
 // pairing at a time, at most maxPerHour an hour. The code is checked here and then held only
 // by the running job; it is never logged or stored.
 func (m *Manager) Commission(req CommissionRequest) (Job, error) {
-	p, err := ParsePayload(req.Payload)
-	req.Payload = ""
+	p, addr, err := req.target()
+	req.Payload, req.Passcode = "", 0
 	if err != nil {
 		return Job{}, err
 	}
@@ -52,7 +53,7 @@ func (m *Manager) Commission(req CommissionRequest) (Job, error) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
-		m.pair(j, p, name, area)
+		m.pair(j, p, addr, name, area)
 	}()
 	return *j, nil
 }
@@ -79,10 +80,10 @@ func (m *Manager) Job(id string) (Job, bool) {
 	return Job{}, false
 }
 
-func (m *Manager) pair(j *Job, p onboarding.Payload, name, area string) {
+func (m *Manager) pair(j *Job, p onboarding.Payload, addr netip.AddrPort, name, area string) {
 	ctx, cancel := context.WithTimeout(m.ctx, CommissionTimeout)
 	defer cancel()
-	st, err := m.commission(ctx, p, name, area)
+	st, err := m.commission(ctx, p, addr, name, area)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	end := m.opts.Now()
@@ -100,14 +101,18 @@ func (m *Manager) pair(j *Job, p onboarding.Payload, name, area string) {
 }
 
 // commission runs the library's commissioning, once more after a DCL refresh when the
-// device's PAA was unknown, then reads what the device has and keeps it.
-func (m *Manager) commission(ctx context.Context, p onboarding.Payload, name, area string) (DeviceStatus, error) {
+// device's PAA was unknown, then reads what the device has and keeps it. addr, when valid,
+// is where the device waits: no discovery.
+func (m *Manager) commission(ctx context.Context, p onboarding.Payload, addr netip.AddrPort, name, area string) (DeviceStatus, error) {
 	ctl, err := m.controller()
 	if err != nil {
 		return DeviceStatus{}, err
 	}
 	req := loomctl.CommissionRequest{Payload: &p, Label: "vclu"}
-	if m.opts.Address != nil {
+	switch {
+	case addr.IsValid():
+		req.Address = m.withZone(addr)
+	case m.opts.Address != nil:
 		req.Address = m.opts.Address(p)
 	}
 	m.trust.takeMissed()
