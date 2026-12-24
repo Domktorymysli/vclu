@@ -195,10 +195,22 @@ local function calendarWidget(id, label, cal, opts)
     return { id = id, type = 'calendar', label = label, calendar = calId, opts = opts }
 end
 
--- A schedule widget: the week of an editable schedule. It keeps the calendar's id too.
+-- A schedule widget: the week of an editable schedule. It keeps the calendar's id too. A CLU's
+-- scheduler (RemoteScheduler) takes the schedule's place: (id, label, scheduler, opts).
 local function scheduleWidget(id, label, cal, scheduleId, opts)
     local calId = type(cal) == 'table' and cal.id or cal
     local where = 'schedule widget "' .. tostring(id) .. '"'
+    if type(cal) == 'table' and RemoteScheduler and getmetatable(cal) == RemoteScheduler then
+        opts = scheduleId or {}
+        if type(opts) ~= 'table' then error(where .. ': opts must be a table', 3) end
+        for k in pairs(opts) do
+            if not SCHEDULE_WIDGET_KEYS[k] or k == 'step' then
+                error(where .. ': unknown option "' .. tostring(k) .. '" (span, visible, disabled, remote; a CLU scheduler steps 15 minutes)', 3)
+            end
+        end
+        if opts.disabled ~= nil and type(opts.disabled) ~= 'function' then error(where .. ': opts.disabled must be a function', 3) end
+        return { id = id, type = 'schedule', label = label, obj = cal, opts = opts }
+    end
     if type(calId) ~= 'string' then error(where .. ': expected a calendar or its id', 3) end
     if type(scheduleId) ~= 'string' then error(where .. ': expected the id of an editable schedule of the calendar', 3) end
     opts = opts or {}
@@ -1684,6 +1696,73 @@ function TextW.schedulerAction(w, action, value, ctx)
 end
 end)()
 
+-- The week tile on a CLU's scheduler (RemoteScheduler): the same answers as a calendar's
+-- schedule, and running with start and stop
+;(function()
+local function clean(e) return (tostring(e):gsub('^[^\n]-:%d+: ', '')) end
+
+-- Values: the value now and the next change as text, the version, running, readonly
+function TextW.cluWeekState(o)
+    local ok, wk = pcall(o.week, o)
+    if not ok then return { error = clean(wk), version = o._version > 0 and o._version or nil } end
+    local entry = { version = wk.version, running = wk.running, readonly = o:isReadOnly() or nil }
+    local now = o:getValue()
+    if now == nil then entry.value = '…' return entry end
+    entry.now = o:_text(now)
+    local text = entry.now
+    local n = o:nextChange()
+    if n then
+        local at = datetime.fromTimestamp(n.at)
+        local fmt = datetime.format(at, '2006-01-02') == datetime.format(datetime.now(), '2006-01-02') and '15:04' or '02.01 15:04'
+        text = text .. ' → ' .. n.value .. ' ' .. datetime.format(at, fmt)
+    end
+    entry.value = text
+    return entry
+end
+
+-- /schedule: the week for this viewer (editable: the dashboard lets them and the object is not read-only)
+function TextW.cluWeek(o, may)
+    local ok, wk = pcall(o.week, o)
+    if not ok then return JSON.encode({ error = clean(wk), status = 404 }) end
+    wk.editable = may and not o:isReadOnly()
+    wk.now = o:getValue() ~= nil and o:_text(o:getValue()) or nil
+    wk.zone = __go_calendar_zone()
+    return JSON.encode(wk)
+end
+
+-- set { week, version }, start and stop; every answer has its HTTP status
+function TextW.cluWeekAction(o, action, valueJSON, may)
+    local function fail(status, msg, extra)
+        local out = extra or {}
+        out.error, out.status = msg, status
+        return JSON.encode(out)
+    end
+    if action ~= 'set' and action ~= 'start' and action ~= 'stop' then
+        return fail(400, 'Invalid action for a CLU scheduler (set, start, stop)')
+    end
+    if o:isReadOnly() then return fail(403, 'readonly') end
+    if not may then return fail(403, 'not allowed to edit this schedule') end
+    if action ~= 'set' then
+        local ok, why = o[action](o)
+        if not ok then return fail(400, tostring(why)) end
+        return JSON.encode({ success = true })
+    end
+    local value
+    if type(valueJSON) == 'string' then
+        local ok, v = pcall(JSON.decode, valueJSON)
+        if ok then value = v end
+    end
+    if type(value) ~= 'table' or type(value.version) ~= 'number' then return fail(400, 'value expected as { week, version }') end
+    local ok, wk = pcall(o.week, o)
+    if not ok then return fail(404, clean(wk)) end
+    if value.version ~= wk.version then return fail(409, 'the week changed', { week = wk }) end
+    local sent, res = pcall(o.setWeek, o, value.week, { version = value.version })
+    if not sent and tostring(res):find(RemoteScheduler.BUSY, 1, true) then return fail(409, 'the week changed', { week = wk }) end
+    if not sent then return fail(400, clean(res)) end
+    return JSON.encode({ success = true, value = { version = res } })
+end
+end)()
+
 -- The options both share: a whitelist, placeholder, maxLength (1-1000, default 200), disabled
 function TextW.textOpts(where, opts, keys)
     for k in pairs(opts) do
@@ -2198,11 +2277,14 @@ end
 
 --- Add a schedule widget to this section: the week of an editable calendar schedule, edited
 -- on the page by who the schedule's :roles() allow.
+-- A CLU's scheduler takes the calendar's place: schedule(id, label, _:get("CLU212345678.SCH0001"), opts),
+-- its week plan in steps of 15 minutes, with a switch to start and stop it.
 -- @param id string Unique widget identifier
 -- @param label string Display label
--- @param cal table Calendar from Calendar.new(...):build(), or its id
--- @param scheduleId string An editable schedule of the calendar (:schedule(...):editable())
+-- @param cal table Calendar from Calendar.new(...):build(), or its id; or a CLU's scheduler (RemoteScheduler)
+-- @param scheduleId string An editable schedule of the calendar (:schedule(...):editable()); with a scheduler, opts
 -- @param opts table Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}
+-- @usage dash:section("Ogrzewanie"):schedule("tydzien", "Tydzień", _:get("CLU212345678.SCH0001"))
 -- @api public
 function SectionHandle:schedule(id, label, cal, scheduleId, opts)
     self._builder:_addWidget(self._sectionIndex, scheduleWidget(id, label, cal, scheduleId, opts))
@@ -3244,11 +3326,14 @@ end
 
 --- Add a schedule widget to the current section: the week of an editable calendar schedule,
 -- edited on the page by who the schedule's :roles() allow.
+-- A CLU's scheduler takes the calendar's place: schedule(id, label, _:get("CLU212345678.SCH0001"), opts),
+-- its week plan in steps of 15 minutes, with a switch to start and stop it.
 -- @param id string Unique widget identifier
 -- @param label string Display label
--- @param cal table Calendar from Calendar.new(...):build(), or its id
--- @param scheduleId string An editable schedule of the calendar (:schedule(...):editable())
+-- @param cal table Calendar from Calendar.new(...):build(), or its id; or a CLU's scheduler (RemoteScheduler)
+-- @param scheduleId string An editable schedule of the calendar (:schedule(...):editable()); with a scheduler, opts
 -- @param opts table Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}
+-- @usage dash:section("Ogrzewanie"):schedule("tydzien", "Tydzień", _:get("CLU212345678.SCH0001"))
 -- @api public
 function DashboardBuilder:schedule(id, label, cal, scheduleId, opts)
     if not self._currentSection then
@@ -4131,6 +4216,7 @@ end
 -- Values of a schedule widget: the value now and the next change as text (for a client that
 -- does not know the type), the value and the week's version.
 local function scheduleState(w)
+    if w.obj then return TextW.cluWeekState(w.obj) end
     local cal, wk, err = scheduleOf(w)
     if not cal then return { error = err } end
     local now = cal:value(w.schedule)
@@ -4529,6 +4615,7 @@ function DashboardAPI.scheduleWeek(id, widgetId, ctx)
     local w = findWidget(dash, widgetId, 'schedule')
     if not w then return fail(403, 'schedule widget not on this dashboard') end
     if dashHidden(id, dash)[w] then return fail(403, 'schedule widget is hidden') end
+    if w.obj then return TextW.cluWeek(w.obj, mayEdit(dash, w, nil, ctx)) end
     local cal, wk, err = scheduleOf(w)
     if not cal then return fail(404, err) end
     wk.editable = mayEditSchedule(dash, w, wk, ctx)
@@ -4554,6 +4641,7 @@ local function scheduleAction(id, dash, w, action, ctx)
         return JSON.encode(out)
     end
     if dashHidden(id, dash)[w] then return fail(403, 'Widget is hidden') end
+    if w.obj then return TextW.cluWeekAction(w.obj, action, ctx.valueJSON, mayEdit(dash, w, nil, ctx)) end
     if action ~= 'set' and action ~= 'reset' then return fail(400, 'Invalid action for schedule (set, reset)') end
     local cal, wk, err = scheduleOf(w)
     if not cal then return fail(404, err) end
@@ -4834,7 +4922,7 @@ function DashboardAPI.getDefinition(id, role)
 
             if w.type == 'schedule' then
                 widget.calendar, widget.schedule, widget.format = w.calendar, w.schedule, 1
-                widget.step = w.opts.step or 30
+                widget.step = w.obj and RemoteScheduler.STEP or w.opts.step or 30
             end
 
             -- Event scheduler: its rules as a poll gives them; the zone names the weekday nextIn days on

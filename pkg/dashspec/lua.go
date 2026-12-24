@@ -91,6 +91,8 @@ func widgetLua(w Widget) string {
 		return fmt.Sprintf("s:thermostat(%s, %s, nil, {\n    %s,\n}%s)\n", id, label, strings.Join(fns, ",\n    "), opts)
 	case EventScheduler:
 		return fmt.Sprintf("s:eventScheduler(%s, %s, _:get(%s))\n", id, label, path(w.Read.CLU, w.Read.Object))
+	case Scheduler:
+		return fmt.Sprintf("s:schedule(%s, %s, _:get(%s))\n", id, label, path(w.Read.CLU, w.Read.Object))
 	}
 	return ""
 }
@@ -222,6 +224,9 @@ func Describe(w Widget) (reads, does []string) {
 	addR(w.Read)
 	if w.Kind == EventScheduler && w.Read != nil {
 		does = append(does, w.Read.CLU+"."+w.Read.Object+": add, delete, enable and disable rules, start, stop")
+	}
+	if w.Kind == Scheduler && w.Read != nil {
+		does = append(does, w.Read.CLU+"."+w.Read.Object+": write the week plan (Data), start, stop")
 	}
 	addR(w.Current)
 	addR(w.Target)

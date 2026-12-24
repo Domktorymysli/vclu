@@ -767,6 +767,8 @@
     "schedSaveFailed": "Nie udało się zapisać harmonogramu",
     "schedFixed": "Wyjątki ustawione w module:",
     "schedViewOnly": "Tylko podgląd",
+    "schedRunning": "Harmonogram działa",
+    "schedStopped": "Zatrzymany",
     "schedSavedBy": "Zapisane: {who}",
     "schedHoliday": "W święta",
     "schedPick": "Stuknij odcinek, żeby go zmienić",

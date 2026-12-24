@@ -222,6 +222,15 @@ TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climat
 off in the definition: never send it. After a change the list is read again with `get(0)` in the
 background (`refresh`), never from a plugin's call (it has no clu permission): reads start on a timer.
 
+`Scheduler` (class 16, a CLU's own object; `RemoteScheduler`): features 0 Data (the plan, settable),
+1 State, 2 Value, 3 Min, 4 Max; execute 0 Start, 1 Stop; set 0 the plan. Data as Object Manager's
+editor writes it: 7 days (0 Sunday) x 96 quarter-hours, two base-90 digits a slot (0-8099), then the
+scale `+00:kk` (value = code / k) or `+00*kk`; 1350 characters, so `set(0, Data)` fits one packet
+(about 1370 bytes of script) and the answer to `get(0)` stays under 2047. Subscribe only 2 and 1,
+never 0; `_lacksFeature` refuses 5 and up. A write first reads Data again and goes only onto the plan it
+was made on; a second edit before the read-back is a conflict (409). The decoded plan is `_decoded`:
+an object field `_plan` is RemoteSubscription's firmware hook (a method). Unchecked on a CLU.
+
 `PresenceSensor` (class 40, `PRE…`, Z-Wave CLUs only; `RemotePresenceSensor`): the value is feature 2
 PresenceDetected, not 0 (Timeout). v1 ends at feature 3, v2 adds 4 DetectionDelay, 5 Locked, 6 Mode, so
 only 0-3 are read. Events 2 and 3 mean different things in v1 and v2: follow the feature, not events.

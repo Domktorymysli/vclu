@@ -100,7 +100,7 @@ func TestReadInterface(t *testing.T) {
 	left := strings.Join(climate.LeftOut, "\n")
 	for _, want := range []string{
 		`THERMOSTAT "Heating": mode and schedule are not shown`,
-		`SCHEDULER "Week": schedulers have no vclu widget yet`,
+		`SCHEDULER "Week": state: CLU221000002.THE0001 is not a scheduler`,
 		`CLU221000002.DOU0009 is not in the project`,
 		`script setup: arguments "1); os.exit(1" are not numbers and plain strings`,
 		`user feature "x;os.exit(1)" is no Lua name`,

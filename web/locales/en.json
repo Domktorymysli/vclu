@@ -767,6 +767,8 @@
     "schedSaveFailed": "The schedule was not saved",
     "schedFixed": "Exceptions set in the module:",
     "schedViewOnly": "View only",
+    "schedRunning": "Schedule running",
+    "schedStopped": "Stopped",
     "schedSavedBy": "Saved: {who}",
     "schedHoliday": "On holidays",
     "schedPick": "Tap a stretch to change it",

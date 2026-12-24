@@ -1360,6 +1360,27 @@
         bar.appendChild(head);
         var tools = calEl('div', 'dash-cal-tools');
         bar.appendChild(tools);
+        // a CLU's scheduler says whether it runs: "Stopped" when off, a switch for who may edit
+        var stopped = calEl('span', 'dash-sched-stopped', T.schedStopped);
+        stopped.hidden = true;
+        var run = eschSwitch('dash-esch-sw', T.schedRunning, false, function(on) {
+            el.classList.toggle('dash-sched-off', !on);
+            stopped.hidden = on;
+            executeAction(w.id, on ? 'start' : 'stop', undefined, null, false, false, function(res, stale) {
+                if (!stale && res.error) VCLU.showToast(res.status === 403 ? T.eschReadOnlyRefused : res.error, 'danger');
+            });
+        });
+        run.hidden = true;
+        head.appendChild(stopped);
+        head.appendChild(run);
+        function drawRun(v) {
+            if (!v || v.running == null) return;
+            var ro = !!v.readonly || !!v.disabled || !(st.data && st.data.editable);
+            run.hidden = ro;
+            run.setAttribute('aria-checked', v.running ? 'true' : 'false');
+            stopped.hidden = v.running !== false;
+            el.classList.toggle('dash-sched-off', v.running === false);
+        }
         var selBox = calEl('div', 'dash-sched-selbox');
         var palette = calEl('div', 'dash-sched-palette');
         var grid = calEl('div', 'dash-sched-grid');
@@ -1784,6 +1805,7 @@
                 }
                 el.classList.remove('has-error');
                 st.data = data;
+                drawRun(st.last || data);
                 if (!st.edit) draw();
             }).catch(function() {
                 if (my === st.seq) el.classList.add('has-error');
@@ -1816,7 +1838,11 @@
             refresh: load,
             // another save (a second tab, the app) shows here, unless this one is being edited
             values: function(v) {
-                if (v && st.data && v.version != null && v.version !== st.data.version && !st.edit) load();
+                if (v) { st.last = v; drawRun(v); }
+                // also before a first week (a CLU's plan still being read): once per version
+                if (!v || v.version == null || st.edit || v.version === st.seen) return;
+                st.seen = v.version;
+                if (!st.data || v.version !== st.data.version) load();
             }
         };
         load();

@@ -1489,6 +1489,31 @@ Dashboard.new('ogrod'):auth('session'):remote()
   not in a plugin's dashboard.
 - The myGrenton import places this widget for an `EVENT_SCHEDULER` tile.
 
+### A CLU's week scheduler (Scheduler)
+
+A CLU's scheduler (Object Manager's Scheduler, imported as `RemoteScheduler`) keeps a week plan in
+15-minute steps and sets its value from it. `:schedule(id, label, scheduler, opts)` shows and edits
+that plan on the same week tile as a calendar's schedule; a switch in the head starts and stops it.
+
+```lua
+-- File: modules/dashboards/ogrzewanie.lua
+local plan = _:get('CLU212345678.SCH0001'):label(0, 'wył.'):label(1, 'wł.')
+Dashboard.new('ogrzewanie'):auth('session'):remote()
+    :section('Ogrzewanie', 'thermometer-half')
+    :schedule('tydzien', 'Pompa: tydzień', plan)
+    :build()
+```
+
+- The tile's values are those in the plan with Min and Max; `label(value, name)` names them. A
+  stretch left out is Min.
+- An edit is written to the CLU only onto the plan it was made on (one changed in myGrenton
+  meanwhile is not overwritten), then read back: what the CLU says is shown.
+- `remote = 'readonly'` shows the week without controls through vclu cloud;
+  `_:get('CLU212345678.SCH0001'):readonly()` does that for everyone, also for code.
+- opts: `span`, `visible`, `disabled`, `remote` (no `step`: always 15 minutes).
+- The myGrenton import places this widget for a `SCHEDULER` tile. The plan's format is Object
+  Manager's editor's (days from Sunday, 96 quarter-hours); not yet checked on a real CLU.
+
 ### Gauge (arc or bar)
 
 `:gauge(id, label, getValue, opts)` shows a number between `min` and `max` on a 240° arc with the
