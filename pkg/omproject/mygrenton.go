@@ -526,6 +526,16 @@ func (t *translation) call(raw json.RawMessage, key string) *gCall {
 	return c
 }
 
+// emptyCall is a call without a CLU, as myGrenton keeps an action that was never set.
+func emptyCall(raw json.RawMessage) bool {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return false
+	}
+	clu, _ := m["cluId"].(string)
+	return clu == ""
+}
+
 // scalar is a JSON string or number as text, "" for anything else.
 func scalar(v any) string {
 	switch v := v.(type) {
@@ -578,6 +588,9 @@ func (t *translation) read(raw json.RawMessage, key string) *dashspec.Read {
 
 // action translates a PSEUDO_METHOD, METHOD, VARIABLE or SCRIPT call.
 func (t *translation) action(raw json.RawMessage, key string) *dashspec.Action {
+	if emptyCall(raw) {
+		return nil // no action set in myGrenton: nothing left out
+	}
 	c := t.call(raw, key)
 	if c == nil {
 		return nil
