@@ -55,8 +55,9 @@ func commission(t *testing.T, s *Server, c *controller.Controller) *client.Node 
 	return n
 }
 
+// ctx10 bounds a whole test, not one step: under -race on a loaded runner a long test took 20 s.
 func ctx10(t *testing.T) context.Context {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	t.Cleanup(cancel)
 	return ctx
 }

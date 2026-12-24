@@ -765,8 +765,7 @@ func (s *Server) show(r *running, d *device, v float64) {
 
 // command runs a command from a controller on the object; the library answers the
 // controller with its result (FAILURE and the old value back on an error). A cover's, a
-// thermostat's or a colour light's state as vclu has it then is queued: it is reported after
-// the callback returns.
+// thermostat's or a colour light's state as vclu has it then is queued by command.lua.
 func (s *Server) command(path, call string) (err error) {
 	defer func(start time.Time) { _ = s.counted(start, err) }(time.Now())
 	// read again: the profile may have changed since the device was built
@@ -783,9 +782,6 @@ func (s *Server) command(path, call string) (err error) {
 	res, err := s.opts.Lua.ExecuteAs("matter", "service:matter", "", script)
 	if err == nil && res == "missing" {
 		err = errors.New("object no longer exposed")
-	}
-	if st, ok := strings.CutPrefix(res, "ok "); err == nil && ok {
-		s.NotifyState(path, st)
 	}
 	if err != nil {
 		logf("command to %s failed: %v", path, err)
