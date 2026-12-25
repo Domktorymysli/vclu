@@ -68,6 +68,7 @@ func promote(t *testing.T, srv *MCPServer, draftPath, content string) PromoteRes
 	if err := srv.workspace.CreateDraft(draftPath, content); err != nil {
 		t.Fatalf("CreateDraft: %v", err)
 	}
+	srv.draftTests.record(draftPath, content, testPassed) // these tests are about the reload
 
 	res, err := srv.handleDraftPromote(devBotCtx(false), makeCallRequest(map[string]any{"path": draftPath}))
 	if err != nil {

@@ -269,4 +269,8 @@ type PromoteResult struct {
 	// error before this promote and were not part of it. Reported so nothing is
 	// hidden, but they do not make this promote a failure.
 	PreexistingErrors []string `json:"preexisting_module_errors,omitempty"`
+	// Untested are drafts promoted with untested: true and no passing test of their content
+	Untested       []UntestedDraft `json:"untested,omitempty"`
+	UntestedReason string          `json:"untested_reason,omitempty"`
+	Note           string          `json:"note,omitempty"`
 }
