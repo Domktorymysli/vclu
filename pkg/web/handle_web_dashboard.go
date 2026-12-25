@@ -732,10 +732,7 @@ func (s *Server) handleAPIDashboardCalendar(c *gin.Context) {
 			return
 		}
 		var err error
-		role := "nil"
-		if r := remoteRole(c); r != "" {
-			role = `"` + luaEscape(r) + `"`
-		}
+		role := roleLua(c)
 		result, err = s.luaExecutor.Execute(fmt.Sprintf(`Dashboard.API.calendarRange("%s", "%s", "%s", "%s", %s, %s)`,
 			luaEscape(id), luaEscape(widget), from, to, role, viewerCtxLua(c, fmt.Sprintf("skipped = %t, ", skipped))))
 		if err != nil {
@@ -864,8 +861,8 @@ func viewerCtxLua(c *gin.Context, extra string) string {
 	var b strings.Builder
 	b.WriteString("{ ")
 	b.WriteString(extra)
-	if role := remoteRole(c); role != "" {
-		fmt.Fprintf(&b, `role = "%s", `, luaEscape(role))
+	if remoteRole(c) != "" {
+		fmt.Fprintf(&b, `role = %s, `, roleLua(c))
 		if v, ok := c.Get(ctxViewerRoles); ok {
 			if js, err := json.Marshal(v); err == nil {
 				fmt.Fprintf(&b, `roles = "%s", `, luaEscape(string(js)))

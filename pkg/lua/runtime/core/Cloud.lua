@@ -65,7 +65,7 @@ local function prune(t)
     end
 end
 
---- Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+--- Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 -- @param opts table|string The options, or the title
 -- @param body string|nil The body, with a title
 -- @return string|nil The notification's id; nil and the reason when not sent
@@ -96,8 +96,24 @@ function Cloud.notify(opts, body)
         error('Cloud.notify: to is "all", "admins" or a list of people', 2)
     end
     if opts.open ~= nil then
-        local d = tostring(opts.open):gsub('^/d/', '')
-        msg.open = '/d/' .. d
+        -- the id alone: ' sejf', '/d/sejf?x=1' and 'sejf/' are 'sejf'
+        local trimmed = tostring(opts.open):match('^%s*(.-)%s*$')
+        local bare = trimmed:gsub('^/d/', '')
+        local d = bare:match('^[^/?#]*')
+        local api = Dashboard and Dashboard.API
+        local lanOnly, known = false, true
+        if api and api._lanOnly then lanOnly, known = api._lanOnly(d) end
+        if d == '' then
+            log():warn('[CLOUD] notification "%s": open = "%s" names no dashboard, left out', tostring(opts.title), tostring(opts.open))
+        elseif lanOnly then
+            -- :remote({lan = true}): its id stays off the cloud, the notification goes without it
+            log():warn('[CLOUD] notification "%s": open = "%s" is a LAN-only dashboard, left out', tostring(opts.title), d)
+        else
+            if not known then
+                log():warn('[CLOUD] notification "%s": open = "%s" is no dashboard yet, sent as it is', tostring(opts.title), d)
+            end
+            msg.open = '/d/' .. d
+        end
     end
 
     local buttons

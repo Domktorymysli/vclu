@@ -58,6 +58,8 @@ func TestCarDashboardRefusedAtTheLine(t *testing.T) {
 		{"local f = function() end\nlocal d = Dashboard.new('a'):header():section('S')\nd:car()", `no header, floor or area`},
 		{"local f = function() end\nlocal d = Dashboard.new('a'):car():section('S'):button('b', 'B', 'i', f)\nd:build()", `call :remote()`},
 		{"local f = function() end\nlocal d = Dashboard.new('a'):car():remote():section('S')\nd:build()", `needs a widget`},
+		{"local f = function() end\nlocal d = Dashboard.new('a'):car():remote({ lan = true }):section('S'):button('b', 'B', 'i', f)\nd:build()", `no remote({ lan = true }) on a car dashboard`},
+		{"local f = function() end\nlocal d = Dashboard.new('a'):remote({ lan = true }):car():section('S'):button('b', 'B', 'i', f)\nd:build()", `no remote({ lan = true }) on a car dashboard`},
 		{"local f = function() end\nlocal s = Dashboard.new('a'):car():remote():section('S')\ns:build()", `needs a widget`},
 		{"local f = function() end\nlocal s = Dashboard.new('a'):car():remote():section('S'):button('b', 'B', 'i', f)\ns:remote(false):build()", `call :remote()`},
 	} {

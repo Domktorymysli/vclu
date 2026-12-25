@@ -239,6 +239,7 @@ type SeesDashboard struct {
 	Name string `json:"name"`
 	Icon string `json:"icon,omitempty"`
 	Pin  bool   `json:"pin"`
+	LAN  bool   `json:"lan,omitempty"` // only on the LAN listener (:remote({ lan = true }))
 }
 
 // SeesAction is a plugin or calendar action the person may call from the app.
@@ -291,11 +292,17 @@ type seesFact struct {
 // seesInput is everything the report is made from, read once per request.
 type seesInput struct {
 	facts      []seesFact
-	dashboards []proto.DashboardInfo
+	dashboards []seesDash
 	actions    []proto.AppActionInfo
 	column     func(path string) string // the Automations column
 	appOn      bool
 	autoOn     bool
+}
+
+// seesDash is a remote dashboard (Dashboard.API.remoteList()), LAN set when only on the LAN listener.
+type seesDash struct {
+	proto.DashboardInfo
+	LAN bool `json:"lan"`
 }
 
 // seesViewer is who the report is for.
@@ -304,6 +311,7 @@ type seesViewer struct {
 	rolesKnown bool
 	role       string // owner, admin or member; "" in the panel
 	panel      bool   // the panel's view: the module's file and line, the panel's language
+	lan        bool   // asked on the LAN listener: through the tunnel LAN-only dashboards are left out
 	lang       string
 }
 
@@ -395,8 +403,11 @@ func seesBuild(in seesInput, v seesViewer, now time.Time) SeesReport {
 	r.Warnings = seesWarnings(seen, v)
 	r.Automations = seesAutomations(seen, in, v)
 	for _, d := range in.dashboards {
+		if d.LAN && !v.panel && !v.lan {
+			continue // :remote({ lan = true }): nothing of it through the cloud
+		}
 		if rolesAllow(d.Roles, v.roles) {
-			r.Dashboards.Seen = append(r.Dashboards.Seen, SeesDashboard{ID: d.ID, Name: d.Name, Icon: d.Icon, Pin: d.Pin})
+			r.Dashboards.Seen = append(r.Dashboards.Seen, SeesDashboard{ID: d.ID, Name: d.Name, Icon: d.Icon, Pin: d.Pin, LAN: d.LAN})
 			continue
 		}
 		code := "dashboard_roles"
@@ -730,8 +741,8 @@ func (s *Server) handleSees(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": proto.ReasonNotFound})
 		return
 	}
-	v := seesViewer{role: remoteRole(c), lang: "en"}
-	if c.GetBool(ctxLAN) {
+	v := seesViewer{role: remoteRole(c), lang: "en", lan: c.GetBool(ctxLAN)}
+	if v.lan {
 		if roles, ok := c.Get(ctxViewerRoles); ok {
 			v.roles, v.rolesKnown = roles.([]string), true
 		}

@@ -781,7 +781,7 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 				"one at a time, 5 minutes, cancel or a stopped plugin ends it and later calls change nothing",
 			"pluginDashboards": "in a module (never a plugin), the chain of Dashboard.new for who opens a dashboard the plugin declares (plugins[].dashboards below): " +
 				"Plugin.getPlugin('@vclu/zakupy'):dashboard('lista'):name('Zakupy'):icon('cart'):auth('session'|'pin'|'public'|'off'):pin('1234')" +
-				":remote({pin = bool}):roles('domownicy', ...) — no widgets, no :build(); each call applies at once, a new chain replaces the last; " +
+				":remote({pin = bool, lan = true (only at home; the only lan for now)}):roles('domownicy', ...) — no widgets, no :build(); each call applies at once, a new chain replaces the last; " +
 				"'off' = not served, not listed; a PIN asked for and not given keeps it closed; without :roles() every member sees it in the app; " +
 				"kept over a plugin reload, gone on Lua reload (the module runs it again); the plugin wizard's Dashboards step writes it to modules/plugins/<ns>__<id>.lua",
 		},

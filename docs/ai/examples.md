@@ -544,7 +544,7 @@ Use them instead of hand-building tables.
 | `VirtualPresence` | DIN | `getValue`, `isActive`, `onSwitchOn`, `onSwitchOff`, `getReason`, `getRemaining`, `getDuration`, `trigger(sec)`, `setOverride(1/0/nil)`, `setHold`, `getHold` — see below |
 
 `VirtualThermostat:new(name, {source, output, hysteresis = 0.5, direction = "heat"|"cool", setpoint = 21, holiday = 16, min = 5, max = 35, staleAfter = 900, maxOn, lease, persist})`
-switches `output` (anything with `switchOn`/`switchOff`) by `source` (anything with `getValue`/`onChange`): on at target − hysteresis, off at target + hysteresis (cooling the other way), only on a crossing. No change from the source for `staleAfter` s switches the output off (`getFault() == "stale"`, logged once); `maxOn` s on in one go stops it until a setting changes. Before a reload or a stop vCLU switches every thermostat's output off, and a new one (also after a restart) starts with it off and waits for a reading that arrives after it. `lease` (s, at least 30; a Grenton DOUT or dimmer only, anything else is an error) switches the output on for that long and renews it every quarter while it should be on, so the CLU switches it off by itself when vCLU stops answering; a renewal of an output that is on is not a change (no history entry, no event), while one switched off in Grenton (a button) goes on again with the next renewal. `persist` keeps the set point, mode and state. It is a thermostat for `expose()` (Home Assistant climate, an Apple Home Thermostat), `lib/panel` (`menu:add`, `menu:thermostat`) and `section:thermostat`; which sensors to average or a schedule belong in a module:
+switches `output` (anything with `switchOn`/`switchOff`) by `source` (anything with `getValue`/`onChange`): on at target − hysteresis, off at target + hysteresis (cooling the other way), only on a crossing. No change from the source for `staleAfter` s (for a Grenton source: no report from its CLU, which repeats the value in every subscription renewal) switches the output off (`getFault() == "stale"`, logged once); `maxOn` s on in one go stops it until a setting changes. Before a reload or a stop vCLU switches every thermostat's output off, and a new one (also after a restart) starts with it off and waits for a reading that arrives after it. `lease` (s, at least 30; a Grenton DOUT or dimmer only, anything else is an error) switches the output on for that long and renews it every quarter while it should be on, so the CLU switches it off by itself when vCLU stops answering; a renewal of an output that is on is not a change (no history entry, no event), while one switched off in Grenton (a button) goes on again with the next renewal. `persist` keeps the set point, mode and state. It is a thermostat for `expose()` (Home Assistant climate, an Apple Home Thermostat), `lib/panel` (`menu:add`, `menu:thermostat`) and `section:thermostat`; which sensors to average or a schedule belong in a module:
 
 ```lua
 -- an electric heater on a Grenton relay
@@ -579,7 +579,7 @@ What happens when:
 
 | Event | What the thermostat does |
 |---|---|
-| The source stops reporting | No change of its value for `staleAfter` (900 s) switches the output off, `getFault()` is `"stale"`; a sensor stuck on one value counts as no change. The next change takes it back. |
+| The source stops reporting | No change of its value for `staleAfter` (900 s) switches the output off, `getFault()` is `"stale"`; a sensor stuck on one value counts as no change. A Grenton source counts its CLU's reports instead, the same value too (the CLU repeats it in every subscription renewal, about every 30 s): a stable temperature is not stale, a CLU offline or a subscription lost for `staleAfter` is. The next change (or report) takes it back. |
 | The source reports nonsense (85 °C, -40 °C) | Not handled: any finite number is a reading. 85 °C switches heating off, -40 °C on, and it stays on while the readings keep changing; only `maxOn`, if set, stops it. Text that is not a number and NaN are ignored (no reading, so stale in the end); numeric text such as `"85"` is a reading. Filter a sensor you do not trust in a module. |
 | The output's command is lost | Without `lease` not handled: a command goes once, on a crossing, and the output is not read back, so a lost on leaves it off and a lost off leaves it on until the thermostat switches the other way; `stop()`, `maxOn`, stale and a reload take it as off and do not send the off again. With `lease`: a lost on is sent again by the next renewal (at most a quarter of `lease` later), a lost off ends when the last renewal's time runs out (at most `lease`). |
 | vCLU reloads | The output is switched off before the reload; the new thermostat starts off and waits for a fresh reading. |
@@ -807,6 +807,28 @@ Dashboard.new('home')
 -- { visible = function() return true end }   -- the whole section, header included
 -- :section(...):part('third')  -- side by side on a wide screen (see "A wall tablet" below)
 ```
+
+### In the app only at home (:remote({ lan = true }))
+
+`:remote()` puts a dashboard in the vclu app both through vclu cloud and on the home network.
+`{ lan = true }` keeps it to the home network: the cloud never gets its name, values or actions.
+
+```lua
+-- File: modules/dashboards/sejf.lua
+local W = Wire
+Dashboard.new('sejf'):name('Sejf'):remote({ lan = true, pin = true }):pin('4321')
+    :section('Sejf', 'safe')
+    :toggle('zamek', 'Zamek', 'lock', W.isOn(W.value('CLU212345678.DOU0001')),
+        W.onOff(W.set('CLU212345678.DOU0001', 0, 1), W.set('CLU212345678.DOU0001', 0, 0)))
+    :build()
+```
+
+- Only `{ lan = true }` is supported for now: `cloud = ...`, `lan = false` or another value is an
+  error at the module's line.
+- `pin`, `poll`, `:roles()` and widgets' `remote` apply as with `:remote()`.
+- A LAN-only dashboard is left out of the cloud's list, a request for it through the cloud is a
+  404, and `Cloud.notify{ open = 'sejf' }` goes without `open`. The app lists it from vclu on the
+  home network.
 
 ### A wall tablet: sections side by side, the header in a side column
 

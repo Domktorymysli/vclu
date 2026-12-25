@@ -22,8 +22,9 @@ indexes `i` and parameters `self` in code that uses the registry.
 ## Dashboard.lua is at Lua's 200 locals
 A main chunk holds at most 200 local variables; `Dashboard.lua` uses them all. One more `local`
 at its top level stops it compiling (`register overflow`), the bootstrap logs it and every test
-needing `Dashboard` fails with `attempt to index a nil value`. Put new helpers in an existing
-table (`TextW`) or in the module they serve (`Camera._ofImage` in `Camera.lua`, #310).
+needing `Dashboard` fails with `attempt to index a nil value`. Its registers are full too: even a
+new top-level `function TextW.x` overflows. Put new code inside an existing function, or in the
+module it serves (`Camera._ofImage` in `Camera.lua`, #310).
 
 ## Scenes: `Draw.lua` builds, `pkg/scene` checks (#228)
 `section:scene` lives in `runtime/core/Draw.lua` (Dashboard.lua has no locals left); Dashboard.lua

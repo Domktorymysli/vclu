@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -132,6 +133,33 @@ type SandboxEngine struct {
 	// objectSource returns SandboxObjects.export() of the live runtime
 	objectSource func() (string, error)
 	media        vclulua.MediaResolver // the media library, for "media:<name>"
+	chunksMu     sync.Mutex
+	chunksIdle   *time.Timer // drops the compiled runtime files when no draft test ran for a while
+	runs         int         // runs going on, which keep the compiled runtime files
+}
+
+// runtimeChunksIdle is how long compiled runtime files (~50 MB) are kept after the last draft test.
+var runtimeChunksIdle = 10 * time.Minute
+
+var dropRuntimeChunks = vclulua.DropRuntimeChunks // a var for tests
+
+// runStarted keeps the compiled runtime files while a run goes on.
+func (se *SandboxEngine) runStarted() {
+	se.chunksMu.Lock()
+	defer se.chunksMu.Unlock()
+	se.runs++
+	if se.chunksIdle != nil {
+		se.chunksIdle.Stop()
+	}
+}
+
+// runEnded starts the idle wait after which the last run's compiled runtime files are dropped.
+func (se *SandboxEngine) runEnded() {
+	se.chunksMu.Lock()
+	defer se.chunksMu.Unlock()
+	if se.runs--; se.runs == 0 {
+		se.chunksIdle = time.AfterFunc(runtimeChunksIdle, dropRuntimeChunks)
+	}
 }
 
 // NewSandboxEngine creates a new sandbox engine.
@@ -173,12 +201,19 @@ func (se *SandboxEngine) RunScenario(draftPaths []string, sc SandboxScenario) (*
 	budget := newSandboxBudget(cancel)
 	defer budget.stop()
 	memLimit := sandboxMemoryLimit
+	// compiled runtime files are shared by every run; warm first so the base counts them
+	budget.enter(phaseRuntime)
+	se.runStarted()
+	vclulua.WarmRuntimeChunks(se.runtimePath)
+	budget.enter(phaseGC)
 	runtime.GC() // a base without leftover garbage, the same every run
 	go guardMemory(ctx, cancel, memLimit, liveBytes())
 
 	done := make(chan error, 1)
 	go func() {
-		done <- se.runScenario(ctx, budget, draftPaths, sc, result, memLimit)
+		err := se.runScenario(ctx, budget, draftPaths, sc, result, memLimit)
+		se.runEnded() // when the Lua stops, also after a limit
+		done <- err
 	}()
 
 	// limitErr is the error of whichever limit cancelled ctx, if any.
@@ -337,6 +372,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	// Disable dangerous globals
 	L.SetGlobal("dofile", lua.LNil)
 	L.SetGlobal("loadfile", lua.LNil)
+	vclulua.InstallRuntimeLoader(L, se.runtimePath) // runtime files run from compiled chunks
 
 	L.SetGlobal("_VCLU_RUNTIME_PATH", lua.LString(se.runtimePath))
 	L.SetGlobal("_CLU", lua.LString("VCLU"))
@@ -389,7 +425,7 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 
 	// 7. Load bootstrap (initializes core Lua modules: Logger, EventBus, CLU, etc.)
 	bootstrapPath := se.runtimePath + "/bootstrap_go.lua"
-	if err := L.DoFile(bootstrapPath); err != nil {
+	if err := vclulua.DoRuntimeFile(L, bootstrapPath); err != nil {
 		return L, fmt.Errorf("bootstrap failed: %w", err)
 	}
 
@@ -532,6 +568,10 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	run.startup = true
 	if err := L.DoString(sandboxAfterModules); err != nil {
 		return L, fmt.Errorf("after the modules loaded: %w", err)
+	}
+	// the CLUs report once the modules loaded (triggerAutoSubscribe): the house's last values
+	if err := run.seedCLU(L); err != nil {
+		return L, fmt.Errorf("sandbox CLU values: %w", err)
 	}
 	return L, nil
 }

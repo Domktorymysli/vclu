@@ -270,6 +270,8 @@ type ClientDashboard struct {
 	// Car: a car dashboard (:car()), Items its widgets for a car's screen, as in the cloud's list
 	Car   bool            `json:"car,omitempty"`
 	Items []proto.CarItem `json:"items,omitempty"`
+	// LAN: offered only on the LAN listener (:remote({ lan = true })), never through the cloud
+	LAN bool `json:"lan,omitempty"`
 }
 
 // ClientDashboards is the answer of GET /api/v1/dashboards.
@@ -296,7 +298,7 @@ func (s *Server) handleClientMe(c *gin.Context) {
 // function is asked again): those naming one of its roles, never those for every member.
 //
 //	@Summary		Dashboards
-//	@Description	The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. A car dashboard (:car()) has car: true and its widgets in items ({id, name, icon, type, confirm, close, stop, readonly}; no state: ask its values). They open only on the LAN listener (https://<vclu>:9443), at /d/<id> and /api/dashboard/<id>/..., with the same token; a dashboard naming no roles is not for clients.
+//	@Description	The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. A car dashboard (:car()) has car: true and its widgets in items ({id, name, icon, type, confirm, close, stop, readonly}; no state: ask its values). They open only on the LAN listener (https://<vclu>:9443), at /d/<id> and /api/dashboard/<id>/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = true }) has lan: true.
 //	@Tags			client
 //	@Produce		json
 //	@Success		200	{object}	web.ClientDashboards
@@ -310,7 +312,19 @@ func (s *Server) handleClientDashboards(c *gin.Context) {
 		c.JSON(http.StatusOK, out)
 		return
 	}
-	res, err := s.luaExecutor.Execute("Dashboard.API.remoteList()")
+	list, err := s.lanDashboards(func(dr []string) bool { return len(dr) > 0 && rolesAllow(dr, cl.Roles) })
+	if err != nil {
+		clientError(c, http.StatusInternalServerError, proto.ReasonError, "dashboards not listed")
+		return
+	}
+	out.Dashboards = list
+	c.JSON(http.StatusOK, out)
+}
+
+// lanDashboards are the remote dashboards offered on the LAN listener whose roles allow says
+// yes to, in the panel's order; LAN set on those never offered through the cloud.
+func (s *Server) lanDashboards(allow func(roles []string) bool) ([]ClientDashboard, error) {
+	res, err := s.luaExecutor.Execute(`Dashboard.API.remoteList()`)
 	var list []struct {
 		ClientDashboard
 		Roles []string `json:"roles"`
@@ -319,15 +333,15 @@ func (s *Server) handleClientDashboards(c *gin.Context) {
 		err = json.Unmarshal([]byte(res), &list)
 	}
 	if err != nil {
-		clientError(c, http.StatusInternalServerError, proto.ReasonError, "dashboards not listed")
-		return
+		return nil, err
 	}
+	out := []ClientDashboard{}
 	for _, d := range list {
-		if len(d.Roles) > 0 && rolesAllow(d.Roles, cl.Roles) {
-			out.Dashboards = append(out.Dashboards, d.ClientDashboard)
+		if allow(d.Roles) {
+			out = append(out, d.ClientDashboard)
 		}
 	}
-	c.JSON(http.StatusOK, out)
+	return out, nil
 }
 
 // clientCmdWait is how long a client's command may wait in the Lua queue before it is not run.
@@ -433,11 +447,11 @@ func (s *Server) lanClient(token string) (actor string, roles []string, ok bool)
 // clientMayView is mayView for a client: also 404 for a dashboard naming no roles.
 func (s *Server) clientMayView(id string, roles []string) int {
 	if id != "" {
-		if dr, _ := s.remoteDashboardRoles(id); len(dr) == 0 {
+		if dr, _ := s.remoteDashboardRoles(id, true); len(dr) == 0 {
 			return http.StatusNotFound
 		}
 	}
-	return s.mayView(id, roles, true)
+	return s.mayView(id, roles, true, true)
 }
 
 // newClientToken makes a client's token.

@@ -1060,13 +1060,24 @@
         }
     }
 
+    // A link opens only http(s), tel:, mailto: or a path of the panel (here: a path in this tab),
+    // in a new tab without opener; anything else (javascript:, data:, ...) never
+    function openLink(url, here) {
+        var s = url == null ? '' : String(url), u = null;
+        if (s === '') return;
+        try { u = new URL(s, location.href); } catch (e) { return; }
+        if (!/^(https?|tel|mailto):$/.test(u.protocol)) return;
+        if (here && u.origin === location.origin) location.href = u.href;
+        else window.open(u.href, '_blank', 'noopener');
+    }
+
     function renderLink(el, w) {
         var ext = document.createElement('span');
         ext.className = 'dash-link-ext';
         ext.innerHTML = '<i class="bi bi-box-arrow-up-right"></i>';
         el.querySelector('.dash-tile-head').appendChild(ext);
         el.addEventListener('click', function() {
-            window.open(w.url, '_blank');
+            openLink(w.url);
         });
     }
 
@@ -4858,10 +4869,7 @@
         el.appendChild(icon);
         el.appendChild(calEl('span', 'dash-header-value'));
         if (w.link) {
-            bindHeaderTap(el, 'link', '', function() {
-                if (w.link.charAt(0) === '/') location.href = w.link;
-                else window.open(w.link, '_blank', 'noopener');
-            });
+            bindHeaderTap(el, 'link', '', function() { openLink(w.link, true); });
         }
         if (w.disabled) {
             el.classList.add('disabled');
@@ -4935,7 +4943,7 @@
 
         var tap = null;
         if (w.type === 'link') {
-            tap = function() { window.open(w.url, '_blank'); };
+            tap = function() { openLink(w.url); };
         } else if (w.type === 'toggle') {
             tap = function() {
                 var on = !el._data.value;
@@ -4990,8 +4998,7 @@
         var run = function() {
             if (el.classList.contains('disabled')) return;
             if (!w.link) openRoom(w.id, el);
-            else if (!ext) location.href = w.link;
-            else window.open(w.link, '_blank', 'noopener');
+            else openLink(w.link, !ext);
         };
         el.addEventListener('click', run);
         el.addEventListener('keydown', function(e) {

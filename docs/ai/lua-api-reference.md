@@ -638,7 +638,7 @@ Checks if this object is currently exposed.
 
 ### `VirtualThermostat:new(name, opts) → VirtualThermostat The new thermostat`
 
-Creates a thermostat that switches `output` by the temperature of `source`. The output is switched off at once (also after a restart or a reload) and goes on only on a reading that arrives after; the source's value at creation does not count. Options: source (object with getValue, or its path), output (object with switchOn and switchOff, or its path), hysteresis (0.5 °C), direction ("heat" or "cool"), setpoint (21), holiday (16 heating, 28 cooling), min (5), max (35), staleAfter (900 s without a change of the source's value: output off), maxOn (s on in one go, then off until a setting changes; default no limit), lease (s >= 30, a Grenton DOUT or dimmer only: switched on for that long and renewed, so the CLU switches it off when vCLU stops), persist (true or a key: set point, mode and state survive restarts). Comfort control, not a safety device: what each failure does is in docs/ai/examples.md, "What happens when".
+Creates a thermostat that switches `output` by the temperature of `source`. The output is switched off at once (also after a restart or a reload) and goes on only on a reading that arrives after; the source's value at creation does not count. Options: source (object with getValue, or its path), output (object with switchOn and switchOff, or its path), hysteresis (0.5 °C), direction ("heat" or "cool"), setpoint (21), holiday (16 heating, 28 cooling), min (5), max (35), staleAfter (900 s without a change of the source's value, or a Grenton source's report of it: output off), maxOn (s on in one go, then off until a setting changes; default no limit), lease (s >= 30, a Grenton DOUT or dimmer only: switched on for that long and renewed, so the CLU switches it off when vCLU stops), persist (true or a key: set point, mode and state survive restarts). Comfort control, not a safety device: what each failure does is in docs/ai/examples.md, "What happens when".
 
 - `name` (string) — Name (also the persist key with persist = true)
 - `opts` (table) — Options, see above
@@ -1359,7 +1359,7 @@ Add a link widget to this section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `icon` (string) — Bootstrap icon name
-- `url` (string) — |function URL string or function() -> string
+- `url` (string) — |function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 - `opts` (table) — Optional: {disabled=function()->bool, visible=function()->bool}
 
 ### `SectionHandle:chart(id, label, metricPath, opts)`
@@ -1749,7 +1749,7 @@ Add this dashboard to a named tab group for navigation.
 
 ### `DashboardBuilder:remote(spec)`
 
-Make the dashboard reachable through vclu cloud: :remote() (or true), :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
+Make the dashboard reachable from the apps: :remote() (or true) through vclu cloud and on the home network, :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2), lan = true (only on the home network, never through the cloud)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
 
 - `spec` (boolean) — |table|nil nothing or true, false, or the options
 
@@ -1759,7 +1759,7 @@ Who sees the remote dashboard in vclu cloud: people given one of these roles the
 
 ### `DashboardBuilder:car()`
 
-Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no remote PIN; it must be :remote(). Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
+Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no remote PIN, no lan = true (a car is away from home); it must be :remote(). Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
 
 ### `SectionHandle:car()`
 
@@ -1851,7 +1851,7 @@ Add a link widget to the current section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `icon` (string) — Bootstrap icon name
-- `url` (string) — |function URL string or function() -> string
+- `url` (string) — |function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 - `opts` (table) — Optional: {disabled=function()->bool, visible=function()->bool}
 
 ### `DashboardBuilder:chart(id, label, metricPath, opts)`
@@ -3052,7 +3052,7 @@ bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) r
 
 ### `Cloud.notify(opts, body) → string|nil The notification's id; nil and the reason when not sent`
 
-Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 
 - `opts` (table) — |string The options, or the title
 - `body` (string) — |nil The body, with a title
