@@ -2921,10 +2921,19 @@ end
 
 -- vclu cloud (docs/protocol.md in vclu-cloud, section 8). Who sees a remote dashboard is the
 -- cloud's to decide: the roles named in :roles() are labels the owner gives people there.
-local REMOTE_KEYS = { pin = true, poll = true }
-local REMOTE_POLL, REMOTE_POLL_MIN = 5, 2
+-- one local for the chunk: it is at gopher-lua's register limit
+local REMOTE = { KEYS = { pin = true, poll = true, lan = true, cloud = true }, POLL = 5, POLL_MIN = 2 }
 
---- Make the dashboard reachable through vclu cloud: :remote() (or true), :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
+-- Whether a spec offers the dashboard through the cloud: false for { lan = true } (only on the
+-- home network), true without lan; nil and why for anything else (only lan = true for now).
+function DashboardBuilder._remoteCloud(spec)
+    if spec.cloud ~= nil or (spec.lan ~= nil and spec.lan ~= true) then
+        return nil, 'only { lan = true } is supported for now (the dashboard only on the home network)'
+    end
+    return spec.lan ~= true
+end
+
+--- Make the dashboard reachable from the apps: :remote() (or true) through vclu cloud and on the home network, :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2), lan = true (only on the home network, never through the cloud)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
 -- @param spec boolean|table|nil nothing or true, false, or the options
 -- @api public
 function DashboardBuilder:remote(spec)
@@ -2936,13 +2945,15 @@ function DashboardBuilder:remote(spec)
     if spec == nil or spec == true then spec = {} end
     if type(spec) ~= 'table' then error(where .. ': expects nothing, true, false or a table', 2) end
     for k in pairs(spec) do
-        if not REMOTE_KEYS[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (pin, poll)', 2) end
+        if not REMOTE.KEYS[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (pin, poll, lan)', 2) end
     end
     if spec.pin ~= nil and type(spec.pin) ~= 'boolean' then error(where .. ': pin must be true or false', 2) end
     local poll = spec.poll
     if poll ~= nil and (type(poll) ~= 'number' or poll - poll ~= 0) then error(where .. ': poll must be a number of seconds', 2) end
+    local cloud, why = DashboardBuilder._remoteCloud(spec)
+    if cloud == nil then error(where .. ': ' .. why, 2) end
     self._remote = { roles = self._remote and self._remote.roles or {}, pin = spec.pin == true,
-        poll = math.max(poll or REMOTE_POLL, REMOTE_POLL_MIN) }
+        poll = math.max(poll or REMOTE.POLL, REMOTE.POLL_MIN), cloud = cloud }
     return self
 end
 
@@ -4191,11 +4202,22 @@ end
 -- Remote viewers (vclu cloud, docs/protocol.md in vclu-cloud, section 8). Go passes the role
 -- only for requests through the cloud's tunnel or with a local token; nil is the house.
 
+-- The way the current remote request came ("lan" or "cloud"), set by DashboardAPI._via; nil
+-- when the caller did not say (only the list decides then)
+local _viewWay
+
+-- The role of a remote request, noting the way it came for remoteAccess
+function DashboardAPI._via(role, way)
+    _viewWay = (way == 'lan' or way == 'cloud') and way or nil
+    return role
+end
+
 -- 'full' or nil: whether a remote viewer sees the dashboard. Which people may is the cloud's
--- (its roles); here only whether it leaves the house at all.
+-- (its roles); here whether it leaves the house at all, and on the request's way.
 local function remoteAccess(dash)
     local r = dash._remote
     if not r then return nil end
+    if _viewWay == 'cloud' and r.cloud == false then return nil end
     if r.pin and not dash._pin then return nil end -- asks for a PIN it does not have: closed
     return 'full'
 end
@@ -4233,6 +4255,14 @@ local function resolveFor(id, role, bare)
     return remoteView(dash, role)
 end
 
+-- Whether a remote viewer of dash gets a tab to otherId: it is offered on every way dash is, so
+-- a tab never names a dashboard the viewer's way does not serve (a LAN-only one through the cloud)
+function DashboardBuilder._tabFor(otherId, role, dash)
+    local other = resolveFor(otherId, role, true)
+    local a = other and other._remote
+    return a and (a.cloud ~= false or dash._remote.cloud == false)
+end
+
 -- The auth a viewer passes: remotely only the PIN, and only with remote{pin = true}.
 local function authFor(dash, role)
     if role == nil then return dash._auth end
@@ -4251,20 +4281,32 @@ function DashboardAPI.getAuth(id, role)
     return JSON.encode({ auth = authFor(dash, role), poll = dash._poll })
 end
 
---- The dashboards reachable through vclu cloud, for its "dashboards" message
--- @return string JSON array of {id, name, icon, roles, pin}: roles empty for every member
-function DashboardAPI.remoteList()
+--- The dashboards reachable from the apps: way "cloud" for the cloud's "dashboards" message (only
+-- those offered there, nothing else of them), nil for all of them (the LAN listener)
+-- @return string JSON array of {id, name, icon, roles, pin} (roles empty for every member), with
+--   lan = true on those only on the home network unless way is "cloud"
+function DashboardAPI.remoteList(way)
     local out = {}
     for _, id in ipairs(_dashboardOrder) do
         local dash = _dashboards[id] and resolveDashboard(id, true)
         local r = dash and dash._remote
-        local roles = r and not (r.pin and not dash._pin) and remoteRoles(id, r.roles)
+        local on = r and (way ~= 'cloud' or r.cloud ~= false)
+        local roles = on and not (r.pin and not dash._pin) and remoteRoles(id, r.roles)
         if roles then
-            out[#out + 1] = { id = id, name = tostring(dash._name), icon = dash._icon,
-                roles = roles, pin = r.pin }
+            local e = { id = id, name = tostring(dash._name), icon = dash._icon, roles = roles, pin = r.pin }
+            if r.cloud == false then e.lan = true end
+            out[#out + 1] = e
         end
     end
     return JSON.encode(out)
+end
+
+-- Whether dashboard id is offered to the apps only on the LAN (:remote({lan = true})): its id
+-- must not reach the cloud, not even in a notification's open; and whether it is a dashboard
+function DashboardAPI._lanOnly(id)
+    local known = type(id) == 'string' and _dashboards[id] ~= nil
+    local dash = known and resolveDashboard(id, true)
+    return dash and dash._remote and dash._remote.cloud == false or false, known
 end
 
 --- Whether a camera is on a dashboard this remote viewer sees (an image widget showing it)
@@ -5157,8 +5199,8 @@ function DashboardAPI.getDefinition(id, role)
             for _, otherId in ipairs(_dashboardOrder) do
                 local otherDb = _dashboards[otherId]
                 if otherDb and otherDb._off then otherDb = nil end
-                if otherDb and role ~= nil and not resolveFor(otherId, role, true) then
-                    otherDb = nil -- not for this remote viewer
+                if otherDb and role ~= nil and not DashboardBuilder._tabFor(otherId, role, dash) then
+                    otherDb = nil -- not for this remote viewer, or not on every way this one is
                 end
                 if otherDb then
                     local otherGroups = otherDb._groups or {}
@@ -5887,7 +5929,7 @@ end
 local DashAccess = {}
 DashAccess.KEYS = { name = true, icon = true, auth = true, pin = true, remote = true }
 DashAccess.AUTH = { session = true, pin = true, public = true, off = true }
-DashAccess.REMOTE_KEYS = { pin = true, poll = true, roles = true }
+DashAccess.REMOTE_KEYS = { pin = true, poll = true, roles = true, lan = true, cloud = true }
 
 function DashAccess.chars(s)
     return select(2, s:gsub('[^\128-\191]', ''))
@@ -5925,10 +5967,12 @@ function DashAccess.spec(opts)
     local r = opts.remote
     if r ~= nil and r ~= false then
         if r == true then r = {} end
-        if type(r) ~= 'table' then return nil, 'remote is false, true or {pin, roles}' end
+        if type(r) ~= 'table' then return nil, 'remote is false, true or {pin, poll, lan, roles}' end
         for k in pairs(r) do
-            if not DashAccess.REMOTE_KEYS[k] then return nil, 'remote: unknown option "' .. tostring(k) .. '" (pin, poll, roles)' end
+            if not DashAccess.REMOTE_KEYS[k] then return nil, 'remote: unknown option "' .. tostring(k) .. '" (pin, poll, lan, roles)' end
         end
+        local cloud, why = DashboardBuilder._remoteCloud(r)
+        if cloud == nil then return nil, 'remote: ' .. why end
         if r.pin ~= nil and type(r.pin) ~= 'boolean' then return nil, 'remote.pin is true or false' end
         local roles = r.roles
         if roles == nil then
@@ -5943,7 +5987,8 @@ function DashAccess.spec(opts)
             return nil, 'remote.roles is a list of roles or a function returning them'
         end
         if r.poll ~= nil and (type(r.poll) ~= 'number' or r.poll - r.poll ~= 0) then return nil, 'remote.poll is a number of seconds' end
-        a.remote = { pin = r.pin == true, roles = roles, poll = math.max(r.poll or REMOTE_POLL, REMOTE_POLL_MIN) }
+        a.remote = { pin = r.pin == true, roles = roles, poll = math.max(r.poll or REMOTE.POLL, REMOTE.POLL_MIN),
+            cloud = cloud }
     end
     if (a.auth == 'pin' or (a.remote and a.remote.pin)) and not a.pin then
         return nil, 'a PIN is asked for: give pin = "1234"'
@@ -5963,7 +6008,7 @@ function Dashboard._applyAccess(b)
     b._auth = (a and not off and a.auth) or own.auth
     b._pin = a and a.pin or nil
     local r = not off and a and a.remote
-    b._remote = r and { pin = r.pin, roles = r.roles, poll = r.poll } or nil
+    b._remote = r and { pin = r.pin, roles = r.roles, poll = r.poll, cloud = r.cloud } or nil
 end
 
 -- A module's builder for a plugin's declared dashboard (Plugin.getPlugin(id):dashboard(id)): the
@@ -6033,7 +6078,7 @@ function Dashboard._accessBuilder(pluginId, id, guard)
             if type(r) ~= 'table' then error('dash:remote: expects nothing, true, false or a table', 2) end
             local copy = {}
             for k, v in pairs(r) do
-                if k ~= 'pin' and k ~= 'poll' then error('dash:remote: unknown option "' .. tostring(k) .. '" (pin, poll)', 2) end
+                if not REMOTE.KEYS[k] then error('dash:remote: unknown option "' .. tostring(k) .. '" (pin, poll, lan)', 2) end
                 copy[k] = v
             end
             copy.roles = type(opts.remote) == 'table' and opts.remote.roles or nil

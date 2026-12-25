@@ -1749,7 +1749,7 @@ Add this dashboard to a named tab group for navigation.
 
 ### `DashboardBuilder:remote(spec)`
 
-Make the dashboard reachable through vclu cloud: :remote() (or true), :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
+Make the dashboard reachable from the apps: :remote() (or true) through vclu cloud and on the home network, :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2), lan = true (only on the home network, never through the cloud)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
 
 - `spec` (boolean) — |table|nil nothing or true, false, or the options
 
@@ -3044,7 +3044,7 @@ bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) r
 
 ### `Cloud.notify(opts, body) → string|nil The notification's id; nil and the reason when not sent`
 
-Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 
 - `opts` (table) — |string The options, or the title
 - `body` (string) — |nil The body, with a title

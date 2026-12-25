@@ -808,6 +808,28 @@ Dashboard.new('home')
 -- :section(...):part('third')  -- side by side on a wide screen (see "A wall tablet" below)
 ```
 
+### In the app only at home (:remote({ lan = true }))
+
+`:remote()` puts a dashboard in the vclu app both through vclu cloud and on the home network.
+`{ lan = true }` keeps it to the home network: the cloud never gets its name, values or actions.
+
+```lua
+-- File: modules/dashboards/sejf.lua
+local W = Wire
+Dashboard.new('sejf'):name('Sejf'):remote({ lan = true, pin = true }):pin('4321')
+    :section('Sejf', 'safe')
+    :toggle('zamek', 'Zamek', 'lock', W.isOn(W.value('CLU212345678.DOU0001')),
+        W.onOff(W.set('CLU212345678.DOU0001', 0, 1), W.set('CLU212345678.DOU0001', 0, 0)))
+    :build()
+```
+
+- Only `{ lan = true }` is supported for now: `cloud = ...`, `lan = false` or another value is an
+  error at the module's line.
+- `pin`, `poll`, `:roles()` and widgets' `remote` apply as with `:remote()`.
+- A LAN-only dashboard is left out of the cloud's list, a request for it through the cloud is a
+  404, and `Cloud.notify{ open = 'sejf' }` goes without `open`. The app lists it from vclu on the
+  home network.
+
 ### A wall tablet: sections side by side, the header in a side column
 
 `section:part('half' | 'third' | 'quarter')` makes a section take that part of a wide screen, so
