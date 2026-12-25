@@ -36,6 +36,12 @@ building the environment (every load up to the drafts) has `sandboxStartTimeout`
 the timeout for race builds; a test of the timeout itself sets its own value. Do not assert
 wall-clock bounds tighter than that.
 
+## Compiled runtime files are shared between runs
+Runtime files (bootstrap and every `require` under the runtime directory) run from chunks compiled
+once (`pkg/lua/runtime_cache.go`): a `FunctionProto` is read-only, every run still builds its own
+state. Drafts, `om.lua`, proxies and modules are never cached. `RunScenario` warms the cache before
+the memory guard's base; it is dropped after `runtimeChunksIdle` without a test.
+
 ## The memory guard confirms with a GC
 `guardMemory` (`sandbox.go`) confirms a crossing with a forced GC and subtracts what was allocated
 during it: a draft that churns garbage under CPU load must not be stopped as a leak. Test changes
