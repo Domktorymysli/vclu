@@ -909,8 +909,11 @@ function MQTT.pollEvents()
             instance:_emit("disconnect")
         elseif eventType == "subscribe_result" then
             if errMsg ~= "" and Logger then
-                if not instance._props.connected and (instance._subscriptions[topic] or instance._listens[topic]) then
-                    -- kept; connect_result subscribes it (at start modules load before the client)
+                local kept = instance._subscriptions[topic] or instance._listens[topic]
+                local noClient = errMsg:match("^client .* not found$") or errMsg:match("^client .* not connected$")
+                if kept and (noClient or not instance._props.connected) then
+                    -- kept; connect_result subscribes it (at start modules load before the client,
+                    -- and isConnected() may already say true while this result waits in the queue)
                     Logger:debug("MQTT[%s] subscribe '%s' waits for the connection", instanceId, topic)
                 else
                     Logger:warn("MQTT[%s] subscribe '%s' failed: %s", instanceId, topic, errMsg)
