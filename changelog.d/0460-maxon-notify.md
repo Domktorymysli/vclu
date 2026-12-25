@@ -1,0 +1,3 @@
+### Lua runtime
+
+- **`:maxOn` notifications you can read** - when an output does not switch off after its `:maxOn`, the notification names the device as on the dashboard, with its area, and the limit: "Nie udało się wyłączyć: Pompa (Kotłownia) nie wyłącza się po 30 min. vclu próbuje dalej.", then "Udało się wyłączyć" once it is off, also when someone switched it off by hand. It comes once per incident however many times vclu tries again, as an important notification (topic "Bezpieczeństwo wyjść"), so a mute does not hold it. The texts are Polish; `OutputGuard.LANG = "en"` switches them to English. The log keeps the object's path ([#460](https://github.com/Domktorymysli/vclu/issues/460)).
