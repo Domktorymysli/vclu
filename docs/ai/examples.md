@@ -1631,7 +1631,7 @@ local lamp = _:get('CLU212345678.DOU0012')
   nodes) do not stop the module: the tile shows the error with the line of the node, the log has
   it once, the rest of the dashboard works.
 - opts: `values`, `actions`, `icon` (a client too old for scenes shows the label on a plain tile with it),
-  `visible`, `span`, `size`, `remote`. Not in plugins' dashboards: a plugin defines a widget type instead (below).
+  `visible`, `span`, `size`, `remote`. Not in plugins' dashboards: a plugin defines a widget type instead and places it with `:widget` (below).
 
 ### A widget from a plugin or a module (section:widget)
 
@@ -1703,6 +1703,31 @@ plugin:widget('aquarium', {
   be nil in `o`; `given.name` is true for every option the user gave. Draw by `given`, read by `o`.
 - The plugin's draw, values and actions run on its own time budget; an error shows on the tile with
   the plugin's line and goes to its log once.
+
+A plugin that is an app places its own widget on its own dashboard, so it works right after it is
+installed, without a module (`plugin:has("dashboard:widget")` says whether this vclu can):
+
+```lua
+local jobs = {}
+plugin:widget('lista', {
+    options = { rows = { type = 'number', default = 5 } },
+    draw = function(s, o) s:size(300, 40 * o.rows) --[[ ... ]] end,
+    values = function(o) return { n = #jobs } end,
+    actions = { done = function(o, i) table.remove(jobs, i) end },  -- the plugin's own data
+})
+plugin:dashboard('dzis'):icon('check2-square'):poll(2)
+  :section('Dziś', 'check2-square')
+    :input('nowe', 'Co trzeba zrobić?', 'plus-lg', function(text) jobs[#jobs + 1] = text end)
+    :widget('lista', 'lista', 'Dziś', { rows = 6 })
+  :build()
+```
+
+- Only the plugin's own types, by name (`'lista'`) or full name (`'@vclu/zadania.lista'`): another
+  plugin's or a module's type stops the plugin at its line.
+- Nothing that reaches the house: no `object` option, a `value` option is a constant or the
+  plugin's function, no `opts.actions`, no type with a `"user"` action. `:scene` is not available.
+- Who opens the dashboard stays yours (`Plugin.getPlugin(id):dashboard(id)`, the wizard);
+  `readonly`, `confirm`, the PIN and roles apply to the widget's actions as on your dashboards.
 
 ### Select widget (dropdown)
 

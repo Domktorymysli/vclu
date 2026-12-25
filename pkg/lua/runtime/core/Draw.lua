@@ -614,12 +614,14 @@ local MAX_OPTIONS, MAX_TYPE_ACTIONS, MAX_STRING, MAX_TYPE_STRINGS = 32, 32, 1000
 -- Types by key: a plugin's "<plugin id>.<name>", a module's "<set>.<name>"
 local pluginTypes, moduleTypes = {}, {}
 
-local function sortedKeys(t)
+local function sortedList(t)
     local out = {}
     for k in pairs(t) do out[#out + 1] = tostring(k) end
     table.sort(out)
-    return table.concat(out, ', ')
+    return out
 end
+
+local function sortedKeys(t) return table.concat(sortedList(t), ', ') end
 
 -- Plain data a list option may hold: numbers, text, true/false and tables of them
 local function plainData(v, depth)
@@ -810,9 +812,14 @@ function Draw.widget(name, spec)
     moduleTypes[name] = e
 end
 
--- The type a name places: a module's first, then a plugin's by its full id or its short one
-local function resolve(name)
+-- The type a name places: a module's first, then a plugin's by its full id or its short one;
+-- on a plugin's own dashboard (owner) only that plugin's
+local function resolve(name, owner)
     if type(name) ~= 'string' then return nil end
+    if owner then
+        local e = pluginTypes[name]
+        return e and e.owner == owner and e or nil
+    end
     if moduleTypes[name] then return moduleTypes[name] end
     if pluginTypes[name] then return pluginTypes[name] end
     if name:sub(1, 1) == '@' then return nil end
@@ -928,7 +935,7 @@ end
 -- again when the plugin defines it again, or for a dynamic dashboard's new period)
 function Draw._builtOf(w)
     if not w._wtype then return w._built end
-    local entry, why = resolve(w._wtype)
+    local entry, why = resolve(w._wtype, w._owner)
     local key = tostring(w._dash) .. '/' .. w.id
     if not entry then
         local msg = w._line .. ': ' .. (why or ('widget type "' .. w._wtype
@@ -948,9 +955,84 @@ function Draw._builtOf(w)
     return built
 end
 
+local MAX_PLUGIN_DATA = 2000
+
+-- A copy of plain data within left[1] values and 8 levels, nil past them or for anything else
+local function boundedCopy(v, depth, left)
+    if type(v) ~= 'table' then return v end
+    if getmetatable(v) ~= nil or depth > 8 then return nil end
+    local out = {}
+    for k, x in pairs(v) do
+        left[1] = left[1] - 1
+        if left[1] < 0 then return nil end
+        local c = boundedCopy(x, depth + 1, left)
+        if c == nil then return nil end
+        out[k] = c
+    end
+    return out
+end
+
+-- A plugin's dashboard (#481): the full name of a type the plugin itself defined, by its short
+-- name or a full one; anything else, or a type that reaches the house, is an error
+local function ownType(owner, wtype, id, options, opts)
+    local short = owner:match('^@[^/]+/(.+)$') or owner
+    local name = type(wtype) == 'string' and (wtype:match(NAME) and wtype
+        or wtype:sub(1, #owner + 1) == owner .. '.' and wtype:sub(#owner + 2)
+        or wtype:sub(1, #short + 1) == short .. '.' and wtype:sub(#short + 2)) or nil
+    local w = 'section:widget("' .. tostring(wtype) .. '", "' .. tostring(id) .. '")'
+    if not name or not name:match(NAME) then
+        error(w .. ': a plugin\'s dashboard places only the widgets the plugin defines with plugin:widget'
+            .. ' (by its name, as "' .. (name or 'lista') .. '"), not another plugin\'s or a module\'s', 3)
+    end
+    local key = owner .. '.' .. name
+    local entry = resolve(key, owner)
+    if not entry then
+        error(w .. ': the plugin defines no widget "' .. name .. '": plugin:widget("' .. name .. '", spec) before placing it', 3)
+    end
+    if type(opts) == 'table' and opts.actions ~= nil then
+        error(w .. ': opts.actions maps actions to a module\'s code; on a plugin\'s dashboard the widget\'s own actions run', 3)
+    end
+    for _, k in ipairs(sortedList(entry.actions)) do
+        if entry.actions[k] == 'user' then
+            error(w .. ': action ' .. k .. ' is "user", one the user maps on a dashboard of theirs:'
+                .. ' a plugin\'s dashboard has no module to map it', 3)
+        end
+    end
+    local given = type(options) == 'table' and options or {}
+    for _, k in ipairs(sortedList(entry.options)) do
+        local t, v = entry.options[k].type, given[k]
+        if t == 'object' and v ~= nil then
+            error(w .. ': option ' .. k .. ': an object option reaches the house; a plugin\'s dashboard gives no home object', 3)
+        elseif t == 'value' and v ~= nil and type(v) ~= 'function' and not scalar(v) then
+            error(w .. ': option ' .. k .. ': a constant or the plugin\'s function, not ' .. type(v), 3)
+        elseif type(v) == 'table' then
+            -- data copied once, bounded: every poll copies it again in the core's time
+            local left = { MAX_PLUGIN_DATA }
+            local c = boundedCopy(v, 0, left)
+            if c == nil then
+                error(w .. ': option ' .. k .. ': plain data up to ' .. MAX_PLUGIN_DATA .. ' values, 8 levels deep', 3)
+            end
+            given[k] = c
+        end
+    end
+    return key
+end
+
 -- section:widget's widget: arguments checked at the module's line (level 3); with the type
 -- defined now its options too, else the tile tells why once the dashboard is read
 function Draw._placed(builder, wtype, id, label, options, opts)
+    local owner = builder._plugin
+    if owner then
+        -- copied first: the plugin keeps its tables, a later change never passes the checks
+        local function shallow(t)
+            if type(t) ~= 'table' or getmetatable(t) ~= nil then return t end
+            local c = {}
+            for k, v in pairs(t) do c[k] = v end
+            return c
+        end
+        options, opts = shallow(options), shallow(opts)
+        wtype = ownType(owner, wtype, id, options, opts)
+    end
     if type(wtype) ~= 'string' or not wtype:match('^.+%.[a-z][a-z0-9_]*$') then
         error('section:widget: the type is "<plugin>.<name>" (or a module\'s "<set>.<name>"), got ' .. tostring(wtype), 3)
     end
@@ -982,8 +1064,9 @@ function Draw._placed(builder, wtype, id, label, options, opts)
     local placed = {
         id = id, type = 'scene', label = label, icon = opts.icon or 'easel', opts = opts,
         _wtype = wtype, _options = options or {}, _line = where(3), _dash = builder._id, _dynamic = builder._dynamic,
+        _owner = owner,
     }
-    local entry, why = resolve(wtype)
+    local entry, why = resolve(wtype, owner)
     if why then error(w .. ': ' .. why, 3) end
     if entry then
         local ok, err = pcall(checkPlaced, placed, entry)

@@ -305,10 +305,10 @@ func TestPluginWidget_Names(t *testing.T) {
 	if r, _ := runPlugin(t, engine, "@jan/aquarium", `return tostring(Draw.widget) .. tostring(Draw._registerPlugin) .. tostring(Draw._builtOf)`); r != "nilnilnil" {
 		t.Errorf("a plugin reaches Draw's internals: %s", r)
 	}
-	// a plugin's own dashboard does not place widgets
+	// a plugin's own dashboard places no other plugin's widgets (its own: plugin_own_widget_test.go)
 	mustExec(t, engine, `PluginSandbox:create("@jan/zakupy", {api = 2, dashboards = {lista = {name = "L"}}})`)
 	_, e = runPlugin(t, engine, "@jan/zakupy", `Plugin:new("zakupy", {}):dashboard("lista"):section("S"):widget("aquarium.tank", "a", "A", {})`)
-	if !strings.Contains(e, "dashboard:widget is not available in a plugin's dashboard") {
+	if !strings.Contains(e, "places only the widgets the plugin defines") {
 		t.Errorf("a plugin's dashboard: %s", e)
 	}
 }

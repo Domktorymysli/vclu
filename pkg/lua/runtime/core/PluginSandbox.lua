@@ -1103,10 +1103,10 @@ local function pack(...) return { n = select("#", ...), ... } end
 
 -- Widget methods that reach the house by name (areas, covers by path, the house calendar and
 -- its schedules, a CLU's event scheduler, metrics): a plugin's dashboard shows only what the plugin gives it; bars only
--- from the plugin's own function (barsOwn). A plugin's scene is a widget type (plugin:widget, #228)
--- the user places on a dashboard of theirs.
+-- from the plugin's own function (barsOwn). A plugin draws with plugin:widget (#228) and places
+-- only its own types here with :widget (#481); :scene stays out, one way to draw.
 local DASH_DENY = { new = true, area = true, floor = true, room = true, covers = true, calendar = true,
-    schedule = true, eventScheduler = true, chart = true, scene = true, widget = true }
+    schedule = true, eventScheduler = true, chart = true, scene = true }
 
 -- bars(id, label, source, opts) with a metric path reads the house's metrics: a plugin gives a function
 local function barsOwn(args)
@@ -1244,9 +1244,9 @@ local function dashboardFacade(sandbox, raw, log)
         for name in originalPairs(DASH_DENY) do
             if name ~= "new" then
                 f[name] = function()
-                    if name == "scene" or name == "widget" then
-                        error("dashboard:" .. name .. " is not available in a plugin's dashboard yet: a plugin defines a "
-                            .. "widget with plugin:widget and the user places it with section:widget", 2)
+                    if name == "scene" then
+                        error("dashboard:scene is not available in a plugin's dashboard: a plugin draws with "
+                            .. "plugin:widget(name, spec) and places it with :widget(name, id, label, options)", 2)
                     end
                     error("dashboard:" .. name .. " is not available in a plugin's dashboard: it reaches the house's objects", 2)
                 end
