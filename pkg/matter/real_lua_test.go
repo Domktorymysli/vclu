@@ -101,11 +101,13 @@ func TestBridgeOnRealLua(t *testing.T) {
 	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "50" {
 		t.Fatalf("brightness %s, want 50", v)
 	}
-	if err := n.MoveToLevel(ctx, dim, 254, dm.NonNull[uint16](0), false); err != nil {
+	// not 254: the on above may show 100 % for a moment (mt.on, then mt.level), and a level
+	// Matter shows already is no command
+	if err := n.MoveToLevel(ctx, dim, 203, dm.NonNull[uint16](0), false); err != nil {
 		t.Fatal(err)
 	}
-	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "100" {
-		t.Fatalf("brightness %s, want 100", v)
+	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "80" {
+		t.Fatalf("brightness %s, want 80", v)
 	}
 	if err := n.Off(ctx, dim); err != nil {
 		t.Fatal(err)
@@ -557,9 +559,8 @@ func TestColorCoolingLightSensorOnRealLua(t *testing.T) {
 	if got := luaRun(t, e, `return #SENT .. " " .. tostring(LED:getValue())`); got != "0 0" {
 		t.Fatalf("a colour while off reached the CLU or lit the light: %s", got)
 	}
-	if h := hue(); h != 42 {
-		t.Fatalf("Matter shows hue %d while off, want the asked 42", h)
-	}
+	// the Off's state may still be on its way: the asked hue follows it
+	eventually(t, "the asked hue 42 while off", func() bool { return hue() == 42 })
 	if err := n.On(ctx, led); err != nil {
 		t.Fatal(err)
 	}
@@ -634,5 +635,37 @@ func TestColorCoolingLightSensorOnRealLua(t *testing.T) {
 	}
 	if s.endpointOf(pLED) != led || s.endpointOf(pAC) != ac || s.endpointOf(pLux) != lux || s.endpointOf(pRO) != ro {
 		t.Fatal("an endpoint moved at the restart")
+	}
+}
+
+// A command's whole state is queued on the Lua loop (__go_matter_state), in order with the
+// changes made in vclu after it: queued by Go after the run, it could hide a later change
+// (a TH:start() right after Off from Matter left Matter showing Off).
+func TestCommandStateQueuedOnLuaLoop(t *testing.T) {
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		local clu = { executeNoReply = function() end }
+		LED = RemoteRGBLight:new(clu, "LED0001", "tasma")
+		LED:updateState(0)
+		expose(LED, "light", { name = "Taśma", path = "CLU212345678.LED0001" })
+	`)
+	s := New(Options{Dir: t.TempDir(), Lua: e})
+	var mu sync.Mutex
+	var queued []string
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: func(_, st string) {
+		mu.Lock()
+		queued = append(queued, st)
+		mu.Unlock()
+	}})
+	// a colour asked while off changes nothing in vclu: only the command reports it
+	if err := s.command("CLU212345678.LED0001", "mt.color(h, 0, 0, 255)"); err != nil {
+		t.Fatal(err)
+	}
+	luaRun(t, e, `LED:updateState(0.5)`)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queued) < 2 || !strings.Contains(queued[0], `"b":255`) || !strings.Contains(queued[len(queued)-1], `"value":0.5`) {
+		t.Fatalf("states queued from Lua: %q, want the asked colour, then the change at the wall", queued)
 	}
 }
