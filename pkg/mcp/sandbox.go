@@ -533,6 +533,10 @@ func (run *sandboxRun) load() (*lua.LState, error) {
 	if err := L.DoString(sandboxAfterModules); err != nil {
 		return L, fmt.Errorf("after the modules loaded: %w", err)
 	}
+	// the CLUs report once the modules loaded (triggerAutoSubscribe): the house's last values
+	if err := run.seedCLU(L); err != nil {
+		return L, fmt.Errorf("sandbox CLU values: %w", err)
+	}
 	return L, nil
 }
 

@@ -81,7 +81,9 @@ func (s *MCPServer) registerSandboxTools() {
 
 	s.addTool("vclu_draft_test", "Run drafts in the sandbox (isolated Lua engine, no real side effects). "+
 		"Time is virtual and stands still; timers fire only on an advance step. CLU commands are recorded in clu_calls, not sent. "+
-		"CLU objects come from imports/proxy_*.lua; integration objects (v1: Satel zones) from the live runtime or fixtures. "+
+		"CLU objects come from imports/proxy_*.lua; once the drafts loaded they have the values the house last saw (nil where it has none; "+
+		"a module's top-level code reads nil, as on the house before the CLUs report). A set step changes them; one equal to the house's value is no change, so set a baseline first when the test depends on it. "+
+		"Integration objects (v1: Satel zones) come from the live runtime or fixtures. "+
 		"Drafts load in production's order (modules/init.lua first, then by name); other production modules run only when required. "+
 		"Plugins do not run: Plugin.getPlugin gives a stand-in of one installed on the house, its calls listed in blocked_calls. "+
 		"Calendars other modules build are read-only copies of the house's (Calendar.get); a draft's changes to one stay in the sandbox, listed in blocked_calls, and its reminders notify nobody. "+
@@ -127,7 +129,7 @@ func (s *MCPServer) registerSandboxTools() {
 					`{"mqtt": topic, "payload": "ON"} (a message as the broker delivers it, to the subscriptions of every MQTT client; ` +
 					"what the module publishes shows in blocked_calls), " +
 					`{"reload": true} (new Lua state; clock and KV kept, timers dropped, ` +
-					"integration objects back to the starting snapshot), " +
+					"CLU and integration objects back to the house's values), " +
 					`{"expect_state": {path: value}}, {"expect_clu_calls": [{"script": "DOU4992:execute(1, 60000)", "target": "192.168.0.5"}]} ` +
 					"(exact list of CLU calls since the previous expect_clu_calls; target optional), " +
 					`{"expect_history": {"path": p, "changes": [{"old": 0, "value": 1}]}} (every recorded change of p in the scenario, oldest first; ` +
