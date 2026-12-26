@@ -108,6 +108,19 @@ mkdir vclu && tar -xzf vclu-linux-arm64.tar.gz -C vclu
 cd vclu && sudo ./install.sh
 ```
 
+### Android phone (Termux)
+
+The `vclu-linux-arm64` archive also runs on a 64-bit Android phone, without root. Install [Termux](https://termux.dev) and Termux:Boot from one source (F-Droid or GitHub, not the Play Store), open Termux:Boot once, then in Termux:
+
+```bash
+pkg install curl termux-services
+# close and open Termux so the services start
+mkdir vclu && tar -xzf vclu-linux-arm64.tar.gz -C vclu
+cd vclu && ./install.sh
+```
+
+vclu runs as a `termux-services` service (`sv status vclu`, log in `$PREFIX/var/log/sv/vclu/current`), starts with the phone through Termux:Boot and holds a wake lock. Updating from the panel works as on Linux. In the battery settings let Termux run without restrictions. Limits: without root TFTP on port 69 does not start, so Object Manager cannot send a project to vclu on the phone.
+
 ### Docker
 
 ```bash

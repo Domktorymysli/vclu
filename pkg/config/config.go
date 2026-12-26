@@ -459,6 +459,9 @@ type PluginGrants struct {
 	CLU    *CLUGrant    `json:"clu,omitempty"`
 	TFTP   *HostsGrant  `json:"tftp,omitempty"`
 	Serial *SerialGrant `json:"serial,omitempty"`
+	// phone and sms: the phone vclu runs on (Termux); sms costs money
+	Phone *PhoneGrant `json:"phone,omitempty"`
+	SMS   *PhoneGrant `json:"sms,omitempty"`
 	// Actions: the declared actions agents and voice may call; nil: not recorded yet
 	Actions *[]string `json:"actions,omitempty"`
 	// ConfirmedActions: those allowed as asking for confirmation; an update dropping it waits
@@ -512,6 +515,9 @@ type CLUGrant struct {
 	Hosts     []string `json:"hosts,omitzero"`
 	Discovery bool     `json:"discovery,omitempty"`
 }
+
+// PhoneGrant: allowed, with nothing to narrow.
+type PhoneGrant struct{}
 
 // SerialGrant: the ports the user assigned to the plugin; without one it opens none.
 type SerialGrant struct {
