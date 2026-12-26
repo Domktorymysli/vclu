@@ -12,7 +12,7 @@ const dashThemeSetup = `
 	T = { night = false, mode = 'ok', warns = {} }
 	Logger.warn = function(self, msg, ...)
 		local s = self:format(msg, ...)
-		if s:find("no theme", 1, true) then T.warns[#T.warns + 1] = s end
+		if s:find("no theme", 1, true) or s:find("wallpaper dropped", 1, true) then T.warns[#T.warns + 1] = s end
 	end
 	local DAY = { background = '#F2F5F8', accent = '#ff9500', wallpaper = '/static/day.jpg' }
 	local NIGHT = { background = '#10141A', wallpaper = 'https://example.com/night.jpg' }
@@ -24,6 +24,8 @@ const dashThemeSetup = `
 	end):section('S', 'grid'):status('s', 'S', 'x', function() return 1 end):build()
 	Dashboard.new('tbl'):theme({ accent = '#00FF00' }):section('S', 'grid'):build()
 	Dashboard.new('sec'):section('S', 'grid'):theme(function() return { accent = '#123456' } end):build()
+	Dashboard.new('pin'):auth('pin'):pin('1234'):theme(function() return { background = '#10141A' } end):section('S', 'grid'):build()
+	Dashboard.dynamic('dyn', function(d) d:theme(function() return { background = '#222222' } end):section('S', 'grid') end)
 `
 
 func TestDashboardThemeFunction(t *testing.T) {
@@ -90,6 +92,8 @@ func TestDashboardThemeFunction(t *testing.T) {
 		t.Errorf("odd theme = %v, want only the background", th)
 	}
 
+	mustExec(t, engine, `T.warns = {}`)
+
 	// the table form as before; a section's :theme takes a function too
 	if th := theme("tbl"); len(th) != 1 || th["accent"] != "#00FF00" {
 		t.Errorf("table theme = %v", th)
@@ -97,9 +101,24 @@ func TestDashboardThemeFunction(t *testing.T) {
 	if th := theme("sec"); th["accent"] != "#123456" {
 		t.Errorf("section theme = %v", th)
 	}
+	if th := theme("dyn"); th["background"] != "#222222" {
+		t.Errorf("dynamic dashboard's theme = %v", th)
+	}
+	// a theme without a wallpaper logs nothing
+	if n := mustExec(t, engine, `return #T.warns`); n != "0" {
+		t.Errorf("logged: %s", mustExec(t, engine, `return table.concat(T.warns, "\n")`))
+	}
 
-	// Go keeps a definition between requests only when its theme is no function
-	for id, want := range map[string]string{"fn": "true", "tbl": "false", "nope": "false"} {
+	// the manifest is read without auth: a function's state only for a public dashboard
+	if bg := background("pin"); bg != nil {
+		t.Errorf("PIN dashboard's app background = %v, want none", bg)
+	}
+	if th := theme("pin"); th["background"] != "#10141A" {
+		t.Errorf("PIN dashboard's theme = %v", th)
+	}
+
+	// Go keeps a definition between requests only when its last one had no theme function
+	for id, want := range map[string]string{"fn": "true", "dyn": "true", "tbl": "false", "nope": "false"} {
 		if got := mustExec(t, engine, `return Dashboard.API.themeLive("`+id+`")`); got != want {
 			t.Errorf("themeLive(%s) = %s, want %s", id, got, want)
 		}

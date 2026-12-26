@@ -1344,6 +1344,9 @@ A theme that follows the home (day and night, a mode switch) is a function retur
 vclu calls it each time the page or its definition is served, so opening or refreshing the page
 shows the new wallpaper, with no Lua reload; an open page keeps its look until it is refreshed.
 An error or a value that is not a table opens the page without a theme (one log line).
+Everyone who opens the dashboard sees what the theme shows, remote viewers too, so do not colour it
+by a state they should not know. The home-screen manifest, read without login, takes the
+function's background only for a public dashboard.
 
 ```lua
 local DAY = { background = '#F2F5F8', wallpaper = 'media:dzien' }

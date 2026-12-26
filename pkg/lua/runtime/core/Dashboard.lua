@@ -4497,10 +4497,10 @@ function DashboardAPI.remoteCamera(cam, role, onlyJSON)
     return JSON.encode({ used = true, dashboards = found })
 end
 
---- Whether the dashboard's theme is a function: its definition is not kept between requests
+--- Whether the dashboard's theme is a function, as its last definition had it (a dynamic one's
+-- too): its definition is not kept between requests
 function DashboardAPI.themeLive(id)
-    local entry = _dashboards[id]
-    return entry ~= nil and type(entry._theme) == 'function'
+    return Dashboard._themeLive[tostring(id)] == true
 end
 
 --- What the home-screen app of a dashboard needs: no widgets or values, any auth may read it
@@ -4511,7 +4511,8 @@ function DashboardAPI.getAppInfo(id, role)
     if not dash then
         return JSON.encode({ error = 'Dashboard not found' })
     end
-    local theme = Dashboard._themeOf(dash, id) or {}
+    -- the manifest is read without auth: a function's answer only for a public dashboard
+    local theme = (type(dash._theme) ~= 'function' or authFor(dash, role) == 'public') and Dashboard._themeOf(dash, id) or {}
     return JSON.encode({
         name = tostring(dash._name),
         auth = authFor(dash, role),
@@ -6323,6 +6324,8 @@ end
 
 -- Dashboards whose theme function failed, logged once until it gives a table again
 Dashboard._themeFailing = {}
+-- Dashboards whose last definition had a theme function (a dynamic one's too)
+Dashboard._themeLive = {}
 
 --- The theme now: the table, or what its function returns (string values only); nil after an
 -- error or a value that is not a table
@@ -6343,13 +6346,14 @@ function Dashboard._themeOf(dash, dashId)
         Dashboard._themeFailing[key] = true
         local okS, msg = pcall(__dash_error_text, v)
         Logger:getShared():warn('[DASHBOARD] %s: no theme, its function %s', key,
-            ok and ('returned ' .. type(v) .. ', not a table') or ('failed: ' .. (okS and msg or '?')))
+            ok and ('returned ' .. type(v) .. ', not a table') or ('failed: ' .. (okS and tostring(msg):sub(1, 200) or '?')))
     end
     return nil
 end
 
 --- The theme as the page gets it: the wallpaper only as media:<name>, a path of this vclu or https://
 function Dashboard._themeOut(dash, dashId)
+    Dashboard._themeLive[tostring(dashId)] = type(dash._theme) == 'function' or nil
     local t = Dashboard._themeOf(dash, dashId)
     if type(t) ~= 'table' or (t.wallpaper == nil and t == dash._theme) then return t end
     local out = {}
@@ -6361,8 +6365,8 @@ function Dashboard._themeOut(dash, dashId)
         out.wallpaper = wp
     else
         out.wallpaper = nil
-        if wp ~= '' then
-            Dashboard._mediaLog(tostring(dashId) .. '/theme/' .. tostring(t.wallpaper),
+        if wp ~= nil and wp ~= '' then
+            Dashboard._mediaLog(tostring(dashId) .. '/theme/' .. tostring(t.wallpaper):sub(1, 100),
                 '[DASHBOARD] %s: wallpaper dropped, it takes media:<name>, a /path or https:// only', tostring(dashId))
         end
     end
