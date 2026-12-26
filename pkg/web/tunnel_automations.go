@@ -39,6 +39,7 @@ func (s *Server) tunnelAutomationRoutes(r *gin.Engine) {
 	r.DELETE(proto.PathAutomations+"/:id", s.tunnelAutomationDelete)
 	r.GET(proto.PathAutomations+"/:id/versions", s.tunnelAutomationVersions)
 	r.GET(proto.PathAutomations+"/:id/versions/:n", s.tunnelAutomationVersion)
+	r.POST(proto.PathAutomationPhrase, s.tunnelAutomationPhrase)
 }
 
 func toProtoVersion(v automation.Version) proto.AutomationVersion {
@@ -136,7 +137,7 @@ func toProtoRun(r automation.Run, names map[string]string) proto.AutomationRun {
 func (s *Server) toProtoAutomation(a automation.Summary, names map[string]string) proto.Automation {
 	out := proto.Automation{
 		ID: a.ID, Text: a.Text, Author: a.Author, Kind: proto.AutomationStanding, Enabled: a.Enabled,
-		Status: a.Status, Reason: a.Reason, NotifyOnRun: a.NotifyOnRun, Triggers: a.Triggers,
+		Status: a.Status, Reason: a.Reason, NotifyOnRun: a.NotifyOnRun, Triggers: a.Triggers, Phrases: a.Phrases,
 		Created: unix(a.Created), Updated: unix(a.Updated), UpdatedBy: a.UpdatedBy,
 		Version: a.Version, Note: a.Note, Devices: []proto.AutomationDevice{},
 	}
@@ -171,6 +172,12 @@ func (s *Server) automationNames(list ...automation.Summary) map[string]string {
 // tunnel a member sees another's automation only when they may see each of its devices.
 func (s *Server) SetAutomationViewer(f func(actor, path string) bool) {
 	s.automationViewer = f
+}
+
+// SetAutomationLevel says what a home member could do with a device from the app: who may run
+// an automation by its phrase.
+func (s *Server) SetAutomationLevel(f func(actor, path string) string) {
+	s.automationLevel = f
 }
 
 // automationVisible: to its author always, to another member when they see all its devices.
@@ -252,12 +259,30 @@ func (s *Server) tunnelAutomation(c *gin.Context) {
 
 // changeErr answers a failed change: another's automation (changed hands since authorOnly) is
 // forbidden, anything else status and code.
-func changeErr(c *gin.Context, err error, status int, code string) {
+func (s *Server) changeErr(c *gin.Context, err error, status int, code string) {
+	if s.phraseTaken(c, err) {
+		return
+	}
 	if errors.Is(err, automation.ErrNotAuthor) {
 		automationErr(c, http.StatusForbidden, proto.AutomationErrForbidden, err.Error())
 		return
 	}
 	automationErr(c, status, code, err.Error())
+}
+
+// phraseTaken answers 409 when err is a taken phrase, naming the automation that has it only to
+// someone who sees it.
+func (s *Server) phraseTaken(c *gin.Context, err error) bool {
+	var taken *automation.PhraseTakenError
+	if !errors.As(err, &taken) {
+		return false
+	}
+	msg := taken.Error()
+	if s.automationVisible(c.GetString(ctxRemoteActor), taken.By) {
+		msg = taken.Named()
+	}
+	automationErr(c, http.StatusConflict, proto.AutomationErrPhraseTaken, msg)
+	return true
 }
 
 // readErr answers a failed read: a busy engine is 503 busy, anything else status and code.
@@ -357,7 +382,7 @@ func (s *Server) tunnelAutomationPut(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		automationErr(c, http.StatusBadRequest, proto.AutomationErrInvalid, err.Error())
+		s.changeErr(c, err, http.StatusBadRequest, proto.AutomationErrInvalid)
 		return
 	}
 	out := proto.AutomationPutResult{ID: req.ID, Accepted: sim.Error == "", Error: sim.Error}
@@ -418,13 +443,13 @@ func (s *Server) tunnelAutomationPatch(c *gin.Context) {
 	actor := c.GetString(ctxRemoteActor)
 	if req.NotifyOnRun != nil {
 		if err := s.automations.SetNotifyOnRunOwn(id, *req.NotifyOnRun, actor); err != nil {
-			changeErr(c, err, http.StatusInternalServerError, "internal")
+			s.changeErr(c, err, http.StatusInternalServerError, "internal")
 			return
 		}
 	}
 	if req.Enabled != nil {
 		if err := s.automations.SetEnabledOwn(id, *req.Enabled, actor); err != nil {
-			changeErr(c, err, http.StatusBadRequest, proto.AutomationErrInvalid)
+			s.changeErr(c, err, http.StatusBadRequest, proto.AutomationErrInvalid)
 			return
 		}
 	}
@@ -445,8 +470,58 @@ func (s *Server) tunnelAutomationDelete(c *gin.Context) {
 		return
 	}
 	if err := s.automations.DeleteOwn(id, c.GetString(ctxRemoteActor)); err != nil {
-		changeErr(c, err, http.StatusInternalServerError, "internal")
+		s.changeErr(c, err, http.StatusInternalServerError, "internal")
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// tunnelAutomationPhrase runs the automation waiting for what the person said. One they may not
+// run is answered as an unknown phrase; without a members list the house knows nobody, so
+// nothing matches.
+func (s *Server) tunnelAutomationPhrase(c *gin.Context) {
+	if !s.tunnelAutomationsReady(c) {
+		return
+	}
+	var req proto.AutomationPhrase
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Text) == "" || len([]rune(req.Text)) > maxAutomationText {
+		automationErr(c, http.StatusBadRequest, proto.AutomationErrInvalid, fmt.Sprintf("text is required, at most %d characters", maxAutomationText))
+		return
+	}
+	actor := c.GetString(ctxRemoteActor)
+	member := false
+	if s.local != nil {
+		_, member, _ = s.local.MemberRoles(actor)
+	}
+	if !member || s.automationLevel == nil {
+		c.JSON(http.StatusOK, proto.AutomationPhraseResult{})
+		return
+	}
+	res, err := s.automations.RunPhrase(c.Request.Context(), req.Text, actor, func(path string, control bool) bool {
+		level := s.automationLevel(actor, path)
+		return level == automation.LevelFull || (!control && level == automation.LevelReadonly)
+	})
+	if err != nil {
+		readErr(c, err, http.StatusInternalServerError, "internal")
+		return
+	}
+	out := proto.AutomationPhraseResult{Matched: res.Matched, ID: res.ID, Name: res.Text}
+	if res.Paused {
+		out.Reason = "paused"
+	}
+	if res.Run != nil {
+		var paths []string
+		for _, e := range res.Run.Effects {
+			if e.Path != "" {
+				paths = append(paths, e.Path)
+			}
+		}
+		names := map[string]string{}
+		if len(paths) > 0 {
+			names = s.automations.Names(paths)
+		}
+		run := toProtoRun(*res.Run, names)
+		out.Run = &run
+	}
+	c.JSON(http.StatusOK, out)
 }

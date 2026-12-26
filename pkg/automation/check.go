@@ -40,36 +40,47 @@ func (e *CheckError) Error() string {
 	return e.Msg
 }
 
+// declared is what the code names in quotes, read before it runs.
+type declared struct {
+	devices, phrases []string
+}
+
 // compile parses code, refuses what automations may not use and rewrites every allocation
 // (concatenation, table, closure, table field) into a call that counts it. The AST is for
 // clear errors; the boundary is what the environment holds.
-func compile(code, name string) (*lua.FunctionProto, []string, error) {
+func compile(code, name string) (*lua.FunctionProto, declared, error) {
 	if len(code) > maxCodeBytes {
-		return nil, nil, &CheckError{Msg: fmt.Sprintf("code is %d bytes, the limit is %d", len(code), maxCodeBytes)}
+		return nil, declared{}, &CheckError{Msg: fmt.Sprintf("code is %d bytes, the limit is %d", len(code), maxCodeBytes)}
 	}
 	chunk, err := parse.Parse(strings.NewReader(code), name)
 	if err != nil {
-		return nil, nil, &CheckError{Msg: err.Error()}
+		return nil, declared{}, &CheckError{Msg: err.Error()}
 	}
 	r := &rewriter{seen: map[string]bool{}}
 	chunk = r.stmts(chunk)
 	if r.err != nil {
-		return nil, nil, r.err
+		return nil, declared{}, r.err
+	}
+	if r.ownPhrase { // a function of its own, not the trigger
+		r.phrases, r.phraseErr = nil, nil
+	}
+	if r.phraseErr != nil {
+		return nil, declared{}, r.phraseErr
 	}
 	if len(r.devices) > maxDevices {
-		return nil, nil, &CheckError{Msg: fmt.Sprintf("an automation may use at most %d devices", maxDevices)}
+		return nil, declared{}, &CheckError{Msg: fmt.Sprintf("an automation may use at most %d devices", maxDevices)}
 	}
 	proto, err := lua.Compile(chunk, name)
 	if err != nil {
-		return nil, nil, &CheckError{Msg: err.Error()}
+		return nil, declared{}, &CheckError{Msg: err.Error()}
 	}
-	return proto, r.devices, nil
+	return proto, declared{devices: r.devices, phrases: r.phrases}, nil
 }
 
 // Devices lists the device paths code declares with device("..."), in order.
 func Devices(code string) ([]string, error) {
-	_, paths, err := compile(code, "automation")
-	return paths, err
+	_, d, err := compile(code, "automation")
+	return d.devices, err
 }
 
 type rewriter struct {
@@ -77,6 +88,11 @@ type rewriter struct {
 	depth   int
 	devices []string
 	seen    map[string]bool
+
+	funcs     int // functions around the code being read
+	phrases   []string
+	phraseErr *CheckError
+	ownPhrase bool // the code binds the name phrase itself
 }
 
 func (r *rewriter) fail(n ast.PositionHolder, format string, args ...any) {
@@ -89,6 +105,12 @@ func (r *rewriter) name(n ast.PositionHolder, s string) {
 	if strings.HasPrefix(s, "__") {
 		r.fail(n, "names starting with __ are reserved: %s", s)
 	}
+}
+
+// bind is name for a name the code gives a value to.
+func (r *rewriter) bind(n ast.PositionHolder, s string) {
+	r.name(n, s)
+	r.ownPhrase = r.ownPhrase || s == fnPhrase
 }
 
 func call(n ast.PositionHolder, fn string, args ...ast.Expr) *ast.FuncCallExpr {
@@ -106,7 +128,7 @@ func (r *rewriter) stmts(list []ast.Stmt) []ast.Stmt {
 		// local function f() keeps f visible in its own body: declare first, assign after.
 		if l, ok := s.(*ast.LocalAssignStmt); ok && len(l.Names) == 1 && len(l.Exprs) == 1 {
 			if f, ok := l.Exprs[0].(*ast.FunctionExpr); ok {
-				r.name(l, l.Names[0])
+				r.bind(l, l.Names[0])
 				decl := &ast.LocalAssignStmt{Names: l.Names}
 				decl.SetLine(l.Line())
 				id := &ast.IdentExpr{Value: l.Names[0]}
@@ -152,13 +174,13 @@ func (r *rewriter) stmt(s ast.Stmt) ast.Stmt {
 		}
 		for _, e := range s.Lhs {
 			if id, ok := e.(*ast.IdentExpr); ok {
-				r.name(s, id.Value)
+				r.bind(s, id.Value)
 			}
 		}
 		r.exprs(s.Rhs)
 	case *ast.LocalAssignStmt:
 		for _, n := range s.Names {
-			r.name(s, n)
+			r.bind(s, n)
 		}
 		r.exprs(s.Exprs)
 	case *ast.FuncCallStmt:
@@ -176,7 +198,7 @@ func (r *rewriter) stmt(s ast.Stmt) ast.Stmt {
 		s.Then = r.stmts(s.Then)
 		s.Else = r.stmts(s.Else)
 	case *ast.NumberForStmt:
-		r.name(s, s.Name)
+		r.bind(s, s.Name)
 		s.Init = r.expr(s.Init)
 		s.Limit = r.expr(s.Limit)
 		if s.Step != nil {
@@ -185,7 +207,7 @@ func (r *rewriter) stmt(s ast.Stmt) ast.Stmt {
 		s.Stmts = r.stmts(s.Stmts)
 	case *ast.GenericForStmt:
 		for _, n := range s.Names {
-			r.name(s, n)
+			r.bind(s, n)
 		}
 		r.exprs(s.Exprs)
 		s.Stmts = r.stmts(s.Stmts)
@@ -200,7 +222,7 @@ func (r *rewriter) stmt(s ast.Stmt) ast.Stmt {
 			r.fail(s, "statement not allowed")
 			return s
 		}
-		r.name(s, id.Value)
+		r.bind(s, id.Value)
 		r.function(s.Func)
 		as := &ast.AssignStmt{Lhs: []ast.Expr{id}, Rhs: []ast.Expr{call(s, fnNewFunc, s.Func)}}
 		as.SetLine(s.Line())
@@ -234,9 +256,11 @@ func (r *rewriter) exprs(list []ast.Expr) {
 
 func (r *rewriter) function(f *ast.FunctionExpr) {
 	for _, n := range f.ParList.Names {
-		r.name(f, n)
+		r.bind(f, n)
 	}
+	r.funcs++
 	f.Stmts = r.stmts(f.Stmts)
+	r.funcs--
 }
 
 func (r *rewriter) expr(e ast.Expr) ast.Expr {
@@ -267,6 +291,8 @@ func (r *rewriter) expr(e ast.Expr) ast.Expr {
 	case *ast.FuncCallExpr:
 		if id, ok := e.Func.(*ast.IdentExpr); ok && id.Value == fnDevice {
 			r.device(e)
+		} else if ok && id.Value == fnPhrase {
+			r.phrase(e)
 		}
 		if e.Func != nil {
 			e.Func = r.expr(e.Func)

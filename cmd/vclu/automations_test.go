@@ -47,6 +47,7 @@ func TestAutomationEventsOrigins(t *testing.T) {
 	hist := history.New(cfg, nil)
 	recordAutomationEvent(hist, automation.Event{ID: "ganek", Action: "disabled", Actor: "cloud:7"})
 	recordAutomationEvent(hist, automation.Event{ID: "ganek", Action: "deleted", Actor: "vclu"})
+	recordAutomationEvent(hist, automation.Event{ID: "ganek", Action: "ran", Actor: "cloud:12"})
 	recordAutomationEvent(hist, automation.Event{Action: "paused", Actor: "vclu"})
 	recordAutomationEvent(hist, automation.Event{Action: "resumed", Actor: "user:tytus"})
 
@@ -56,6 +57,9 @@ func TestAutomationEventsOrigins(t *testing.T) {
 	}
 	if e := byValue["off"]; e.Old != "on" || e.Origin != "remote" {
 		t.Errorf("disabled: %+v", e)
+	}
+	if e := byValue["ran"]; e.Actor != "cloud:12" || e.Origin != "remote" { // by a phrase someone said
+		t.Errorf("ran: %+v", e)
 	}
 	if e := byValue["deleted"]; e.Old != "-" || e.Origin != "system" {
 		t.Errorf("deleted: %+v", e)

@@ -247,6 +247,21 @@ expose(_:get("CLU1.LED0001"), "light", { id = "biuro_tasma", name = "Taśma LED"
 An automation written in the app gets no more than its author: a device behind `:roles()` only
 for those roles, a device with a PIN or a confirmation only as a trigger.
 
+An automation (`vclu_automation_put`) can wait for words someone says to the app:
+
+```lua
+local led = device("CLU212345678.DOU0001")
+phrase({"zapal kanapa", "zapal kanapę"}, function() set(led, 1) end)
+phrase({"zgaś kanapa", "zgaś kanapę"}, function() set(led, 0) end)
+```
+
+The whole text has to match; only letter case, punctuation and extra spaces do not count, so list
+the other word forms. The phrases are written in quotes, 3 to 80 characters, at most 10 per
+automation, and each belongs to one enabled automation in the home (else the save is refused).
+Whoever says it needs full access in the app to each device the automation controls and has to see
+the others; for anyone else it is an unknown phrase. It reaches no more than any automation: no
+gates, locks, alarm or heating.
+
 To check the result, the Access page's "What each person sees" shows, for a role or everyone,
 the devices and dashboards a member gets, the ones left out with a reason code
 (`not_exposed`, `hidden_access_page`, `kept_home`, `roles`, `pin_missing`), name warnings

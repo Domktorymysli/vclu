@@ -46,6 +46,7 @@ type Conflict struct {
 
 // Simulate loads spec next to the enabled automations that share its devices, feeds steps and
 // runs the clock until the triggers fired twice, the window ends or nothing waits any more.
+// Nobody says a phrase meanwhile: each phrase() callback runs once on its own (simulatePhrases).
 func (e *Engine) Simulate(spec Spec, steps []SimStep) (*Simulation, error) {
 	e.sims <- struct{}{}
 	defer func() { <-e.sims }()
@@ -86,11 +87,13 @@ func (e *Engine) Simulate(spec Spec, steps []SimStep) (*Simulation, error) {
 		_ = c.start(o.Spec, e.describe(o.Spec))
 	}
 
+	phrases := 0
 	window := simDefaultWindow
 	for _, s := range steps {
 		window = max(window, s.After+time.Hour)
 	}
 	if a := c.autos[spec.ID]; a != nil {
+		phrases = len(a.phrases)
 		for _, t := range a.timers {
 			if t.kind != timerAfter {
 				window = max(window, t.due.Sub(start)+time.Second)
@@ -110,7 +113,7 @@ func (e *Engine) Simulate(spec Spec, steps []SimStep) (*Simulation, error) {
 	for runs() < simMaxRuns {
 		if time.Since(began) > simMaxTime {
 			sim.To, sim.Runs, sim.Status = now, c.runLogs[spec.ID], c.status[spec.ID]
-			sim.Error = fmt.Sprintf("the simulation took more than %s: the automation does too much", simMaxTime)
+			sim.Error = tooSlow()
 			for _, id := range c.sortedIDs() {
 				c.remove(id)
 			}
@@ -142,18 +145,25 @@ func (e *Engine) Simulate(spec Spec, steps []SimStep) (*Simulation, error) {
 		}
 	}
 	sim.To = now
-	sim.Runs = c.runLogs[spec.ID]
+	sim.Runs = append([]Run(nil), c.runLogs[spec.ID]...)
+	e.simulatePhrases(sim, spec, infos, phrases, c.expired)
 	sim.Status = c.status[spec.ID]
 	if sim.Status == StatusError || sim.Status == StatusPaused {
 		sim.Error = c.reason[spec.ID]
 	} else if last := lastError(sim.Runs); last != "" {
 		sim.Error = last
+	} else if phrases > 0 && c.expired() {
+		sim.Error = tooSlow()
 	}
 	sim.Conflicts = conflicts(spec.ID, actions)
 	for _, id := range c.sortedIDs() {
 		c.remove(id)
 	}
 	return sim, nil
+}
+
+func tooSlow() string {
+	return fmt.Sprintf("the simulation took more than %s: the automation does too much", simMaxTime)
 }
 
 func (a *automation) hasAfter() bool {
