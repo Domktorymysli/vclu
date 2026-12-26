@@ -2950,7 +2950,6 @@ function DashboardBuilder:remote(spec)
         if not REMOTE.KEYS[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (pin, poll, lan)', 2) end
     end
     if spec.pin ~= nil and type(spec.pin) ~= 'boolean' then error(where .. ': pin must be true or false', 2) end
-    if spec.pin and self._car then error(where .. ': no PIN on a car dashboard: a car cannot type one', 2) end
     local poll = spec.poll
     if poll ~= nil and (type(poll) ~= 'number' or poll - poll ~= 0) then error(where .. ': poll must be a number of seconds', 2) end
     local cloud, why = DashboardBuilder._remoteCloud(spec)
@@ -2993,7 +2992,7 @@ function DashboardBuilder._carLimits()
     return { max = 6, label = 12, name = 60, types = { toggle = true, button = true, gate = true, cover = true } }
 end
 
---- Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no remote PIN, no lan = true (a car is away from home); it must be :remote(). Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
+--- Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no lan = true (a car is away from home); it must be :remote(). It may have :remote({ pin = true }) with its :pin(): the apps keep the PIN on the phone behind Face ID or the fingerprint and send it with the action; it is never typed in the car. Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
 -- @api public
 function DashboardBuilder:car()
     self:_markCar(3)
@@ -3011,9 +3010,6 @@ end
 function DashboardBuilder:_markCar(level)
     local where = 'dash:car'
     if self._dynamic then error(where .. ': a car dashboard is built once (Dashboard.new, not Dashboard.dynamic)', level) end
-    if self._remote and self._remote.pin then
-        error(where .. ': no PIN on a car dashboard: a car cannot type one (drop remote({ pin = true }))', level)
-    end
     local n = 0
     for _, sec in ipairs(self._sections) do
         if sec._isHeader or sec._floor or sec._area then
@@ -3819,7 +3815,6 @@ end
 function DashboardBuilder:_build(level)
     if self._car then
         if not self._remote then error('dash:car: a car dashboard is for the apps: call :remote()', level) end
-        if self._remote.pin then error('dash:car: no PIN on a car dashboard: a car cannot type one', level) end
         if self._remote.cloud == false then
             error('dash:car: a car is away from home: no remote({ lan = true }) on a car dashboard', level)
         end
@@ -4422,7 +4417,7 @@ end
 -- those offered there, nothing else of them), nil for all of them (the LAN listener)
 -- @return string JSON array of {id, name, icon, roles, pin, car?, items?} (roles empty for every member),
 --   with lan = true on those only on the home network unless way is "cloud"; a car dashboard (:car())
---   without a remote PIN carries its widgets as items
+--   carries its widgets as items, never its PIN
 function DashboardAPI.remoteList(way)
     local out = {}
     for _, id in ipairs(_dashboardOrder) do
@@ -4434,7 +4429,7 @@ function DashboardAPI.remoteList(way)
             local e = { id = id, name = tostring(dash._name), icon = dash._icon, roles = roles, pin = r.pin }
             if r.cloud == false then
                 e.lan = true
-            elseif dash._car and not r.pin then
+            elseif dash._car then
                 e.car, e.items = true, DashboardBuilder._carItems(dash)
             end
             out[#out + 1] = e

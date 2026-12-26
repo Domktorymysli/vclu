@@ -298,7 +298,7 @@ func (s *Server) handleClientMe(c *gin.Context) {
 // function is asked again): those naming one of its roles, never those for every member.
 //
 //	@Summary		Dashboards
-//	@Description	The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. A car dashboard (:car()) has car: true and its widgets in items ({id, name, icon, type, confirm, close, stop, readonly}; no state: ask its values). They open only on the LAN listener (https://<vclu>:9443), at /d/<id> and /api/dashboard/<id>/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = true }) has lan: true.
+//	@Description	The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. A car dashboard (:car()) has car: true and its widgets in items ({id, name, icon, type, confirm, close, stop, readonly}; no state: ask its values); with pin: true its actions need the dashboard's PIN, as on any PIN dashboard. They open only on the LAN listener (https://<vclu>:9443), at /d/<id> and /api/dashboard/<id>/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = true }) has lan: true.
 //	@Tags			client
 //	@Produce		json
 //	@Success		200	{object}	web.ClientDashboards
