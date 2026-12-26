@@ -19,6 +19,13 @@ func PageLua(in Interface, p Page) string {
 	fmt.Fprintf(&b, "-- Dashboard from the %s page %s of %s.\n", strconv.Quote(in.Source), strconv.Quote(p.Label), strconv.Quote(in.Label))
 	b.WriteString("-- This file is yours: change labels, icons and order, remove or add widgets.\n")
 	b.WriteString("-- vclu does not replace it once it is changed. Helpers: docs.vclu.pl, Grenton > myGrenton.\n")
+	for _, w := range p.Widgets {
+		if w.Kind == Scheduler && w.Check() == nil {
+			b.WriteString("-- Week schedulers are read-only until their plan is checked on your CLU: to edit one,\n")
+			b.WriteString("-- remove :readonly() after _:get(...) in its s:schedule line.\n")
+			break
+		}
+	}
 	b.WriteString("local s = Dashboard.new(" + luastr.Quote(DashboardID(p)) + ")\n")
 	b.WriteString("    :name(" + luastr.Quote(p.Label) + ")\n")
 	// the page controls the house: only for those logged in, as the panel
@@ -91,6 +98,9 @@ func widgetLua(w Widget) string {
 		return fmt.Sprintf("s:thermostat(%s, %s, nil, {\n    %s,\n}%s)\n", id, label, strings.Join(fns, ",\n    "), opts)
 	case EventScheduler:
 		return fmt.Sprintf("s:eventScheduler(%s, %s, _:get(%s))\n", id, label, path(w.Read.CLU, w.Read.Object))
+	case Scheduler:
+		// read-only: the plan's format is not yet checked on a real CLU
+		return fmt.Sprintf("s:schedule(%s, %s, _:get(%s):readonly())\n", id, label, path(w.Read.CLU, w.Read.Object))
 	}
 	return ""
 }

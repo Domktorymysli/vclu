@@ -41,6 +41,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.RemoteFeature](#objectsremotefeature) (2 functions)
 - [objects.RemoteGateAlarm](#objectsremotegatealarm) (23 functions)
 - [objects.RemoteGateModbus](#objectsremotegatemodbus) (8 functions)
+- [objects.RemoteScheduler](#objectsremotescheduler) (16 functions)
 
 ---
 
@@ -1391,13 +1392,17 @@ Add a calendar widget to this section: a month grid and the day of a tapped date
 
 ### `SectionHandle:schedule(id, label, cal, scheduleId, opts)`
 
-Add a schedule widget to this section: the week of an editable calendar schedule, edited on the page by who the schedule's :roles() allow.
+Add a schedule widget to this section: the week of an editable calendar schedule, edited on the page by who the schedule's :roles() allow. A CLU's scheduler takes the calendar's place: schedule(id, label, _:get("CLU212345678.SCH0001"), opts), its week plan in steps of 15 minutes, with a switch to start and stop it.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
-- `cal` (table) — Calendar from Calendar.new(...):build(), or its id
-- `scheduleId` (string) — An editable schedule of the calendar (:schedule(...):editable())
+- `cal` (table) — Calendar from Calendar.new(...):build(), or its id; or a CLU's scheduler (RemoteScheduler)
+- `scheduleId` (string) — An editable schedule of the calendar (:schedule(...):editable()); with a scheduler, opts
 - `opts` (table) — Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}
+
+```lua
+dash:section("Ogrzewanie"):schedule("tydzien", "Tydzień", _:get("CLU212345678.SCH0001"))
+```
 
 ### `SectionHandle:eventScheduler(id, label, obj, opts)`
 
@@ -1883,13 +1888,17 @@ Add a calendar widget to the current section: a month grid and the day of a tapp
 
 ### `DashboardBuilder:schedule(id, label, cal, scheduleId, opts)`
 
-Add a schedule widget to the current section: the week of an editable calendar schedule, edited on the page by who the schedule's :roles() allow.
+Add a schedule widget to the current section: the week of an editable calendar schedule, edited on the page by who the schedule's :roles() allow. A CLU's scheduler takes the calendar's place: schedule(id, label, _:get("CLU212345678.SCH0001"), opts), its week plan in steps of 15 minutes, with a switch to start and stop it.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
-- `cal` (table) — Calendar from Calendar.new(...):build(), or its id
-- `scheduleId` (string) — An editable schedule of the calendar (:schedule(...):editable())
+- `cal` (table) — Calendar from Calendar.new(...):build(), or its id; or a CLU's scheduler (RemoteScheduler)
+- `scheduleId` (string) — An editable schedule of the calendar (:schedule(...):editable()); with a scheduler, opts
 - `opts` (table) — Optional: {span=n, visible=function()->bool, disabled=function()->bool, remote=false|'readonly'}
+
+```lua
+dash:section("Ogrzewanie"):schedule("tydzien", "Tydzień", _:get("CLU212345678.SCH0001"))
+```
 
 ### `DashboardBuilder:eventScheduler(id, label, obj, opts)`
 
@@ -3546,6 +3555,118 @@ Switches off when on, else on.
 Writes the value to the register; the GATE reports it back.
 
 - `value` (number) — The value (scaled as the object's Divisor in Object Manager)
+
+---
+
+## objects.RemoteScheduler
+
+### `RemoteScheduler.decode(text, max) → table|nil, string|nil The plan, or nil and why it does not read`
+
+Reads Data into a plan: days[0..6] (0 Sunday) of 96 codes, and the scale (div or mul by k). A plan without the scale takes it from max as Object Manager does (k = 8100 / max).
+
+- `text` (string) — Data as the CLU gives it
+- `max` (number) — |nil The scheduler's Max, for a plan without the scale
+
+**Returns:** table|nil, string|nil The plan, or nil and why it does not read
+
+### `RemoteScheduler.encode(plan) → string`
+
+Writes a plan as Data, with the scale it was read with.
+
+- `plan` (table) — As decode gives it
+
+**Returns:** string
+
+### `RemoteScheduler:label(value, text) → RemoteScheduler self`
+
+Names a value of the plan on the tile: label(0, "off"):label(1, "on"). The name is shown and chosen instead of the number; it is written to the CLU as the number.
+
+- `value` (number) — A value of the plan
+- `text` (string) — Its name
+
+**Returns:** RemoteScheduler self
+
+```lua
+_:get("CLU212345678.SCH0001"):label(0, "off"):label(1, "on")
+```
+
+### `RemoteScheduler:week() → table`
+
+The plan as the week tile has it: { format = 1, version, week = { mo = { {from, to, value}, ... }, ..., su }, values, default, step = 15, running, omitted }; values are text (names given by label), omitted the Min or Max the plan's scale cannot write exactly. Raises before the first read and for a plan that does not read.
+
+**Returns:** table
+
+### `RemoteScheduler:nextChange() → table|nil`
+
+The next change of the plan from now: { value (text), at (timestamp) }, nil when the plan is the same all week or not read.
+
+**Returns:** table|nil
+
+### `RemoteScheduler:refresh() → RemoteScheduler self`
+
+Reads the plan, Min, Max, the state and the value from the CLU again, in the background. A read already on its way is followed by one more.
+
+**Returns:** RemoteScheduler self
+
+### `RemoteScheduler:getValue() → number|nil`
+
+The value now (feature 2), nil until read.
+
+**Returns:** number|nil
+
+### `RemoteScheduler:getMin() → number|nil`
+
+Min (feature 3), nil until read.
+
+**Returns:** number|nil
+
+### `RemoteScheduler:getMax() → number|nil`
+
+Max (feature 4), nil until read.
+
+**Returns:** number|nil
+
+### `RemoteScheduler:getData() → string|nil`
+
+Data as last read, nil until read.
+
+**Returns:** string|nil
+
+### `RemoteScheduler:isRunning() → boolean|nil`
+
+Whether the plan runs (State 1), nil until read.
+
+**Returns:** boolean|nil
+
+### `RemoteScheduler:readonly() → RemoteScheduler self`
+
+Makes the scheduler read-only: its plan is shown, every change is refused.
+
+**Returns:** RemoteScheduler self
+
+### `RemoteScheduler:isReadOnly() → boolean`
+
+Whether changes are refused (readonly()).
+
+**Returns:** boolean
+
+### `RemoteScheduler:setWeek(week, opts) → number the version the edit was made on`
+
+Saves a week from the tile on the CLU (Data, feature 0): setWeek({ mo = { { from = "06:00", to = "08:00", value = "21" } }, ... }, { version = n }). Times in steps of 15 minutes, values from week().values; all 7 days, a stretch left out is the default. Unchanged slots keep their codes. The plan is written in the background, only when the CLU still has the plan of that version, and read again; raises when refused (nothing is sent).
+
+**Returns:** number the version the edit was made on
+
+### `RemoteScheduler:start() → boolean|nil, string|nil true when sent (read again), or nil and why it is refused (nothing sent)`
+
+Starts the scheduler: the plan sets the value again (Start).
+
+**Returns:** boolean|nil, string|nil true when sent (read again), or nil and why it is refused (nothing sent)
+
+### `RemoteScheduler:stop() → boolean|nil, string|nil As start`
+
+Stops the scheduler: the value stays until start (Stop).
+
+**Returns:** boolean|nil, string|nil As start
 
 ---
 

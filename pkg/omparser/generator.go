@@ -115,6 +115,7 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassPanel, "RemotePanel")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassThermostat, "RemoteThermostat")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassEventScheduler, "RemoteEventScheduler")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassScheduler, "RemoteScheduler")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassPresenceSensor, "RemotePresenceSensor")
 	generatePanelButtons(&sb, parsed, namespace, names)
 	// Z-Wave devices behind a CLU Z-Wave (Parse keeps their classes only on a Z-Wave device)
@@ -135,11 +136,12 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	// Register objects in _registry for lookup (use registerObject for name indexing)
 	if config.RegisterObjects {
 		sb.WriteString("-- Register objects for event forwarding\n")
-		// Thermostats and event schedulers too: not auto-exposed, but the Sync list, the
+		// Thermostats and (event) schedulers too: not auto-exposed, but the Sync list, the
 		// subscriptions and dashboards find objects in the registry. So are a GATE Alarm's
 		// zones, sections and connections.
 		objects := append(parsed.GetExposableObjects(), parsed.GetObjectsByClass(ClassThermostat)...)
 		objects = append(objects, parsed.GetObjectsByClass(ClassEventScheduler)...)
+		objects = append(objects, parsed.GetObjectsByClass(ClassScheduler)...)
 		for _, g := range gateAlarmProxies {
 			if !g.class.IsExposable() {
 				objects = append(objects, parsed.GetObjectsByClass(g.class)...)

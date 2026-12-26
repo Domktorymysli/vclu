@@ -3584,6 +3584,11 @@ label.dash-list-body { cursor: pointer; }
     }
 }
 .dash-sched-bar { grid-template-columns: 1fr auto; }
+/* a CLU's scheduler that is stopped: its switch off, "Stopped" in the head, the week dimmed */
+.dash-sched-stopped { font-size: 0.75rem; font-weight: 600; color: var(--dash-text-muted, rgba(255,255,255,0.6)); margin-left: 8px; }
+.dash-sched-stopped[hidden] { display: none; }
+.dash-widget-schedule .dash-esch-sw { margin-left: 8px; }
+.dash-widget-schedule.dash-sched-off .dash-sched-grid { opacity: 0.55; }
 .dash-sched-save { border-color: var(--dash-accent); color: var(--dash-accent); }
 .dash-sched-palette { display: flex; flex-wrap: wrap; gap: 6px; }
 .dash-sched-swatch {
