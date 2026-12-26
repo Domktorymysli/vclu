@@ -20,6 +20,9 @@
   role (`roleKey`). The `dashboards` message comes from `Dashboard.API.remoteList("cloud")` after
   welcome and after every Lua reload (`DashboardsChanged`): never a dashboard with
   `:remote({ lan = true })` (#473), which the tunnel 404s like an unknown one. Tests: `pkg/web/tunnel_test.go`.
+  A car dashboard (`:car()`, #468) adds `car` and `items` only when welcome enables `CapCar` and
+  never on a PIN dashboard (`dashboardsMessage`); Lua keeps them inside the cloud's bounds
+  (`cmd/vclu/cloud_car_test.go`). A car dashboard with `lan = true` is refused when it builds.
 - Actions from phones on a weak signal: `actionId` in the action body makes a repeat return the
   first answer instead of running again, and `check` asks how it went without running anything
   (`pkg/web/action_replay.go`, keyed by `limitKey`, so per person through the cloud). The memory

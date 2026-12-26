@@ -600,6 +600,7 @@ type tunnel struct {
 	ctrl    *yamux.Stream
 	notify  bool // the cloud enabled notify in welcome
 	dashes  bool // ... and dashboards
+	car     bool // ... and car dashboards' items
 	dashMu  sync.Mutex
 	dashOld []byte // the dashboards message last sent
 
@@ -700,6 +701,7 @@ func (c *Client) connect(ctx context.Context, cfg config.VCLUCloudConfig) error 
 
 	t.notify = slices.Contains(w.Enable, proto.CapNotify)
 	t.dashes = slices.Contains(w.Enable, proto.CapDashboards) && c.opts.Dashboards != nil
+	t.car = t.dashes && slices.Contains(w.Enable, proto.CapCar)
 	t.objects = slices.Contains(w.Enable, proto.CapObjects) && c.opts.Objects != nil
 	t.appActs = slices.Contains(w.Enable, proto.CapAppActions) && c.offersAppActions()
 	t.metrics = c.opts.Metrics != nil && slices.Contains(w.Enable, proto.CapMetrics) && w.Metrics != nil
@@ -869,7 +871,7 @@ func (c *Client) caps() []string {
 		caps = append(caps, proto.CapHTTP, proto.CapIssuedAt)
 	}
 	if c.opts.Dashboards != nil {
-		caps = append(caps, proto.CapDashboards)
+		caps = append(caps, proto.CapDashboards, proto.CapCar)
 	}
 	if c.opts.Tunnel != nil && c.opts.Members != nil {
 		caps = append(caps, proto.CapLocal)
@@ -895,10 +897,16 @@ func (c *Client) caps() []string {
 	return caps
 }
 
-func (c *Client) dashboardsMessage() proto.Dashboards {
+// dashboardsMessage is the list to send; car is whether welcome enabled CapCar.
+func (c *Client) dashboardsMessage(car bool) proto.Dashboards {
 	list := c.opts.Dashboards()
 	if list == nil {
 		list = []proto.DashboardInfo{}
+	}
+	for i := range list {
+		if !car || list[i].Pin {
+			list[i].Car, list[i].Items = false, nil
+		}
 	}
 	if len(list) > proto.MaxDashboards {
 		log.Printf("[Cloud] %d remote dashboards, the cloud lists the first %d", len(list), proto.MaxDashboards)
@@ -916,7 +924,7 @@ const dashboardsEvery = 15 * time.Second
 
 // sendDashboardsIf sends the list, when changed is true only if it differs from the one last sent.
 func (c *Client) sendDashboardsIf(t *tunnel, changed bool) {
-	m := c.dashboardsMessage()
+	m := c.dashboardsMessage(t.car)
 	b, _ := json.Marshal(m)
 	t.dashMu.Lock()
 	defer t.dashMu.Unlock()

@@ -2679,6 +2679,7 @@ function SectionHandle:area(area, opts)
         error('section:area: expected an area name or a list of them, got ' .. type(area), 2)
     end
     if sec._area then error('section:area: this section already shows an area; pass a list for several', 2) end
+    if self._builder._car then error('dash:car: a car dashboard has its own widgets, no area', 2) end
     sec._area = areaSpec('section:area', opts, AREA_KEYS, 3)
     sec._area.areas = areas
     self._builder._hasAreas = true
@@ -2736,7 +2737,8 @@ end
 --- Finalize and register the dashboard (delegates to DashboardBuilder:build).
 -- @api public
 function SectionHandle:build()
-    return self._builder:build()
+    local b = self._builder:_build(3) -- no tail call: errors count the levels
+    return b
 end
 
 --- Set dashboard name (delegates to DashboardBuilder:name).
@@ -2948,6 +2950,7 @@ function DashboardBuilder:remote(spec)
         if not REMOTE.KEYS[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (pin, poll, lan)', 2) end
     end
     if spec.pin ~= nil and type(spec.pin) ~= 'boolean' then error(where .. ': pin must be true or false', 2) end
+    if spec.pin and self._car then error(where .. ': no PIN on a car dashboard: a car cannot type one', 2) end
     local poll = spec.poll
     if poll ~= nil and (type(poll) ~= 'number' or poll - poll ~= 0) then error(where .. ': poll must be a number of seconds', 2) end
     local cloud, why = DashboardBuilder._remoteCloud(spec)
@@ -2983,6 +2986,118 @@ function DashboardBuilder:roles(...)
     return self
 end
 
+-- Car dashboards (#468): a few one-tap widgets the apps show on a car's screen. In a function of
+-- its own: the chunk is at Lua's limit of constants and registers.
+;(function()
+function DashboardBuilder._carLimits()
+    return { max = 6, label = 12, name = 60, types = { toggle = true, button = true, gate = true, cover = true } }
+end
+
+--- Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no remote PIN, no lan = true (a car is away from home); it must be :remote(). Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
+-- @api public
+function DashboardBuilder:car()
+    self:_markCar(3)
+    return self
+end
+
+--- Mark the dashboard for the apps' car screen (see DashboardBuilder:car).
+-- @api public
+function SectionHandle:car()
+    self._builder:_markCar(3)
+    return self
+end
+
+-- :car(); level points the errors at the module's line
+function DashboardBuilder:_markCar(level)
+    local where = 'dash:car'
+    if self._dynamic then error(where .. ': a car dashboard is built once (Dashboard.new, not Dashboard.dynamic)', level) end
+    if self._remote and self._remote.pin then
+        error(where .. ': no PIN on a car dashboard: a car cannot type one (drop remote({ pin = true }))', level)
+    end
+    local n = 0
+    for _, sec in ipairs(self._sections) do
+        if sec._isHeader or sec._floor or sec._area then
+            error(where .. ': a car dashboard has one section of its own widgets, no header, floor or area', level)
+        end
+        if sec._visible then error(where .. ': visible is not for the car screen, its grid is fixed', level) end
+        for _, w in ipairs(sec.widgets) do
+            n = n + 1
+            self:_carWidget(w, n, level + 1)
+        end
+    end
+    if #self._sections > 1 then error(where .. ': a car dashboard has one section', level) end
+    self._car = true
+end
+
+-- Refuses a widget a car screen cannot show or tap; w is the n-th, level as error()'s
+function DashboardBuilder:_carWidget(w, n, level)
+    local car = DashboardBuilder._carLimits()
+    local where = 'dash:car: widget "' .. tostring(w.id) .. '"'
+    if n > car.max then error('dash:car: at most ' .. car.max .. ' widgets on a car dashboard', level) end
+    if not car.types[w.type] then
+        error(where .. ': a ' .. tostring(w.type) .. ' is not for the car screen (toggle, button, gate, cover)', level)
+    end
+    if type(w.id) ~= 'string' or #w.id > 64 or not w.id:match('^[A-Za-z0-9_%-]+$') then
+        error(where .. ': the id of a car widget is letters, digits, - and _ (at most 64)', level)
+    end
+    if w.hold then
+        error(where .. (w.type == 'gate' and ': a gate holds Open and Close unless hold = false, and a car only taps'
+            or ': hold is not for the car screen, a car only taps'), level)
+    end
+    if type(w.opts) == 'table' and w.opts.remote == false then
+        error(where .. ': remote = false would be an empty tile in the car', level)
+    end
+    if type(w.opts) == 'table' and w.opts.visible ~= nil then
+        error(where .. ': visible is not for the car screen, its grid is fixed', level)
+    end
+    if w.type == 'cover' and (type(w.fns) ~= 'table' or type(w.fns.open) ~= 'function') then
+        error(where .. ': a cover in the car needs fns.open', level)
+    end
+    if type(w.label) == 'string' and select(2, w.label:gsub('[^\128-\191]', '')) > car.label then
+        Logger:getShared():warn("[DASHBOARD] %s: car widget '%s': label '%s' is cut in the car after about %d characters",
+            tostring(self._id), w.id, w.label, car.label)
+    end
+end
+
+-- A car dashboard's widgets as the car's grid draws them: no state; confirm and readonly from the widget
+function DashboardBuilder._carItems(dash)
+    local items, max = {}, DashboardBuilder._carLimits().name
+    for _, sec in ipairs(dash._sections) do
+        for _, w in ipairs(sec.widgets) do
+            local opts = type(w.opts) == 'table' and w.opts or {}
+            -- remote = false was refused when added; an opts table changed later still stays out
+            if opts.remote ~= false then items[#items + 1] = DashboardBuilder._carItem(w, opts, max) end
+        end
+    end
+    return items
+end
+
+-- One widget as an item; its name cut at max characters, as the cloud cuts it
+function DashboardBuilder._carItem(w, opts, max)
+    local r = opts.remote
+    local name = tostring(w.label or ''):match('^%s*(.-)%s*$')
+    if select(2, name:gsub('[^\128-\191]', '')) > max then
+        local cut, n = {}, 0
+        for ch in name:gmatch('[^\128-\191][\128-\191]*') do
+            n = n + 1
+            if n > max then break end
+            cut[n] = ch
+        end
+        name = table.concat(cut):match('^(.-)%s*$')
+    end
+    local it = { id = w.id, name = name ~= '' and name or w.id, type = w.type }
+    if type(w.icon) == 'string' and #w.icon <= 40 and w.icon:match('^[a-z0-9][a-z0-9-]*$') then it.icon = w.icon end
+    if opts.confirm or (type(r) == 'table' and r.confirm) then it.confirm = true end
+    if r == 'readonly' then it.readonly = true end
+    local fns = w.type == 'gate' and opts or w.type == 'cover' and w.fns or nil
+    if fns then
+        it.close = type(fns.close) == 'function' or nil
+        it.stop = type(fns.stop) == 'function' or nil
+    end
+    return it
+end
+end)()
+
 -- The roles in effect now: the list, or what the function returns; nil hides the dashboard
 local function remoteRoles(id, roles)
     if type(roles) ~= 'function' then return roles end
@@ -3000,6 +3115,7 @@ end
 --- Start a header section (must be called before any section).
 -- @api public
 function DashboardBuilder:header()
+    if self._car then error('dash:car: a car dashboard has no header', 2) end
     if #self._sections > 0 then
         error('header() must be called before any section()')
     end
@@ -3023,6 +3139,8 @@ end
 -- Errors name the module that called section() on the builder or a section
 function DashboardBuilder:_section(name, icon, opts)
     opts = opts or {}
+    if self._car and #self._sections > 0 then error('dash:car: a car dashboard has one section', 3) end
+    if self._car and opts.visible ~= nil then error('dash:car: visible is not for the car screen, its grid is fixed', 3) end
     if opts.visible ~= nil and type(opts.visible) ~= 'function' then
         error('section("' .. tostring(name) .. '"): opts.visible must be a function', 3)
     end
@@ -3073,6 +3191,7 @@ end
 
 -- Errors name the module that called floor() on the builder or a section
 function DashboardBuilder:_floor(floor, opts)
+    if self._car then error('dash:car: a car dashboard has its own widgets, no floor', 3) end
     if type(floor) ~= 'string' or floor == '' then
         error('dash:floor: expected a floor name, got ' .. type(floor), 3)
     end
@@ -3113,6 +3232,7 @@ function DashboardBuilder:_addWidget(sectionIndex, widget)
     if type(r) == 'table' and widget.type ~= 'button' and widget.type ~= 'scene' then
         error('widget "' .. tostring(widget.id) .. '": opts.remote = { confirm = true } is for buttons and scenes', 3)
     end
+    if self._car then self:_carWidget(widget, #sec.widgets + 1, 4) end
     table.insert(sec.widgets, widget)
     self._areaView = nil
 end
@@ -3690,6 +3810,22 @@ end
 --- Finalize and register the dashboard in the global registry.
 -- @api public
 function DashboardBuilder:build()
+    local b = self:_build(3) -- no tail call: errors count the levels
+    return b
+end
+
+-- build(); level points a car dashboard's errors at the module's line
+;(function()
+function DashboardBuilder:_build(level)
+    if self._car then
+        if not self._remote then error('dash:car: a car dashboard is for the apps: call :remote()', level) end
+        if self._remote.pin then error('dash:car: no PIN on a car dashboard: a car cannot type one', level) end
+        if self._remote.cloud == false then
+            error('dash:car: a car is away from home: no remote({ lan = true }) on a car dashboard', level)
+        end
+        local sec = self._sections[1]
+        if not sec or #sec.widgets == 0 then error('dash:car: a car dashboard needs a widget', level) end
+    end
     -- Validate unique widget IDs (skip auto-generated group labels)
     local seen = {}
     for _, sec in ipairs(self._sections) do
@@ -3717,6 +3853,7 @@ function DashboardBuilder:build()
 
     return self
 end
+end)()
 
 -- ==========================================================================
 -- DashboardAPI — called from Go via LuaEngine.Execute()
@@ -4283,8 +4420,9 @@ end
 
 --- The dashboards reachable from the apps: way "cloud" for the cloud's "dashboards" message (only
 -- those offered there, nothing else of them), nil for all of them (the LAN listener)
--- @return string JSON array of {id, name, icon, roles, pin} (roles empty for every member), with
---   lan = true on those only on the home network unless way is "cloud"
+-- @return string JSON array of {id, name, icon, roles, pin, car?, items?} (roles empty for every member),
+--   with lan = true on those only on the home network unless way is "cloud"; a car dashboard (:car())
+--   without a remote PIN carries its widgets as items
 function DashboardAPI.remoteList(way)
     local out = {}
     for _, id in ipairs(_dashboardOrder) do
@@ -4294,7 +4432,11 @@ function DashboardAPI.remoteList(way)
         local roles = on and not (r.pin and not dash._pin) and remoteRoles(id, r.roles)
         if roles then
             local e = { id = id, name = tostring(dash._name), icon = dash._icon, roles = roles, pin = r.pin }
-            if r.cloud == false then e.lan = true end
+            if r.cloud == false then
+                e.lan = true
+            elseif dash._car and not r.pin then
+                e.car, e.items = true, DashboardBuilder._carItems(dash)
+            end
             out[#out + 1] = e
         end
     end
@@ -4766,6 +4908,7 @@ function DashboardAPI.list()
                 icon = dash._icon,
                 auth = dash._auth,
                 plugin = dash._plugin, -- set by plugin:dashboard
+                car = dash._car,
                 widgetCount = widgetCount,
                 widgets = widgets,
             })
@@ -5184,6 +5327,7 @@ function DashboardAPI.getDefinition(id, role)
         readonly = role ~= nil and dash._access == 'readonly' or nil,
         theme = Dashboard._themeOut(dash, id),
         width = dash._width,
+        car = dash._car,
         period = Dashboard.timeOfDay(),
         sections = sections,
         widgets = widgets,

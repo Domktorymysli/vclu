@@ -1106,7 +1106,7 @@ local function pack(...) return { n = select("#", ...), ... } end
 -- from the plugin's own function (barsOwn). A plugin's scene is a widget type (plugin:widget, #228)
 -- the user places on a dashboard of theirs.
 local DASH_DENY = { new = true, area = true, floor = true, room = true, covers = true, calendar = true,
-    schedule = true, eventScheduler = true, chart = true, scene = true, widget = true }
+    schedule = true, eventScheduler = true, chart = true, scene = true, widget = true, car = true }
 
 -- bars(id, label, source, opts) with a metric path reads the house's metrics: a plugin gives a function
 local function barsOwn(args)
@@ -1248,6 +1248,7 @@ local function dashboardFacade(sandbox, raw, log)
                         error("dashboard:" .. name .. " is not available in a plugin's dashboard yet: a plugin defines a "
                             .. "widget with plugin:widget and the user places it with section:widget", 2)
                     end
+                    if name == "car" then error("dashboard:car is not available in a plugin's dashboard: a car dashboard is a module's", 2) end
                     error("dashboard:" .. name .. " is not available in a plugin's dashboard: it reaches the house's objects", 2)
                 end
             end

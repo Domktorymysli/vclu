@@ -153,6 +153,7 @@ func TestPluginDashboardCallbacks(t *testing.T) {
 		"another self":  `local p = Plugin.getPlugin("@jan/zakupy-dom"); local a, b = p:dashboard("a"), p:dashboard("b"); a.build(b)`,
 		"area":          `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):area("Salon")`,
 		"floor":         `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):floor("Parter")`,
+		"car":           `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):car()`,
 		"covers":        `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):covers("c", "C", {"CLU1.ROL1"})`,
 		"calendar":      `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):calendar("c", "C", "dom")`,
 		"room":          `Plugin.getPlugin("@jan/zakupy-dom"):dashboard("a"):section("S"):room("r", "Salon")`,

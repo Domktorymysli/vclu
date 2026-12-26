@@ -1908,6 +1908,48 @@ Dashboard.new('wjazd')
   :build()
 ```
 
+### Car dashboard (:car())
+
+A dashboard marked `:car()` is also shown on the car's screen by the vclu apps: a grid of up to
+6 large buttons. It stays an ordinary dashboard (listed, opened and tried from the panel as any
+other), and its actions go the same way, with the same `:roles()`, `remote = 'readonly'` and
+`remote = { confirm = true }`. vclu checks it when the module loads, with the error at your line:
+
+- at most 6 widgets, in one section (no header, floor or area);
+- only `toggle`, `button`, `gate` and `cover` (a scene runs from a button); a cover needs `open`;
+- no `hold` (a car only taps): a gate needs `hold = false`; no `visible` (the car's grid is fixed);
+- no `remote = false` widget and no `:remote({ pin = true })`; the dashboard must be `:remote()`.
+
+A label over 12 characters is cut in the car: a warning in the log, not an error.
+
+```lua
+-- File: modules/dashboards/auto.lua
+local brama = _:get("CLU212345678.DOU0012")
+local garaz = _:get("CLU212345678.DOU0013")
+local ganek = _:get("CLU212345678.DOU0001")
+
+Dashboard.new('auto_tytus')
+  :name('Auto Tytusa')
+  :icon('car-front')
+  :car()                 -- for the car screen; checked when the module loads
+  :remote()
+  :roles('owner')
+  :section('Auto')
+    :button('gate_in', 'Brama', 'door-open', function() brama:switchOn(1000) end,
+        { remote = { confirm = true } })   -- the car asks first
+    :gate('garage', 'Garaż', { open = function() garaz:switchOn(1000) end,
+        close = function() garaz:switchOn(1000) end, hold = false })
+    :toggle('porch', 'Światło', 'lightbulb',
+        function() return ganek:getValue() == 1 end,
+        function(on) if on then ganek:switchOn() else ganek:switchOff() end end)
+    :button('leaving', 'Wychodzę', 'box-arrow-right', function() wychodze() end)   -- your scene's function
+  :build()
+```
+
+The apps get the car dashboards in the list of dashboards (`car` and `items`: id, name, icon,
+type, `confirm`, `close`, `stop`, `readonly`), through the cloud and on the LAN
+(`GET /api/v1/dashboards`); states come from the dashboard's values as on any dashboard.
+
 ### Toast (notification)
 
 Callbacks (onTap, onToggle, onSet, onSelect) can return a string.

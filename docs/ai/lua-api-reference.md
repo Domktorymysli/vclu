@@ -20,7 +20,7 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
-- [Dashboard](#dashboard) (100 functions)
+- [Dashboard](#dashboard) (102 functions)
 - [core.Draw](#coredraw) (15 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
@@ -1756,6 +1756,14 @@ Make the dashboard reachable from the apps: :remote() (or true) through vclu clo
 ### `DashboardBuilder:roles(...)`
 
 Who sees the remote dashboard in vclu cloud: people given one of these roles there (e.g. 'domownicy', 'gosia'). The cloud decides; vCLU only passes the names on. Without it every member of the home sees it. A function instead of names decides again and again (e.g. the cleaner only on Tuesdays 9-13): it returns the roles as a table, and the cloud gets each change within about 15 s; nil, an empty table or an error hide the dashboard from everyone in the cloud.
+
+### `DashboardBuilder:car()`
+
+Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no remote PIN, no lan = true (a car is away from home); it must be :remote(). Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
+
+### `SectionHandle:car()`
+
+Mark the dashboard for the apps' car screen (see DashboardBuilder:car).
 
 ### `DashboardBuilder:header()`
 
