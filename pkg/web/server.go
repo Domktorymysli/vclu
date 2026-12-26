@@ -215,7 +215,7 @@ type Server struct {
 
 	// the roles each remote dashboard names, for the app on the LAN (local.go)
 	remoteRolesMu    sync.Mutex
-	remoteRolesCache map[string][]string
+	remoteRolesCache map[string]remoteDash
 	remoteRolesAt    time.Time // when the cache was made: roles from a function change on their own
 	cameraDashMu     sync.Mutex
 	cameraDash       map[string]cameraDashEntry // the dashboards showing a camera (viewerCameraDashboards)
@@ -457,11 +457,9 @@ func (s *Server) authMiddleware() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		for _, p := range publicPaths {
-			if strings.HasPrefix(path, p) {
-				c.Next()
-				return
-			}
+		if publicPath(path, publicPaths) {
+			c.Next()
+			return
 		}
 
 		// Check if auth is enabled
@@ -506,6 +504,17 @@ func (s *Server) authMiddleware() gin.HandlerFunc {
 	}
 }
 
+// publicPath: an entry ending in "/" is a prefix; another is that path or one under it, so
+// "/mcp" lets "/mcp/..." through but not "/mcp-dashboard"
+func publicPath(path string, public []string) bool {
+	for _, p := range public {
+		if strings.HasSuffix(p, "/") && strings.HasPrefix(path, p) || path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // wizardOpen: the wizard API goes without a login only until the setup is finished
 func (s *Server) wizardOpen(path string) bool {
 	return strings.HasPrefix(path, "/api/wizard/") && !config.IsSetupComplete(s.serverDir)
@@ -529,11 +538,9 @@ func (s *Server) csrfMiddleware() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		for _, p := range publicPaths {
-			if strings.HasPrefix(path, p) {
-				c.Next()
-				return
-			}
+		if publicPath(path, publicPaths) {
+			c.Next()
+			return
 		}
 
 		// Skip if auth not enabled
@@ -1162,6 +1169,8 @@ func (s *Server) setupRoutes() {
 		api.GET("/debug/sources", s.handleAPIDebugSources)
 		api.GET("/debug/history", s.handleAPIDebugHistory)
 		api.GET("/debug/stats", s.handleAPIDebugStats)
+		api.GET("/debug/keep", s.handleAPIDebugKeep)
+		api.POST("/debug/keep", s.handleAPIDebugKeep)
 
 		// Stats/metrics endpoints
 		api.GET("/stats", s.handleAPIStats)

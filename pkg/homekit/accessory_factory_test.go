@@ -237,3 +237,16 @@ func TestNilValueNoResponse(t *testing.T) {
 		t.Errorf("roller without position answers %d", code)
 	}
 }
+
+// An analog input or a module's supply voltage (AnalogIN, "voltage") has no HomeKit accessory:
+// not a motion sensor as before #463. A DIN ("sensor") still is one.
+func TestVoltageNoAccessory(t *testing.T) {
+	s := &Server{}
+	if w := s.createExposedAccessory(ExposedObject{Path: "CLU212345678.POW0001", Type: "voltage", Name: "Zasilanie", Value: float64(24)}, true); w != nil {
+		t.Errorf("voltage became an accessory: %s", w.Type)
+	}
+	w := s.createExposedAccessory(ExposedObject{Path: "CLU212345678.DIN0001", Type: "sensor", Name: "Wejście", Value: float64(1)}, true)
+	if w == nil || findChar(w.Accessory, characteristic.TypeMotionDetected) == nil {
+		t.Error("a DIN is no longer a motion sensor")
+	}
+}

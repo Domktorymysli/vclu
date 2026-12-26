@@ -132,6 +132,11 @@
 }
 
 /* Log levels */
+.log-debug .log-message,
+.log-debug .log-source {
+    color: var(--text-muted);
+}
+
 .log-info .log-source {
     color: #5AD8C4;
 }

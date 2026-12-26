@@ -332,6 +332,7 @@ exposable := parsed.GetExposableObjects()  // wszystkie do MQTT
 | `ClassAnalogIN`    | 12        | Analog Input         |
 | `ClassAnalogOUT`   | 13        | Analog Output        |
 | `ClassROLLER`      | 24        | Roller (z pozycją)   |
+| `ClassPresenceSensor` | 40     | Czujnik obecności CLU Z-Wave (`PRE…`) |
 
 ## Helper functions
 

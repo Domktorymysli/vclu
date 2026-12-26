@@ -88,6 +88,8 @@ type Module struct {
 	Serial    uint64 // module ID, e.g. 330000001
 	InnerName string // its address as OM writes it, e.g. "13ab6681"
 	Type      string // module class in hex, e.g. "1e"
+	FwType    string // firmware type and API in hex, as the project has them ("" when not valid)
+	FwAPI     string
 }
 
 // Object is an input or output of a module.
@@ -182,7 +184,9 @@ var (
 	reCLUID = regexp.MustCompile(`^CLU\d+$`)
 	reObjID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 	reHex   = regexp.MustCompile(`^[0-9A-Fa-f]{1,8}$`)
-	reName  = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	// a Z-Wave device's module type on a CLU Z-Wave
+	reZWaveType = regexp.MustCompile(`^[0-9A-Fa-f]{12}$`)
+	reName      = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	// a user feature is a global of the CLU's Lua
 	reLuaName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
@@ -441,6 +445,8 @@ func (p *Project) readCLU(s *stream, n *node) CLU {
 		used[o.Module] = true
 		c.Objects = append(c.Objects, o)
 	}
+	zwave := zwaveHardware[c.HwType]
+	unwritten := map[uint64]bool{}
 	for _, m := range s.items(n, "modulesList") {
 		serial, err := strconv.ParseUint(s.text(m, "moduleID"), 10, 64)
 		if err != nil {
@@ -450,16 +456,21 @@ func (p *Project) readCLU(s *stream, n *node) CLU {
 		if !used[serial] || s.text(m, "active") == "false" {
 			continue
 		}
-		if !reHex.MatchString(s.text(m, "innerName")) || !reHex.MatchString(s.text(m, "moduleClass")) {
-			p.warn(fmt.Sprintf("%s: module %d has no valid address or class, left out", label, serial))
+		// a Z-Wave device's type is its manufacturer and product: 12 hex digits
+		class := s.text(m, "moduleClass")
+		validClass := reHex.MatchString(class) || zwave && reZWaveType.MatchString(class)
+		if !reHex.MatchString(s.text(m, "innerName")) || !validClass {
+			unwritten[serial] = true
 			continue
 		}
-		c.Modules = append(c.Modules, Module{
-			Serial:    serial,
-			InnerName: s.text(m, "innerName"),
-			Type:      s.text(m, "moduleClass"),
-		})
+		mod := Module{Serial: serial, InnerName: s.text(m, "innerName"), Type: class}
+		if fwt, fwa := s.text(m, "moduleTypeFirmware"), s.text(m, "moduleVersion"); reHex.MatchString(fwt) && reHex.MatchString(fwa) {
+			mod.FwType, mod.FwAPI = fwt, fwa
+		}
+		c.Modules = append(c.Modules, mod)
 	}
+	c.Objects = p.dropUnwritten(c.Objects, c.Modules, unwritten, label)
+	p.noteZWave(&c, label)
 	for _, pn := range s.items(n, "peripheryList") {
 		if s.text(pn, "isRemoved") == "true" {
 			continue

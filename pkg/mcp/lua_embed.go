@@ -37,3 +37,6 @@ func runLuaChunk(L *lua.LState, src string, args ...lua.LValue) error {
 
 //go:embed lua/plugins.lua
 var sandboxPluginsLua string
+
+//go:embed lua/calendars.lua
+var sandboxCalendarsLua string

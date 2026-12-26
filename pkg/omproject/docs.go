@@ -219,6 +219,9 @@ var verbs = map[int]map[string]string{
 	4:  {"Value": "getValue", "SetValue": "setValue", "SwitchOn": "switchOn", "SwitchOff": "switchOff", "Switch": "switch"},
 	5:  {"Value": "getValue", "SetValue": "setValue", "SwitchOff": "switchOff", "Switch": "toggle"},
 	11: {"MoveUp": "up", "MoveDown": "down", "Stop": "stop"},
+	// a Z-Wave relay and input, the same as a DOUT and a DIN
+	52: {"Value": "getValue", "SetValue": "setValue", "SwitchOn": "switchOn", "SwitchOff": "switchOff", "Switch": "switch"},
+	53: {"Value": "getValue"},
 }
 
 // reCall is a command in OM's notation that calls an object's method.

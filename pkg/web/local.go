@@ -429,17 +429,46 @@ func (s *Server) LocalHandler() http.Handler {
 	r.UseRawPath, r.UnescapePathValues = true, true
 	r.Use(gin.Recovery(), limitBody, markLAN, s.localViewer, staticCache)
 	r.GET("/api/local/ping", func(c *gin.Context) {
-		caps := []string{proto.CapIssuedAt}
+		caps := []string{proto.CapIssuedAt, LocalCapDashboards}
 		if s.matterCtl != nil && s.matterCtlRemoteChange(c) {
 			caps = append(caps, CapMatterCommission)
 		}
 		c.JSON(http.StatusOK, gin.H{"ok": true, "role": remoteRole(c), "caps": caps})
 	})
+	r.GET(PathLocalDashboards, s.handleLocalDashboards)
 	// a camera's stream address carries its password: only here, never through the tunnel
 	r.GET("/api/camera/:id/stream", s.handleLocalCameraStream)
 	s.remoteRoutes(r)
 	s.clientRoutes(r)
 	return r
+}
+
+// PathLocalDashboards lists on the LAN listener the dashboards a member's roles reach there:
+// the cloud's list never has those with :remote({ lan = true }). LocalCapDashboards in the
+// ping says it is served.
+const (
+	PathLocalDashboards = "/api/local/dashboards"
+	LocalCapDashboards  = "dashboards"
+)
+
+// handleLocalDashboards answers PathLocalDashboards for a member's local token (ClientDashboards,
+// lan: true on the LAN-only ones); a client of the device API has /api/v1/dashboards.
+func (s *Server) handleLocalDashboards(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	if !remoteActorRe.MatchString(c.GetString(ctxRemoteActor)) || s.luaExecutor == nil {
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": proto.ReasonNotFound})
+		return
+	}
+	var roles []string
+	if v, ok := c.Get(ctxViewerRoles); ok {
+		roles = v.([]string)
+	}
+	list, err := s.lanDashboards(func(dr []string) bool { return rolesAllow(dr, roles) })
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": proto.ReasonError})
+		return
+	}
+	c.JSON(http.StatusOK, ClientDashboards{Dashboards: list})
 }
 
 // markLAN marks the request as one on the LAN listener (ctxLAN).
@@ -466,19 +495,19 @@ func (s *Server) localViewer(c *gin.Context) {
 	// a dashboard naming roles (:roles()) only for who has one, and one the cloud does not list
 	// (its roles function hides it) for nobody: through the cloud the cloud checks this, on the
 	// LAN it is not in the way
-	if st := s.mayView(c.Request.URL.Path, roles, true); st != 0 {
+	if st := routeMayView(c, func(id string) int { return s.mayView(id, roles, true, true) }); st != 0 {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, role)
 	c.Set(ctxViewerRoles, roles)
-	c.Set(ctxRecheck, func(path string) int {
+	c.Set(ctxRecheck, func(id string) int {
 		_, _, roles, ok := s.local.Viewer(token)
 		if !ok {
 			return http.StatusUnauthorized
 		}
-		return s.mayView(path, roles, true)
+		return s.mayView(id, roles, true, true)
 	})
 	c.Next()
 }
@@ -496,7 +525,7 @@ func (s *Server) lanClientViewer(c *gin.Context, token string) {
 		return
 	}
 	actor, roles := clientActor(cl), cl.Roles
-	if st := s.clientMayView(c.Request.URL.Path, roles); st != 0 {
+	if st := routeMayView(c, func(id string) int { return s.clientMayView(id, roles) }); st != 0 {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
@@ -504,12 +533,12 @@ func (s *Server) lanClientViewer(c *gin.Context, token string) {
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, "member") // Lua only tells the house from a remote viewer (roleKey)
 	c.Set(ctxViewerRoles, roles)
-	c.Set(ctxRecheck, func(path string) int {
+	c.Set(ctxRecheck, func(id string) int {
 		_, roles, ok := s.lanClient(token)
 		if !ok {
 			return http.StatusUnauthorized
 		}
-		return s.clientMayView(path, roles)
+		return s.clientMayView(id, roles)
 	})
 	c.Next()
 }
@@ -546,27 +575,38 @@ func rolesAllow(dashboard, person []string) bool {
 	return false
 }
 
-// remoteDashboardRoles are the roles a remote dashboard names in Lua (:roles()), from the list
-// the cloud gets, and whether it is on that list (not when its roles function hides it); cached
-// until Lua reloads (DashboardsReloaded) or for remoteRolesFor.
-func (s *Server) remoteDashboardRoles(id string) ([]string, bool) {
-	s.remoteRolesMu.Lock()
-	defer s.remoteRolesMu.Unlock()
-	r, ok := s.remoteDashboardsLocked()[id]
-	return r, ok
+// remoteDash is a remote dashboard as the cache keeps it: its roles (:roles()) and whether it is
+// offered only on the LAN listener (:remote({ lan = true })).
+type remoteDash struct {
+	Roles   []string `json:"roles"`
+	LANOnly bool     `json:"lan"`
 }
 
-// remoteDashboardsFor are the ids of the remote dashboards roles reach (nil roles: those naming
-// none); named leaves out those naming no roles.
-func (s *Server) remoteDashboardsFor(roles []string, named bool) []string {
+// offered is whether the dashboard is offered on the LAN listener (lan) or through the tunnel.
+func (d remoteDash) offered(lan bool) bool { return lan || !d.LANOnly }
+
+// remoteDashboardRoles are the roles a remote dashboard names in Lua (:roles()), from the list
+// the cloud gets, and whether it is on that list for the way (lan: the LAN listener, else the
+// tunnel); not when its roles function hides it. Cached until Lua reloads (DashboardsReloaded)
+// or for remoteRolesFor.
+func (s *Server) remoteDashboardRoles(id string, lan bool) ([]string, bool) {
+	s.remoteRolesMu.Lock()
+	defer s.remoteRolesMu.Unlock()
+	d, ok := s.remoteDashboardsLocked()[id]
+	return d.Roles, ok && d.offered(lan)
+}
+
+// remoteDashboardsFor are the ids of the remote dashboards roles reach on the way (nil roles:
+// those naming none); named leaves out those naming no roles.
+func (s *Server) remoteDashboardsFor(roles []string, named, lan bool) []string {
 	s.remoteRolesMu.Lock()
 	defer s.remoteRolesMu.Unlock()
 	ids := []string{}
-	for id, dr := range s.remoteDashboardsLocked() {
-		if named && len(dr) == 0 {
+	for id, d := range s.remoteDashboardsLocked() {
+		if !d.offered(lan) || (named && len(d.Roles) == 0) {
 			continue
 		}
-		if rolesAllow(dr, roles) {
+		if rolesAllow(d.Roles, roles) {
 			ids = append(ids, id)
 		}
 	}
@@ -576,18 +616,18 @@ func (s *Server) remoteDashboardsFor(roles []string, named bool) []string {
 
 // remoteDashboardsLocked is the cached list, read again when it is older than remoteRolesFor;
 // remoteRolesMu held.
-func (s *Server) remoteDashboardsLocked() map[string][]string {
+func (s *Server) remoteDashboardsLocked() map[string]remoteDash {
 	if s.remoteRolesCache == nil || time.Since(s.remoteRolesAt) > remoteRolesFor {
-		s.remoteRolesCache, s.remoteRolesAt = map[string][]string{}, time.Now()
+		s.remoteRolesCache, s.remoteRolesAt = map[string]remoteDash{}, time.Now()
 		if s.luaExecutor != nil {
 			out, err := s.luaExecutor.Execute("Dashboard.API.remoteList()")
 			var list []struct {
-				ID    string   `json:"id"`
-				Roles []string `json:"roles"`
+				ID string `json:"id"`
+				remoteDash
 			}
 			if err == nil && json.Unmarshal([]byte(out), &list) == nil {
 				for _, d := range list {
-					s.remoteRolesCache[d.ID] = d.Roles
+					s.remoteRolesCache[d.ID] = d.remoteDash
 				}
 			}
 		}

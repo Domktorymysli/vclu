@@ -22,8 +22,9 @@ indexes `i` and parameters `self` in code that uses the registry.
 ## Dashboard.lua is at Lua's 200 locals
 A main chunk holds at most 200 local variables; `Dashboard.lua` uses them all. One more `local`
 at its top level stops it compiling (`register overflow`), the bootstrap logs it and every test
-needing `Dashboard` fails with `attempt to index a nil value`. Put new helpers in an existing
-table (`TextW`) or in the module they serve (`Camera._ofImage` in `Camera.lua`, #310).
+needing `Dashboard` fails with `attempt to index a nil value`. Its registers are full too: even a
+new top-level `function TextW.x` overflows. Put new code inside an existing function, or in the
+module it serves (`Camera._ofImage` in `Camera.lua`, #310).
 
 ## Scenes: `Draw.lua` builds, `pkg/scene` checks (#228)
 `section:scene` lives in `runtime/core/Draw.lua` (Dashboard.lua has no locals left); Dashboard.lua
@@ -221,6 +222,11 @@ TypeMap makes `THERMOSTAT` a `climate`, and `ExposedHandle:setValue` on a climat
 3 DeleteRule(id), 4 GetRule, 5 EnableRule, 6 DisableRule. Rule ids 1-16. Method 9 (delete all) is
 off in the definition: never send it. After a change the list is read again with `get(0)` in the
 background (`refresh`), never from a plugin's call (it has no clu permission): reads start on a timer.
+
+`PresenceSensor` (class 40, `PRE…`, Z-Wave CLUs only; `RemotePresenceSensor`): the value is feature 2
+PresenceDetected, not 0 (Timeout). v1 ends at feature 3, v2 adds 4 DetectionDelay, 5 Locked, 6 Mode, so
+only 0-3 are read. Events 2 and 3 mean different things in v1 and v2: follow the feature, not events.
+Kept only on a CLU Z-Wave (FwType 3 HwType 0x13, or 4/0), as no other CLU has the class. Not checked on hardware.
 
 ### A thermostat in Home Assistant (`climate`, #61)
 An object is a thermostat when it has `getValue` (temperature), `getTarget` and `setSetpoint`;

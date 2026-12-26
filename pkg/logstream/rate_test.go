@@ -41,7 +41,7 @@ func (failingWriter) Write(p []byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestBytesLastHour_NothingWrittenNothingCounted(t *testing.T) {
 	ls := NewLogStream(failingWriter{}, 10)
-	_, _ = ls.Write([]byte("2026/11/09 20:00:00 [DEBUG] dropped\n"))
+	_, _ = ls.Write([]byte("2026/11/09 20:00:00 [INFO] not written\n"))
 	if got := ls.BytesLastHour(); got != 0 {
 		t.Fatalf("counted %d", got)
 	}
@@ -53,6 +53,7 @@ func TestBytesLastHour_NothingWrittenNothingCounted(t *testing.T) {
 func TestBytesLastHour_LevelFilteredNotCounted(t *testing.T) {
 	var out bytes.Buffer
 	ls := NewLogStream(&out, 10)
+	ls.KeepDebug()
 	_, _ = ls.Write([]byte("2026/11/09 20:00:00 [DEBUG] MQTT publish\n"))
 	if got := ls.BytesLastHour(); got != 0 || out.Len() != 0 {
 		t.Fatalf("counted %d, stdout %q", got, out.String())

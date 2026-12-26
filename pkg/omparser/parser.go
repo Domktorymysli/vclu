@@ -27,8 +27,9 @@ var (
 	// CLU reference: CLU_0d1cf150 = OBJECT:new(1, 0xC0A80002) or OBJECT:new(1, 0xC0A80002, "CLU_0d1cf150")
 	reCLURef = regexp.MustCompile(`^(CLU_?\w+)\s*=\s*OBJECT:new\s*\(\s*1\s*,\s*(0x[0-9A-Fa-f]+)(?:\s*,\s*"[^"]*")?\s*\)`)
 
-	// Module definition: mm_330000027 = OBJECT:new(2, 0x13ab669b, 0x1e, "13ab669b")
-	reModule = regexp.MustCompile(`^(mm_\d+)\s*=\s*OBJECT:new\s*\(\s*2\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*"(\w+)"\s*\)`)
+	// Module definition: mm_330000027 = OBJECT:new(2, 0x13ab669b, 0x1e, "13ab669b") -- 330000027 02 01
+	// (the comment, when written: serial, firmware type, firmware API)
+	reModule = regexp.MustCompile(`^(mm_\d+)\s*=\s*OBJECT:new\s*\(\s*2\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*"(\w+)"\s*\)(?:\s*--\s*\d+\s+[0-9A-Fa-f]+\s+([0-9A-Fa-f]+))?`)
 
 	// IO object: DOU5048 = OBJECT:new(4, mm_330000027, 0) or OBJECT:new(4, mm_330000027, 0, "DOU5048")
 	// Any module-attached object matches: the `mm_<serial>` 2nd argument uniquely identifies
@@ -39,6 +40,7 @@ var (
 	// Peripheral object: THE0855 = OBJECT:new(18, "THE0855")
 	// The CLU's own objects (no module, no index). Thermostats (THE…) and event schedulers
 	// are kept, neither auto-exposed: a thermostat is a climate, exposed only by expose().
+	// A CLU Z-Wave's presence sensors are kept too; the rest are named in one warning.
 	rePeripheryObject = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*OBJECT:new\s*\(\s*(\d+)\s*,\s*"[^"]*"\s*\)`)
 
 	// GATE object: SAT0001 = GATE:new(100, "SAT0001"). A GATE's own objects, without a
@@ -70,6 +72,8 @@ func Parse(content string) (*ParsedOM, error) {
 	fv01 := make(map[string]bool)
 	// GATE objects, kept once the header says which GATE this is
 	var gateObjects []GrentonObject
+	leftOut := map[ObjectClass][]string{} // CLU objects without a proxy, by class
+	var presence []GrentonObject
 
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
@@ -140,7 +144,9 @@ func Parse(content string) (*ParsedOM, error) {
 				ID:         matches[1],
 				Address:    addr,
 				ModuleType: modType,
+				ZWave:      isZWaveType(matches[3]),
 				Serial:     matches[4],
+				FwAPI:      matches[5],
 			})
 			continue
 		}
@@ -186,12 +192,15 @@ func Parse(content string) (*ParsedOM, error) {
 				return nil, fmt.Errorf("line %d: invalid class: %s", i+1, matches[2])
 			}
 
-			if !strings.HasPrefix(matches[1], "THE") && ObjectClass(classInt) != ClassEventScheduler {
+			class := ObjectClass(classInt)
+			obj := GrentonObject{ID: matches[1], Class: class}
+			if class == ClassPresenceSensor {
+				presence = append(presence, obj) // kept once the header says it is a CLU Z-Wave
 				continue
 			}
-			obj := GrentonObject{
-				ID:    matches[1],
-				Class: ObjectClass(classInt),
+			if !strings.HasPrefix(matches[1], "THE") && class != ClassEventScheduler {
+				leftOut[class] = append(leftOut[class], matches[1])
+				continue
 			}
 			result.Objects = append(result.Objects, obj)
 			result.ObjectMap[obj.ID] = obj
@@ -273,6 +282,45 @@ func Parse(content string) (*ParsedOM, error) {
 		result.ObjectMap[obj.ID] = obj
 	}
 
+	// A Z-Wave class means something only on a Z-Wave device, and a TF-Bus class nothing there
+	zwave := map[string]bool{}
+	for _, m := range result.Modules {
+		zwave[m.ID] = m.ZWave
+	}
+	for i, obj := range result.Objects {
+		if obj.ModuleID == "" || zwave[obj.ModuleID] == obj.Class.IsZWave() || obj.Class.String() == "UNKNOWN" {
+			continue
+		}
+		where := "a Z-Wave device"
+		if !zwave[obj.ModuleID] {
+			where = "a module that is no Z-Wave device"
+		}
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"%s: class %d on %s is not a %s, listed without a type", obj.ID, obj.Class, where, obj.Class))
+		obj.Class = ClassUnknown
+		result.Objects[i] = obj
+		result.ObjectMap[obj.ID] = obj
+	}
+
+	// Class 40 is a PresenceSensor only on a CLU Z-Wave
+	for _, obj := range presence {
+		if !result.CLU.IsZWave() {
+			result.Warnings = append(result.Warnings, fmt.Sprintf(
+				"%s: class 40 is a presence sensor only on a CLU Z-Wave (FwType 00000003, HwType 00000013); this CLU has FwType %q, HwType %q, left out",
+				obj.ID, result.CLU.FwType, result.CLU.HwType))
+			continue
+		}
+		if _, dup := result.ObjectMap[obj.ID]; dup {
+			continue
+		}
+		result.Objects = append(result.Objects, obj)
+		result.ObjectMap[obj.ID] = obj
+	}
+
+	if w := leftOutWarning(leftOut, ioNames); w != "" {
+		result.Warnings = append(result.Warnings, w)
+	}
+
 	// Apply collected IO names to objects
 	for i, obj := range result.Objects {
 		if name, ok := ioNames[obj.ID]; ok {
@@ -306,15 +354,11 @@ func parseHexUint32(s string) (uint32, error) {
 	return uint32(val), nil
 }
 
-// parseHexInt parses a hex string to int
-func parseHexInt(s string) (int, error) {
+// parseHexInt parses a hex string to int64: a Z-Wave device's type id has 12 digits
+func parseHexInt(s string) (int64, error) {
 	s = strings.TrimPrefix(s, "0x")
 	s = strings.TrimPrefix(s, "0X")
-	val, err := strconv.ParseInt(s, 16, 32)
-	if err != nil {
-		return 0, err
-	}
-	return int(val), nil
+	return strconv.ParseInt(s, 16, 64)
 }
 
 // IPToString converts a uint32 IP to dotted string

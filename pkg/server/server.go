@@ -191,6 +191,7 @@ func (s *Server) reloadLua() error {
 	// Generate local proxy file (registers local DIN/DOUT in _registry)
 	importsDir := config.GetOMFilesDir(s.serverDir)
 	omparser.GenerateLocalProxyFile(cluDataPath, importsDir)
+	takeVirtualModuleIDs(s.serverDir)
 
 	// a restored backup can bring om.lua copies that still have a GATE's settings
 	stripStoredGateSettings(importsDir)
@@ -398,6 +399,7 @@ func (s *Server) LoadInitialData() {
 	// Generate local proxy file (registers local DIN/DOUT in _registry)
 	importsDir := config.GetOMFilesDir(s.serverDir)
 	omparser.GenerateLocalProxyFile(cluDataPath, importsDir)
+	takeVirtualModuleIDs(s.serverDir)
 
 	// om.lua copies kept before vCLU removed a GATE's settings (passwords, keys, Wi-Fi) lose them
 	stripStoredGateSettings(importsDir)

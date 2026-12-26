@@ -15,8 +15,8 @@ type Use struct {
 const UsesScript = `Dashboard.API.media()`
 
 // RemoteUsesScript asks the same for a remote viewer: remote dashboards, without widgets marked
-// remote = false.
-const RemoteUsesScript = `Dashboard.API.media("member")`
+// remote = false, on any way (the viewer's way is checked per dashboard).
+const RemoteUsesScript = `Dashboard.API.media(Dashboard.API._via("member"))`
 
 // ParseUses reads UsesScript's answer: media name → the places that name it.
 func ParseUses(out string) (map[string][]Use, error) {

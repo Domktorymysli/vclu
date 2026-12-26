@@ -29,6 +29,7 @@ func TestClientReportNotOnStdoutByDefault(t *testing.T) {
 
 	var stdout bytes.Buffer
 	ls := logstream.NewLogStream(&stdout, 100)
+	ls.KeepDebug() // the buffer has debug only on request (#463)
 	log.SetOutput(ls)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 

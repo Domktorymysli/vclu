@@ -44,7 +44,7 @@ func (p *Project) OMLua(c CLU) string {
 	}
 	b.WriteString("\n-- MODULES\n")
 	for _, m := range c.Modules {
-		fmt.Fprintf(&b, "mm_%d = OBJECT:new(2, 0x%08x, 0x%s, %q)\n", m.Serial, m.Serial, m.Type, m.InnerName)
+		fmt.Fprintf(&b, "mm_%d = OBJECT:new(2, 0x%08x, 0x%s, %q)%s\n", m.Serial, m.Serial, m.Type, m.InnerName, zwaveFirmware(m))
 	}
 	b.WriteString("\n-- IO_MODULES\n")
 	for _, o := range c.Objects {

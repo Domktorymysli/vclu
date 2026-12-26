@@ -116,7 +116,10 @@ func TestGenerateProxyRealFile(t *testing.T) {
 
 	// Verify counts match parsed
 	expectedDout := len(parsed.GetObjectsByClass(ClassDOUT))
-	expectedDin := len(parsed.GetObjectsByClass(ClassDIN)) + len(parsed.GetObjectsByClass(ClassAnalogIN))
+	expectedDin := len(parsed.GetObjectsByClass(ClassDIN))
+	if n, want := strings.Count(lua, `, "AnalogIN")`), len(parsed.GetObjectsByClass(ClassAnalogIN)); n != want || want == 0 {
+		t.Errorf("AnalogIN as RemoteValueSensor = %d, want %d", n, want)
+	}
 
 	if doutCount != expectedDout {
 		t.Errorf("Switch count = %d, want %d", doutCount, expectedDout)

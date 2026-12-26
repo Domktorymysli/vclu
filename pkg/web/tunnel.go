@@ -92,17 +92,18 @@ func (s *Server) tunnelViewer(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	check := func(path string) int {
+	check := func(id string, viewer bool) int {
 		if s.local == nil {
-			return s.mayView(path, nil, false)
+			return s.mayView(id, nil, false, false)
 		}
 		roles, member, known := s.local.MemberRoles(actor)
-		if known && !member && viewerPath(path) {
+		if known && !member && viewer {
 			return http.StatusNotFound
 		}
-		return s.mayView(path, roles, known)
+		return s.mayView(id, roles, known, false)
 	}
-	if st := check(c.Request.URL.Path); st != 0 {
+	viewer := viewerPath(c.Request.URL.Path)
+	if st := routeMayView(c, func(id string) int { return check(id, viewer) }); st != 0 {
 		c.AbortWithStatusJSON(st, gin.H{"error": "Dashboard not found"})
 		return
 	}
@@ -113,13 +114,13 @@ func (s *Server) tunnelViewer(c *gin.Context) {
 	}
 	c.Set(ctxRemoteActor, actor)
 	c.Set(ctxRemoteRole, role)
-	c.Set(ctxRecheck, check)
+	c.Set(ctxRecheck, func(id string) int { return check(id, true) })
 	c.Next()
 }
 
 // ctxViewerRoles holds a remote viewer's home roles ([]string) when the house knows them;
-// ctxRecheck a func(path string) int telling whether the viewer may still have path now (0, or
-// the status a new request would get), for a live socket that outlives a request.
+// ctxRecheck a func(id string) int telling whether the viewer may still have dashboard id now
+// (0, or the status a new request would get), for a live socket that outlives a request.
 const (
 	ctxViewerRoles = "viewer_roles"
 	ctxRecheck     = "viewer_recheck"
@@ -130,23 +131,45 @@ func viewerPath(p string) bool {
 	return dashboardOfPath(p) != "" || strings.HasPrefix(p, "/api/camera/") || strings.HasPrefix(p, "/media/")
 }
 
-// mayView is the status a remote viewer with roles gets for path: 0 to pass, 404 for a
-// dashboard the cloud's list leaves out (its roles function hides it) or, with known, that
-// their roles do not reach. known false (the cloud alone knows the roles) checks only the list.
-func (s *Server) mayView(path string, roles []string, known bool) int {
-	if id := dashboardOfPath(path); id != "" {
-		if dr, listed := s.remoteDashboardRoles(id); !listed || (known && !rolesAllow(dr, roles)) {
+// routeDashboard is the dashboard id the matched route serves (c.Param), "" for a route about
+// none; ok is false for an id the path does not carry plainly, refused as an unknown dashboard.
+func routeDashboard(c *gin.Context) (id string, ok bool) {
+	fp := c.FullPath()
+	if !strings.HasPrefix(fp, "/d/:id") && !strings.HasPrefix(fp, "/api/dashboard/:id") {
+		return "", true
+	}
+	id = c.Param("id")
+	plain := id != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\%")
+	return id, plain && id == dashboardOfPath(c.Request.URL.Path)
+}
+
+// routeMayView is may(id) for the dashboard the route serves, 404 for an id not carried plainly.
+func routeMayView(c *gin.Context, may func(id string) int) int {
+	id, ok := routeDashboard(c)
+	if !ok {
+		return http.StatusNotFound
+	}
+	return may(id)
+}
+
+// mayView is the status a remote viewer with roles gets for dashboard id ("" for none): 0 to
+// pass, 404 for a dashboard not offered on this way (lan: the LAN listener, else the tunnel),
+// one its roles function hides or, with known, one their roles do not reach. known false (the
+// cloud alone knows the roles) checks only the list.
+func (s *Server) mayView(id string, roles []string, known, lan bool) int {
+	if id != "" {
+		if dr, listed := s.remoteDashboardRoles(id, lan); !listed || (known && !rolesAllow(dr, roles)) {
 			return http.StatusNotFound
 		}
 	}
 	return 0
 }
 
-// viewerRecheck is whether the viewer of c may still have path (see ctxRecheck): 0 for the
-// house, which its own auth checks.
-func viewerRecheck(c *gin.Context, path string) int {
+// viewerRecheck is whether the viewer of c may still have dashboard id (see ctxRecheck): 0 for
+// the house, which its own auth checks.
+func viewerRecheck(c *gin.Context, id string) int {
 	if f, ok := c.Get(ctxRecheck); ok {
-		return f.(func(string) int)(path)
+		return f.(func(string) int)(id)
 	}
 	return 0
 }
@@ -154,21 +177,37 @@ func viewerRecheck(c *gin.Context, path string) int {
 // remoteRole is the cloud role of a request through the tunnel, "" for the house.
 func remoteRole(c *gin.Context) string { return c.GetString(ctxRemoteRole) }
 
-// roleArg is the role as the last argument of a Dashboard.API call, nothing for the house.
-// The role is one of remoteRoles, so it needs no escaping.
-func roleArg(c *gin.Context) string {
+// remoteWay is the way a remote viewer came: "lan" (the LAN listener) or "cloud".
+func remoteWay(c *gin.Context) string {
+	if c.GetBool(ctxLAN) {
+		return "lan"
+	}
+	return "cloud"
+}
+
+// roleLua is the remote viewer's role as a Lua expression, "nil" for the house; Lua also learns
+// the way, so it refuses a dashboard not offered there. The role is one of remoteRoles.
+func roleLua(c *gin.Context) string {
 	if r := remoteRole(c); r != "" {
-		return `, "` + r + `"`
+		return `Dashboard.API._via("` + r + `", "` + remoteWay(c) + `")`
+	}
+	return "nil"
+}
+
+// roleArg is the role as the last argument of a Dashboard.API call, nothing for the house.
+func roleArg(c *gin.Context) string {
+	if remoteRole(c) != "" {
+		return ", " + roleLua(c)
 	}
 	return ""
 }
 
-// roleKey separates cached answers per remote role. Every remote viewer shares one answer: Lua
+// roleKey separates cached answers per remote role and way. Every remote viewer shares one answer: Lua
 // tells only the house (role nil) from a remote viewer, and which dashboards a person sees is
 // checked before the cache. An argument per person in Dashboard.API would have to be in the key.
 func roleKey(c *gin.Context) string {
 	if r := remoteRole(c); r != "" {
-		return "\x00remote:" + r
+		return "\x00remote:" + r + ":" + remoteWay(c)
 	}
 	return ""
 }
@@ -207,7 +246,7 @@ func (s *Server) viewerCameraDashboards(c *gin.Context, id string) []string {
 	}
 	// a client of the device API sees no dashboard naming no roles (clientMayView)
 	client := strings.HasPrefix(c.GetString(ctxRemoteActor), "client:")
-	only, _ := json.Marshal(s.remoteDashboardsFor(roles, client))
+	only, _ := json.Marshal(s.remoteDashboardsFor(roles, client, c.GetBool(ctxLAN)))
 	key := roleKey(c) + "\x00" + string(only) + "\x00" + id
 	s.cameraDashMu.Lock()
 	e, ok := s.cameraDash[key]

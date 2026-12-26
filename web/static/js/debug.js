@@ -16,7 +16,40 @@ function DebugConsole(options) {
 
     // DOM elements (cached after init)
     this.elements = {};
+    this.debugTimer = null;
+    this.debugLeft = 0;
 }
+
+// Levels in order: the filter shows the one chosen and above
+DebugConsole.LEVELS = { debug: 0, info: 1, warning: 2, warn: 2, error: 3 };
+
+/**
+ * The level of an entry: its [TAG] when it has one, else the level guessed from its words
+ * @param {Object} entry - Log entry object
+ * @returns {string} debug, info, warning or error
+ */
+DebugConsole.entryLevel = function(entry) {
+    var lvl = entry.tag_level || entry.level || 'info';
+    return lvl === 'warn' ? 'warning' : lvl;
+};
+
+/**
+ * Whether an entry of level passes the filter min ('' shows all)
+ */
+DebugConsole.levelVisible = function(level, min) {
+    if (!min) return true;
+    var l = DebugConsole.LEVELS[level];
+    return (l === undefined ? 1 : l) >= DebugConsole.LEVELS[min];
+};
+
+/**
+ * Seconds as m:ss
+ */
+DebugConsole.formatLeft = function(seconds) {
+    var s = Math.max(0, Math.round(seconds));
+    var sec = s % 60;
+    return Math.floor(s / 60) + ':' + (sec < 10 ? '0' : '') + sec;
+};
 
 /**
  * Initialize the debug console
@@ -34,6 +67,8 @@ DebugConsole.prototype.init = function() {
         clearBtn: document.getElementById('clearBtn'),
         downloadBtn: document.getElementById('downloadBtn'),
         autoScrollCb: document.getElementById('autoScrollCb'),
+        debugBtn: document.getElementById('showDebugBtn'),
+        debugLeft: document.getElementById('debugLeft'),
         countBadge: document.getElementById('logCount'),
         connectionStatus: document.getElementById('connectionStatus')
     };
@@ -82,8 +117,90 @@ DebugConsole.prototype.init = function() {
         });
     }
 
+    if (this.elements.debugBtn) {
+        this.elements.debugBtn.addEventListener('click', function() {
+            self.setDebug(!(self.debugLeft > 0));
+        });
+        this.loadDebug();
+    }
+
     // Connect SSE
     this.connect();
+};
+
+/**
+ * Read whether debug lines are kept now
+ */
+DebugConsole.prototype.loadDebug = function() {
+    var self = this;
+    return fetch('/api/debug/keep')
+        .then(function(r) { return r.json(); })
+        .then(function(st) { self.showDebug(st); })
+        .catch(function() {});
+};
+
+/**
+ * Start or stop keeping debug lines for 15 minutes
+ * @param {boolean} on - true starts (or restarts) the window
+ */
+DebugConsole.prototype.setDebug = function(on) {
+    var self = this;
+    return fetch('/api/debug/keep', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ on: on })
+    })
+        .then(function(r) { return r.json(); })
+        .then(function(st) {
+            // debug lines are seen only with the filter at debug
+            if (on && self.elements.levelSelect && self.elements.levelSelect.value === 'info') {
+                self.elements.levelSelect.value = 'debug';
+                self.applyFilters();
+            }
+            self.showDebug(st);
+        })
+        .catch(function() {});
+};
+
+/**
+ * Show the "Show debug" state and count its time down
+ * @param {Object} st - /api/debug/keep answer
+ */
+DebugConsole.prototype.showDebug = function(st) {
+    var self = this;
+    var btn = this.elements.debugBtn;
+    var left = this.elements.debugLeft;
+    if (this.debugTimer) {
+        clearInterval(this.debugTimer);
+        this.debugTimer = null;
+    }
+    this.debugLeft = st && st.on ? (st.left_s || 0) : 0;
+    if (!btn) return;
+    if (st && st.always) {
+        btn.disabled = true;
+        btn.title = btn.dataset.always || '';
+        if (left) left.textContent = '';
+        return;
+    }
+    var render = function() {
+        var on = self.debugLeft > 0;
+        btn.classList.toggle('btn-warning', on);
+        btn.classList.toggle('btn-outline-secondary', !on);
+        btn.innerHTML = '<i class="bi bi-bug"></i> ' + VCLU.esc(on ? btn.dataset.off : btn.dataset.on);
+        if (left) left.textContent = on ? DebugConsole.formatLeft(self.debugLeft) : '';
+    };
+    render();
+    if (this.debugLeft > 0) {
+        this.debugTimer = setInterval(function() {
+            self.debugLeft--;
+            render();
+            if (self.debugLeft <= 0) {
+                clearInterval(self.debugTimer);
+                self.debugTimer = null;
+                self.loadDebug();
+            }
+        }, 1000);
+    }
 };
 
 /**
@@ -179,8 +296,9 @@ DebugConsole.prototype.appendLog = function(entry) {
 
     // Create log element
     var div = document.createElement('div');
-    div.className = 'log-entry log-' + entry.level;
-    div.dataset.level = entry.level;
+    var level = DebugConsole.entryLevel(entry);
+    div.className = 'log-entry log-' + level;
+    div.dataset.level = level;
     div.dataset.source = entry.source || '';
     div.dataset.id = entry.id;
     div.innerHTML = this._formatEntry(entry);
@@ -248,7 +366,7 @@ DebugConsole.prototype._applyFilterToEntry = function(entry) {
     var source = this.elements.sourceSelect ? this.elements.sourceSelect.value : '';
 
     var matchSearch = !search || entry.textContent.toLowerCase().indexOf(search) !== -1;
-    var matchLevel = !level || entry.dataset.level === level;
+    var matchLevel = DebugConsole.levelVisible(entry.dataset.level, level);
     var matchSource = !source || entry.dataset.source === source;
 
     entry.style.display = (matchSearch && matchLevel && matchSource) ? '' : 'none';
@@ -385,7 +503,7 @@ function RegistryBrowser(options) {
         'ROLLER': 'RemoteCover',
         'LEDRGB': 'RemoteRGBLight',
         'AnalogOUT': 'RemoteNumber',
-        'AnalogIN': 'RemoteNumber',
+        'AnalogIN': 'RemoteValueSensor',
         'plugin': 'Plugin'
     };
 

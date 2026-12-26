@@ -56,6 +56,9 @@ type gPart struct {
 	ActionOff     json.RawMessage `json:"actionOff"`
 	ActionClick   json.RawMessage `json:"actionClick"`
 	ClickAction   json.RawMessage `json:"clickAction"`
+	// VALUE_DOUBLE's halves
+	Precision *int   `json:"precision"`
+	ValueType string `json:"valueType"`
 	// DIMMER_V2's object
 	OnAction       json.RawMessage `json:"onAction"`
 	OffAction      json.RawMessage `json:"offAction"`
@@ -83,6 +86,8 @@ type gWidget struct {
 	ButtonMonostable      *gPart          `json:"buttonMonostable"`
 	ButtonMonostableFirst *gPart          `json:"buttonMonostableFirst"`
 	ButtonMonostableSec   *gPart          `json:"buttonMonostableSecond"`
+	ComponentLeft         *gPart          `json:"componentLeft"`
+	ComponentRight        *gPart          `json:"componentRight"`
 	Object                *gPart          `json:"object"`
 	ThermostatCurrentTemp *gPart          `json:"thermostatCurrentTemp"`
 	ThermostatTargetTemp  *gPart          `json:"thermostatTargetTemp"`
@@ -333,6 +338,28 @@ func (t *translation) widget(g gWidget, n int) {
 			w.Decimals = &d
 		}
 		t.add(w)
+	case "VALUE_DOUBLE":
+		// two values on one tile: each half a status of its own
+		for i, c := range []*gPart{g.ComponentLeft, g.ComponentRight} {
+			c = orEmpty(c)
+			var bound struct {
+				CluID string `json:"cluId"`
+			}
+			if _ = json.Unmarshal(c.Value, &bound); bound.CluID == "" {
+				continue // a half left empty in OM shows nothing there either
+			}
+			l := text(c.Label)
+			if l == "" {
+				l = label
+			}
+			w := dashspec.Widget{Kind: dashspec.Status, ID: t.id(g, n, "_"+strconv.Itoa(i+1)), Label: l,
+				Read: t.read(c.Value, "value"), Unit: unit(c.Unit)}
+			if c.Precision != nil && c.ValueType != "STRING" {
+				d := min(max(*c.Precision, 0), 6)
+				w.Decimals = &d
+			}
+			t.add(w)
+		}
 	case "TEXT":
 		t.add(dashspec.Widget{Kind: dashspec.Status, ID: t.id(g, n, ""), Label: label, Read: t.read(g.Text, "text")})
 	case "CONTACT_SENSOR":
@@ -499,6 +526,16 @@ func (t *translation) call(raw json.RawMessage, key string) *gCall {
 	return c
 }
 
+// emptyCall is a call without a CLU, as myGrenton keeps an action that was never set.
+func emptyCall(raw json.RawMessage) bool {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return false
+	}
+	clu, _ := m["cluId"].(string)
+	return clu == ""
+}
+
 // scalar is a JSON string or number as text, "" for anything else.
 func scalar(v any) string {
 	switch v := v.(type) {
@@ -551,6 +588,9 @@ func (t *translation) read(raw json.RawMessage, key string) *dashspec.Read {
 
 // action translates a PSEUDO_METHOD, METHOD, VARIABLE or SCRIPT call.
 func (t *translation) action(raw json.RawMessage, key string) *dashspec.Action {
+	if emptyCall(raw) {
+		return nil // no action set in myGrenton: nothing left out
+	}
 	c := t.call(raw, key)
 	if c == nil {
 		return nil
