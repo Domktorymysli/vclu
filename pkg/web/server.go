@@ -184,6 +184,8 @@ type Server struct {
 	homekitSyncTimer *time.Timer // a pending bridge rebuild (scheduleHomeKitSync)
 	matter           MatterBridge
 	matterCtl        MatterController
+	matterRmMu       sync.Mutex
+	matterRm         map[string]*matterRemoval // removals running, by device id
 	onAccessChange   func()
 	automations      *automation.Engine
 	automationViewer func(actor, path string) bool // see SetAutomationViewer

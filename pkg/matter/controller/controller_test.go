@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -590,5 +591,140 @@ func TestConvert(t *testing.T) {
 		if got := convert(c.kind, c.in); got != c.want {
 			t.Errorf("%s %v: %v", c.kind, c.in, got)
 		}
+	}
+}
+
+// The same device asked again while its pairing runs (a client that retries the same request)
+// gets the running job, in either form and however the code is typed; another device is busy.
+func TestCommissionAskedAgain(t *testing.T) {
+	silent, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		t.Skip("no IPv6 loopback")
+	}
+	defer func() { _ = silent.Close() }()
+	go func() {
+		b := make([]byte, 2048)
+		for {
+			if _, _, err := silent.ReadFrom(b); err != nil {
+				return
+			}
+		}
+	}()
+	addr := netip.MustParseAddrPort(silent.LocalAddr().String())
+	start := func(t *testing.T) (*Manager, *logBuf) {
+		logs := &logBuf{}
+		m := New(Options{Dir: t.TempDir(), NoDiscovery: true, Listen: netip.MustParseAddrPort("[::1]:0"), Logf: logs.logf,
+			Address: func(onboarding.Payload) netip.AddrPort { return addr }})
+		if err := m.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(m.Stop)
+		return m, logs
+	}
+	same := func(t *testing.T, m *Manager, reqs ...CommissionRequest) string {
+		t.Helper()
+		ids := make([]string, len(reqs))
+		errs := make([]error, len(reqs))
+		var wg sync.WaitGroup
+		for i, r := range reqs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				j, err := m.Commission(r)
+				ids[i], errs[i] = j.ID, err
+			}()
+		}
+		wg.Wait()
+		for i := range reqs {
+			if errs[i] != nil || ids[i] != ids[0] {
+				t.Fatalf("request %d: %q %v, first %q", i, ids[i], errs[i], ids[0])
+			}
+		}
+		return ids[0]
+	}
+	other, _ := (&onboarding.Payload{Passcode: 20202022, Discriminator: onboarding.LongDiscriminator(3840)}).ManualCode()
+
+	t.Run("code", func(t *testing.T) {
+		m, logs := start(t)
+		valid, _ := (&onboarding.Payload{Passcode: 20202021, Discriminator: onboarding.LongDiscriminator(3840)}).ManualCode()
+		dashed := valid[:4] + "-" + valid[4:7] + "-" + valid[7:]
+		id := same(t, m, CommissionRequest{Payload: valid, By: "a"}, CommissionRequest{Payload: valid, By: "b"},
+			CommissionRequest{Payload: " " + dashed + "\n"}, CommissionRequest{Payload: valid, Name: "Inna"})
+		if j, ok := m.Job(id); !ok || j.Status != StatePending {
+			t.Fatalf("%+v", j)
+		}
+		for _, r := range []CommissionRequest{{Payload: other}, {Passcode: 20202021, Address: addr}} {
+			if _, err := m.Commission(r); CodeOf(err) != CodeBusy {
+				t.Fatalf("another device: %v", err)
+			}
+		}
+		m.mu.Lock()
+		started, jobs := len(m.starts), len(m.jobs)
+		m.mu.Unlock()
+		if started != 1 || jobs != 1 || strings.Count(logs.String(), "started by") != 1 {
+			t.Fatalf("%d started, %d jobs, logs:\n%s", started, jobs, logs)
+		}
+		if strings.Contains(logs.String(), valid) || strings.Contains(logs.String(), "20202021") {
+			t.Fatal("the code in the log")
+		}
+		if j, _ := m.Job(id); j.Status != StatePending {
+			t.Fatalf("ended meanwhile: %+v", j)
+		}
+	})
+	t.Run("passcode", func(t *testing.T) {
+		m, _ := start(t)
+		port := netip.AddrPortFrom(addr.Addr(), addr.Port()+1)
+		id := same(t, m, CommissionRequest{Passcode: 20202021, Address: addr}, CommissionRequest{Passcode: 20202021, Address: addr, VendorID: 5264})
+		for _, r := range []CommissionRequest{{Passcode: 20202022, Address: addr}, {Passcode: 20202021, Address: port},
+			{Passcode: 20202021, Address: netip.MustParseAddrPort("[fd00::5]:5540")}, {Payload: other}} {
+			if _, err := m.Commission(r); CodeOf(err) != CodeBusy {
+				t.Fatalf("another device %v: %v", r.Address, err)
+			}
+		}
+		if j, _ := m.Job(id); j.Status != StatePending {
+			t.Fatalf("ended meanwhile: %+v", j)
+		}
+	})
+}
+
+// Concurrent requests for one device make one pairing; once it ended, the next starts a new one.
+func TestCommissionAskedAgainOnDevice(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	dev := newTestDevice(t, "SN-4")
+	logs := &logBuf{}
+	m := newManager(t, t.TempDir(), dev, logs)
+	code := dev.manual(t)
+	ids := make(chan string, 4)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			j, err := m.Commission(CommissionRequest{Payload: code, Name: "Plug"})
+			if err != nil {
+				t.Error(err)
+			}
+			ids <- j.ID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	first := <-ids
+	for id := range ids {
+		if id != first {
+			t.Fatalf("jobs %s and %s", first, id)
+		}
+	}
+	if j := waitJob(t, m, first); j.Status != StateCommissioned {
+		t.Fatalf("%+v", j)
+	}
+	if n := strings.Count(logs.String(), "started by"); n != 1 || len(m.Devices()) != 1 || dev.fabrics() != 1 {
+		t.Fatalf("%d pairings, %d devices, %d fabrics", n, len(m.Devices()), dev.fabrics())
+	}
+	j, err := m.Commission(CommissionRequest{Payload: code})
+	if err != nil || j.ID == first {
+		t.Fatalf("after the end: %+v %v", j, err)
 	}
 }

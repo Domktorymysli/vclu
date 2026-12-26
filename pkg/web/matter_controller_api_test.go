@@ -30,6 +30,8 @@ type fakeMatterCtl struct {
 	refuse   error
 	reqs     []mc.CommissionRequest
 	budget   time.Duration // the time Remove was given
+	hold     chan struct{} // Remove of a known device waits for it to close
+	removes  int           // Remove calls for a known device
 }
 
 func (f *fakeMatterCtl) Status() mc.Status {
@@ -73,6 +75,17 @@ func (f *fakeMatterCtl) Remove(ctx context.Context, id string, force bool) error
 	}
 	if id != "gniazdko" {
 		return mc.ErrUnknownDevice
+	}
+	f.mu.Lock()
+	f.removes++
+	hold := f.hold
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return &mc.Error{Code: mc.CodeUnreachable, Err: ctx.Err()}
+		}
 	}
 	if !force {
 		return &mc.Error{Code: mc.CodeUnreachable, Err: errors.New("no answer")}
@@ -342,6 +355,63 @@ func TestMatterCtlRemoveBudget(t *testing.T) {
 	}
 	if f.budget <= 0 || f.budget > 15*time.Second {
 		t.Fatalf("Remove was given %v", f.budget)
+	}
+}
+
+// A DELETE repeated while the removal runs (a client that retries the same request) waits for
+// it and gets the same answer, force or not; the first client going away does not end it.
+// Another device is answered on its own.
+func TestMatterCtlRemoveTwice(t *testing.T) {
+	e := newHistoryEnv(t)
+	f := &fakeMatterCtl{hold: make(chan struct{})}
+	e.s.SetMatterController(f)
+	ctx, gone := context.WithCancel(context.Background())
+	req := httptest.NewRequest("DELETE", "/api/matter/controller/devices/gniazdko", nil).WithContext(ctx)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: e.session})
+	req.Header.Set("X-CSRF-Token", e.csrf)
+	first := make(chan struct{})
+	go func() {
+		defer close(first)
+		e.s.router.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	removes := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.removes
+	}
+	for deadline := time.Now().Add(5 * time.Second); removes() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no removal")
+		}
+	}
+	gone()
+	<-first
+	answers := make([]*httptest.ResponseRecorder, 3)
+	var wg sync.WaitGroup
+	for i, url := range []string{"/api/matter/controller/devices/gniazdko", "/api/matter/controller/devices/gniazdko?force=1",
+		"/api/matter/controller/devices/gniazdko"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			answers[i] = e.do(t, "DELETE", url, "", "session")
+		}()
+	}
+	if w := e.do(t, "DELETE", "/api/matter/controller/devices/nope", "", "session"); w.Code != http.StatusNotFound {
+		t.Fatalf("another device: %d %s", w.Code, w.Body)
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(f.hold)
+	wg.Wait()
+	for i, w := range answers {
+		if w.Code != http.StatusServiceUnavailable || w.Body.String() != answers[0].Body.String() || !strings.Contains(w.Body.String(), `"code":"unreachable"`) {
+			t.Errorf("answer %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	if n := removes(); n != 1 {
+		t.Fatalf("%d removals", n)
+	}
+	if w := e.do(t, "DELETE", "/api/matter/controller/devices/gniazdko?force=1", "", "session"); w.Code != http.StatusOK || removes() != 2 {
+		t.Fatalf("after the end: %d %s", w.Code, w.Body)
 	}
 }
 

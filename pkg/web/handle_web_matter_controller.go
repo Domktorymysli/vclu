@@ -210,7 +210,7 @@ func (s *Server) handleAPIMatterCtlDevices(c *gin.Context) {
 // handleAPIMatterCtlCommission starts pairing a device.
 //
 //	@Summary		Pair a Matter device
-//	@Description	Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour. The code and the passcode are never stored, logged or returned. Panel session, or through the cloud or the LAN listener the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.
+//	@Description	Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour; the same device asked again while its pairing runs (the same payload, or the same passcode, address and port: a client that retries the same request) answers 202 with that job. The code and the passcode are never stored, logged or returned. Panel session, or through the cloud or the LAN listener the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.
 //	@Tags			matter
 //	@Accept			json
 //	@Produce		json
@@ -397,7 +397,7 @@ func (s *Server) handleAPIMatterCtlUpdate(c *gin.Context) {
 // handleAPIMatterCtlRemove removes a device.
 //
 //	@Summary		Remove a Matter device
-//	@Description	Takes vclu off the device (the device stays in other apps it is in) and forgets it with its objects. A device that does not answer within 15 s is kept (503, code unreachable) unless force=1: then vclu only forgets it.
+//	@Description	Takes vclu off the device (the device stays in other apps it is in) and forgets it with its objects. A device that does not answer within 15 s is kept (503, code unreachable) unless force=1: then vclu only forgets it. The same removal asked again while it runs (a client that retries the same request) waits for it and gets its answer.
 //	@Tags			matter
 //	@Produce		json
 //	@Param			id		path		string	true	"device id"
@@ -412,10 +412,13 @@ func (s *Server) handleAPIMatterCtlRemove(c *gin.Context) {
 	if !s.matterCtlAllowed(c) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
-	defer cancel()
-	err := s.matterCtl.Remove(ctx, c.Param("id"), c.Query("force") == "1" || c.Query("force") == "true")
-	switch {
+	r := s.matterRemove(c.Param("id"), c.Query("force") == "1" || c.Query("force") == "true")
+	select {
+	case <-r.done:
+	case <-c.Request.Context().Done():
+		return
+	}
+	switch err := r.err; {
 	case errors.Is(err, mc.ErrUnknownDevice):
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found", "code": "not_found"})
 	case mc.CodeOf(err) == mc.CodeUnreachable:
@@ -425,4 +428,36 @@ func (s *Server) handleAPIMatterCtlRemove(c *gin.Context) {
 	default:
 		c.JSON(http.StatusOK, gin.H{"success": true})
 	}
+}
+
+// matterRemoval is one device's removal; the same request again while it runs waits for it.
+type matterRemoval struct {
+	done chan struct{}
+	err  error // set before done closes
+}
+
+// matterRemove starts removing id, or returns the removal of id already running. It runs off
+// the request's context, so the first client going away does not end it.
+func (s *Server) matterRemove(id string, force bool) *matterRemoval {
+	s.matterRmMu.Lock()
+	defer s.matterRmMu.Unlock()
+	if r := s.matterRm[id]; r != nil {
+		return r
+	}
+	if s.matterRm == nil {
+		s.matterRm = map[string]*matterRemoval{}
+	}
+	r := &matterRemoval{done: make(chan struct{})}
+	s.matterRm[id] = r
+	ctl := s.matterCtl
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		r.err = ctl.Remove(ctx, id, force)
+		s.matterRmMu.Lock()
+		delete(s.matterRm, id)
+		s.matterRmMu.Unlock()
+		close(r.done)
+	}()
+	return r
 }

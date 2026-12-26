@@ -85,6 +85,8 @@ type Manager struct {
 	devs    map[string]*device
 	jobs    []*Job
 	running *Job
+	runKey  []byte // HMAC of the running job's device (pendingKey), under runSalt; nil once it ends
+	runSalt []byte
 	starts  []time.Time // pairings started in the last hour
 	events  []string
 	dropped int

@@ -120,6 +120,9 @@ fabric and controls them. Library: vclu-loom's `controller` and `client`.
   returns a `Job`; the code or passcode lives only in that job's goroutine and is never logged,
   stored or returned (`TestPairControlRestartRemove` pairs both ways and greps the logs and every
   stored file for them).
+- The same device asked again while its pairing runs (a client that retries the same request)
+  gets that job, not busy: the job keeps only an HMAC of the code, or of the passcode with the
+  address and port, under a random salt, both dropped when it ends (`TestCommissionAskedAgain`).
 - A link-local address without a zone goes out on `Options.Interface`, else the first LAN
   interface with a link-local address (`withZone`, `TestLinkLocalZone`): the phone's zone means
   nothing here.
@@ -170,7 +173,9 @@ API (`pkg/web/handle_web_matter_controller.go`, the same on the panel, the tunne
 listener): `GET /api/matter/controller` (commission: may this person pair), `GET .../areas`,
 `GET .../devices`, `POST .../commission` (`{payload}` or `{passcode, address, port?, vendorId?,
 productId?}`, with name and area; 202 and a job), `GET .../commission/{id}`, `PATCH` and
-`DELETE .../devices/{id}` (15 s, then 503 `unreachable` unless `force=1`).
+`DELETE .../devices/{id}` (15 s, then 503 `unreachable` unless `force=1`). A DELETE of a device whose
+removal runs waits for it and answers the same; the removal runs off the request's context
+(`TestMatterCtlRemoveTwice`).
 
 ## Hardware notes
 Shelly Plug M Gen3 (VID 0x1490, PID 0x1865, fw 1.3.0): attests with the DCL roots; PASE over

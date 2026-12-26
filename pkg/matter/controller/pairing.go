@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"net/netip"
 	"time"
@@ -14,10 +17,12 @@ import (
 )
 
 // Commission starts pairing a device and returns at once with the job to follow (Job). One
-// pairing at a time, at most maxPerHour an hour. The code is checked here and then held only
-// by the running job; it is never logged or stored.
+// pairing at a time, at most maxPerHour an hour; the same device asked again while its pairing
+// runs gets that job. The code is checked here and then held only by the running job; it is
+// never logged or stored.
 func (m *Manager) Commission(req CommissionRequest) (Job, error) {
 	p, addr, err := req.target()
+	key := req.pendingKey()
 	req.Payload, req.Passcode = "", 0
 	if err != nil {
 		return Job{}, err
@@ -29,6 +34,9 @@ func (m *Manager) Commission(req CommissionRequest) (Job, error) {
 	switch {
 	case m.closed || m.store == nil:
 		return Job{}, codeErr(CodeFailed, ErrClosed)
+	case m.running != nil && m.runKey != nil && hmac.Equal(m.runKey, keyMAC(m.runSalt, key)):
+		m.logf("pairing %s asked again by %s", m.running.ID, safeWho(req.By))
+		return *m.running, nil
 	case m.running != nil:
 		return Job{}, codeErr(CodeBusy, errors.New("a pairing is running"))
 	}
@@ -45,6 +53,9 @@ func (m *Manager) Commission(req CommissionRequest) (Job, error) {
 	m.starts = append(m.starts, now)
 	j := &Job{ID: newJobID(), Status: StatePending, Started: now}
 	m.running = j
+	m.runSalt = make([]byte, 32)
+	_, _ = rand.Read(m.runSalt)
+	m.runKey = keyMAC(m.runSalt, key)
 	m.jobs = append(m.jobs, j)
 	if len(m.jobs) > jobsKept {
 		m.jobs = m.jobs[len(m.jobs)-jobsKept:]
@@ -56,6 +67,13 @@ func (m *Manager) Commission(req CommissionRequest) (Job, error) {
 		m.pair(j, p, addr, name, area)
 	}()
 	return *j, nil
+}
+
+// keyMAC is how the running job remembers its device without the code.
+func keyMAC(salt []byte, key string) []byte {
+	h := hmac.New(sha256.New, salt)
+	h.Write([]byte(key))
+	return h.Sum(nil)
 }
 
 // safeWho keeps the log line clean of whatever a client sent.
@@ -88,7 +106,7 @@ func (m *Manager) pair(j *Job, p onboarding.Payload, addr netip.AddrPort, name, 
 	defer m.mu.Unlock()
 	end := m.opts.Now()
 	j.Ended = &end
-	m.running = nil
+	m.running, m.runKey, m.runSalt = nil, nil, nil
 	if err != nil {
 		e := classify(err)
 		code := e.Code

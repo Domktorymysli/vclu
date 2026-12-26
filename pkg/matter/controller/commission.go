@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"time"
@@ -106,6 +107,16 @@ func (r CommissionRequest) target() (onboarding.Payload, netip.AddrPort, error) 
 	return onboarding.Payload{Passcode: r.Passcode, VendorID: r.VendorID, ProductID: r.ProductID}, r.Address, nil
 }
 
+// pendingKey names the device asked for: the code as ParsePayload reads it, or the passcode
+// with the address and port. A client that retries the same request gets the same key.
+func (r CommissionRequest) pendingKey() string {
+	if r.Payload != "" {
+		return "code " + normalPayload(r.Payload)
+	}
+	a := netip.AddrPortFrom(r.Address.Addr().Unmap(), r.Address.Port())
+	return fmt.Sprintf("passcode %d %s", r.Passcode, a)
+}
+
 // Job is one commissioning as a client follows it.
 type Job struct {
 	ID      string        `json:"id"`
@@ -118,12 +129,7 @@ type Job struct {
 
 // ParsePayload checks a pairing code: a QR code or a manual code, spaces and dashes allowed.
 func ParsePayload(s string) (onboarding.Payload, error) {
-	s = strings.TrimSpace(s)
-	if !strings.HasPrefix(strings.ToUpper(s), onboarding.QRPrefix) {
-		s = strings.NewReplacer(" ", "", "-", "").Replace(s)
-	} else {
-		s = onboarding.QRPrefix + s[len(onboarding.QRPrefix):]
-	}
+	s = normalPayload(s)
 	if len(s) > 512 {
 		return onboarding.Payload{}, codeErr(CodeInvalidPayload, errors.New("code too long"))
 	}
@@ -138,6 +144,15 @@ func ParsePayload(s string) (onboarding.Payload, error) {
 		return onboarding.Payload{}, codeErr(CodeInvalidPayload, errors.New("invalid passcode"))
 	}
 	return ps[0], nil
+}
+
+// normalPayload is a code without the spaces and dashes a person may type.
+func normalPayload(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(strings.ToUpper(s), onboarding.QRPrefix) {
+		return strings.NewReplacer(" ", "", "-", "").Replace(s)
+	}
+	return onboarding.QRPrefix + s[len(onboarding.QRPrefix):]
 }
 
 // classify maps the library's error to a code.
