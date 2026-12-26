@@ -52,7 +52,7 @@ var knownManifestKeys = map[string]bool{
 	"license": true, "tags": true, "dependencies": true, "configSchema": true, "docs": true, "files": true,
 	"api": true, "permissions": true, "requires": true, "form": true, "config": true, "dashboards": true,
 	"actions": true, "exports": true, "factory": true, "profiles": true, "icon": true,
-	"category": true,
+	"category": true, "panel": true,
 }
 
 // movedManifestKeys: top-level keys of plugin API 1 that plugin API 2 reads elsewhere.
@@ -716,6 +716,7 @@ func (m *PluginManifest) UnmarshalJSON(data []byte) error {
 		*plain
 		Permissions json.RawMessage `json:"permissions"`
 		Requires    json.RawMessage `json:"requires"`
+		Panel       json.RawMessage `json:"panel"` // API 2 only
 	}
 	aux.plain = (*plain)(m)
 	if err := json.Unmarshal(data, &aux); err != nil {
@@ -730,7 +731,7 @@ func (m *PluginManifest) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf(`plugin.json: "api" is written once, in lower case`)
 	}
 	api := manifestAPI(*m)
-	m.Permissions, m.Requires, m.unknownKeys = nil, nil, nil
+	m.Permissions, m.Requires, m.Panel, m.unknownKeys = nil, nil, nil, nil
 	for k := range keys {
 		if hint, moved := movedManifestKeys[k]; moved && api == 2 {
 			return fmt.Errorf("%q moved on plugin API 2: %s", k, hint)
@@ -768,6 +769,13 @@ func (m *PluginManifest) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	m.Permissions = &p
+	if len(aux.Panel) > 0 && !isJSON(aux.Panel, "null") {
+		panel, err := readPanel(aux.Panel, m.Dashboards)
+		if err != nil {
+			return err
+		}
+		m.Panel = panel
+	}
 	return m.checkText()
 }
 

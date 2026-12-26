@@ -62,6 +62,8 @@ type PluginManifest struct {
 	Dashboards ManifestDashboards `json:"dashboards,omitempty"`
 	// Actions agents and voice call (plugin:action names one of them)
 	Actions ManifestActions `json:"actions,omitempty"`
+	// Panel: its page under Integracje, drawn by the panel from one of its dashboards (panel.go)
+	Panel *ManifestPanel `json:"panel,omitempty"`
 
 	unknownKeys []string
 }

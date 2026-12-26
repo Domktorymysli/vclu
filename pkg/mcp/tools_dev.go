@@ -779,6 +779,10 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 				"show{qr = text} (≤1024 bytes, vclu draws the QR) or show{code = 'ABCD-1234', url = 'https://...'} (OAuth device code, RFC 8628), optional hint; " +
 				"a later show replaces it; done({name = 'text', ...}) saves up to 16 secrets, read with plugin:secret(name), never shown; done(nil, err) shows err; " +
 				"one at a time, 5 minutes, cancel or a stopped plugin ends it and later calls change nothing",
+			"panelPage": "plugin.json (API 2) \"panel\": {name: text or {pl, en} (both), up to 32 characters, not a built-in integration's name; " +
+				"icon: a Bootstrap Icons name without 'bi-', not a built-in integration's; dashboard: an id of its \"dashboards\"}; another key refuses the manifest. " +
+				"While the plugin runs it has an entry under Integracje and the page /integrations/<plugin id> (panel login): the core's header, then that dashboard " +
+				"as the plugin built it (a module's or another plugin's with the same id is not shown); stopped, the page says so",
 			"pluginDashboards": "in a module (never a plugin), the chain of Dashboard.new for who opens a dashboard the plugin declares (plugins[].dashboards below): " +
 				"Plugin.getPlugin('@vclu/zakupy'):dashboard('lista'):name('Zakupy'):icon('cart'):auth('session'|'pin'|'public'|'off'):pin('1234')" +
 				":remote({pin = bool, lan = true (only at home; the only lan for now)}):roles('domownicy', ...) — no widgets, no :build(); each call applies at once, a new chain replaces the last; " +
@@ -813,6 +817,9 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 					if json.Unmarshal([]byte(content), &manifest) == nil {
 						if d, ok := manifest["dashboards"].([]any); ok && len(d) > 0 {
 							info["dashboards"] = d // ids for Plugin.getPlugin(id):dashboard(id) in a module
+						}
+						if panel, ok := manifest["panel"].(map[string]any); ok {
+							info["panel"] = panel // its page under Integracje (pluginAPI.panelPage)
 						}
 						if exports, ok := manifest["exports"].(map[string]any); ok {
 							if sensors, ok := exports["sensors"]; ok {

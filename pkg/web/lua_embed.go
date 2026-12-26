@@ -14,3 +14,8 @@ var diagDevicesLua string
 //
 //go:embed lua/default_init.lua
 var defaultInitLua string
+
+// pluginDashboardOwnerLua defines owner(id): whether a dashboard is built, and by which plugin.
+//
+//go:embed lua/plugin_dashboard_owner.lua
+var pluginDashboardOwnerLua string

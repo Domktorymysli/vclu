@@ -5323,6 +5323,7 @@ function DashboardAPI.getDefinition(id, role)
         icon = dash._icon,
         columns = dash._columns,
         auth = authFor(dash, role),
+        plugin = dash._plugin, -- a plugin's page in the panel draws only its own (#409)
         poll = role ~= nil and dash._remote.poll or dash._poll,
         readonly = role ~= nil and dash._access == 'readonly' or nil,
         theme = Dashboard._themeOut(dash, id),
