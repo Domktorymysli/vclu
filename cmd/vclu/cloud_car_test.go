@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -13,9 +14,6 @@ import (
 // keptByTheCloud says why the cloud would drop or change a car dashboard's field (its bounds for
 // the dashboards message), "" when it keeps it as sent.
 func keptByTheCloud(d proto.DashboardInfo) string {
-	if d.Pin {
-		return "car on a PIN dashboard"
-	}
 	if len(d.Items) == 0 || len(d.Items) > proto.MaxCarItems {
 		return "item count"
 	}
@@ -56,16 +54,25 @@ func TestCloudCarDashboards(t *testing.T) {
 			:button('X_2', 'Powrót', '` + strings.Repeat("a", 41) + `', f)
 			:build()
 		Dashboard.new('home'):remote():section('S'):button('b', 'B', 'i', f):build()
+		Dashboard.new('brama'):name('Brama'):car():remote({ pin = true }):pin('4821'):section('B')
+			:button('gate_in', 'Brama', 'door-open', f):build()
 	`); err != nil {
 		t.Fatal(err)
 	}
 	list := cloudDashboards(engine)()
-	if len(list) != 2 || !list[0].Car || list[1].Car || list[1].Items != nil {
+	if len(list) != 3 || !list[0].Car || list[1].Car || list[1].Items != nil {
 		t.Fatalf("list %+v", list)
 	}
 	auto := list[0]
 	if why := keptByTheCloud(auto); why != "" {
 		t.Errorf("the cloud would change %s: %+v", why, auto.Items)
+	}
+	// a PIN car dashboard: pin, car and items, never the PIN itself
+	if b := list[2]; !b.Pin || !b.Car || len(b.Items) != 1 || keptByTheCloud(b) != "" {
+		t.Errorf("PIN car dashboard %+v", b)
+	}
+	if raw, _ := json.Marshal(list); strings.Contains(string(raw), "4821") {
+		t.Errorf("the PIN in the list: %s", raw)
 	}
 	if auto.Items[0].Type != "button" || !auto.Items[0].Confirm || !auto.Items[1].Close || !auto.Items[1].Stop ||
 		!auto.Items[2].Readonly || auto.Items[3].Close || !auto.Items[3].Stop || auto.Items[5].Icon != "" {

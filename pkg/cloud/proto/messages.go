@@ -145,7 +145,7 @@ type DashboardInfo struct {
 	Readonly []string `json:"readonly,omitempty"` // roles that see it without acting
 	Pin      bool     `json:"pin,omitempty"`      // remote viewers also enter the dashboard PIN
 	// Car marks a dashboard for the apps' car screens (Lua :car()); Items are its widgets, so a
-	// phone draws the car's grid from the list. Only with CapCar, never on a Pin dashboard.
+	// phone draws the car's grid from the list. Only with CapCar; a Pin one too, its actions with the PIN (#510).
 	Car   bool      `json:"car,omitempty"`
 	Items []CarItem `json:"items,omitempty"`
 }
