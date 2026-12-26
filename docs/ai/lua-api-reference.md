@@ -1572,12 +1572,12 @@ Add a text field with a send button: onSubmit(text) gets the trimmed text (empty
 
 ### `SectionHandle:list(id, label, getItems, opts)`
 
-Add an editable list: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
+Add an editable list: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit. Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `getItems` (function) — Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
-- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 
 ### `SectionHandle:scene(id, label, draw, opts)`
 
@@ -2045,12 +2045,12 @@ Add to the current section a text field with a send button: onSubmit(text) gets 
 
 ### `DashboardBuilder:list(id, label, getItems, opts)`
 
-Add an editable list to the current section: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
+Add an editable list to the current section: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit. Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `getItems` (function) — Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
-- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 
 ### `DashboardBuilder:colorTemp(id, label, fns, opts)`
 

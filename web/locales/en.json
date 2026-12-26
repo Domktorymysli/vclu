@@ -896,6 +896,7 @@
     "send": "Send",
     "addItem": "Add",
     "deleteItem": "Delete",
+    "editItem": "Edit",
     "eschNext": "next:",
     "eschTomorrow": "tomorrow",
     "eschStopped": "stopped",

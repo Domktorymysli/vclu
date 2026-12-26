@@ -273,7 +273,7 @@ func TestDashboardActionEndpointHold(t *testing.T) {
 
 // Through the endpoint: an input's text reaches onSubmit trimmed and whole (quotes, Lua syntax,
 // Polish letters); a list item by its id; a body over the cap, a PIN dashboard without its
-// cookie and a remote viewer of a readonly list are refused before any callback.
+// cookie and a remote viewer of a readonly list (an edit too) are refused before any callback.
 func TestDashboardActionEndpointInputList(t *testing.T) {
 	dashCache.Invalidate()
 	saved := actionLimiter
@@ -291,6 +291,7 @@ func TestDashboardActionEndpointInputList(t *testing.T) {
 				:input('in', 'In', nil, function(t) GOT.n = GOT.n + 1; GOT.text = t end)
 				:list('ls', 'Ls', function() return ITEMS end, {
 					onToggle = function(id, done) GOT.n = GOT.n + 1; GOT.toggled = tostring(id) .. ':' .. tostring(done) end,
+					onEdit = function(id, text) GOT.n = GOT.n + 1; GOT.edited = type(id) .. ':' .. text end,
 					remote = 'readonly' })
 			d:build()
 		end`); err != nil {
@@ -344,6 +345,22 @@ func TestDashboardActionEndpointInputList(t *testing.T) {
 		t.Errorf("unknown item = %v", res)
 	}
 
+	// an edit: {id, text} through the body, the text whole as on submit, an id as getItems gave it
+	b, _ = json.Marshal(map[string]interface{}{"widgetId": "ls", "action": "edit", "value": map[string]interface{}{"id": "7", "text": text}})
+	if code, res := post(r, "a", string(b)); code != http.StatusOK || res["success"] != true {
+		t.Fatalf("edit = %d %v", code, res)
+	}
+	if v := got("edited"); v != "number:"+strings.TrimSpace(text) {
+		t.Errorf("onEdit got %q", v)
+	}
+	if _, res := post(r, "a", `{"widgetId":"ls","action":"edit","value":{"id":"8","text":"x"}}`); res["error"] != "Unknown item" {
+		t.Errorf("edit of an unknown item = %v", res)
+	}
+	long := `{"widgetId":"ls","action":"edit","value":{"id":"7","text":"` + strings.Repeat("a", 201) + `"}}`
+	if _, res := post(r, "a", long); res["error"] != "Text longer than 200 characters" || res["field"] != true {
+		t.Errorf("edit over maxLength = %v", res)
+	}
+
 	n := got("n")
 	big := `{"widgetId":"in","action":"submit","value":"` + strings.Repeat("a", dashActionBodyMax) + `"}`
 	if code, _ := post(r, "a", big); code != http.StatusBadRequest {
@@ -354,6 +371,12 @@ func TestDashboardActionEndpointInputList(t *testing.T) {
 	}
 	if code, res := post(remote, "a", `{"widgetId":"ls","action":"toggle","value":{"id":"7","done":false}}`); code != http.StatusForbidden || res["error"] != "readonly" {
 		t.Errorf("remote readonly list = %d %v", code, res)
+	}
+	if code, res := post(remote, "a", `{"widgetId":"ls","action":"edit","value":{"id":"7","text":"y"}}`); code != http.StatusForbidden || res["error"] != "readonly" {
+		t.Errorf("remote readonly edit = %d %v", code, res)
+	}
+	if code, _ := post(r, "pin", `{"widgetId":"ls","action":"edit","value":{"id":"7","text":"y"}}`); code != http.StatusUnauthorized {
+		t.Errorf("PIN dashboard edit without its cookie: %d", code)
 	}
 	if v := got("n"); v != n {
 		t.Errorf("callbacks ran on refused requests: %s, was %s", v, n)

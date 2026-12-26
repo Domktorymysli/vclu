@@ -65,7 +65,7 @@ func TestDashboardInputListDefinition(t *testing.T) {
 	caps, _ := ls["capabilities"].(map[string]interface{})
 	if ls["type"] != "list" || ls["icon"] != "list-check" || ls["empty"] != "Pusto" || ls["placeholder"] != "Dodaj…" ||
 		ls["maxLength"] != float64(200) || ls["total"] != float64(2) ||
-		caps["toggle"] != true || caps["delete"] != true || caps["add"] != true {
+		caps["toggle"] != true || caps["delete"] != true || caps["add"] != true || caps["edit"] != false {
 		t.Errorf("list = %v", ls)
 	}
 	items := list(ls["items"])
@@ -75,7 +75,7 @@ func TestDashboardInputListDefinition(t *testing.T) {
 	}
 	bare := def.widget("bare")
 	caps, _ = bare["capabilities"].(map[string]interface{})
-	if caps["toggle"] != false || caps["delete"] != false || caps["add"] != false || bare["empty"] != "—" {
+	if caps["toggle"] != false || caps["delete"] != false || caps["add"] != false || caps["edit"] != false || bare["empty"] != "—" {
 		t.Errorf("bare = %v", bare)
 	}
 	if items, ok := bare["items"].([]interface{}); !ok || len(items) != 0 {
@@ -192,6 +192,7 @@ func TestDashboardListActions(t *testing.T) {
 		`"app", "bare", "delete", { id = "1" }`:               "No onDelete function",
 		`"app", "bare", "toggle", { id = "1", done = true }`:  "No onToggle function",
 		`"app", "bare", "add", "x"`:                           "No onAdd function",
+		`"app", "ls", "edit", { id = "1", text = "x" }`:       "No onEdit function",
 	} {
 		r := actionJSON(t, engine, call)
 		if e, _ := r["error"].(string); !strings.Contains(e, want) {
@@ -330,6 +331,7 @@ func TestDashboardInputListArgumentErrors(t *testing.T) {
 		{`:list('a', 'L', ` + fn + `, { onToggle = true })`, "section:list", "opts.onToggle must be a function"},
 		{`:list('a', 'L', ` + fn + `, { onDelete = 'x' })`, "section:list", "opts.onDelete must be a function"},
 		{`:list('a', 'L', ` + fn + `, { onAdd = 1 })`, "section:list", "opts.onAdd must be a function"},
+		{`:list('a', 'L', ` + fn + `, { onEdit = 'x' })`, "section:list", "opts.onEdit must be a function"},
 		{`:list('a', 'L', ` + fn + `, { empty = false })`, "section:list", "opts.empty must be a string"},
 		{`:list('a', 'L', ` + fn + `, { icon = 'a b' })`, "section:list", "opts.icon"},
 		{`:list('a', 'L', ` + fn + `, { maxItems = 0 })`, "section:list", "opts.maxItems must be a whole number 1-1000"},
@@ -378,5 +380,79 @@ func TestDashboardInputListArgumentErrors(t *testing.T) {
 	b, _ := json.Marshal(dashes)
 	if !strings.Contains(string(b), `"type":"input"`) || !strings.Contains(string(b), `"type":"list"`) {
 		t.Errorf("listing = %s", b)
+	}
+}
+
+// onEdit: the id as getItems gave it and the trimmed text; an unknown id, a bad or too long text
+// and a readonly viewer are refused before it runs; its refusal is for the field.
+func TestDashboardListEdit(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	mustExec(t, engine, `
+		_dashboards = {}
+		E = { calls = 0, items = { { id = 1, label = 'Mleko' }, { id = 'b', label = 'Chleb' } } }
+		local function onEdit(id, text)
+			if text == 'zła' then return false, 'Nie tak' end
+			if text == 'boom' then error('wybuch', 0) end
+			E.calls = E.calls + 1; E.got = { id, text }
+			for _, it in ipairs(E.items) do if it.id == id then it.label = text end end
+			if text == 'toast' then return 'Poprawiono' end
+		end
+		Dashboard.new('e'):remote()
+			:section('S', 'cart')
+				:list('ls', 'Lista', function() return E.items end, { onEdit = onEdit, maxLength = 10 })
+				:list('ro', 'RO', function() return E.items end, { onEdit = onEdit, remote = 'readonly' })
+			:build()`)
+
+	var def dashDef
+	dashJSON(t, engine, `Dashboard.API.getDefinition("e")`, &def)
+	if caps, _ := def.widget("ls")["capabilities"].(map[string]interface{}); caps["edit"] != true || caps["add"] != false {
+		t.Errorf("capabilities = %v", caps)
+	}
+
+	r := actionJSON(t, engine, `"e", "ls", "edit", { id = "1", text = "  Mleko 2%\t " }`)
+	if r["success"] != true {
+		t.Fatalf("edit = %v", r)
+	}
+	if got := mustExec(t, engine, `return type(E.got[1]) .. ' ' .. tostring(E.got[1]) .. ' ' .. E.got[2]`); got != "number 1 Mleko 2%" {
+		t.Errorf("onEdit got %q", got)
+	}
+	if items := list(r["items"]); len(items) != 2 || items[0]["label"] != "Mleko 2%" {
+		t.Errorf("edit reply items = %v", r["items"])
+	}
+	if r := actionJSON(t, engine, `"e", "ls", "edit", { id = "b", text = "toast" }`); r["message"] != "Poprawiono" {
+		t.Errorf("toast = %v", r)
+	}
+
+	calls := mustExec(t, engine, `return E.calls`)
+	for call, want := range map[string]string{
+		`"e", "ls", "edit", { id = "nope", text = "x" }`:        "Unknown item",
+		`"e", "ls", "edit", { id = "1" }`:                       "Value must be {id, text}",
+		`"e", "ls", "edit", { id = "1", text = 5 }`:             "Value must be {id, text}",
+		`"e", "ls", "edit", { text = "x" }`:                     "Value must be {id}",
+		`"e", "ls", "edit", "x"`:                                "Value must be {id}",
+		`"e", "ls", "edit", { id = "1", text = "   " }`:         "Empty text",
+		`"e", "ls", "edit", { id = "1", text = "12345678901" }`: "longer than 10",
+		`"e", "ls", "edit", { id = "1", text = "zła" }`:         "Nie tak",
+		`"e", "ls", "edit", { id = "1", text = "boom" }`:        "wybuch",
+	} {
+		r := actionJSON(t, engine, call)
+		if e, _ := r["error"].(string); !strings.Contains(e, want) || r["success"] != nil {
+			t.Errorf("%s = %v, want %q", call, r, want)
+		}
+	}
+	// a refusal from onEdit or of its text is for the field, as onAdd's
+	if r := actionJSON(t, engine, `"e", "ls", "edit", { id = "1", text = "zła" }`); r["field"] != true {
+		t.Errorf("refusal without field: %v", r)
+	}
+	r = actionJSON(t, engine, `"e", "ro", "edit", { id = "1", text = "x" }, { role = "gosc" }`)
+	if r["error"] != "readonly" || r["status"] != float64(403) {
+		t.Errorf("readonly edit = %v", r)
+	}
+	if got := mustExec(t, engine, `return E.calls`); got != calls {
+		t.Errorf("onEdit called on refused edits: %s, was %s", got, calls)
+	}
+	if got := mustExec(t, engine, `return E.items[1].label`); got != "Mleko 2%" {
+		t.Errorf("item changed by a refused edit: %q", got)
 	}
 }

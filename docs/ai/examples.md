@@ -1461,6 +1461,10 @@ local st = persist('zakupy', { items = {}, next = 1 })
         for i, it in ipairs(items) do if it.id == id then table.remove(items, i); break end end
         st.items = items
       end,
+      onEdit = function(id, text)       -- a tap on the item's text edits it
+        for _, it in ipairs(st.items) do if it.id == id then it.label = text end end
+        st:save()
+      end,
       placeholder = 'Dodaj produkt…', empty = 'Nic do kupienia',
   })
   :input('notatka', 'Notatka dla domowników', 'chat-text', function(text)
@@ -1469,7 +1473,7 @@ local st = persist('zakupy', { items = {}, next = 1 })
   end, { placeholder = 'Napisz…', maxLength = 140 })
 ```
 
-- **Text** (onSubmit, onAdd): trimmed, control characters as spaces; empty text is not sent, text
+- **Text** (onSubmit, onAdd, onEdit): trimmed, control characters as spaces; empty text is not sent, text
   longer than `maxLength` (default 200, at most 1000, counted in characters) is refused by vclu.
   Return `false, 'message'` (or `nil, 'message'`) to refuse: the message shows under the field and
   the text stays; otherwise the field clears. An error in the function shows the same way.
@@ -1477,7 +1481,8 @@ local st = persist('zakupy', { items = {}, next = 1 })
   read on every poll and after each change; ids must be unique. Done items are struck through,
   in the order given. A bad item or an error is the tile's error.
 - **onToggle(id, done)** adds a checkbox, **onDelete(id)** a delete button, **onAdd(text)** a field
-  below the items; without them the list is read-only. The id the page sends must be one
+  below the items, **onEdit(id, text)** edits an item's text in place (a tap on it; Enter saves,
+  Esc cancels; returns as onAdd); without them the list is read-only. The id the page sends must be one
   `getItems()` gives at that moment (compared as text); the function gets it as `getItems` gave it.
 - opts: input `placeholder`, `button` (a text button; default a send icon), `maxLength`, `disabled`,
   `visible`, `span`; list `placeholder`, `empty` (default `—`), `icon` (default `list-check`),

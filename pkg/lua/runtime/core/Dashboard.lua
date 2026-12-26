@@ -1555,12 +1555,15 @@ end
 -- ==========================================================================
 
 local TextW = {}
+-- In a function of its own, as the scheduler below: the chunk is at Lua's limit of registers
+;(function()
 TextW.INPUT_KEYS = { placeholder = true, button = true, maxLength = true, disabled = true, visible = true, span = true,
     remote = true }
-TextW.LIST_KEYS = { onToggle = true, onDelete = true, onAdd = true, placeholder = true, empty = true, icon = true,
+TextW.LIST_KEYS = { onToggle = true, onDelete = true, onAdd = true, onEdit = true, placeholder = true, empty = true, icon = true,
     maxItems = true, maxLength = true, disabled = true, visible = true, span = true, remote = true }
 TextW.TEXT_MAX = 1000
 TextW.LIST_MAX_ITEMS = 1000
+end)()
 
 -- The event scheduler widget: the rules of a CLU's EventScheduler (RemoteEventScheduler). In a
 -- function of its own: the chunk is at Lua's limit of constants and registers.
@@ -1722,7 +1725,7 @@ local function listWidget(id, label, getItems, opts)
     if opts == nil then opts = {} end
     if type(opts) ~= 'table' then error(where .. ': opts must be a table', 3) end
     local max = TextW.textOpts(where, opts, TextW.LIST_KEYS)
-    for _, k in ipairs({ 'onToggle', 'onDelete', 'onAdd' }) do
+    for _, k in ipairs({ 'onToggle', 'onDelete', 'onAdd', 'onEdit' }) do
         if opts[k] ~= nil and type(opts[k]) ~= 'function' then error(where .. ': opts.' .. k .. ' must be a function', 3) end
     end
     if opts.empty ~= nil and type(opts.empty) ~= 'string' then error(where .. ': opts.empty must be a string', 3) end
@@ -1737,6 +1740,8 @@ local function listWidget(id, label, getItems, opts)
         maxItems = n or 100, maxLength = max, opts = opts }
 end
 
+-- The list's reading and actions, in a function of their own too (registers)
+;(function()
 -- getItems() checked: {list = items as given, shown = what the page gets, total} or {error}
 function TextW.listRead(w)
     local where = 'section:list("' .. tostring(w.id) .. '")'
@@ -1787,9 +1792,9 @@ function TextW.textValue(w, value)
     return s
 end
 
--- onSubmit/onAdd: false or nil with a message refuses (the message under the field), a string is a toast
-function TextW.submitText(fn, text)
-    local ok, ret, msg = pcall(fn, text)
+-- onSubmit/onAdd/onEdit: false or nil with a message refuses (the message under the field), a string is a toast
+function TextW.submitText(fn, ...)
+    local ok, ret, msg = pcall(fn, ...)
     if not ok then return { error = __dash_error_text(ret), field = true } end
     if ret == false or (ret == nil and msg ~= nil) then
         return { error = msg ~= nil and tostring(msg) or 'Not accepted', field = true }
@@ -1798,6 +1803,58 @@ function TextW.submitText(fn, text)
     if type(ret) == 'string' then result.message = ret end
     return result
 end
+
+-- A list's action: add, or toggle/delete/edit of an item getItems() gives now; the answer as a table
+function TextW.listAction(widget, action, value)
+    local result
+    if action == 'add' then
+        if type(widget.opts.onAdd) ~= 'function' then return { error = 'No onAdd function' } end
+        local text, why = TextW.textValue(widget, value)
+        if not text then return { error = why, field = true } end
+        result = TextW.submitText(widget.opts.onAdd, text)
+    elseif action == 'toggle' or action == 'delete' or action == 'edit' then
+        local name = action == 'toggle' and 'onToggle' or action == 'delete' and 'onDelete' or 'onEdit'
+        local fn = widget.opts[name]
+        if type(fn) ~= 'function' then return { error = 'No ' .. name .. ' function' } end
+        local key = type(value) == 'table' and value.id
+        if type(key) == 'number' then key = tostring(key) end
+        if type(key) ~= 'string' then return { error = 'Value must be {id}' } end
+        local done = type(value) == 'table' and value.done
+        if action == 'toggle' and type(done) ~= 'boolean' then return { error = 'Value must be {id, done}' } end
+        local text, why
+        if action == 'edit' then
+            if type(value.text) ~= 'string' then return { error = 'Value must be {id, text}' } end
+            text, why = TextW.textValue(widget, value.text)
+            if not text then return { error = why, field = true } end
+        end
+        -- the id must be one getItems() gives now; the callback gets it as getItems gave it
+        local items = TextW.listRead(widget)
+        if items.error then return { error = items.error } end
+        local itemId
+        for _, it in ipairs(items.list) do
+            if tostring(it.id) == key then itemId = it.id; break end
+        end
+        if itemId == nil then return { error = 'Unknown item' } end
+        if action == 'edit' then
+            result = TextW.submitText(fn, itemId, text)
+        else
+            local ok, ret
+            if action == 'toggle' then ok, ret = pcall(fn, itemId, done) else ok, ret = pcall(fn, itemId) end
+            if not ok then return { error = tostring(ret) } end
+            result = { success = true }
+            if type(ret) == 'string' then result.message = ret end
+        end
+    else
+        return { error = 'Invalid action for list' }
+    end
+    -- the list as it is now, so the page shows the change without waiting for a poll
+    if result.success then
+        local st = TextW.listState(widget)
+        result.items, result.total = st.items, st.total
+    end
+    return result
+end
+end)()
 
 -- ==========================================================================
 -- Energy flow: PV, grid, battery and home with the power between them
@@ -2534,12 +2591,13 @@ function SectionHandle:input(id, label, icon, onSubmit, opts)
 end
 
 --- Add an editable list: items from getItems(), a checkbox with onToggle, a delete button with onDelete,
--- a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives;
+-- a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit.
+-- Items keep the order getItems gives;
 -- done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param getItems function Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
--- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+-- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 -- @api public
 function SectionHandle:list(id, label, getItems, opts)
     if self._builder._sections[self._sectionIndex]._isHeader then
@@ -3686,12 +3744,13 @@ function DashboardBuilder:input(id, label, icon, onSubmit, opts)
 end
 
 --- Add an editable list to the current section: items from getItems(), a checkbox with onToggle, a delete button with onDelete,
--- a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives;
+-- a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit.
+-- Items keep the order getItems gives;
 -- done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param getItems function Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
--- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+-- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 -- @api public
 function DashboardBuilder:list(id, label, getItems, opts)
     if not self._currentSection then
@@ -5170,7 +5229,8 @@ function DashboardAPI.getDefinition(id, role)
                     for k, v in pairs(TextW.listState(w)) do widget[k] = v end
                 end
                 widget.placeholder, widget.empty, widget.maxLength = w.opts.placeholder, w.opts.empty or '—', w.maxLength
-                widget.capabilities = { toggle = w.opts.onToggle ~= nil, delete = w.opts.onDelete ~= nil, add = w.opts.onAdd ~= nil }
+                widget.capabilities = { toggle = w.opts.onToggle ~= nil, delete = w.opts.onDelete ~= nil, add = w.opts.onAdd ~= nil,
+                    edit = w.opts.onEdit ~= nil }
             end
 
             -- Gauge: value and target as a poll gives them, its range and how it is drawn
@@ -5684,45 +5744,7 @@ function DashboardAPI.executeAction(id, widgetId, action, value, ctx)
         return JSON.encode(TextW.submitText(widget.onSubmit, text))
 
     elseif widget.type == 'list' then
-        local result
-        if action == 'add' then
-            if type(widget.opts.onAdd) ~= 'function' then return JSON.encode({ error = 'No onAdd function' }) end
-            local text, why = TextW.textValue(widget, value)
-            if not text then return JSON.encode({ error = why, field = true }) end
-            result = TextW.submitText(widget.opts.onAdd, text)
-        elseif action == 'toggle' or action == 'delete' then
-            local fn = widget.opts[action == 'toggle' and 'onToggle' or 'onDelete']
-            if type(fn) ~= 'function' then
-                return JSON.encode({ error = 'No ' .. (action == 'toggle' and 'onToggle' or 'onDelete') .. ' function' })
-            end
-            local key = type(value) == 'table' and value.id
-            if type(key) == 'number' then key = tostring(key) end
-            if type(key) ~= 'string' then return JSON.encode({ error = 'Value must be {id}' }) end
-            local done = type(value) == 'table' and value.done
-            if action == 'toggle' and type(done) ~= 'boolean' then return JSON.encode({ error = 'Value must be {id, done}' }) end
-            -- the id must be one getItems() gives now; the callback gets it as getItems gave it
-            local items = TextW.listRead(widget)
-            if items.error then return JSON.encode({ error = items.error }) end
-            local itemId
-            for _, it in ipairs(items.list) do
-                if tostring(it.id) == key then itemId = it.id; break end
-            end
-            if itemId == nil then return JSON.encode({ error = 'Unknown item' }) end
-            local ok, ret
-            if action == 'toggle' then ok, ret = pcall(fn, itemId, done) else ok, ret = pcall(fn, itemId) end
-            if not ok then return JSON.encode({ error = tostring(ret) }) end
-            result = { success = true }
-            if type(ret) == 'string' then result.message = ret end
-        else
-            return JSON.encode({ error = 'Invalid action for list' })
-        end
-        -- the list as it is now, so the page shows the change without waiting for a poll
-        if result.success then
-            local st = TextW.listState(widget)
-            result.items, result.total = st.items, st.total
-        end
-        return JSON.encode(result)
-
+        return JSON.encode(TextW.listAction(widget, action, value))
     elseif widget.type == 'scene' then
         return JSON.encode(Draw._action(widget, action, value))
 
