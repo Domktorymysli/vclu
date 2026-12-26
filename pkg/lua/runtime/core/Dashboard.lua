@@ -2746,7 +2746,7 @@ end
 function SectionHandle:name(s)  self._builder:name(s);  return self end
 --- Set dashboard theme (delegates to DashboardBuilder:theme).
 -- @api public
-function SectionHandle:theme(t) self._builder:theme(t); return self end
+function SectionHandle:theme(t) self._builder._setTheme(self._builder, t, 3); return self end
 --- Set dashboard poll interval (delegates to DashboardBuilder:poll).
 -- @api public
 function SectionHandle:poll(n)  self._builder:poll(n);  return self end
@@ -2902,12 +2902,20 @@ function DashboardBuilder:poll(n)
     return self
 end
 
---- Set the dashboard theme.
--- @param t table {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
+--- Set the dashboard theme: a table, or a function returning one that vclu calls each time the page
+-- or its definition is served (an error or no table: no theme, logged once until it gives one again).
+-- @param t table {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}, or a function returning it
 -- @api public
 function DashboardBuilder:theme(t)
-    self._theme = t
+    DashboardBuilder._setTheme(self, t, 3)
     return self
+end
+
+function DashboardBuilder._setTheme(b, t, level)
+    if t ~= nil and type(t) ~= 'table' and type(t) ~= 'function' then
+        error(':theme(): expected a table or a function returning one, got ' .. type(t), level)
+    end
+    b._theme = t
 end
 
 --- Add this dashboard to a named tab group for navigation.
@@ -4489,6 +4497,12 @@ function DashboardAPI.remoteCamera(cam, role, onlyJSON)
     return JSON.encode({ used = true, dashboards = found })
 end
 
+--- Whether the dashboard's theme is a function: its definition is not kept between requests
+function DashboardAPI.themeLive(id)
+    local entry = _dashboards[id]
+    return entry ~= nil and type(entry._theme) == 'function'
+end
+
 --- What the home-screen app of a dashboard needs: no widgets or values, any auth may read it
 -- @param id string Dashboard ID
 -- @return string JSON {name, auth, width, background} or {error}
@@ -4497,7 +4511,7 @@ function DashboardAPI.getAppInfo(id, role)
     if not dash then
         return JSON.encode({ error = 'Dashboard not found' })
     end
-    local theme = type(dash._theme) == 'table' and dash._theme or {}
+    local theme = Dashboard._themeOf(dash, id) or {}
     return JSON.encode({
         name = tostring(dash._name),
         auth = authFor(dash, role),
@@ -6307,10 +6321,37 @@ function Dashboard._mediaUrl(v, dashId, where)
     return ''
 end
 
+-- Dashboards whose theme function failed, logged once until it gives a table again
+Dashboard._themeFailing = {}
+
+--- The theme now: the table, or what its function returns (string values only); nil after an
+-- error or a value that is not a table
+function Dashboard._themeOf(dash, dashId)
+    local t = dash._theme
+    if type(t) ~= 'function' then return t end
+    local ok, v = pcall(t)
+    local key = tostring(dashId)
+    if ok and type(v) == 'table' then
+        Dashboard._themeFailing[key] = nil
+        local out = {}
+        for k, x in pairs(v) do
+            if type(k) == 'string' and type(x) == 'string' then out[k] = x end
+        end
+        return out
+    end
+    if not Dashboard._themeFailing[key] then
+        Dashboard._themeFailing[key] = true
+        local okS, msg = pcall(__dash_error_text, v)
+        Logger:getShared():warn('[DASHBOARD] %s: no theme, its function %s', key,
+            ok and ('returned ' .. type(v) .. ', not a table') or ('failed: ' .. (okS and msg or '?')))
+    end
+    return nil
+end
+
 --- The theme as the page gets it: the wallpaper only as media:<name>, a path of this vclu or https://
 function Dashboard._themeOut(dash, dashId)
-    local t = dash._theme
-    if type(t) ~= 'table' or t.wallpaper == nil then return t end
+    local t = Dashboard._themeOf(dash, dashId)
+    if type(t) ~= 'table' or (t.wallpaper == nil and t == dash._theme) then return t end
     local out = {}
     for k, v in pairs(t) do out[k] = v end
     local wp = Dashboard._mediaUrl(t.wallpaper, dashId, 'theme')

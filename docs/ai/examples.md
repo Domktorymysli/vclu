@@ -1340,6 +1340,21 @@ Dashboard.new('dom')
   as its largest copy within that. Per member 60 pictures and 30 MB an hour, per home 300,
   150 MB and 4 at once; above that the app gets 429 for the rest of the hour.
 
+A theme that follows the home (day and night, a mode switch) is a function returning the table.
+vclu calls it each time the page or its definition is served, so opening or refreshing the page
+shows the new wallpaper, with no Lua reload; an open page keeps its look until it is refreshed.
+An error or a value that is not a table opens the page without a theme (one log line).
+
+```lua
+local DAY = { background = '#F2F5F8', wallpaper = 'media:dzien' }
+local NIGHT = { background = '#10141A', wallpaper = 'media:noc' }
+
+Dashboard.new('panel')
+  :theme(function()
+    return _:value("CLU212345678.DOU0001") == 1 and NIGHT or DAY
+  end)
+```
+
 ### Weather forecast
 
 `:forecast(id, label, src, opts)` shows the next days (weekday, icon, max/min, rain in mm and its
