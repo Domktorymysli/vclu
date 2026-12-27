@@ -26,7 +26,7 @@ func TestWebURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	closedAddr := closed.Addr().String()
-	closed.Close()
+	_ = closed.Close()
 
 	var mu sync.Mutex
 	var dialed []string

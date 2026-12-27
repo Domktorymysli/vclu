@@ -314,7 +314,8 @@ func (s *Server) handleAPIBackupRestore(c *gin.Context) {
 			continue
 		}
 		p := filepath.Join(s.serverDir, dir)
-		if err := os.RemoveAll(p); err == nil {
+		err := os.RemoveAll(p)
+		if err == nil {
 			err = os.Mkdir(p, 0o700)
 		}
 		if err != nil {
@@ -366,7 +367,7 @@ func backupHasMatter(zipPath, dataDir string) (bridge, ctl bool, err error) {
 	if err != nil {
 		return false, false, fmt.Errorf("failed to open zip: %w", err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	base := filepath.Base(dataDir) + "/"
 	for _, f := range r.File {
 		name := filepath.ToSlash(f.Name)
