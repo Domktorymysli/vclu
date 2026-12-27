@@ -454,6 +454,9 @@ type PluginGrants struct {
 	TCP      *HostsGrant    `json:"tcp,omitempty"` // TCP to local devices; Hosts narrow it
 	MQTT     *MQTTGrant     `json:"mqtt,omitempty"`
 	Modbus   *ModbusGrant   `json:"modbus,omitempty"`
+	// Notify: notifications through Notify; NotifyChannel: a channel others' notifications reach
+	Notify        *PlainGrant `json:"notify,omitempty"`
+	NotifyChannel *PlainGrant `json:"notifyChannel,omitempty"`
 	// clu, tftp and serial reach CLUs, files on devices and the device on a port:
 	// installing does not allow them, the user does
 	CLU    *CLUGrant    `json:"clu,omitempty"`
@@ -492,6 +495,9 @@ type MQTTGrant struct {
 }
 
 // ModbusGrant: Hosts narrow the gateways the plugin reaches, as LANGrant's.
+// PlainGrant: a permission without parameters, allowed when set.
+type PlainGrant struct{}
+
 type ModbusGrant struct {
 	Hosts []string `json:"hosts,omitzero"`
 }

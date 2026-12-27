@@ -86,6 +86,12 @@ boundary. Like the panel's, a picture a function showed once stays allowed until
   are what the apps copy (`UPDATE_SEES=1 go test -run 'TestSeesCodesFixture|TestSeesExample' ./pkg/web`).
   Tests: `sees_test.go`.
 
+## Powiadomienia (`notify_routes.go`, decision 0006)
+Session only: an API key gets 403, as a route decides who reads what. The view is
+`notify.RouteStore.Overview` plus counters; a save replaces the whole map of page routes, and "as
+in code" is a sender left out of it. A channel's Test runs through Lua (`Notify._test`), once in
+5 s a channel. Tests: `notify_routes_test.go`.
+
 ## Ways to the apps (`:remote({ lan = true })`, #473)
 - Only `{ lan = true }` (LAN-only) for now; `cloud = ...` is an error in `Dashboard.lua`
   (`_remoteCloud`). `remoteDashboardsLocked` keeps each remote dashboard's roles and `LANOnly`;

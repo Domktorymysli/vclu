@@ -1547,6 +1547,7 @@ PluginHelpers.KNOWN = {
     ["permission:tcp"] = true, ["permission:tcp.ports"] = true,
     ["permission:mqtt"] = true, ["permission:mqtt.subscribe"] = true, ["permission:mqtt.publish"] = true,
     ["permission:modbus"] = true, ["permission:clu"] = true, ["permission:tftp"] = true, ["permission:serial"] = true,
+    ["permission:notify"] = true, ["permission:notifyChannel"] = true,
     ["form:string"] = true, ["form:number"] = true, ["form:boolean"] = true, ["form:enum"] = true,
     ["form:secret"] = true, ["form:host"] = true, ["form:object"] = true,
     ["widget:bars"] = true,

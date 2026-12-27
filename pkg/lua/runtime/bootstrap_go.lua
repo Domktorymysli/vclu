@@ -109,6 +109,8 @@ Camera = require("Camera")
 
 -- LAYER 7e: vclu cloud (notifications to the members' phones)
 Cloud = require("Cloud")
+-- one notification API (push, and channels from plugins); Cloud.notify goes through it
+Notify = require("Notify")
 
 -- LAYER 7e2: the Matter bridge (pkg/matter)
 Matter = require("Matter")

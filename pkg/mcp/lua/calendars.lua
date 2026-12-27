@@ -25,6 +25,7 @@ local function build(d)
 	if d.location then b:location(d.location.lat, d.location.lon) end
 	if d.clock then b:clock(d.clock) end
 	if d.daylight then b:daylight(d.daylight) end
+	if d.notify ~= nil then b:notify(d.notify) end
 	for _, e in ipairs(d.events or {}) do b:event(e.id, e.opts or {}) end
 	for _, s in ipairs(d.schedules or {}) do
 		local opts = { default = s.default, title = s.title, values = s.values }

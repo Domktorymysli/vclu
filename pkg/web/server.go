@@ -229,6 +229,11 @@ type Server struct {
 	mediaLimits      *mediaLimiter        // remote /media/ per member and per home (#441)
 	loginLocks       *lockout             // panel logins per address
 	pluginCheck      atomic.Bool          // a background check of the plugin registries runs
+
+	// Notify's routes (notify_routes.go), nil: 503; a channel's test through Lua, one a channel at a time
+	notifyRoutes *notify.RouteStore
+	notifyTest   func(channel, title string) (string, error)
+	notifyTests  notifyTestLimit
 }
 
 // NewServer creates a new web server
@@ -878,6 +883,7 @@ func (s *Server) setupRoutes() {
 	// Editor page
 	s.router.GET("/editor", s.handleEditor)
 	s.router.GET("/automations", s.handleAutomationsPage)
+	s.router.GET("/notifications", s.handleNotifyRoutesPage)
 
 	// Dashboard pages
 	// the device API for clients, with their own tokens (clients.go)
@@ -1107,6 +1113,11 @@ func (s *Server) setupRoutes() {
 		api.POST("/notifications/mute", s.handleAPINotificationsMute)
 		api.DELETE("/notifications/mute", s.handleAPINotificationsUnmute)
 		api.GET("/notifications/settings", s.handleAPINotificationsSettings)
+		api.GET("/notify/routes", s.handleAPINotifyRoutes)
+		api.PUT("/notify/routes", s.handleAPINotifyRoutesSave)
+		api.POST("/notify/mute", s.handleAPINotifyMute)
+		api.POST("/notify/test", s.handleAPINotifyTest)
+		api.DELETE("/notify/mute", s.handleAPINotifyUnmute)
 		api.PUT("/notifications/settings", s.handleAPINotificationsSettingsSave)
 
 		// New-version check (top bar badge, Settings)
