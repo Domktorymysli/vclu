@@ -223,7 +223,7 @@ func (m *Manager) controller() (*loomctl.Controller, error) {
 		}
 	}
 	m.wg.Add(1)
-	go m.webLoop(ctl)
+	go m.webLoop(ctl, cfg.Discovery)
 	m.mu.Unlock()
 	return ctl, nil
 }

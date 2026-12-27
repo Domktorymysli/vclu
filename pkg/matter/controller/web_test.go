@@ -11,6 +11,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	loomctl "github.com/Domktorymysli/vclu-loom/controller"
+	"github.com/Domktorymysli/vclu-loom/mdns"
 )
 
 // A device's web page: the link only for a private address that accepts TCP on port 80,
@@ -88,5 +91,27 @@ func TestWebURL(t *testing.T) {
 	addr = netip.MustParseAddr("::ffff:10.0.0.9")
 	if url, _ := pass(); url != "http://10.0.0.9/" {
 		t.Errorf("IPv4-mapped: %q", url)
+	}
+}
+
+// fakeDisc answers an operational lookup with fixed addresses.
+type fakeDisc struct{ addrs []netip.AddrPort }
+
+func (fakeDisc) Commissionable(mdns.Filter, func(loomctl.Commissionable)) func() { return func() {} }
+func (f fakeDisc) Operational(_, _ uint64, found func(loomctl.Operational)) func() {
+	go found(loomctl.Operational{Addrs: f.addrs})
+	return func() {}
+}
+
+// A device last heard on link-local IPv6 gets its LAN address from mDNS for the link.
+func TestWebLANAddrFromMDNS(t *testing.T) {
+	m := New(Options{Dir: t.TempDir(), NoDiscovery: true})
+	ll := netip.MustParseAddrPort("[fe80::72af:9ff:fef5:5038%eth0]:5540")
+	lan := netip.MustParseAddrPort("192.168.0.102:5540")
+	if a, ok := m.lanAddr(fakeDisc{[]netip.AddrPort{ll, lan}}, 1, 2); !ok || a.String() != "192.168.0.102" {
+		t.Fatalf("lanAddr = %v %v", a, ok)
+	}
+	if webAddr(ll.Addr()) || !webAddr(lan.Addr()) {
+		t.Fatal("webAddr: link-local is not for a browser, a private IPv4 is")
 	}
 }

@@ -18,11 +18,21 @@ const (
 )
 
 // webLoop keeps each device's web page link fresh until the manager stops.
-func (m *Manager) webLoop(ctl *loomctl.Controller) {
+func (m *Manager) webLoop(ctl *loomctl.Controller, disc loomctl.Discovery) {
 	defer m.wg.Done()
 	addrOf := func(node uint64) (netip.Addr, bool) {
 		n, ok := ctl.NodeInfo(node)
-		return n.Address.Addr(), ok && n.Address.IsValid()
+		if !ok || !n.Address.IsValid() {
+			return netip.Addr{}, false
+		}
+		if a := n.Address.Addr(); webAddr(a) || disc == nil {
+			return a, true
+		}
+		// last answered on link-local IPv6: a browser can't open that, mDNS has its LAN address
+		if a, ok := m.lanAddr(disc, ctl.CompressedFabricID(), node); ok {
+			return a, true
+		}
+		return n.Address.Addr(), true
 	}
 	wait := webFirst
 	for {
@@ -68,10 +78,40 @@ func (m *Manager) checkWeb(ctx context.Context, addrOf func(node uint64) (netip.
 	}
 }
 
+// webAddr: a private LAN address a browser can open.
+func webAddr(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsPrivate() && a.Zone() == ""
+}
+
+// lanAddr is the node's first webAddr in its operational mDNS record, looked up for a few seconds.
+func (m *Manager) lanAddr(disc loomctl.Discovery, cfid, node uint64) (netip.Addr, bool) {
+	got := make(chan netip.Addr, 1)
+	stop := disc.Operational(cfid, node, func(o loomctl.Operational) {
+		for _, ap := range o.Addrs {
+			if webAddr(ap.Addr()) {
+				select {
+				case got <- ap.Addr().Unmap():
+				default:
+				}
+				return
+			}
+		}
+	})
+	defer stop()
+	select {
+	case a := <-got:
+		return a, true
+	case <-time.After(3 * time.Second):
+	case <-m.ctx.Done():
+	}
+	return netip.Addr{}, false
+}
+
 // probeWeb is http://a/ when a is a private LAN address that accepts TCP on port 80, else "".
 func (m *Manager) probeWeb(ctx context.Context, a netip.Addr) string {
 	a = a.Unmap()
-	if !a.IsPrivate() || a.Zone() != "" {
+	if !webAddr(a) {
 		return ""
 	}
 	dial := m.opts.WebDial
