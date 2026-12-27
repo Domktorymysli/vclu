@@ -22,8 +22,9 @@ indexes `i` and parameters `self` in code that uses the registry.
 ## Dashboard.lua is at Lua's 200 locals
 A main chunk holds at most 200 local variables; `Dashboard.lua` uses them all. One more `local`
 at its top level stops it compiling (`register overflow`), the bootstrap logs it and every test
-needing `Dashboard` fails with `attempt to index a nil value`. Put new helpers in an existing
-table (`TextW`) or in the module they serve (`Camera._ofImage` in `Camera.lua`, #310).
+needing `Dashboard` fails with `attempt to index a nil value`. Its registers are full too: even a
+new top-level `function TextW.x` overflows. Put new code inside an existing function, or in the
+module it serves (`Camera._ofImage` in `Camera.lua`, #310).
 
 ## Scenes: `Draw.lua` builds, `pkg/scene` checks (#228)
 `section:scene` lives in `runtime/core/Draw.lua` (Dashboard.lua has no locals left); Dashboard.lua
@@ -401,7 +402,11 @@ Contract: `pkg/lua/expose_click_test.go`, `pkg/homekit/click_test.go`.
 Home Assistant sends brightness 0..100 (`brightness_scale`); a dimmer's value is 0..1; an on/off
 light has no brightness at all. See `runtime/integrations/homeassistant/Commands.lua`.
 
-## Notify: an empty Lua table encodes as `[]`
-`JSON.encode({})` gives `[]`, which Go refuses to read as an object: a request whose fields may
-all be nil needs one that is always set (`Notify.lua`'s `priority`) or a Go side that takes `[]`
-(`notify.RouteStore.PlanJSON`).
+## Notify: senders, channels, routes (decision 0006)
+`runtime/core/Notify.lua` keeps the channels and the code's routes and tells Go after every change
+(`__go_notify_registry`); Go keeps the page's routes and mutes and answers per notification
+(`__go_notify_plan`: the page's route if set, muted). Lua resolves page, code, then default; one
+resolver, so the draft sandbox (no plan, `__sandbox_notify` reports instead of sending) and
+production agree. `JSON.encode({})` gives `[]`, which Go refuses as an object: Go reads Lua's
+tables with `notify.unmarshalLua`, and a request whose fields may all be nil keeps one always set
+(`priority`). Contract: `notify_routes_test.go`.

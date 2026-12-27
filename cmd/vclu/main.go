@@ -423,8 +423,8 @@ func main() {
 		}
 	})
 
-	// who gets Notify's notifications: before Lua loads plugins and modules
-	notifyRoutes := startNotifyRoutes(cluDir, luaEngine, webSrv)
+	// where Notify's notifications go: before Lua loads plugins and modules
+	startNotifyRoutes(cluDir, luaEngine, webSrv, mcpSrv)
 
 	// The vCLU app at home connects here on the LAN with a token issued through the cloud.
 	localAccess := startLocalAccess(webSrv, cluDir, masterConfig)
@@ -441,8 +441,8 @@ func main() {
 		Presence:     cloudPresence(luaEngine),
 		Tunnel:       webSrv.TunnelHandler(),
 		Dashboards:   cloudDashboards(luaEngine),
-		Members:      notifyMembers(notifyRoutes, automationMembers(cloudMembers(localAccess), automationsRef.Load)),
-		Forgotten:    notifyForgotten(notifyRoutes, automationForgotten(cloudForgotten(localAccess), automationsRef.Load)),
+		Members:      automationMembers(cloudMembers(localAccess), automationsRef.Load),
+		Forgotten:    automationForgotten(cloudForgotten(localAccess), automationsRef.Load),
 		Objects:      cloudObjects(luaEngine, automationsLevel(webSrv.GetAccessManager())),
 		Command:      cloudCommand(luaEngine, localAccess.NoteApp),
 		States:       cloudStates(luaEngine),

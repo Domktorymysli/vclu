@@ -516,14 +516,14 @@ print('CAL ' .. tile())`, `[{"advance": 1}]`)
 	}
 }
 
-// A calendar without a channel of its own sends its reminders through Notify (a push, blocked in
-// the sandbox); :notify(false) keeps them silent.
+// A calendar without a channel of its own sends its reminders through Notify (reported, not sent,
+// in the sandbox); :notify(false) keeps them silent.
 func TestCalendar_RemindersGoThroughNotify(t *testing.T) {
 	pushes := func(module string) []string {
 		res := runCalendarResult(t, "2026-10-26T12:00:00+01:00", module, `[{"advance": 86400}]`)
 		var out []string
 		for _, c := range res.BlockedCalls {
-			if c.Type == "cloud.notify" {
+			if c.Type == "notify" {
 				b, _ := json.Marshal(c.Args)
 				out = append(out, string(b))
 			}
@@ -531,7 +531,7 @@ func TestCalendar_RemindersGoThroughNotify(t *testing.T) {
 		return out
 	}
 	got := pushes(`Calendar.new('dom'):event('bio', { title = 'Bio', every = 'tu', from = '2026-10-27', time = '06:30', remind = '-12h' }):build()`)
-	if len(got) != 1 || !strings.Contains(got[0], `Bio`) || !strings.Contains(got[0], `calendar:dom:bio`) {
+	if len(got) != 1 || !strings.Contains(got[0], `"title":"Bio"`) || !strings.Contains(got[0], `"sender":"calendar:dom"`) {
 		t.Errorf("reminder through Notify: %v", got)
 	}
 	if got := pushes(`Calendar.new('dom'):notify(false):event('bio', { title = 'Bio', every = 'tu', from = '2026-10-27', time = '06:30', remind = '-12h' }):build()`); len(got) != 0 {

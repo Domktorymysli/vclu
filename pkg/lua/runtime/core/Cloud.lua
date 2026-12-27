@@ -18,8 +18,8 @@
 --
 --   Cloud.disable(); Cloud.enable(); if Cloud.enabled() then ... end
 --
--- Cloud.notify goes through Notify (core/Notify.lua): the Powiadomienia page may route it to
--- other channels too; with nothing set it is a push, as here.
+-- Cloud.notify goes through Notify (core/Notify.lua) as the sender "general": its route may take
+-- other channels too; with none it is a push, as here, and its to narrows the push.
 -- vCLU sends the notification to the cloud, which picks the people (to) and sends a push to
 -- their phones; the cloud never sees the buttons' code, only their labels. A pressed button
 -- comes back with who pressed it, and its run(who) runs here, as that person (origin "remote",
@@ -66,7 +66,7 @@ local function prune(t)
     end
 end
 
---- Sends a notification, through Notify: to the members' phones unless the Powiadomienia page routes it elsewhere. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+--- Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out of the push for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
 -- @param opts table|string The options, or the title
 -- @param body string|nil The body, with a title
 -- @return string|nil The notification's id; nil and the reason when not sent
@@ -93,11 +93,24 @@ function Cloud.notify(opts, body)
         error('Cloud.notify: to is "all", "admins" or a list of people', 2)
     end
     if opts.open ~= nil then
-        local d = tostring(opts.open):gsub('^/d/', '')
-        n.open = '/d/' .. d
+        -- the id alone: ' sejf', '/d/sejf?x=1' and 'sejf/' are 'sejf'
+        local trimmed = tostring(opts.open):match('^%s*(.-)%s*$')
+        local bare = trimmed:gsub('^/d/', '')
+        local d = bare:match('^[^/?#]*')
+        local api = Dashboard and Dashboard.API
+        local known = true
+        if api and api._lanOnly then known = select(2, api._lanOnly(d)) end
+        if d == '' then
+            log():warn('[CLOUD] notification "%s": open = "%s" names no dashboard, left out', tostring(opts.title), tostring(opts.open))
+        else
+            if not known then
+                log():warn('[CLOUD] notification "%s": open = "%s" is no dashboard yet, sent as it is', tostring(opts.title), d)
+            end
+            n.open = '/d/' .. d
+        end
     end
     if opts.actions ~= nil then n.actions = Cloud._checkActions(opts.actions, 'Cloud.notify', 3) end
-    return Notify._deliver('module', n)
+    return Notify._deliver('general', n)
 end
 
 --- Checks buttons as Cloud.notify and Notify's :actions take them: a list of { id, label, run, roles }.
@@ -119,6 +132,13 @@ end
 function Cloud._push(id, n, push)
     local msg = { type = 'notify', id = id, title = n.title, body = n.body, tag = n.tag, priority = n.priority,
         open = n.open }
+    local api = Dashboard and Dashboard.API
+    local d = msg.open and (msg.open:gsub('^/d/', ''))
+    if d and api and api._lanOnly and api._lanOnly(d) then
+        -- :remote({lan = true}): its id stays off the cloud, the push goes without it
+        log():warn('[CLOUD] notification "%s": open = "%s" is a LAN-only dashboard, left out', tostring(n.title), d)
+        msg.open = nil
+    end
     if push.to ~= nil and push.to ~= '' then msg.to = push.to end
     if msg.to == 'users' then msg.users = push.users end
     local buttons

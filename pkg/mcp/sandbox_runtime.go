@@ -51,12 +51,11 @@ const pluginOnly = "plugin-only: the sandbox loads no plugins, PluginSandbox:cre
 // sandboxExcluded are production __go_* functions the sandbox leaves out on purpose.
 // TestSandboxGoFunctionsMatchProduction fails on any other production function it lacks.
 var sandboxExcluded = map[string]string{
-	"__go_notify_plan": "the user's notification routes (people, phone numbers, chat ids) stay out of the " +
-		"bot's reach: a draft's Notify takes the default way, a push, which the sandbox blocks",
-	"__go_notify_registry": "lists plugins' notification channels for the panel; plugins' own code does not " +
-		"run in the sandbox, so there are none",
-	"__go_notify_count": "counts notifications for the Powiadomienia page: a draft's notifications are blocked, " +
-		"never sent, and must not show in production's counters",
+	"__go_notify_plan": "the routes and mutes the user set on the Powiadomienia page stay out of a draft: its " +
+		"Notify follows the code's route or the default and reports the channels (__sandbox_notify), sending nothing",
+	"__go_notify_registry": "tells the panel production's channels and code routes; a draft's must not show there",
+	"__go_notify_count": "counts notifications for the Powiadomienia page: a draft's are never sent and must not " +
+		"show in production's counters",
 	"__go_clu_caller":             pluginOnly,
 	"__go_core_frame":             pluginOnly,
 	"__go_http_set_internet":      pluginOnly,

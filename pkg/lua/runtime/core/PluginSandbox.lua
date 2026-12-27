@@ -1106,7 +1106,7 @@ local function pack(...) return { n = select("#", ...), ... } end
 -- from the plugin's own function (barsOwn). A plugin's scene is a widget type (plugin:widget, #228)
 -- the user places on a dashboard of theirs.
 local DASH_DENY = { new = true, area = true, floor = true, room = true, covers = true, calendar = true,
-    schedule = true, eventScheduler = true, chart = true, scene = true, widget = true }
+    schedule = true, eventScheduler = true, chart = true, scene = true, widget = true, car = true }
 
 -- bars(id, label, source, opts) with a metric path reads the house's metrics: a plugin gives a function
 local function barsOwn(args)
@@ -1248,6 +1248,7 @@ local function dashboardFacade(sandbox, raw, log)
                         error("dashboard:" .. name .. " is not available in a plugin's dashboard yet: a plugin defines a "
                             .. "widget with plugin:widget and the user places it with section:widget", 2)
                     end
+                    if name == "car" then error("dashboard:car is not available in a plugin's dashboard: a car dashboard is a module's", 2) end
                     error("dashboard:" .. name .. " is not available in a plugin's dashboard: it reaches the house's objects", 2)
                 end
             end
@@ -2248,9 +2249,8 @@ function PluginSandbox:buildAPI(sandbox)
         return key
     end
 
-    -- A notification through Notify (permission notify): the user picks who gets it and how;
-    -- the plugin never names people or channels, its tag is kept under its id and open is one of
-    -- its own dashboards
+    -- A notification through Notify (permission notify): its sender is the plugin, whatever it
+    -- asks; it names no channel or person, its tag is kept under its id and open is its own dashboard
     local NOTIFY_FIELDS = { title = true, body = true, priority = true, tag = true, open = true }
     api.notify = function(opts)
         if not sandbox.permissions.notify then
@@ -2261,7 +2261,7 @@ function PluginSandbox:buildAPI(sandbox)
         for k in originalPairs(opts) do
             if not NOTIFY_FIELDS[k] then
                 error("plugin:notify: unknown field " .. tostring(k)
-                    .. " (title, body, priority, tag, open; who gets it and how is the user's setting)", 0)
+                    .. " (title, body, priority, tag, open; where it goes is the user's routes)", 0)
             end
         end
         local title, body, priority = rawget(opts, "title"), rawget(opts, "body"), rawget(opts, "priority")
@@ -2291,8 +2291,8 @@ function PluginSandbox:buildAPI(sandbox)
         return Notify._plugin(pluginId, n)
     end
 
-    -- A channel others' notifications reach (permission notifyChannel): send(msg, address) gets
-    -- only what the user routed to it, with the address set for that person
+    -- A channel others' notifications reach (permission notifyChannel): send(msg) gets only what
+    -- the routes send to "<plugin id>:<name>"; where it delivers is the plugin's own config
     api.notifyChannel = function(name, spec)
         if not sandbox.permissions.notifyChannel then
             error(missingPermission(sandbox, pluginId, "plugin:notifyChannel", "notifyChannel"), 0)
@@ -2301,35 +2301,32 @@ function PluginSandbox:buildAPI(sandbox)
         if type(name) ~= "string" or #name > 32 or not name:match("^[a-z][a-z0-9_]*$") then
             error("plugin:notifyChannel: name is lower-case letters, digits and _ (at most 32)", 0)
         end
-        if type(spec) ~= "table" then
-            error("plugin:notifyChannel(name, { label, send, address = { label, pattern } })", 0)
+        if type(spec) ~= "table" then error("plugin:notifyChannel(name, { label, send = function(msg) end })", 0) end
+        for k in originalPairs(spec) do
+            if k ~= "label" and k ~= "send" then
+                error("plugin:notifyChannel: unknown field " .. tostring(k)
+                    .. " (label, send; where it delivers is the plugin's own config)", 0)
+            end
         end
-        local label, send, address = rawget(spec, "label"), rawget(spec, "send"), rawget(spec, "address")
-        if type(label) ~= "string" or label:match("^%s*$") or #label > 40 then
+        local label, send = rawget(spec, "label"), rawget(spec, "send")
+        if type(label) ~= "string" or label:match("^%s*$") or #label > 40 or label:find("%c") then
             error("plugin:notifyChannel: label is a string of 1 to 40 bytes", 0)
         end
-        if type(send) ~= "function" then error("plugin:notifyChannel: send is function(msg, address)", 0) end
-        if type(address) ~= "table" then error("plugin:notifyChannel: address = { label, pattern }", 0) end
-        local alabel, pattern = rawget(address, "label"), rawget(address, "pattern")
-        if type(alabel) ~= "string" or alabel:match("^%s*$") or #alabel > 40 then
-            error("plugin:notifyChannel: address.label is a string of 1 to 40 bytes", 0)
+        if type(send) ~= "function" then error("plugin:notifyChannel: send is function(msg)", 0) end
+        -- a reason goes to the log and the panel: masked, one line of at most 200 bytes
+        local function reason(v)
+            local text = maskSecrets(sandbox, tostring(v):sub(1, 400)):sub(1, 200)
+            return (text:gsub("%c", " "))
         end
-        if pattern ~= nil and (type(pattern) ~= "string" or #pattern > 200 or not pcall(string.find, "", pattern)) then
-            error("plugin:notifyChannel: address.pattern is a Lua pattern", 0)
-        end
-        -- the core matches it in one uninterruptible call: anchored, few repeats keep it quick
-        if pattern and (pattern:sub(1, 1) ~= "^" or select(2, pattern:gsub("%%.", ""):gsub("[%*%+%-%?]", "")) > 3) then
-            error("plugin:notifyChannel: address.pattern starts with ^ and has at most 3 of * + - ?", 0)
-        end
-        local function deliver(msg, addr)
+        local function deliver(msg)
             if sandbox.dead then return false, "plugin " .. pluginId .. " is stopped" end
-            local res = pack(pcall(send, msg, addr))
-            if not res[1] then error(maskSecrets(sandbox, tostring(res[2])), 0) end
+            local res = pack(pcall(send, msg))
+            if not res[1] then error(reason(res[2]), 0) end
             local why = res[3]
-            if type(why) == "string" then why = maskSecrets(sandbox, why) end
+            if why ~= nil then why = reason(why) end
             return res[2], why
         end
-        local id, err = Notify._register(pluginId, name, { label = label, addressLabel = alabel, pattern = pattern, send = deliver })
+        local id, err = Notify._register(pluginId, name, { label = label, send = deliver })
         if not id then error("plugin:notifyChannel: " .. tostring(err), 0) end
         return id
     end
