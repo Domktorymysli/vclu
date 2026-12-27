@@ -1738,9 +1738,9 @@ Set the poll interval in seconds. A page gets state changes at once over its Web
 
 ### `DashboardBuilder:theme(t)`
 
-Set the dashboard theme.
+Set the dashboard theme: a table, or a function returning one that vclu calls each time the page or its definition is served (an error or no table: no theme, logged once until it gives one again).
 
-- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
+- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}, or a function returning it
 
 ### `DashboardBuilder:tabGroup(name)`
 
