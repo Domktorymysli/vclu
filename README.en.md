@@ -2,27 +2,57 @@
 
 [Polski](README.md) | **English**
 
-**An AI-native home automation system that stays deterministic. An AI agent writes automations in Lua and tests them on a virtual clock; then they run on their own, with no AI involved. It runs on a potato and connects to Home Assistant. For Grenton installations it is a second CLU.**
+**An AI-native home automation system, deterministic by design. It runs on a potato and connects to Home Assistant. For Grenton installations it is a second CLU.**
 
 [![Build](https://img.shields.io/github/actions/workflow/status/Domktorymysli/vclu/test.yml?branch=main)](https://github.com/Domktorymysli/vclu/actions)
 [![Go Version](https://img.shields.io/badge/go-1.26+-00ADD8.svg)](https://go.dev)
 [![codecov](https://codecov.io/gh/Domktorymysli/vclu/graph/badge.svg)](https://codecov.io/gh/Domktorymysli/vclu)
 [![License](https://img.shields.io/badge/license-BSL%201.1-blue.svg)](LICENSE)
 
+vclu is a local home automation system designed from the ground up to work with AI agents. The agent writes an automation, tests it in an isolated environment on a virtual clock, and then deploys it. The home runs deterministically, with no AI model in the control loop and no need for an internet connection.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420}}}%%
+flowchart TB
+    A["<b>Claude Code / Codex / Gemini</b><br/>writing and changing automations"]
+    subgraph DEV["vclu · development layer"]
+        direction LR
+        D1["Lua draft"] --> D2["Sandbox"] --> D3["Virtual clock"] --> D4["Scenario tests"] --> D5["Diff → backup → deploy"]
+    end
+    R["<b>vclu runtime</b><br/>autonomous, local execution of automations<br/>no LLM · no token costs · offline"]
+    subgraph IO[" "]
+        direction LR
+        I1["Grenton"] ~~~ I2["Satel"] ~~~ I3["MQTT"] ~~~ I4["Modbus"] ~~~ I5["GPIO"] ~~~ I6["Plugins"]
+    end
+    A -- MCP --> DEV
+    DEV -- "deployed Lua code" --> R
+    R --> IO
+```
+
 ## At a glance
 
-- **The agent writes, vclu keeps watch.** Claude Code, Codex or Gemini write automations over MCP (more than 40 tools). Every change goes through a sandbox test on a virtual clock, a diff and a deploy with a backup. Then it runs on its own, with no model in the loop.
+- **The agent writes, vclu tests.** Claude Code, Codex or Gemini work over MCP (more than 40 tools). Changes made by the agent go through a draft, a scenario test in a sandbox on a virtual clock, a diff and a deploy with a backup. Then the automation runs on its own, with no model in the loop.
 - **It knows who did what.** Every state change carries its actor: a wall switch, a person, an agent, Home Assistant, an automation. History on disk answers "why did the light come on at 3 a.m.?".
-- **It connects everything.** Grenton (Z-Wave, event schedulers, CLU user features, import from Object Manager and myGrenton included), Satel, Modbus, MQTT (Zigbee2MQTT, Tasmota, Shelly, ESPHome), GPIO, cameras, HTTP. Your own integration takes a few lines of Lua.
-- **It shows up everywhere.** Home Assistant, Apple Home (HomeKit) and a Matter bridge built into vclu, so Google Home and Alexa too, with no extra server.
-- **Dashboards and apps.** Wall-tablet dashboards written in Lua, with drawn widgets and an image library. iOS and Android apps work at home and remotely through vclu cloud, with roles, PINs and a voice assistant.
-- **Plugins from a store.** Sandboxed integrations and widgets, installed from GitHub repositories. Anyone can write one and share it.
-- **Safe by design.** Per-object access profiles for every channel and bot, PIN and confirmation for gates, late commands refused, `maxOn` whoever switched it on.
-- **Small.** One Go program, about 75 MB of RAM in the author's home, builds from Raspberry Pi Zero (ARMv6) to x86_64, Docker and apt.
+- **Integrations.** Grenton (Z-Wave, event schedulers, CLU user features, import from Object Manager and myGrenton included), Satel ETHM-1, Modbus TCP, MQTT with discovery of Zigbee2MQTT, Tasmota, Shelly and ESPHome, Raspberry Pi GPIO, IP cameras, HTTP. A missing integration takes a few lines of Lua, or comes from a plugin.
+- **Home Assistant, Apple Home, Matter.** Home Assistant discovery, a native HomeKit bridge and a Matter bridge built into vclu, so Google Home and Alexa too, with no extra server.
+- **Dashboards and apps.** Wall-tablet dashboards written in Lua, with drawn widgets and an image library. iOS and Android apps work at home and remotely through vclu cloud, with household roles, PINs and a voice assistant.
+- **Isolation and permissions.** Every bot has its own token and access profile: an object is `full`, `readonly` or `hidden` to it; Dev mode and running Lua are turned on separately, and every step goes to an audit log. Plugins run in a Lua sandbox with their own storage, and their permissions, such as writing a module, are shown before you install them. Gates can require a PIN or a confirmation, a late command is refused, and `maxOn` turns an output off whoever switched it on.
+- **Small.** One Go program. In the author's home (two CLUs, Satel, an MQTT broker, history, energy meters) it uses about 75 MB of RAM. Builds from Raspberry Pi Zero (ARMv6) to x86_64, Docker and apt.
+
+## Design principles
+
+- **Local first.** Basic automation needs no cloud and no internet. vclu cloud is an extra: app access from outside the home and the voice assistant.
+- **AI at development time, not at runtime.** AI writes the logic but does not replace it. Lua code is in the control loop, not a model.
+- **Code over configuration.** Automations, scenes and dashboards are Lua files you can read, test and version.
+- **Observable by design.** You can check what happened, when, and who caused it.
+- **Extensible by the community.** New integrations and widgets come as plugins and need no new vclu release.
+- **Small footprint.** Turning on a light bulb should not need a powerful computer.
+
+## Who it is for
 
 vclu is for owners of a [Grenton](https://www.grenton.com/) smart home installation. It joins the network as another CLU (Grenton's controller) and as a client of your CLUs: it imports the project from Object Manager, knows your outputs, dimmers, rollers and sensors, and adds what a CLU lacks: a history of changes that records who changed what, Satel alarms, HomeKit, Home Assistant, MQTT, Modbus and wall-tablet dashboards. It runs on a Raspberry Pi or any small Linux box.
 
-You write automations in the same Lua as on a CLU, but you don't have to write them yourself. An AI agent (Claude Code, Codex, Gemini and others) works on them over MCP: it writes a draft, tests it in a sandbox on a virtual clock, with commands to the CLU recorded instead of sent, and only then deploys it, with a backup of every change. Agents can already change any system; in vclu an agent first has to show that the change works.
+You write automations in the same Lua as on a CLU, but you don't have to write them yourself. An AI agent (Claude Code, Codex, Gemini and others) works on them over MCP: it writes a draft, tests it in a sandbox on a virtual clock, with commands to the CLU recorded instead of sent, and only then deploys it, with a backup of every change. Agents can already change any system; in vclu the change is tested before it reaches the home.
 
 **No Grenton?** vclu is also an environment where you or an agent write the integrations Home Assistant lacks. Anything you can read over HTTP, MQTT, Modbus or UDP becomes an object in a few lines of Lua, and `expose` sends it to Home Assistant, Apple Home, or over MQTT to Node-RED. It runs on much smaller hardware than Home Assistant: in the author's house it takes about 75 MB of RAM, and there are builds down to the first Raspberry Pi and the Zero (ARMv6).
 
@@ -30,6 +60,32 @@ You write automations in the same Lua as on a CLU, but you don't have to write t
   <img src="docs/images/dashboard.png" alt="A dashboard defined in Lua" width="32%">
   <img src="docs/images/editor.png" alt="Lua module editor" width="32%">
   <img src="docs/images/history.png" alt="History and audit: who changed what" width="32%">
+</p>
+
+## Apps
+
+The vclu apps for iOS and Android show the dashboards you share in Lua with one line (`:remote()`), at home and away. Gates can sit behind a PIN, and a home-screen widget shows the states that matter. More at [docs.vclu.pl](https://docs.vclu.pl).
+
+<p align="center">
+  <img src="docs/images/app-dashboard.jpg" alt="A dashboard in the vclu app" width="24%">
+  <img src="docs/images/app-gates-pin.jpg" alt="Gates behind a PIN" width="24%">
+  <img src="docs/images/app-widget.jpg" alt="The vclu widget on a phone's home screen" width="24%">
+</p>
+
+## Plugins in practice
+
+Plugins are more than integrations. A few examples from [vclu-plugins](https://github.com/Domktorymysli/vclu-plugins), none of them asking for extra permissions:
+
+- **[Christmas tree](https://github.com/Domktorymysli/vclu-plugins/tree/main/plugins/christmas-tree):** lights, a star and buttons linked to real devices in the home, a countdown to Christmas Eve.
+- **[Aquarium](https://github.com/Domktorymysli/vclu-plugins/tree/main/plugins/aquarium):** fish, light, aeration and a heater linked to the home.
+- **[Shopping list](https://github.com/Domktorymysli/vclu-plugins/tree/main/plugins/zakupy):** shared by the household, on a dashboard, by voice and for agents.
+- **[Chores](https://github.com/Domktorymysli/vclu-plugins/tree/main/plugins/zadania):** one-off and recurring household tasks.
+- **[Devices](https://github.com/Domktorymysli/vclu-plugins/tree/main/plugins/devices):** widgets for a heat recovery unit, heat pump, air conditioner, solar, charger, alarm and gate.
+- **Community widgets:** anyone can publish their own repository of plugins and widgets, and vclu installs them from a GitHub address.
+
+<p align="center">
+  <img src="docs/images/plugin-christmas-tree.jpg" alt="The Christmas tree plugin on a dashboard" width="40%">
+  <img src="docs/images/plugin-aquarium.png" alt="The aquarium plugin on a dashboard" width="48%">
 </p>
 
 ## What it looks like
