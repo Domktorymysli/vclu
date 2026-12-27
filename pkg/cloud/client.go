@@ -904,7 +904,7 @@ func (c *Client) dashboardsMessage(car bool) proto.Dashboards {
 		list = []proto.DashboardInfo{}
 	}
 	for i := range list {
-		if !car || list[i].Pin {
+		if !car {
 			list[i].Car, list[i].Items = false, nil
 		}
 	}

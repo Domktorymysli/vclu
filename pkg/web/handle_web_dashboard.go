@@ -651,8 +651,10 @@ func (s *Server) handleAPIDashboardDef(c *gin.Context) {
 		return
 	}
 
-	// Cache the definition
-	dashCache.setDef(key, result)
+	// Cache the definition; a theme from a function is read again for every request
+	if live, _ := s.luaExecutor.Execute(fmt.Sprintf(`Dashboard.API.themeLive("%s")`, luaEscape(id))); live != "true" {
+		dashCache.setDef(key, result)
+	}
 
 	c.Data(http.StatusOK, "application/json", []byte(result))
 }

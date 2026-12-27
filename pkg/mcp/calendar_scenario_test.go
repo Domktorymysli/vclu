@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
@@ -512,5 +513,31 @@ local tile = `+string(tile[1])+`
 print('CAL ' .. tile())`, `[{"advance": 1}]`)
 	if len(got) != 1 || got[0] == "" {
 		t.Fatalf("tile: %q", got)
+	}
+}
+
+// A calendar's reminders go through Notify with :notify(true) (reported, not sent, in the
+// sandbox); without :notify and with :notify(false) they are silent.
+func TestCalendar_RemindersGoThroughNotify(t *testing.T) {
+	pushes := func(module string) []string {
+		res := runCalendarResult(t, "2026-10-26T12:00:00+01:00", module, `[{"advance": 86400}]`)
+		var out []string
+		for _, c := range res.BlockedCalls {
+			if c.Type == "notify" {
+				b, _ := json.Marshal(c.Args)
+				out = append(out, string(b))
+			}
+		}
+		return out
+	}
+	got := pushes(`Calendar.new('dom'):notify(true):event('bio', { title = 'Bio', every = 'tu', from = '2026-10-27', time = '06:30', remind = '-12h' }):build()`)
+	if len(got) != 1 || !strings.Contains(got[0], `"title":"Bio"`) || !strings.Contains(got[0], `"sender":"calendar:dom"`) {
+		t.Errorf("reminder through Notify: %v", got)
+	}
+	if got := pushes(`Calendar.new('dom'):notify(false):event('bio', { title = 'Bio', every = 'tu', from = '2026-10-27', time = '06:30', remind = '-12h' }):build()`); len(got) != 0 {
+		t.Errorf("notify(false): %v", got)
+	}
+	if got := pushes(`Calendar.new('dom'):event('bio', { title = 'Bio', every = 'tu', from = '2026-10-27', time = '06:30', remind = '-12h' }):build()`); len(got) != 0 {
+		t.Errorf("without notify: %v", got)
 	}
 }

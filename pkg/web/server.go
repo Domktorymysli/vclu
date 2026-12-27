@@ -183,6 +183,9 @@ type Server struct {
 	homekitSyncMu    sync.Mutex
 	homekitSyncTimer *time.Timer // a pending bridge rebuild (scheduleHomeKitSync)
 	matter           MatterBridge
+	matterCtl        MatterController
+	matterRmMu       sync.Mutex
+	matterRm         map[string]*matterRemoval // removals running, by device id
 	onAccessChange   func()
 	automations      *automation.Engine
 	automationViewer func(actor, path string) bool // see SetAutomationViewer
@@ -229,6 +232,11 @@ type Server struct {
 	mediaLimits      *mediaLimiter        // remote /media/ per member and per home (#441)
 	loginLocks       *lockout             // panel logins per address
 	pluginCheck      atomic.Bool          // a background check of the plugin registries runs
+
+	// Notify's routes (notify_routes.go), nil: 503; a channel's test through Lua, one a channel at a time
+	notifyRoutes *notify.RouteStore
+	notifyTest   func(channel, title string) (string, error)
+	notifyTests  notifyTestLimit
 }
 
 // NewServer creates a new web server
@@ -859,6 +867,7 @@ func (s *Server) setupRoutes() {
 
 	// Matter page
 	s.router.GET("/matter", s.handleMatter)
+	s.router.GET("/matter/devices", s.handleMatterDevices)
 
 	// Access Control pages
 	s.router.GET("/access", s.handleAccess)
@@ -878,6 +887,7 @@ func (s *Server) setupRoutes() {
 	// Editor page
 	s.router.GET("/editor", s.handleEditor)
 	s.router.GET("/automations", s.handleAutomationsPage)
+	s.router.GET("/notifications", s.handleNotifyRoutesPage)
 
 	// Dashboard pages
 	// the device API for clients, with their own tokens (clients.go)
@@ -989,6 +999,8 @@ func (s *Server) setupRoutes() {
 		api.POST("/matter/save", s.handleAPIMatterSave)
 		api.POST("/matter/window", s.handleAPIMatterWindow)
 		api.POST("/matter/fabrics/:index/remove", s.handleAPIMatterRemoveFabric)
+		// Matter devices vclu pairs (also on the LAN listener and through the tunnel: remoteRoutes)
+		matterCtlRoutes(api, s, "/matter/controller")
 
 		// MCP endpoints
 		api.GET("/cloud/status", s.handleAPICloudStatus)
@@ -1107,6 +1119,11 @@ func (s *Server) setupRoutes() {
 		api.POST("/notifications/mute", s.handleAPINotificationsMute)
 		api.DELETE("/notifications/mute", s.handleAPINotificationsUnmute)
 		api.GET("/notifications/settings", s.handleAPINotificationsSettings)
+		api.GET("/notify/routes", s.handleAPINotifyRoutes)
+		api.PUT("/notify/routes", s.handleAPINotifyRoutesSave)
+		api.POST("/notify/mute", s.handleAPINotifyMute)
+		api.POST("/notify/test", s.handleAPINotifyTest)
+		api.DELETE("/notify/mute", s.handleAPINotifyUnmute)
 		api.PUT("/notifications/settings", s.handleAPINotificationsSettingsSave)
 
 		// New-version check (top bar badge, Settings)

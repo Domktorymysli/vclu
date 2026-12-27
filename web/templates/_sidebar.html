@@ -54,6 +54,10 @@
             <i class="bi bi-shield-lock"></i>
             <span class="nav-label">Access</span>
         </a>
+        <a href="/notifications" class="nav-item {{if eq .currentPage "notifications"}}active{{end}}" data-tooltip="{{index .t "notifyroutes.title"}}">
+            <i class="bi bi-bell"></i>
+            <span class="nav-label">{{index .t "notifyroutes.title"}}</span>
+        </a>
         <a href="/editor" class="nav-item {{if eq .currentPage "editor"}}active{{end}}" data-tooltip="Lua Editor">
             <i class="bi bi-code-slash"></i>
             <span class="nav-label">Editor</span>

@@ -63,6 +63,8 @@ type ClientView struct {
 	ExpiresAt int64    `json:"expiresAt,omitempty"`
 	Expired   bool     `json:"expired,omitempty"`
 	CreatedAt string   `json:"createdAt"`
+	// MatterPairing: it may pair, rename and remove Matter devices on the LAN listener
+	MatterPairing bool `json:"matterPairing"`
 }
 
 // ClientList is the answer of GET /api/clients (documentation only: the handler answers gin.H).
@@ -107,7 +109,8 @@ func (s *Server) handleAPIClients(c *gin.Context) {
 	if mc != nil {
 		for _, cl := range mc.Clients {
 			list = append(list, ClientView{ID: cl.ID, Name: cl.Name, Profiles: nonNil(cl.Profiles), Roles: nonNil(cl.Roles),
-				ExpiresAt: cl.ExpiresAt, Expired: cl.ExpiresAt != 0 && cl.ExpiresAt <= now, CreatedAt: cl.CreatedAt})
+				ExpiresAt: cl.ExpiresAt, Expired: cl.ExpiresAt != 0 && cl.ExpiresAt <= now, CreatedAt: cl.CreatedAt,
+				MatterPairing: cl.MatterPairing})
 		}
 	}
 	resp := gin.H{"clients": list, "roles": s.knownRoles(), "authEnabled": config.IsAuthEnabled(s.serverDir)}
@@ -147,6 +150,8 @@ type ClientRequest struct {
 	Profiles  []string `json:"profiles"`
 	Roles     []string `json:"roles"`
 	ExpiresAt int64    `json:"expiresAt"`
+	// MatterPairing allows pairing Matter devices on the LAN listener; false when left out
+	MatterPairing bool `json:"matterPairing"`
 }
 
 // check validates the request; "" when it is fine.
@@ -200,7 +205,7 @@ func (s *Server) handleAPIClientCreate(c *gin.Context) {
 	cl := config.APIClient{
 		ID: hex.EncodeToString(id), Name: req.Name, TokenHash: config.HashAPIKey(token),
 		Profiles: nonNil(req.Profiles), Roles: req.Roles, ExpiresAt: req.ExpiresAt,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		CreatedAt: time.Now().UTC().Format(time.RFC3339), MatterPairing: req.MatterPairing,
 	}
 	if err := config.UpdateMasterConfig(s.serverDir, func(mc *config.VCLUConfig) error {
 		mc.Clients = append(mc.Clients, cl)
@@ -214,7 +219,7 @@ func (s *Server) handleAPIClientCreate(c *gin.Context) {
 	}
 	resp := s.clientConnection(cl.Name, token)
 	resp["client"] = ClientView{ID: cl.ID, Name: cl.Name, Profiles: cl.Profiles,
-		Roles: nonNil(cl.Roles), ExpiresAt: cl.ExpiresAt, CreatedAt: cl.CreatedAt}
+		Roles: nonNil(cl.Roles), ExpiresAt: cl.ExpiresAt, CreatedAt: cl.CreatedAt, MatterPairing: cl.MatterPairing}
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -241,7 +246,7 @@ func (s *Server) clientConnection(name, token string) gin.H {
 // handleAPIClientUpdate changes a client's name, profiles, roles and expiry (all of them).
 //
 //	@Summary		Change an API client
-//	@Description	Sets the client's name, profiles, roles and expiry, all of them; its token stays. Needs a panel password and the panel's session.
+//	@Description	Sets the client's name, profiles, roles, expiry and Matter pairing, all of them (matterPairing left out turns it off); its token stays. Needs a panel password and the panel's session.
 //	@Tags			clients
 //	@Accept			json
 //	@Produce		json
@@ -267,6 +272,7 @@ func (s *Server) handleAPIClientUpdate(c *gin.Context) {
 	}
 	s.updateClient(c, func(cl *config.APIClient) {
 		cl.Name, cl.Profiles, cl.Roles, cl.ExpiresAt = req.Name, nonNil(req.Profiles), req.Roles, req.ExpiresAt
+		cl.MatterPairing = req.MatterPairing
 	}, gin.H{"success": true})
 }
 

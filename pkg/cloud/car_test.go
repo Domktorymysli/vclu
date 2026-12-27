@@ -11,8 +11,8 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/cloud/proto"
 )
 
-// Car dashboards (#468): hello offers car; car and items go only when welcome enables it, and
-// never on a PIN dashboard.
+// Car dashboards (#468): hello offers car; car and items go only when welcome enables it, on a
+// PIN dashboard too, with pin: true (#510).
 func TestCarDashboardsOnlyWhenEnabled(t *testing.T) {
 	items := []proto.CarItem{{ID: "gate", Name: "Brama", Type: "gate", Close: true}}
 	list := func() []proto.DashboardInfo {
@@ -52,8 +52,8 @@ func TestCarDashboardsOnlyWhenEnabled(t *testing.T) {
 		if !enabled && (auto.Car || auto.Items != nil) {
 			t.Errorf("not enabled: auto %+v", auto)
 		}
-		if alarm.Car || alarm.Items != nil || !alarm.Pin {
-			t.Errorf("a PIN dashboard is no car one: %+v", alarm)
+		if !alarm.Pin || alarm.Car != enabled || (enabled && len(alarm.Items) != 1) || (!enabled && alarm.Items != nil) {
+			t.Errorf("enabled %v: a PIN car dashboard %+v", enabled, alarm)
 		}
 	}
 }

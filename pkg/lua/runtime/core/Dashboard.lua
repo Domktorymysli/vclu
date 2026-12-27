@@ -2746,7 +2746,7 @@ end
 function SectionHandle:name(s)  self._builder:name(s);  return self end
 --- Set dashboard theme (delegates to DashboardBuilder:theme).
 -- @api public
-function SectionHandle:theme(t) self._builder:theme(t); return self end
+function SectionHandle:theme(t) self._builder._setTheme(self._builder, t, 3); return self end
 --- Set dashboard poll interval (delegates to DashboardBuilder:poll).
 -- @api public
 function SectionHandle:poll(n)  self._builder:poll(n);  return self end
@@ -2902,12 +2902,20 @@ function DashboardBuilder:poll(n)
     return self
 end
 
---- Set the dashboard theme.
--- @param t table {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
+--- Set the dashboard theme: a table, or a function returning one that vclu calls each time the page
+-- or its definition is served (an error or no table: no theme, logged once until it gives one again).
+-- @param t table {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}, or a function returning it
 -- @api public
 function DashboardBuilder:theme(t)
-    self._theme = t
+    DashboardBuilder._setTheme(self, t, 3)
     return self
+end
+
+function DashboardBuilder._setTheme(b, t, level)
+    if t ~= nil and type(t) ~= 'table' and type(t) ~= 'function' then
+        error(':theme(): expected a table or a function returning one, got ' .. type(t), level)
+    end
+    b._theme = t
 end
 
 --- Add this dashboard to a named tab group for navigation.
@@ -2950,7 +2958,6 @@ function DashboardBuilder:remote(spec)
         if not REMOTE.KEYS[k] then error(where .. ': unknown option "' .. tostring(k) .. '" (pin, poll, lan)', 2) end
     end
     if spec.pin ~= nil and type(spec.pin) ~= 'boolean' then error(where .. ': pin must be true or false', 2) end
-    if spec.pin and self._car then error(where .. ': no PIN on a car dashboard: a car cannot type one', 2) end
     local poll = spec.poll
     if poll ~= nil and (type(poll) ~= 'number' or poll - poll ~= 0) then error(where .. ': poll must be a number of seconds', 2) end
     local cloud, why = DashboardBuilder._remoteCloud(spec)
@@ -2993,7 +3000,7 @@ function DashboardBuilder._carLimits()
     return { max = 6, label = 12, name = 60, types = { toggle = true, button = true, gate = true, cover = true } }
 end
 
---- Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no remote PIN, no lan = true (a car is away from home); it must be :remote(). Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
+--- Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no lan = true (a car is away from home); it must be :remote(). It may have :remote({ pin = true }) with its :pin(): the apps keep the PIN on the phone behind Face ID or the fingerprint and send it with the action; it is never typed in the car. Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
 -- @api public
 function DashboardBuilder:car()
     self:_markCar(3)
@@ -3011,9 +3018,6 @@ end
 function DashboardBuilder:_markCar(level)
     local where = 'dash:car'
     if self._dynamic then error(where .. ': a car dashboard is built once (Dashboard.new, not Dashboard.dynamic)', level) end
-    if self._remote and self._remote.pin then
-        error(where .. ': no PIN on a car dashboard: a car cannot type one (drop remote({ pin = true }))', level)
-    end
     local n = 0
     for _, sec in ipairs(self._sections) do
         if sec._isHeader or sec._floor or sec._area then
@@ -3819,7 +3823,6 @@ end
 function DashboardBuilder:_build(level)
     if self._car then
         if not self._remote then error('dash:car: a car dashboard is for the apps: call :remote()', level) end
-        if self._remote.pin then error('dash:car: no PIN on a car dashboard: a car cannot type one', level) end
         if self._remote.cloud == false then
             error('dash:car: a car is away from home: no remote({ lan = true }) on a car dashboard', level)
         end
@@ -4422,7 +4425,7 @@ end
 -- those offered there, nothing else of them), nil for all of them (the LAN listener)
 -- @return string JSON array of {id, name, icon, roles, pin, car?, items?} (roles empty for every member),
 --   with lan = true on those only on the home network unless way is "cloud"; a car dashboard (:car())
---   without a remote PIN carries its widgets as items
+--   carries its widgets as items, never its PIN
 function DashboardAPI.remoteList(way)
     local out = {}
     for _, id in ipairs(_dashboardOrder) do
@@ -4434,7 +4437,7 @@ function DashboardAPI.remoteList(way)
             local e = { id = id, name = tostring(dash._name), icon = dash._icon, roles = roles, pin = r.pin }
             if r.cloud == false then
                 e.lan = true
-            elseif dash._car and not r.pin then
+            elseif dash._car then
                 e.car, e.items = true, DashboardBuilder._carItems(dash)
             end
             out[#out + 1] = e
@@ -4489,6 +4492,12 @@ function DashboardAPI.remoteCamera(cam, role, onlyJSON)
     return JSON.encode({ used = true, dashboards = found })
 end
 
+--- Whether the dashboard's theme is a function, as its last definition had it (a dynamic one's
+-- too): its definition is not kept between requests
+function DashboardAPI.themeLive(id)
+    return Dashboard._themeLive[tostring(id)] == true
+end
+
 --- What the home-screen app of a dashboard needs: no widgets or values, any auth may read it
 -- @param id string Dashboard ID
 -- @return string JSON {name, auth, width, background} or {error}
@@ -4497,7 +4506,8 @@ function DashboardAPI.getAppInfo(id, role)
     if not dash then
         return JSON.encode({ error = 'Dashboard not found' })
     end
-    local theme = type(dash._theme) == 'table' and dash._theme or {}
+    -- the manifest is read without auth: a function's answer only for a public dashboard
+    local theme = (type(dash._theme) ~= 'function' or authFor(dash, role) == 'public') and Dashboard._themeOf(dash, id) or {}
     return JSON.encode({
         name = tostring(dash._name),
         auth = authFor(dash, role),
@@ -5115,8 +5125,8 @@ function DashboardAPI.getDefinition(id, role)
                 }
             end
 
-            -- an area widget of a CLU object: false while the CLU does not answer
-            if live and w._h and w._h:_clu() then widget.available = w._h:isAvailable() end
+            -- an area widget of a CLU object (or a Matter device): false while it does not answer
+            if live and w._h and w._h:_linkId() then widget.available = w._h:isAvailable() end
 
             -- Room tile: what is on, its climate, where a tap goes when not to the room
             if w.type == 'room' then
@@ -5531,8 +5541,8 @@ function DashboardAPI.getValues(id, role)
                 -- Button with disabled callback
                 result[w.id] = { disabled = safeDisabled(w.opts) }
             end
-            -- an area widget of a CLU object: false while the CLU does not answer
-            if w._h and type(result[w.id]) == 'table' and w._h:_clu() then
+            -- an area widget of a CLU object (or a Matter device): false while it does not answer
+            if w._h and type(result[w.id]) == 'table' and w._h:_linkId() then
                 result[w.id].available = w._h:isAvailable()
             end
             if role ~= nil and dash._readonly[w] and type(result[w.id]) == 'table' and w.type ~= 'scene'
@@ -6307,10 +6317,40 @@ function Dashboard._mediaUrl(v, dashId, where)
     return ''
 end
 
+-- Dashboards whose theme function failed, logged once until it gives a table again
+Dashboard._themeFailing = {}
+-- Dashboards whose last definition had a theme function (a dynamic one's too)
+Dashboard._themeLive = {}
+
+--- The theme now: the table, or what its function returns (string values only); nil after an
+-- error or a value that is not a table
+function Dashboard._themeOf(dash, dashId)
+    local t = dash._theme
+    if type(t) ~= 'function' then return t end
+    local ok, v = pcall(t)
+    local key = tostring(dashId)
+    if ok and type(v) == 'table' then
+        Dashboard._themeFailing[key] = nil
+        local out = {}
+        for k, x in pairs(v) do
+            if type(k) == 'string' and type(x) == 'string' then out[k] = x end
+        end
+        return out
+    end
+    if not Dashboard._themeFailing[key] then
+        Dashboard._themeFailing[key] = true
+        local okS, msg = pcall(__dash_error_text, v)
+        Logger:getShared():warn('[DASHBOARD] %s: no theme, its function %s', key,
+            ok and ('returned ' .. type(v) .. ', not a table') or ('failed: ' .. (okS and tostring(msg):sub(1, 200) or '?')))
+    end
+    return nil
+end
+
 --- The theme as the page gets it: the wallpaper only as media:<name>, a path of this vclu or https://
 function Dashboard._themeOut(dash, dashId)
-    local t = dash._theme
-    if type(t) ~= 'table' or t.wallpaper == nil then return t end
+    Dashboard._themeLive[tostring(dashId)] = type(dash._theme) == 'function' or nil
+    local t = Dashboard._themeOf(dash, dashId)
+    if type(t) ~= 'table' or (t.wallpaper == nil and t == dash._theme) then return t end
     local out = {}
     for k, v in pairs(t) do out[k] = v end
     local wp = Dashboard._mediaUrl(t.wallpaper, dashId, 'theme')
@@ -6320,8 +6360,8 @@ function Dashboard._themeOut(dash, dashId)
         out.wallpaper = wp
     else
         out.wallpaper = nil
-        if wp ~= '' then
-            Dashboard._mediaLog(tostring(dashId) .. '/theme/' .. tostring(t.wallpaper),
+        if wp ~= nil and wp ~= '' then
+            Dashboard._mediaLog(tostring(dashId) .. '/theme/' .. tostring(t.wallpaper):sub(1, 100),
                 '[DASHBOARD] %s: wallpaper dropped, it takes media:<name>, a /path or https:// only', tostring(dashId))
         end
     end

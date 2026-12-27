@@ -132,6 +132,7 @@ func TestCloudNotifyOpenLANOnly(t *testing.T) {
 	out, err := engine.Execute(`
 		SENT = {}
 		__go_cloud_notify = function(json) SENT[#SENT + 1] = JSON.decode(json); return true end
+		Notify.LIMITS = { minute = 100, hour = 100 } -- nine in a row, more than "general" may
 		Dashboard.new('home'):remote():section('S', 'i'):build()
 		Dashboard.new('sejf'):remote({ lan = true }):section('S', 'i'):build()
 		Dashboard.dynamic('dyn', function(d) d:remote({ lan = true }):section('S', 'i') end)
@@ -144,14 +145,15 @@ func TestCloudNotifyOpenLANOnly(t *testing.T) {
 		Cloud.notify({ title = 'G', open = ' sejf' })
 		Cloud.notify({ title = 'H', open = ' /d/home/#top ' })
 		Cloud.notify({ title = 'I', open = '/' })
+		Notify.new('J'):open('sejf'):send()
 		local out = {}
-		for i = 1, 9 do out[i] = tostring(SENT[i].open) end
+		for i = 1, 10 do out[i] = tostring(SENT[i].open) end
 		return table.concat(out, ' ')
 	`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out != "/d/home nil nil /d/nieznany nil nil nil /d/home nil" {
+	if out != "/d/home nil nil /d/nieznany nil nil nil /d/home nil nil" {
 		t.Errorf("opens = %s", out)
 	}
 }

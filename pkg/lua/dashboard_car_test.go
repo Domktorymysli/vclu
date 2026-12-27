@@ -52,8 +52,7 @@ func TestCarDashboardRefusedAtTheLine(t *testing.T) {
 		{ok + `d:floor('Parter')`, `no floor`},
 		{ok + `d:button('a1', 'A', 'i', f):button('a2', 'A', 'i', f):button('a3', 'A', 'i', f):button('a4', 'A', 'i', f):button('a5', 'A', 'i', f):button('a6', 'A', 'i', f):button('a7', 'A', 'i', f)`, `at most 6 widgets`},
 		{"local f = function() end\nlocal d = Dashboard.new('a'):car():remote()\nd:header()", `has no header`},
-		{"local f = function() end\nlocal d = Dashboard.new('a'):car():remote({ pin = true })", `no PIN on a car dashboard`},
-		{"local f = function() end\nlocal d = Dashboard.new('a'):remote({ pin = true }):pin('1234')\nd:car()", `no PIN on a car dashboard`},
+		{"local f = function() end\nlocal d = Dashboard.new('a'):car():remote({ pin = true, lan = true }):pin('1234'):section('S'):button('b', 'B', 'i', f)\nd:build()", `no remote({ lan = true }) on a car dashboard`},
 		{"local f = function() end\nlocal d = Dashboard.new('a'):section('S'):status('t', 'T', 'i', f)\nd:car()", `a status is not for the car screen`},
 		{"local f = function() end\nlocal d = Dashboard.new('a'):header():section('S')\nd:car()", `no header, floor or area`},
 		{"local f = function() end\nlocal d = Dashboard.new('a'):car():section('S'):button('b', 'B', 'i', f)\nd:build()", `call :remote()`},
@@ -198,11 +197,65 @@ func TestCarDashboardActionsAreTheWidgets(t *testing.T) {
 		t.Errorf("ran %s", log)
 	}
 
-	// a car dashboard behind a remote PIN cannot be made, and one a role does not see is not
-	// listed for it: that is Go's (mayView), the list carries the roles
+	// one a role does not see is not listed for it: that is Go's (mayView), the list carries the roles
 	var def map[string]any
 	dashJSON(t, engine, `Dashboard.API.getAuth('auto', 'member')`, &def)
 	if def["auth"] != "public" {
 		t.Errorf("auth %v", def)
+	}
+}
+
+// A car dashboard behind a remote PIN (#510), in any order: listed with pin, car and items and
+// never the PIN; its auth is the PIN's, as on any PIN dashboard; without :pin() it stays closed.
+func TestCarDashboardPin(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	for i, code := range []string{
+		`Dashboard.new('p1'):car():remote({ pin = true }):pin('4821'):section('S'):button('b', 'B', 'i', function() end):build()`,
+		`Dashboard.new('p2'):remote({ pin = true }):pin('4821'):car():section('S'):button('b', 'B', 'i', function() end):build()`,
+		`Dashboard.new('p3'):remote({ pin = true }):pin('4821'):section('S'):button('b', 'B', 'i', function() end):car():build()`,
+		`Dashboard.new('p4'):pin(4821):section('S'):button('b', 'B', 'i', function() end):car():remote({ pin = true }):build()`,
+	} {
+		if e := inModule(t, engine, "car", code); e != "" {
+			t.Errorf("order %d: %s", i+1, e)
+		}
+	}
+	mustExec(t, engine, `Dashboard.new('nopin'):car():remote({ pin = true }):section('S'):button('b', 'B', 'i', function() end):build()`)
+	var list []struct {
+		ID    string    `json:"id"`
+		Pin   bool      `json:"pin"`
+		Car   bool      `json:"car"`
+		Items []carItem `json:"items"`
+	}
+	for _, way := range []string{``, `'cloud'`} {
+		out := mustExec(t, engine, `return Dashboard.API.remoteList(`+way+`)`)
+		if strings.Contains(out, "4821") || strings.Contains(out, `"nopin"`) {
+			t.Errorf("way %s: the PIN or a PIN dashboard without one listed: %s", way, out)
+		}
+		dashJSON(t, engine, `Dashboard.API.remoteList(`+way+`)`, &list)
+		if len(list) != 4 {
+			t.Fatalf("way %s: %+v", way, list)
+		}
+		for _, d := range list {
+			if !d.Pin || !d.Car || len(d.Items) != 1 || d.Items[0] != (carItem{ID: "b", Name: "B", Icon: "i", Type: "button"}) {
+				t.Errorf("way %s: %+v", way, d)
+			}
+		}
+	}
+	var auth map[string]any
+	dashJSON(t, engine, `Dashboard.API.getAuth('p1', 'member')`, &auth)
+	if auth["auth"] != "pin" {
+		t.Errorf("auth %v", auth)
+	}
+	for pin, want := range map[string]bool{"": false, "0000": false, "4821": true} {
+		var v struct{ Valid bool }
+		dashJSON(t, engine, `Dashboard.API.verifyPin('p4', '`+pin+`', 'member')`, &v)
+		if v.Valid != want {
+			t.Errorf("PIN %q: valid %v", pin, v.Valid)
+		}
+	}
+	dashJSON(t, engine, `Dashboard.API.getAuth('nopin', 'member')`, &auth)
+	if auth["error"] == nil {
+		t.Errorf("a PIN car dashboard without :pin() opens: %v", auth)
 	}
 }

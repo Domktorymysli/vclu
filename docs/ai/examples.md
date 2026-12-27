@@ -98,7 +98,7 @@ end)
 -- File: modules/kalendarz/init.lua, the whole calendar in one place
 local dom = Calendar.new('dom'):name('Dom'):holidays('pl'):location(52.23, 21.01)
     :event('ogrod', { every = 'day', time = 'sunset-30m' })              -- garden lights before dark
-    :notify(function(e) Logger:getShared():info('%s', e.text) end)   -- or an object with :send(e)
+    :notify(function(e) Logger:getShared():info('%s', e.text) end)   -- or an object with :send(e), or true: through Notify
     :event('bio', { title = 'Bio', icon = 'trash', every = 'tu', weeks = 2, from = '2026-10-27',
         time = '06:30', remind = '-12h' })
     :event('szkola', { title = 'Szkoła', every = 'workday', time = '08:00', duration = '6h',
@@ -330,6 +330,50 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
 
+## Notifications: senders, channels, routes
+
+A sender says what (`Notify.send`, `:from('alarm')`), a channel knows where, a route joins them.
+Never name a channel or a person in the sender's code: change the route instead. With no route a
+sender sends a push to every member in the app (a plugin's to the admins). A route set on the
+Powiadomienia page wins over the one in code.
+
+```lua
+-- modules/powiadomienia.lua: the channels and the routes of the house, in one place
+local http = HTTP:new('ntfy')
+
+-- a channel knows its recipient: one recipient more is one channel more
+Notify.channel('ntfy_jan', {
+    label = 'ntfy: Jan',
+    send = function(msg)                 -- msg = { id, title, body, priority, tag, link, from }
+        local r = http:post('https://ntfy.sh/dom-jan', msg.title .. '\n' .. (msg.body or ''))
+        if r.status ~= 200 then return false, 'ntfy answered ' .. tostring(r.status) end   -- tried once more after 10 s
+        return true
+    end,
+})
+
+-- '@vclu/telegram:rodzina' is a plugin's channel ("<plugin id>:<name>"); { ..., high = true }: high priority only
+Notify.route('alarm', { 'push', '@vclu/telegram:rodzina', { 'ntfy_jan', high = true } })
+Notify.route('system:maxOn', { 'push:admins', 'ntfy_jan' })      -- vclu's own sender
+Notify.route('calendar:smieci', { '@vclu/telegram:rodzina' })       -- reminders of Calendar.new('smieci'):notify(true)
+
+-- modules/alarm.lua: the sender says only what happened
+_:get('CLU212345678.DIN0001'):onChange(function(v)
+    if v == 1 then
+        Notify.new('Ruch w salonie'):from('alarm'):priority('high'):open('alarm'):send()
+    end
+end)
+Notify.send('Pralka', 'Skończyła')       -- the sender 'general'
+```
+
+A channel's `send` returns `true` when it delivered; `nil` (no `return`) counts as a failure and is
+tried once more, as `false`. A title over 200 bytes or a body over 2000 is cut (a warning in the
+log), `Cloud.notify`'s too; a plugin's longer one is an error. A calendar with `:notify(true)` is on
+the Powiadomienia page under its `:name()` from the start.
+
+`vclu_draft_test` sends nothing: each notification is a `notify` entry in `blocked_calls` with
+the channels it would go to (by the code's route or the default). `vclu_runtime_schema` has the
+live channels, senders and routes in effect under `notify`.
+
 ## Output switched off after a set time: maxOn
 
 A pump, valve, heater or contactor that must not run for long: `:maxOn(seconds)` on its expose
@@ -349,7 +393,7 @@ What happens when:
 | It is switched on with a button on the CLU | Seen through the subscription: `:maxOn` subscribes the object, also with Sync off on the Grenton page (only the guarded outputs then). |
 | vCLU restarts | The start is kept (wall clock). Once the CLU sends the first value (no report within 10 s: the output is read once): still on and within the limit, it goes on to the old deadline; past it, off at once; on with no start kept, a new window. A start the clock cannot vouch for (set before the clock was right, or the clock went back) opens a new window. No value for a minute while a window is open: an error and a notification. |
 | vCLU reloads (promote, edit) | Nothing is switched off, unlike `VirtualThermostat`: a running pump would stop on every promote. The new state goes on with the kept start. |
-| The off does not happen (CLU offline) | The output is checked 5 s after the off (a Grenton output is read back). Still on or no answer: tried again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off; from the second failure on, an error in the log and one notification (vclu cloud). Someone switching it on meanwhile (not the CLU's own report) opens a new window. |
+| The off does not happen (CLU offline) | The output is checked 5 s after the off (a Grenton output is read back). Still on or no answer: tried again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off; from the second failure on, an error in the log and one notification (Notify, sender `system:maxOn`). Someone switching it on meanwhile (not the CLU's own report) opens a new window. |
 | Many outputs on one CLU reach the limit together | Their offs and read-backs go out one by one, `batchDelay` (Grenton page, 30-100 ms) apart: a CLU drops a burst of packets. Other CLUs and virtual objects are not held up. |
 | vCLU is down at the deadline | Nothing switches it off until vCLU is back; then it goes off at once. The CLU itself does not end it. |
 
@@ -1340,6 +1384,24 @@ Dashboard.new('dom')
   as its largest copy within that. Per member 60 pictures and 30 MB an hour, per home 300,
   150 MB and 4 at once; above that the app gets 429 for the rest of the hour.
 
+A theme that follows the home (day and night, a mode switch) is a function returning the table.
+vclu calls it each time the page or its definition is served, so opening or refreshing the page
+shows the new wallpaper, with no Lua reload; an open page keeps its look until it is refreshed.
+An error or a value that is not a table opens the page without a theme (one log line).
+Everyone who opens the dashboard sees what the theme shows, remote viewers too, so do not colour it
+by a state they should not know. The home-screen manifest, read without login, takes the
+function's background only for a public dashboard.
+
+```lua
+local DAY = { background = '#F2F5F8', wallpaper = 'media:dzien' }
+local NIGHT = { background = '#10141A', wallpaper = 'media:noc' }
+
+Dashboard.new('panel')
+  :theme(function()
+    return _:value("CLU212345678.DOU0001") == 1 and NIGHT or DAY
+  end)
+```
+
 ### Weather forecast
 
 `:forecast(id, label, src, opts)` shows the next days (weekday, icon, max/min, rain in mm and its
@@ -1918,7 +1980,13 @@ other), and its actions go the same way, with the same `:roles()`, `remote = 're
 - at most 6 widgets, in one section (no header, floor or area);
 - only `toggle`, `button`, `gate` and `cover` (a scene runs from a button); a cover needs `open`;
 - no `hold` (a car only taps): a gate needs `hold = false`; no `visible` (the car's grid is fixed);
-- no `remote = false` widget and no `:remote({ pin = true })`; the dashboard must be `:remote()`.
+- no `remote = false` widget and no `:remote({ lan = true })` (a car is away from home); the
+  dashboard must be `:remote()`.
+
+A car dashboard may have a remote PIN, as any remote dashboard: `:remote({ pin = true })` with its
+own `:pin('1234')`. The apps ask for the PIN once, on the phone, and keep it there behind Face ID,
+Touch ID or the fingerprint; a tap in the car unlocks it with the phone's check and sends it with
+the action. It is never typed in the car, and the dashboards list carries only `pin: true`.
 
 A label over 12 characters is cut in the car: a warning in the log, not an error.
 
@@ -1949,6 +2017,22 @@ Dashboard.new('auto_tytus')
 The apps get the car dashboards in the list of dashboards (`car` and `items`: id, name, icon,
 type, `confirm`, `close`, `stop`, `readonly`), through the cloud and on the LAN
 (`GET /api/v1/dashboards`); states come from the dashboard's values as on any dashboard.
+
+```lua
+-- File: modules/dashboards/auto_brama.lua: the gate keeps its PIN in the car
+local brama = _:get("CLU212345678.DOU0012")
+
+Dashboard.new('auto_brama')
+  :name('Brama')
+  :icon('door-open')
+  :car()
+  :remote({ pin = true })   -- the apps send the PIN kept on the phone
+  :pin('1234')
+  :roles('owner')
+  :section('Brama')
+    :button('gate_in', 'Brama', 'door-open', function() brama:switchOn(1000) end)
+  :build()
+```
 
 ### Toast (notification)
 
