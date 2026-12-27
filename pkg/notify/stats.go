@@ -17,6 +17,7 @@ const (
 	EventFailed    = "failed"    // one channel's delivery did not go (after its retry)
 	EventLimited   = "limited"   // over the sender's limit
 	EventMuted     = "muted"     // its sender is muted
+	EventDropped   = "dropped"   // its route has no channel for it (empty, or high only)
 )
 
 const (
@@ -39,6 +40,7 @@ type SenderCounts struct {
 	Failed  map[string]Count `json:"failed,omitempty"` // per channel
 	Limited Count            `json:"limited"`
 	Muted   Count            `json:"muted"`
+	Dropped Count            `json:"dropped"`
 }
 
 // ChannelCounts is what the page shows for one channel: deliveries, failures and the last error.
@@ -51,9 +53,9 @@ type ChannelCounts struct {
 }
 
 type statBucket struct {
-	hour                 int64
-	sent, limited, muted int
-	failed               map[string]int
+	hour                          int64
+	sent, limited, muted, dropped int
+	failed                        map[string]int
 }
 
 type senderStats struct {
@@ -99,7 +101,7 @@ func (s *Stats) Since() time.Time {
 // channel and why name a delivery's channel and a failure's reason.
 func (s *Stats) Count(sender, event, channel, why string) {
 	switch event {
-	case EventSent, EventLimited, EventMuted:
+	case EventSent, EventLimited, EventMuted, EventDropped:
 		if !ValidSender(sender) {
 			return
 		}
@@ -142,6 +144,8 @@ func (s *Stats) Count(sender, event, channel, why string) {
 		b.limited++
 	case EventMuted:
 		b.muted++
+	case EventDropped:
+		b.dropped++
 	case EventFailed:
 		if b.failed == nil {
 			b.failed = map[string]int{}
@@ -248,6 +252,7 @@ func (s *Stats) View() map[string]SenderCounts {
 			add(&c.Sent, b.sent)
 			add(&c.Limited, b.limited)
 			add(&c.Muted, b.muted)
+			add(&c.Dropped, b.dropped)
 			for ch, v := range b.failed {
 				if c.Failed == nil {
 					c.Failed = map[string]Count{}

@@ -25,6 +25,7 @@
         #nrRoutes tr.nr-muted td:last-child { opacity: 1; }
         .nr-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
         #nrRoutes code, #nrChannels code { font-size: .78rem; }
+        .nr-table > :not(caption) > * > * { padding-top: .55rem; padding-bottom: .55rem; }
     </style>
 </head>
 <body>
@@ -55,15 +56,10 @@
 
             <div class="page-content">
                 <div class="content-wrapper wide">
-                    <p class="text-muted small mb-3">{{index .t "notifyroutes.intro"}}</p>
-
                     <div class="card mb-4">
-                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                            <span><i class="bi bi-broadcast"></i> {{index .t "notifyroutes.channels"}}</span>
-                            <span class="small text-muted">{{index .t "notifyroutes.channels_hint"}}</span>
-                        </div>
+                        <div class="card-header"><i class="bi bi-broadcast"></i> {{index .t "notifyroutes.channels"}}</div>
                         <div class="table-responsive">
-                            <table class="table table-sm align-middle mb-0">
+                            <table class="table table-sm align-middle mb-0 table-card-edge nr-table">
                                 <thead><tr>
                                     <th>{{index .t "notifyroutes.col_channel"}}</th><th>{{index .t "notifyroutes.col_source"}}</th>
                                     <th>{{index .t "notifyroutes.col_state"}}</th><th>{{index .t "notifyroutes.col_day"}}</th><th></th>
@@ -76,24 +72,19 @@
                     <div class="card mb-3">
                         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                             <span><i class="bi bi-diagram-3"></i> {{index .t "notifyroutes.routes"}}</span>
-                            <span class="nr-legend small d-flex gap-2 align-items-center">
+                            <span class="nr-legend small d-flex gap-2 align-items-center" title="{{index .t "notifyroutes.legend_click"}}">
                                 <span class="nr-route on"><i class="bi bi-check-lg"></i> {{index .t "notifyroutes.legend_all"}}</span>
                                 <span class="nr-route high"><i class="bi bi-exclamation-lg"></i> {{index .t "notifyroutes.legend_high"}}</span>
-                                <span class="nr-route">—</span>
-                                <span class="text-muted">{{index .t "notifyroutes.legend_click"}}</span>
                             </span>
                         </div>
                         <div class="table-responsive">
-                            <table class="table table-sm align-middle mb-0" id="nrRoutes"></table>
+                            <table class="table table-sm align-middle mb-0 table-card-edge nr-table" id="nrRoutes"></table>
                         </div>
                     </div>
 
-                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
-                        <span class="small text-muted"><span>{{index .t "notifyroutes.footer"}}</span> <span id="nrSince"></span></span>
-                        <span class="d-flex align-items-center gap-2">
-                            <span class="small text-warning" id="nrUnsaved" style="display:none;">{{index .t "notifyroutes.unsaved"}}</span>
-                            <button class="btn btn-primary" id="nrSave"><i class="bi bi-check-lg"></i> {{index .t "notifyroutes.save"}}</button>
-                        </span>
+                    <div class="d-flex justify-content-end align-items-center gap-2 mb-4">
+                        <span class="small text-warning" id="nrUnsaved" style="display:none;">{{index .t "notifyroutes.unsaved"}}</span>
+                        <button class="btn btn-primary" id="nrSave"><i class="bi bi-check-lg"></i> {{index .t "notifyroutes.save"}}</button>
                     </div>
                 </div>
             </div>

@@ -1118,7 +1118,7 @@ Where the house is, for sunrise and sunset in times ('sunset-30m'): degrees, eas
 
 ### `Builder:notify(channel)`
 
-Default channel for reminders: function(e) or an object with :send(e); false for none. Without it reminders go through Notify (the Powiadomienia page's routes). @api public
+Default channel for reminders: function(e), an object with :send(e), or true for Notify (sender "calendar:<id>", its route on the Powiadomienia page); false for none. Without it a reminder only fires on('reminder'). @api public
 
 ### `Builder:clock(opts)`
 
@@ -2911,7 +2911,7 @@ plugin:widget("aquarium", { options = { temp = { type = "value" } }, draw = func
 
 ### `Plugin:notify(opts) → string|nil The notification's id; nil and why when no channel took it`
 
-A notification (permission notify). Its sender is the plugin ("plugin:<id>"): where it goes is the user's route for it on the Powiadomienia page, a push to the admins by default; the plugin names no channel or person. The user may mute it. Limited to 2 a minute and 10 an hour.
+A notification (permission notify). Its sender is the plugin ("plugin:<id>"): where it goes is the user's route for it on the Powiadomienia page, a push to the admins by default; the plugin names no channel or person. The user may mute it. Limited to 2 a minute and 10 an hour. plugin.json declares "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
 
 - `opts` (table) — { title, body, priority = "normal"|"high", tag (a newer one with it replaces the older in the app), open (a dashboard of plugin.json "dashboards") }
 
@@ -2923,7 +2923,7 @@ plugin:notify({ title = "Zmywarka", body = "Skończyła", tag = "dishwasher" })
 
 ### `Plugin:notifyChannel(name, spec) → string The channel's id`
 
-A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>": the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's path, "/d/<id>", or nil; from: the sender's id), and returns true, or false and why (an error or false is tried once more). At most 4 channels a plugin.
+A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>": the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's path, "/d/<id>", or nil, also for a LAN-only one; from: the sender's id), and returns true, or false and why (an error or false is tried once more). At most 4 channels a plugin. plugin.json declares "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
 
 - `name` (string) — Lower-case letters, digits and _
 - `spec` (table) — { label = "Telegram: rodzina", send = function(msg) end }
@@ -3235,7 +3235,7 @@ Who speaks ("alarm", "pralka"): its route, mute and counters; without it "genera
 
 ### `Builder:open(dashboardId)`
 
-The dashboard a tap opens (its id); other channels get it as msg.link. @api public
+The dashboard a tap opens (its id, as Cloud.notify's open); other channels get it as msg.link, a LAN-only one (:remote({lan = true})) neither. @api public
 
 ### `Builder:actions(list)`
 

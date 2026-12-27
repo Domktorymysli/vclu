@@ -102,7 +102,7 @@ var notifyMuteFor = map[string]time.Duration{"1h": time.Hour, "8h": 8 * time.Hou
 // handleAPINotifyMute mutes a sender
 //
 //	@Summary		Mute a notification sender
-//	@Description	Nobody gets the notifications of `sender` ("general", a module's :from() id, "plugin:<id>", "calendar:<id>", "system:maxOn") for `for` ("1h", "8h", "24h" or "forever"); they are counted as muted. High priority from a module or vclu still goes; a plugin's does not. Kept with the routes. The panel's session only. Answers the routes.
+//	@Description	Nobody gets the notifications of `sender` ("general", a module's :from() id, "plugin:<id>", "calendar:<id>", "system:maxOn") for `for` ("1h", "8h", "24h" or "forever"); they are counted as muted, high priority too. Kept with the routes. The panel's session only. Answers the routes.
 //	@Tags			system
 //	@Accept			json
 //	@Produce		json

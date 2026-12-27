@@ -98,7 +98,7 @@ end)
 -- File: modules/kalendarz/init.lua, the whole calendar in one place
 local dom = Calendar.new('dom'):name('Dom'):holidays('pl'):location(52.23, 21.01)
     :event('ogrod', { every = 'day', time = 'sunset-30m' })              -- garden lights before dark
-    :notify(function(e) Logger:getShared():info('%s', e.text) end)   -- or an object with :send(e)
+    :notify(function(e) Logger:getShared():info('%s', e.text) end)   -- or an object with :send(e), or true: through Notify
     :event('bio', { title = 'Bio', icon = 'trash', every = 'tu', weeks = 2, from = '2026-10-27',
         time = '06:30', remind = '-12h' })
     :event('szkola', { title = 'Szkoła', every = 'workday', time = '08:00', duration = '6h',
@@ -354,7 +354,7 @@ Notify.channel('ntfy_tytus', {
 -- '@vclu/telegram:rodzina' is a plugin's channel ("<plugin id>:<name>"); { ..., high = true }: high priority only
 Notify.route('alarm', { 'push', '@vclu/telegram:rodzina', { 'ntfy_tytus', high = true } })
 Notify.route('system:maxOn', { 'push:admins', 'ntfy_tytus' })      -- vclu's own sender
-Notify.route('calendar:smieci', { '@vclu/telegram:rodzina' })       -- a calendar's reminders
+Notify.route('calendar:smieci', { '@vclu/telegram:rodzina' })       -- reminders of Calendar.new('smieci'):notify(true)
 
 -- modules/alarm.lua: the sender says only what happened
 _:get('CLU212345678.DIN0001'):onChange(function(v)

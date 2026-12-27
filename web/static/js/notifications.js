@@ -190,13 +190,13 @@
         if (sh.from === 'page') {
             out = '<span class="small text-warning">' + esc(t('changed')) + '</span> <a href="#" class="small" data-reset="' + si + '">' + esc(t('as_code')) + '</a>';
         } else if (sh.from === 'code') {
-            out = '<span class="small text-muted">' + esc(t('from_code')) + ' <code>Notify.route(' + esc(JSON.stringify(s.id)) + ', …)</code></span>';
+            out = '<span class="small text-muted" title="Notify.route(' + esc(JSON.stringify(s.id)) + ', …)">' + esc(t('from_code')) + '</span>';
         } else {
-            out = '<span class="small text-muted">' + esc(t(s.kind === 'plugin' ? 'no_route_plugin' : 'no_route')) + '</span>';
+            out = '';
         }
         var m = muteUntil(s);
-        if (m) out += '<br><span class="small text-muted"><i class="bi bi-bell-slash"></i> ' + esc(m) + '</span>';
-        if (s.kind === 'plugin' && !s.running) out += '<br><span class="small text-muted">' + esc(t('sender_stopped')) + '</span>';
+        if (m) out += (out ? '<br>' : '') + '<span class="small text-muted"><i class="bi bi-bell-slash"></i> ' + esc(m) + '</span>';
+        if (s.kind === 'plugin' && !s.running) out += (out ? '<br>' : '') + '<span class="small text-muted">' + esc(t('sender_stopped')) + '</span>';
         return out;
     }
 
@@ -211,17 +211,27 @@
             }).join('') + '</ul></div>';
     }
 
+    // sent in 24 h, and how many the route had no channel for
+    function senderDay(s) {
+        var c = s.counts || {};
+        var out = String((c.sent && c.sent.day) || 0);
+        var dropped = c.dropped && c.dropped.day;
+        if (dropped) out += ' <span class="small text-muted" title="' + esc(t('dropped_title')) + '">' + esc(t('count_dropped', dropped)) + '</span>';
+        return out;
+    }
+
     function renderRoutes() {
         var html = '<thead><tr><th>' + esc(t('col_sender')) + '</th>';
         view.channels.forEach(function(ch) { html += channelHead(ch); });
-        html += '<th class="text-end">24 h</th><th></th></tr></thead><tbody>';
+        var since = view.countersSince ? ' title="' + esc(t('counters_note', when(view.countersSince))) + '"' : '';
+        html += '<th class="text-end"' + since + '>24 h</th><th></th></tr></thead><tbody>';
         view.senders.forEach(function(s, si) {
             var sh = shown(s);
-            html += '<tr' + (muteUntil(s) ? ' class="nr-muted"' : '') + '><td><strong>' + esc(senderLabel(s)) + '</strong> ' + kindBadge(s) + '<br>' + senderNote(s, si) + '</td>';
+            html += '<tr' + (muteUntil(s) ? ' class="nr-muted"' : '') + '><td><strong>' + esc(senderLabel(s)) + '</strong> ' + kindBadge(s) + (function(n) { return n ? '<br>' + n : ''; })(senderNote(s, si)) + '</td>';
             view.channels.forEach(function(ch, ci) {
                 html += '<td class="nr-cell">' + cellHTML(cellOf(sh.list, ch.id), sh.from === 'default', si, ci) + '</td>';
             });
-            html += '<td class="text-end">' + ((s.counts && s.counts.sent.day) || 0) + '</td><td class="text-end">' + muteHTML(s) + '</td></tr>';
+            html += '<td class="text-end">' + senderDay(s) + '</td><td class="text-end">' + muteHTML(s) + '</td></tr>';
         });
         var table = document.getElementById('nrRoutes');
         table.innerHTML = html + '</tbody>';
@@ -247,6 +257,10 @@
         });
     }
 
+    function sameRoute(a, b) {
+        return a.length === b.length && a.every(function(r) { return cellOf(b, r.channel) === (r.high ? 'high' : 'all'); });
+    }
+
     // off -> all -> high only -> off; the first change copies the route shown into the page's
     function cycle(si, ci) {
         var s = view.senders[si], id = view.channels[ci].id;
@@ -255,7 +269,9 @@
         list = list.filter(function(r) { return r.channel !== id; });
         if (state === 'off') list.push({ channel: id });
         else if (state === 'all') list.push({ channel: id, high: true });
-        draft[s.id] = list.map(function(r) { return r.high ? r : { channel: r.channel }; });
+        list = list.map(function(r) { return r.high ? r : { channel: r.channel }; });
+        // the same as the code's or the default: no route of the page's
+        draft[s.id] = sameRoute(list, s.code || defaultRoute(s)) ? null : list;
         setDirty(true);
         renderRoutes();
     }
@@ -268,7 +284,6 @@
     function render() {
         renderChannels();
         renderRoutes();
-        document.getElementById('nrSince').textContent = view.countersSince ? t('counters_note', when(view.countersSince)) : '';
     }
 
     function save() {

@@ -2,6 +2,7 @@ package lua
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -553,8 +554,7 @@ func TestNotify_ChannelGetsTextOnly(t *testing.T) {
 	}
 }
 
-// :maxOn and calendar reminders go through Notify as their own senders; a calendar's own channel
-// and :notify(false) keep working.
+// :maxOn and calendar reminders (:notify(true)) go through Notify as their own senders.
 func TestNotify_VcluSenders(t *testing.T) {
 	rs := notify.NewRouteStore("", nil)
 	engine, sent := notifyEngine(t, rs)
@@ -577,7 +577,7 @@ func TestNotify_VcluSenders(t *testing.T) {
 		t.Errorf("maxOn: %v", m)
 	}
 	luaOK(t, engine, `
-		local cal = Calendar.new("smieci"):name("Śmieci"):event("bio", { title = "Bio", every = "day", time = "06:30", remind = "-1h" }):build()
+		local cal = Calendar.new("smieci"):name("Śmieci"):notify(true):event("bio", { title = "Bio", every = "day", time = "06:30", remind = "-1h" }):build()
 		local t0 = os.time()
 		local fired = { n = 0 }
 		for _, m in ipairs(cal:_moments(t0, t0 + 2 * 86400)) do
@@ -601,8 +601,43 @@ func TestNotify_VcluSenders(t *testing.T) {
 	}
 }
 
-// A muted sender reaches nobody; a module's or vclu's high priority still goes, a muted plugin's
-// does not; a mute does not use up the sender's limit.
+// A calendar without :notify stays silent: its reminder reaches the handlers only. :notify(true)
+// sends it through Notify as calendar:<id>; :notify(false) and an event's notify = false are silent.
+func TestNotify_CalendarOptIn(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, sent := notifyEngine(t, rs)
+	luaOK(t, engine, `
+		HEARD = {}
+		function fireReminder(b)
+			local cal = b:event("bio", { title = "Bio", every = "day", time = "06:30", remind = "-1h" })
+				:event("cisza", { title = "Cisza", every = "day", time = "07:30", remind = "-1h", notify = false }):build()
+			cal:on("reminder", function(e) HEARD[#HEARD + 1] = cal.id .. ":" .. e.id end)
+			local t0 = os.time()
+			for _, m in ipairs(cal:_moments(t0, t0 + 86400)) do
+				if m.kind == "reminder" then cal:_fire(m) end
+			end
+		end
+		fireReminder(Calendar.new("cicho"))
+		fireReminder(Calendar.new("wylaczony"):notify(false))
+		fireReminder(Calendar.new("glosno"):notify(true))`)
+	if n := sent.count(); n != 1 {
+		t.Fatalf("%d pushes, want 1 (the opted-in calendar's bio)", n)
+	}
+	if m := sent.last(t); m["tag"] != "calendar:glosno:bio" {
+		t.Errorf("push %v", m)
+	}
+	v := rs.Stats().View()
+	if v["calendar:glosno"].Sent.Day != 1 || len(v) != 1 {
+		t.Errorf("counters %+v, want calendar:glosno only", v)
+	}
+	heard := mustExec(t, engine, `table.sort(HEARD); return table.concat(HEARD, ",")`)
+	if heard != "cicho:bio,cicho:cisza,glosno:bio,glosno:cisza,wylaczony:bio,wylaczony:cisza" {
+		t.Errorf("handlers heard %q, want every reminder", heard)
+	}
+}
+
+// A muted sender reaches nobody, high priority too (a module's, vclu's, a plugin's); a mute does
+// not use up the sender's limit.
 func TestNotify_Mute(t *testing.T) {
 	rs := notify.NewRouteStore("", nil)
 	engine, sent := notifyEngine(t, rs)
@@ -618,9 +653,9 @@ func TestNotify_Mute(t *testing.T) {
 		t.Errorf("pralka: %s", out)
 	}
 	luaOK(t, engine, `
-		assert(Notify.new("Zalanie"):priority("high"):send())
+		assert(not Notify.new("Zalanie"):priority("high"):send())
 		assert(Notify.new("Inny"):from("alarm"):send())
-		assert(Notify._system("system:maxOn", { title = "Wyjście", priority = "high" }))
+		assert(not Notify._system("system:maxOn", { title = "Wyjście", priority = "high" }))
 		assert(not Notify._system("system:maxOn", { title = "Zwykłe" }))`)
 	mustExec(t, engine, `PluginSandbox:create("@jan/pralka", {api = 2, notify = true})`)
 	for i := 0; i < 3; i++ {
@@ -628,8 +663,11 @@ func TestNotify_Mute(t *testing.T) {
 			t.Errorf("a muted plugin's high: %s", r)
 		}
 	}
-	if n := sent.count(); n != 3 {
-		t.Errorf("%d pushes, want 3", n)
+	if n := sent.count(); n != 1 {
+		t.Errorf("%d pushes, want 1", n)
+	}
+	if m := rs.Stats().View()["system:maxOn"]; m.Muted.Day != 2 || m.Sent.Day != 0 {
+		t.Errorf("maxOn %+v", m)
 	}
 	if err := rs.Unmute("plugin:@jan/pralka"); err != nil {
 		t.Fatal(err)
@@ -673,5 +711,146 @@ func TestNotify_ChannelTest(t *testing.T) {
 	c := rs.Stats().Channels()
 	if c["email"].Sent.Day != 1 || c["down"].Failed.Day != 1 || c["push:admins"].Sent.Day != 1 || len(rs.Stats().View()) != 0 {
 		t.Errorf("channels %+v senders %+v", c, rs.Stats().View())
+	}
+}
+
+// A LAN-only dashboard (:remote({lan = true})) is left out of every channel's link, as of the
+// push; :open takes the id as Cloud.notify does, warning when it names none or an unknown one.
+func TestNotify_OpenLanOnlyAndNormalised(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, sent := notifyEngine(t, rs)
+	moduleChannel(t, engine, "sms", "")
+	luaOK(t, engine, `
+		Dashboard.new('sejf'):remote({ lan = true }):section('S', 'i'):build()
+		Dashboard.new('salon'):remote():section('S', 'i'):build()
+		WARNS = {}
+		Logger:getShared().warn = function(self, fmt, ...) WARNS[#WARNS + 1] = string.format(fmt, ...) end
+		Notify.route("general", { "sms", "push" })
+		LINKS = {}
+		Notify.channel("links", { send = function(msg) LINKS[#LINKS + 1] = tostring(msg.link); return true end })
+		Notify.route("dom", { "links" })`)
+	luaOK(t, engine, `assert(Notify.new("Sejf"):open("sejf"):send())`)
+	mustExec(t, engine, `runTimers()`)
+	if got := msgs(t, engine, "sms"); got != "Sejf|general|from,id,priority,title" {
+		t.Errorf("module channel got %q, want no link", got)
+	}
+	if m := sent.last(t); m["open"] != nil {
+		t.Errorf("push %v, want no open", m)
+	}
+	luaOK(t, engine, `
+		assert(Notify.new("a"):from("dom"):open(" /d/salon?x=1 "):send())
+		assert(Notify.new("b"):from("dom"):open("sejf"):send())
+		assert(Notify.new("c"):from("dom"):open("/d/"):send())
+		assert(Notify.new("d"):from("dom"):open("garaz"):send())`)
+	mustExec(t, engine, `runTimers()`)
+	if got := mustExec(t, engine, `return table.concat(LINKS, ",")`); got != "/d/salon,nil,nil,/d/garaz" {
+		t.Errorf("links %q", got)
+	}
+	warns := mustExec(t, engine, `return table.concat(WARNS, "\n")`)
+	for _, want := range []string{`"Sejf": open = "sejf" is a LAN-only dashboard`, `[NOTIFY] notification "c": open = "/d/" names no dashboard`,
+		`[NOTIFY] notification "d": open = "garaz" is no dashboard yet`} {
+		if !strings.Contains(warns, want) {
+			t.Errorf("no warning %q in\n%s", want, warns)
+		}
+	}
+	if n := strings.Count(warns, "LAN-only dashboard, left out of other channels"); n != 1 {
+		t.Errorf("LAN-only logged %d times, want once:\n%s", n, warns)
+	}
+}
+
+// A notification its route has no channel for (an empty page route, or normal priority on high
+// only channels) is counted as dropped, not sent; the page shows it.
+func TestNotify_DroppedByTheRoute(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, sent := notifyEngine(t, rs)
+	moduleChannel(t, engine, "sms", "")
+	setRoutes(t, rs, map[string][]notify.Route{"cisza": {}, "alarm": {{Channel: "sms", High: true}}})
+	luaOK(t, engine, `
+		local id, why = Notify.new("x"):from("cisza"):send()
+		assert(id == nil and why:find("no channel for cisza"), tostring(why))
+		assert(not Notify.new("y"):from("alarm"):send())
+		assert(Notify.new("z"):from("alarm"):priority("high"):send())`)
+	mustExec(t, engine, `runTimers()`)
+	v := rs.Stats().View()
+	if c := v["cisza"]; c.Dropped.Day != 1 || c.Sent.Day != 0 {
+		t.Errorf("empty route: %+v", c)
+	}
+	if c := v["alarm"]; c.Dropped.Day != 1 || c.Sent.Day != 1 {
+		t.Errorf("high only: %+v", c)
+	}
+	if n := sent.count(); n != 0 || msgs(t, engine, "sms") != "z|alarm|from,id,priority,title" {
+		t.Errorf("%d pushes, sms %q", n, msgs(t, engine, "sms"))
+	}
+}
+
+// Cloud.notify{ to = { ids } } on a page route of push and push:admins: the push keeps its list of
+// people, the admins still get theirs; with no to, push reaches the admins already (one push).
+func TestNotify_PageRoutePushesKeepTo(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, sent := notifyEngine(t, rs)
+	setRoutes(t, rs, map[string][]notify.Route{"general": {{Channel: "push"}, {Channel: "push:admins"}}})
+	luaOK(t, engine, `assert(Cloud.notify{ title = "Ty", to = { 7, "cloud:12" } })`)
+	if n := sent.count(); n != 2 {
+		t.Fatalf("%d pushes, want the people's and the admins'", n)
+	}
+	sent.mu.Lock()
+	people, admins := sent.all[0], sent.all[1]
+	sent.mu.Unlock()
+	if b, _ := json.Marshal(people); people["to"] != "users" || !strings.Contains(string(b), `"users":["cloud:7","cloud:12"]`) {
+		t.Errorf("push: %s", b)
+	}
+	if admins["to"] != "admins" || admins["users"] != nil || admins["id"] != people["id"] {
+		t.Errorf("push:admins: %v", admins)
+	}
+	luaOK(t, engine, `assert(Cloud.notify{ title = "Wszyscy" })`)
+	if n := sent.count(); n != 3 || sent.last(t)["to"] != nil {
+		t.Errorf("%d pushes, last %v: want one push to everyone", n, sent.last(t))
+	}
+}
+
+// A module's channel and route come back after a reload (Reinitialize, then the modules again),
+// and Go's registry follows: gone between the two, listed with its module after.
+func TestNotify_ModuleChannelSurvivesReload(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, _ := notifyEngine(t, rs)
+	dir := createTestModulesDir(t, map[string]string{"powiadomienia.lua": `
+		Notify.channel("ntfy", { label = "ntfy: dom", send = function(msg) return true end })
+		Notify.route("alarm", { "ntfy", { "push", high = true } })`})
+	listed := func() (ch notify.ChannelInfo, code []notify.Route) {
+		o := rs.Overview()
+		for _, c := range o.Channels {
+			if c.ID == "ntfy" {
+				ch = c
+			}
+		}
+		for _, s := range o.Senders {
+			if s.ID == "alarm" {
+				code = s.Code
+			}
+		}
+		return
+	}
+	want := []notify.Route{{Channel: "ntfy"}, {Channel: "push", High: true}}
+	for round := 0; round < 2; round++ {
+		if round > 0 {
+			if err := engine.Reinitialize("CLU"); err != nil {
+				t.Fatal(err)
+			}
+			if ch, code := listed(); ch.Running || code != nil {
+				t.Errorf("after Reinitialize, before the modules: %+v %v", ch, code)
+			}
+		}
+		for _, r := range engine.LoadUserModules(dir) {
+			if r.Error != "" {
+				t.Fatalf("%s: %s", r.Name, r.Error)
+			}
+		}
+		ch, code := listed()
+		if !ch.Running || ch.Owner != notify.OwnerModule || ch.Module != "powiadomienia.lua" || ch.Label != "ntfy: dom" || !reflect.DeepEqual(code, want) {
+			t.Errorf("round %d: channel %+v, code %v", round, ch, code)
+		}
+		if out := mustExec(t, engine, `return Notify._test("ntfy", "x")`); !strings.Contains(out, `"ok":true`) {
+			t.Errorf("round %d: test %s", round, out)
+		}
 	}
 }

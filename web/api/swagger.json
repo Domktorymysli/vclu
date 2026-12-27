@@ -2918,7 +2918,7 @@
         },
         "/api/notify/mute": {
             "post": {
-                "description": "Nobody gets the notifications of `sender` (\"general\", a module's :from() id, \"plugin:\u003cid\u003e\", \"calendar:\u003cid\u003e\", \"system:maxOn\") for `for` (\"1h\", \"8h\", \"24h\" or \"forever\"); they are counted as muted. High priority from a module or vclu still goes; a plugin's does not. Kept with the routes. The panel's session only. Answers the routes.",
+                "description": "Nobody gets the notifications of `sender` (\"general\", a module's :from() id, \"plugin:\u003cid\u003e\", \"calendar:\u003cid\u003e\", \"system:maxOn\") for `for` (\"1h\", \"8h\", \"24h\" or \"forever\"); they are counted as muted, high priority too. Kept with the routes. The panel's session only. Answers the routes.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5019,6 +5019,9 @@
         "notify.SenderCounts": {
             "type": "object",
             "properties": {
+                "dropped": {
+                    "$ref": "#/definitions/notify.Count"
+                },
                 "failed": {
                     "description": "per channel",
                     "type": "object",

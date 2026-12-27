@@ -3,9 +3,12 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/notify"
 )
 
@@ -169,5 +172,34 @@ func TestNotifyTestAPI(t *testing.T) {
 	}
 	if strings.Join(*tests, ",") != tgCh+"|Test kanału,email|Test" {
 		t.Errorf("tests %v", *tests)
+	}
+}
+
+// Uninstalling a plugin through the API forgets its notification routes, on disk too: its page
+// route as a sender, its channel in other routes and its mute.
+func TestNotifyRoutes_PluginUninstallForgets(t *testing.T) {
+	e, rs, _ := notifyEnv(t)
+	if err := config.UpdateMasterConfig(e.dir, func(c *config.VCLUConfig) error {
+		c.Plugins = &config.VCLUPluginsConfig{Installed: []config.InstalledPlugin{{ID: "@vclu/telegram", Version: "1.0.0"}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rs.SetRoutes(notify.Routes{Senders: map[string][]notify.Route{
+		"plugin:@vclu/telegram": {{Channel: "push"}}, "alarm": {{Channel: "push"}, {Channel: tgCh}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rs.Mute("plugin:@vclu/telegram", 0); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.do(t, "DELETE", "/api/plugins/"+url.PathEscape("@vclu/telegram"), "", "session"); w.Code != http.StatusOK {
+		t.Fatalf("uninstall: %d %s", w.Code, w.Body)
+	}
+	want := map[string][]notify.Route{"alarm": {{Channel: "push"}}}
+	if got := rs.Routes().Senders; !reflect.DeepEqual(got, want) || len(rs.Mutes()) != 0 {
+		t.Errorf("after uninstall %+v, mutes %v", got, rs.Mutes())
+	}
+	if got := notify.NewRouteStore(notify.RoutesPath(e.dir), nil).Routes().Senders; !reflect.DeepEqual(got, want) {
+		t.Errorf("on disk %+v", got)
 	}
 }
