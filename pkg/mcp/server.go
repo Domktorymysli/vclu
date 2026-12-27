@@ -118,6 +118,7 @@ type MCPServer struct {
 	media            *media.Store
 	matter           MatterBridge
 	matterCtl        MatterDevices
+	notifyRoutes     NotifyRoutes
 	enabled          atomic.Bool
 }
 

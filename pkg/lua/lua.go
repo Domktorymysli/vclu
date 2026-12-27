@@ -135,6 +135,7 @@ type LuaEngine struct {
 	clientPushHandler      ClientPushHandler
 	automationStateHandler AutomationStateHandler
 	cloud                  *CloudBridge
+	notify                 *NotifyBridge
 	matter                 *MatterBridge
 	matterCtl              *MatterControllerBridge
 	customGlobals          map[string]interface{}    // Globals to restore after Reinitialize
@@ -303,6 +304,7 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 		le.cameraManager.Clear()
 	}
 	registerCloudFunctions(L, le.cloud)
+	registerNotifyFunctions(L, le.notify)
 	registerMatterFunctions(L, le.matter)
 	registerMatterControllerFunctions(L, le.matterCtl)
 	le.registerGateAlarmFunctions(L)
