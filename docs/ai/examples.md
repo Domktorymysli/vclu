@@ -1384,6 +1384,24 @@ Dashboard.new('dom')
   as its largest copy within that. Per member 60 pictures and 30 MB an hour, per home 300,
   150 MB and 4 at once; above that the app gets 429 for the rest of the hour.
 
+A theme that follows the home (day and night, a mode switch) is a function returning the table.
+vclu calls it each time the page or its definition is served, so opening or refreshing the page
+shows the new wallpaper, with no Lua reload; an open page keeps its look until it is refreshed.
+An error or a value that is not a table opens the page without a theme (one log line).
+Everyone who opens the dashboard sees what the theme shows, remote viewers too, so do not colour it
+by a state they should not know. The home-screen manifest, read without login, takes the
+function's background only for a public dashboard.
+
+```lua
+local DAY = { background = '#F2F5F8', wallpaper = 'media:dzien' }
+local NIGHT = { background = '#10141A', wallpaper = 'media:noc' }
+
+Dashboard.new('panel')
+  :theme(function()
+    return _:value("CLU212345678.DOU0001") == 1 and NIGHT or DAY
+  end)
+```
+
 ### Weather forecast
 
 `:forecast(id, label, src, opts)` shows the next days (weekday, icon, max/min, rain in mm and its
@@ -1962,7 +1980,13 @@ other), and its actions go the same way, with the same `:roles()`, `remote = 're
 - at most 6 widgets, in one section (no header, floor or area);
 - only `toggle`, `button`, `gate` and `cover` (a scene runs from a button); a cover needs `open`;
 - no `hold` (a car only taps): a gate needs `hold = false`; no `visible` (the car's grid is fixed);
-- no `remote = false` widget and no `:remote({ pin = true })`; the dashboard must be `:remote()`.
+- no `remote = false` widget and no `:remote({ lan = true })` (a car is away from home); the
+  dashboard must be `:remote()`.
+
+A car dashboard may have a remote PIN, as any remote dashboard: `:remote({ pin = true })` with its
+own `:pin('1234')`. The apps ask for the PIN once, on the phone, and keep it there behind Face ID,
+Touch ID or the fingerprint; a tap in the car unlocks it with the phone's check and sends it with
+the action. It is never typed in the car, and the dashboards list carries only `pin: true`.
 
 A label over 12 characters is cut in the car: a warning in the log, not an error.
 
@@ -1993,6 +2017,22 @@ Dashboard.new('auto_tytus')
 The apps get the car dashboards in the list of dashboards (`car` and `items`: id, name, icon,
 type, `confirm`, `close`, `stop`, `readonly`), through the cloud and on the LAN
 (`GET /api/v1/dashboards`); states come from the dashboard's values as on any dashboard.
+
+```lua
+-- File: modules/dashboards/auto_brama.lua: the gate keeps its PIN in the car
+local brama = _:get("CLU212345678.DOU0012")
+
+Dashboard.new('auto_brama')
+  :name('Brama')
+  :icon('door-open')
+  :car()
+  :remote({ pin = true })   -- the apps send the PIN kept on the phone
+  :pin('1234')
+  :roles('owner')
+  :section('Brama')
+    :button('gate_in', 'Brama', 'door-open', function() brama:switchOn(1000) end)
+  :build()
+```
 
 ### Toast (notification)
 

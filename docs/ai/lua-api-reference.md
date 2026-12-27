@@ -1738,9 +1738,9 @@ Set the poll interval in seconds. A page gets state changes at once over its Web
 
 ### `DashboardBuilder:theme(t)`
 
-Set the dashboard theme.
+Set the dashboard theme: a table, or a function returning one that vclu calls each time the page or its definition is served (an error or no table: no theme, logged once until it gives one again).
 
-- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
+- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}, or a function returning it
 
 ### `DashboardBuilder:tabGroup(name)`
 
@@ -1760,7 +1760,7 @@ Who sees the remote dashboard in vclu cloud: people given one of these roles the
 
 ### `DashboardBuilder:car()`
 
-Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no remote PIN, no lan = true (a car is away from home); it must be :remote(). Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
+Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no lan = true (a car is away from home); it must be :remote(). It may have :remote({ pin = true }) with its :pin(): the apps keep the PIN on the phone behind Face ID or the fingerprint and send it with the action; it is never typed in the car. Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
 
 ### `SectionHandle:car()`
 
