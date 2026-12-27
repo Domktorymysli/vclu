@@ -12,7 +12,7 @@ type NotifyBridge struct {
 	// (notify.PlanRequest, notify.Plan).
 	Plan func(reqJSON string) (string, error)
 	// Registry is told the channels, plugin senders and code's routes after every change, as
-	// JSON {channels, senders, code}. It runs on the Lua loop: it must not call back into Lua.
+	// JSON {channels, senders, code, labels}. It runs on the Lua loop: it must not call back into Lua.
 	Registry func(registryJSON string) error
 	// Count adds one event to the page's counters (notify.Event*): a sender's ("" for a
 	// channel's test), with the channel and why of a delivery. It runs on the Lua loop.

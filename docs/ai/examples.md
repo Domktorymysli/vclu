@@ -365,6 +365,11 @@ end)
 Notify.send('Pralka', 'Skończyła')       -- the sender 'general'
 ```
 
+A channel's `send` returns `true` when it delivered; `nil` (no `return`) counts as a failure and is
+tried once more, as `false`. A title over 200 bytes or a body over 2000 is cut (a warning in the
+log), `Cloud.notify`'s too; a plugin's longer one is an error. A calendar with `:notify(true)` is on
+the Powiadomienia page under its `:name()` from the start.
+
 `vclu_draft_test` sends nothing: each notification is a `notify` entry in `blocked_calls` with
 the channels it would go to (by the code's route or the default). `vclu_runtime_schema` has the
 live channels, senders and routes in effect under `notify`.

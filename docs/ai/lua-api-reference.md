@@ -2923,7 +2923,7 @@ plugin:notify({ title = "Zmywarka", body = "Skończyła", tag = "dishwasher" })
 
 ### `Plugin:notifyChannel(name, spec) → string The channel's id`
 
-A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>": the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's path, "/d/<id>", or nil, also for a LAN-only one; from: the sender's id), and returns true, or false and why (an error or false is tried once more). At most 4 channels a plugin. plugin.json declares "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
+A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>": the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's path, "/d/<id>", or nil, also for a LAN-only one; from: the sender's id), and returns true when delivered, or false and why; an error or anything but true (nil too) is tried once more. At most 4 channels a plugin. plugin.json declares "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
 
 - `name` (string) — Lower-case letters, digits and _
 - `spec` (table) — { label = "Telegram: rodzina", send = function(msg) end }
@@ -2931,7 +2931,7 @@ A channel notifications can go through (permission notifyChannel), id "<plugin i
 **Returns:** string The channel's id
 
 ```lua
-plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) return sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")) end })
+plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) local ok, err = sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")); return ok == true, err end })
 ```
 
 ---
@@ -3078,7 +3078,7 @@ bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) r
 
 ### `Cloud.notify(opts, body) → string|nil The notification's id; nil and the reason when not sent`
 
-Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out of the push for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out of the push for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). A title over 200 bytes or a body over 2000 is cut, with a warning in the log. Cloud.notify(title, body) is the short form.
 
 - `opts` (table) — |string The options, or the title
 - `body` (string) — |nil The body, with a title
@@ -3187,7 +3187,7 @@ Calls fn(n) for each notification of the panel's bell: n = { id, kind ("state"|"
 
 ### `Notify.channel(name, spec) → string The channel's id (its name)`
 
-A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true, or false and why (an error or false is tried once more). Routes name it by its name.
+A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true when delivered, or false and why; an error, false or anything but true (nil too) is tried once more. Routes name it by its name.
 
 - `name` (string) — Lower-case letters, digits and _ (at most 32), not "push"
 - `spec` (table) — { label = "ntfy: Tytus", send = function(msg) ... return true end }
@@ -3211,7 +3211,7 @@ Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_tytus", high =
 
 ### `Notify.new(title) → table The builder`
 
-A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :from(id), then :send().
+A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :from(id), then :send(). A title over 200 bytes or a body over 2000 is cut, with a warning in the log.
 
 - `title` (string) — The title
 
@@ -3219,7 +3219,7 @@ A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboar
 
 ### `Builder:body(text)`
 
-The text under the title. @api public
+The text under the title; over 2000 bytes it is cut. @api public
 
 ### `Builder:priority(p)`
 
@@ -3247,7 +3247,7 @@ Sends it. @return string|nil The id; nil and why when no channel took it @api pu
 
 ### `Notify.send(title, body)`
 
-Notify.new(title):body(body):send(), sender "general". @return string|nil The id; nil and why @api public
+Notify.new(title):body(body):send(), sender "general"; a title over 200 bytes or a body over 2000 is cut. @return string|nil The id; nil and why @api public
 
 ---
 

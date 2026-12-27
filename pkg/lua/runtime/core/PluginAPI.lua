@@ -541,13 +541,13 @@ end
 -- the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an
 -- address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only
 -- what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's
--- path, "/d/<id>", or nil, also for a LAN-only one; from: the sender's id), and returns true, or false and why (an error or
--- false is tried once more). At most 4 channels a plugin. plugin.json declares
+-- path, "/d/<id>", or nil, also for a LAN-only one; from: the sender's id), and returns true when delivered, or false and
+-- why; an error or anything but true (nil too) is tried once more. At most 4 channels a plugin. plugin.json declares
 -- "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
 -- @param name string Lower-case letters, digits and _
 -- @param spec table { label = "Telegram: rodzina", send = function(msg) end }
 -- @return string The channel's id
--- @usage plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) return sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")) end })
+-- @usage plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) local ok, err = sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")); return ok == true, err end })
 -- @api public
 function Plugin:notifyChannel(name, spec)
     return sandboxAPI(self, "notifyChannel").notifyChannel(name, spec)
