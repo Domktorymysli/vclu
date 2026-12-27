@@ -81,6 +81,7 @@
         no_roles: '{{index .t "clients.no_roles"}}',
         expires: '{{index .t "clients.expires"}}',
         expired: '{{index .t "clients.expired"}}',
+        matter_pairing: '{{index .t "clients.matter_pairing"}}',
         never: '{{index .t "clients.never"}}',
         created: '{{index .t "clients.created"}}',
         name_required: '{{index .t "clients.name_required"}}',
@@ -119,6 +120,13 @@
                             <label class="form-label">{{index .t "clients.roles"}}</label>
                             <div id="clientRoles"></div>
                             <small class="text-muted">{{index .t "clients.roles_hint"}}</small>
+                        </div>
+                        <div class="mb-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="clientMatterPairing">
+                                <label class="form-check-label" for="clientMatterPairing">{{index .t "clients.matter_pairing"}}</label>
+                            </div>
+                            <small class="text-muted">{{index .t "clients.matter_pairing_hint"}}</small>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="clientExpires">{{index .t "clients.expires"}}</label>

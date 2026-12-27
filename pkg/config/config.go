@@ -165,6 +165,9 @@ type VCLUMatterConfig struct {
 	Port      int      `json:"port,omitempty"`      // UDP; default 5540
 	Interface string   `json:"interface,omitempty"` // mDNS only on this interface; empty: every LAN one
 	Excluded  []string `json:"excluded,omitempty"`  // old "leave out" switch: moved once to the Matter access Hidden (matter.MigrateExcluded)
+	// ControllerTestDevices: the Matter devices page also pairs CHIP test devices (test PAAs,
+	// development certification). For development only; set in this file, not in the panel.
+	ControllerTestDevices bool `json:"controllerTestDevices,omitempty"`
 }
 
 // VCLUMCPConfig contains MCP (Model Context Protocol) server settings
@@ -201,6 +204,8 @@ type APIClient struct {
 	Roles     []string `json:"roles,omitempty"`
 	ExpiresAt int64    `json:"expiresAt,omitempty"` // unix seconds, 0 for never
 	CreatedAt string   `json:"createdAt"`
+	// MatterPairing lets it pair, rename and remove Matter devices on the LAN listener; off unless the owner allows it
+	MatterPairing bool `json:"matterPairing,omitempty"`
 }
 
 // VCLUMetricsConfig contains Prometheus metrics endpoint settings

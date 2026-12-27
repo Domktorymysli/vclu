@@ -54,6 +54,8 @@ func runProd(t *testing.T, script string) string {
 	engine.SetHistoryStore(history.New(history.DefaultConfig(), time.Now))
 	engine.SetCameraManager(camera.NewManager())
 	engine.SetSatelManager(lua.NewSatelManager(satel.New(satel.Config{Host: "127.0.0.1"}), lua.SatelOptions{}))
+	engine.SetMatterController(lua.MatterControllerBridge{Devices: func() string { return "[]" },
+		Poll: func() (string, bool) { return "", false }, Command: func(string, string, string, ...float64) error { return nil }})
 	engine.SetCloud(lua.CloudBridge{
 		Notify:         func(string) error { return nil },
 		Presence:       func() string { return "" },

@@ -17,6 +17,7 @@ package.path = runtime_path .. "/?.lua;" ..
                runtime_path .. "/integrations/modbus/?.lua;" ..
                runtime_path .. "/integrations/gpio/?.lua;" ..
                runtime_path .. "/integrations/satel/?.lua;" ..
+               runtime_path .. "/integrations/matter/?.lua;" ..
                runtime_path .. "/integrations/mcp/?.lua;" ..
                runtime_path .. "/integrations/homeassistant/?.lua;" ..
                runtime_path .. "/objects/?.lua;" ..
@@ -138,6 +139,7 @@ SatelZone = require("SatelZone")
 SatelOutput = require("SatelOutput")
 SatelPartition = require("SatelPartition")
 SatelThermometer = require("SatelThermometer")
+MatterDevices = require("MatterDevices")
 SandboxObjects = require("SandboxObjects")
 
 -- Create Satel objects + start event polling (100ms). On first init the
@@ -147,6 +149,15 @@ if __go_satel_poll_event then
     Satel.setup()
     EventBus:getShared():setInterval(function()
         Satel.pollEvents()
+    end, 100)
+end
+
+-- Matter devices paired by vclu (pkg/matter/controller): as Satel, set up here on a reload,
+-- by SetMatterController on the first load
+if __go_matterctl_poll then
+    MatterDevices.setup()
+    EventBus:getShared():setInterval(function()
+        MatterDevices.pollEvents()
     end, 100)
 end
 
@@ -195,8 +206,7 @@ end)
 StateBus:getShared():on("availability_changed", function(data)
     if not __go_homekit_notify then return end
     for path, h in pairs(ExposedObjects:list()) do
-        local clu = h:_clu()
-        if clu and clu:_serial() == data.clu and h.type ~= "click" and h.options.homekit ~= false then
+        if h:_linkId() == data.clu and h.type ~= "click" and h.options.homekit ~= false then
             local value
             if data.available then value = homekitValue(h:_cachedValue()) end
             __go_homekit_notify(path, value, h.type)
@@ -288,8 +298,7 @@ end)
 StateBus:getShared():on("availability_changed", function(data)
     if not __go_matter_notify then return end
     for path, h in pairs(ExposedObjects:list()) do
-        local clu = h:_clu()
-        if clu and clu:_serial() == data.clu and h.type ~= "click" and not matterState(path) then
+        if h:_linkId() == data.clu and h.type ~= "click" and not matterState(path) then
             local value
             if data.available then value = homekitValue(h:_cachedValue()) end
             __go_matter_notify(path, value, h.type)

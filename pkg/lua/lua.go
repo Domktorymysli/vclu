@@ -137,6 +137,7 @@ type LuaEngine struct {
 	cloud                  *CloudBridge
 	notify                 *NotifyBridge
 	matter                 *MatterBridge
+	matterCtl              *MatterControllerBridge
 	customGlobals          map[string]interface{}    // Globals to restore after Reinitialize
 	scriptCache            map[string]*lua.LFunction // compiled script cache (cleared on Reinitialize)
 	mu                     sync.RWMutex              // protects state in stateInit; unused in stateRunning
@@ -305,6 +306,7 @@ func (le *LuaEngine) initializeLuaState(cluName string) error {
 	registerCloudFunctions(L, le.cloud)
 	registerNotifyFunctions(L, le.notify)
 	registerMatterFunctions(L, le.matter)
+	registerMatterControllerFunctions(L, le.matterCtl)
 	le.registerGateAlarmFunctions(L)
 
 	// Load the Go-compatible bootstrap (this loads SYSTEM, GATE, OBJECT, CLU, etc.)

@@ -176,3 +176,39 @@ func TestScenario_BusyRuntimeUsesLastSnapshot(t *testing.T) {
 		t.Errorf("the older snapshot is not reported: %v", res.Logs)
 	}
 }
+
+// A draft using a paired Matter device: the objects come from the live snapshot, a reading
+// drives the plug, and the plug's command is a blocked call (no device is switched).
+func TestDraftMatterDevice(t *testing.T) {
+	se, ws, serverDir := newTestSandbox(t)
+	writeProxy(t, serverDir)
+	writeDraft(t, ws, "modules/gniazdko.lua", `
+local plug = Matter.device("gniazdko")
+Matter.device("gniazdko.power"):onChange(function(w)
+    if w > 2000 then plug:switchOff() end
+end)`)
+	srv := phase2Harness(nil, nil)
+	srv.sandbox, srv.workspace = se, ws
+	var args map[string]any
+	if err := json.Unmarshal([]byte(`{
+		"path": "modules/gniazdko.lua",
+		"fixtures": [
+			{"path": "matter.gniazdko", "kind": "matter", "state": 1, "config": {"id": "gniazdko", "key": "", "kind": "switch", "name": "Gniazdko"}},
+			{"path": "matter.gniazdko.power", "kind": "matter", "state": 10, "config": {"id": "gniazdko", "key": "power", "kind": "power"}}],
+		"steps": [{"set": "matter.gniazdko.power", "value": 2500}]
+	}`), &args); err != nil {
+		t.Fatal(err)
+	}
+	res, err := srv.handleDraftTest(devBotCtx(false), makeCallRequest(args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := parseJSON(t, res)
+	if m["success"] != true {
+		t.Fatalf("draft failed: %s", extractText(t, res))
+	}
+	calls, _ := json.Marshal(m["blocked_calls"])
+	if !strings.Contains(string(calls), `"matter.command"`) || !strings.Contains(string(calls), `"off"`) {
+		t.Fatalf("blocked_calls %s", calls)
+	}
+}
