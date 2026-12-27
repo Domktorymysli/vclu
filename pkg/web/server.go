@@ -863,7 +863,6 @@ func (s *Server) setupRoutes() {
 	// Matter page
 	s.router.GET("/matter", s.handleMatter)
 	s.router.GET("/matter/devices", s.handleMatterDevices)
-	s.router.GET("/matter/devices/:id/lua", s.handleMatterDeviceLua)
 
 	// Access Control pages
 	s.router.GET("/access", s.handleAccess)

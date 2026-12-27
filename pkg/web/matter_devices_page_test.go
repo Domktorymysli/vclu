@@ -105,32 +105,6 @@ func TestMatterDevicesRedirect(t *testing.T) {
 	}
 }
 
-// The code button's Lua snippet: plain text from the device's objects, only for a known device
-// and a logged-in panel.
-func TestMatterDeviceLua(t *testing.T) {
-	e := newHistoryEnv(t)
-	if w := e.do(t, "GET", "/matter/devices/gniazdko/lua", "", "session"); w.Code != http.StatusNotFound {
-		t.Errorf("without a controller: %d", w.Code)
-	}
-	e.s.SetMatterController(evilMatterCtl{})
-	w := e.do(t, "GET", "/matter/devices/gniazdko/lua", "", "session")
-	body := w.Body.String()
-	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") || w.Header().Get("X-Content-Type-Options") != "nosniff" ||
-		!strings.Contains(body, `Matter.device("gniazdko.power")`) || !strings.Contains(body, `Dashboard.new("matter_gniazdko")`) {
-		t.Fatalf("snippet: %d %v\n%s", w.Code, w.Header(), body)
-	}
-	if w := e.do(t, "GET", "/matter/devices/nie_ma/lua", "", "session"); w.Code != http.StatusNotFound {
-		t.Errorf("unknown device: %d", w.Code)
-	}
-	if w := e.do(t, "GET", "/matter/devices/gniazdko/lua", "", ""); w.Code == 200 {
-		t.Errorf("without a login: %d", w.Code)
-	}
-	page := e.do(t, "GET", "/matter?lang=pl", "", "apikey").Body.String()
-	if !strings.Contains(page, `id="mtdCodeModal"`) || !strings.Contains(page, `id="mtdCodeCopy"`) {
-		t.Error("the page lacks the code modal (also without a session)")
-	}
-}
-
 // Without a controller the page still renders, with nothing to pair.
 func TestMatterDevicesPageWithoutController(t *testing.T) {
 	e := newHistoryEnv(t)
