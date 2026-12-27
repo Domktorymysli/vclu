@@ -62,7 +62,7 @@ func TestMatterToolDevices(t *testing.T) {
 	srv.SetMatter(fakeMatter{})
 	srv.SetMatterController(fakeMatterDevices{})
 	_, text := mediaCall(t, devBotCtx(false), srv.handleMatter, nil)
-	if !strings.Contains(text, `"gniazdko_salon"`) || !strings.Contains(text, `"online":true`) || !strings.Contains(text, "/matter/devices") {
+	if !strings.Contains(text, `"gniazdko_salon"`) || !strings.Contains(text, `"online":true`) || !strings.Contains(text, "/matter, tab Devices") {
 		t.Fatalf("%s", text)
 	}
 }

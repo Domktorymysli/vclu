@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
@@ -30,7 +31,7 @@ func (evilMatterCtl) Devices() []mc.DeviceStatus {
 		VendorName: "Vendor " + evilScript, ProductName: "Plug " + evilAttr, SerialNumber: "SN" + evilScript,
 		Functions: []mc.Function{{Kind: mc.KindSwitch, Endpoint: 1}, {Key: "power", Kind: mc.KindPower, Endpoint: 1}},
 		Added:     time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)},
-		Online: true, Fabrics: 2, Values: map[string]*float64{"": nil, "power": &w}}}
+		Online: true, Fabrics: 2, Values: map[string]*float64{"": nil, "power": &w}, WebURL: "http://192.168.0.102/"}}
 }
 func (evilMatterCtl) Commission(mc.CommissionRequest) (mc.Job, error) { return mc.Job{}, nil }
 func (evilMatterCtl) Job(string) (mc.Job, bool)                       { return mc.Job{}, false }
@@ -43,30 +44,39 @@ func TestMatterDevicesPage(t *testing.T) {
 	e := newHistoryEnv(t)
 	e.s.SetMatterController(evilMatterCtl{})
 
-	w := e.do(t, "GET", "/matter/devices?lang=pl", "", "session")
+	w := e.do(t, "GET", "/matter?tab=devices&lang=pl", "", "session")
 	if w.Code != 200 {
-		t.Fatalf("GET /matter/devices: %d", w.Code)
+		t.Fatalf("GET /matter?tab=devices: %d", w.Code)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"Urządzenia Matter", `id="mtdAdd"`, `id="mtdPayload"`, `autocomplete="off"`, `spellcheck="false"`,
-		`id="mtdTestDevices"`, "2026-12-01", "matter.gniazdko", `href="/matter"`, `src="/static/js/matter-devices.js`,
-		`href="/matter/devices" class="nav-item nav-sub-item active"`,
+	for _, want := range []string{"Kontroler Matter", `id="mtdAdd"`, `id="mtdPayload"`, `autocomplete="off"`, `spellcheck="false"`,
+		`id="mtdTestDevices"`, "2026-12-01", "matter.gniazdko", `src="/static/js/matter-devices.js`,
+		`href="/matter" class="nav-item nav-sub-item active"`,
+		`id="tab-devices" data-bs-toggle="tab"`, `id="pane-devices" role="tabpanel"`, `class="tab-pane fade show active" id="pane-devices"`,
+		`href="http://192.168.0.102/" target="_blank" rel="noopener noreferrer"`,
 		"Gniazdko &lt;script&gt;alert(1)&lt;/script&gt;", "Salon &#34;&gt;&lt;img src=x onerror=1&gt;",
 		"Vendor &lt;script&gt;", "Plug &#34;&gt;&lt;img"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	for _, raw := range []string{evilScript, evilAttr, "<img src=x"} {
+	for _, raw := range []string{evilScript, evilAttr, "<img src=x", `href="/matter/devices"`} {
 		if strings.Contains(body, raw) {
-			t.Errorf("page has the raw %q", raw)
+			t.Errorf("page has %q", raw)
 		}
 	}
 
+	// the bridge tab
+	body = e.do(t, "GET", "/matter?tab=bridge&lang=en", "", "session").Body.String()
+	if !strings.Contains(body, `class="tab-pane fade show active" id="pane-bridge"`) || strings.Contains(body, `class="tab-pane fade show active" id="pane-devices"`) ||
+		!strings.Contains(body, `href="?tab=bridge&amp;lang=pl"`) {
+		t.Error("?tab=bridge does not open the bridge tab")
+	}
+
 	// without a session the list is read-only
-	w = e.do(t, "GET", "/matter/devices?lang=en", "", "apikey")
+	w = e.do(t, "GET", "/matter?lang=en", "", "apikey")
 	if w.Code != 200 {
-		t.Fatalf("GET /matter/devices with the API key: %d", w.Code)
+		t.Fatalf("GET /matter with the API key: %d", w.Code)
 	}
 	body = w.Body.String()
 	for _, gone := range []string{`id="mtdAdd"`, `id="mtdPayload"`, `id="mtdEditModal"`, `data-session="1"`} {
@@ -77,19 +87,29 @@ func TestMatterDevicesPage(t *testing.T) {
 	if !strings.Contains(body, `id="mtdSessionHint"`) || !strings.Contains(body, "Plug &#34;&gt;&lt;img") {
 		t.Error("page without a session lacks the hint or the list")
 	}
+}
 
-	// the bridge page links here
-	if body := e.do(t, "GET", "/matter?lang=en", "", "session").Body.String(); !strings.Contains(body, `href="/matter/devices"`) {
-		t.Error("/matter does not link to /matter/devices")
+// The old address of the devices page leads to its tab.
+func TestMatterDevicesRedirect(t *testing.T) {
+	e := newHistoryEnv(t)
+	for path, to := range map[string]string{
+		"/matter/devices":           "/matter?tab=devices",
+		"/matter/devices?lang=en":   "/matter?tab=devices&lang=en",
+		"/matter/devices?lang=evil": "/matter?tab=devices",
+	} {
+		w := e.do(t, "GET", path, "", "session")
+		if w.Code != http.StatusFound || w.Header().Get("Location") != to {
+			t.Errorf("GET %s: %d %q", path, w.Code, w.Header().Get("Location"))
+		}
 	}
 }
 
 // Without a controller the page still renders, with nothing to pair.
 func TestMatterDevicesPageWithoutController(t *testing.T) {
 	e := newHistoryEnv(t)
-	w := e.do(t, "GET", "/matter/devices?lang=en", "", "session")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "No devices yet") || !strings.Contains(w.Body.String(), `id="mtdPair" disabled`) {
-		t.Errorf("GET /matter/devices without a controller: %d", w.Code)
+	w := e.do(t, "GET", "/matter?lang=en", "", "session")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "No devices yet.") || !strings.Contains(w.Body.String(), `id="mtdPair" disabled`) {
+		t.Errorf("GET /matter without a controller: %d", w.Code)
 	}
 }
 

@@ -159,7 +159,7 @@ func TestMatterPage(t *testing.T) {
 	}
 	f.keptOff = true
 	if body = e.do(t, "GET", "/matter?lang=en", "", "session").Body.String(); !strings.Contains(body, `id="matterKeptOff"`) ||
-		!strings.Contains(body, "it was switched off here, or it is not paired yet") {
+		!strings.Contains(body, "the bridge is off here or not paired yet") {
 		t.Error("no hint that code asks for the bridge the panel keeps off")
 	}
 }

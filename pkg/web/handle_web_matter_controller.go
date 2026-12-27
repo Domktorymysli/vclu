@@ -35,25 +35,25 @@ const pathMatterController = "/api/matter/controller"
 // CapMatterCommission in /api/local/ping's caps: this person may pair Matter devices.
 const CapMatterCommission = "matter_commission"
 
-// handleMatterDevices shows the Matter devices page.
+// handleMatterDevices is the old address of the Matter page's devices tab.
 func (s *Server) handleMatterDevices(c *gin.Context) {
-	data := gin.H{
-		"title":           "Matter",
-		"currentPage":     "matter-devices",
-		"configured":      s.isConfigured,
-		"supportsModules": s.supportsModules,
-		"session":         s.matterSession(c),
+	to := "/matter?tab=devices"
+	if l := c.Query("lang"); l == "pl" || l == "en" {
+		to += "&lang=" + l
 	}
-	trans := s.getTranslations(c)
-	data["lang"], data["t"], data["langs"] = trans["lang"], trans["t"], trans["langs"]
+	c.Redirect(http.StatusFound, to)
+}
+
+// matterCtlData is the devices tab: the controller and the devices vclu controls.
+func (s *Server) matterCtlData(c *gin.Context, data gin.H) {
+	data["session"] = s.matterSession(c)
 	if s.matterCtl != nil {
-		data["status"] = s.matterCtl.Status()
-		data["devices"] = s.matterCtl.Devices()
+		data["ctl"] = s.matterCtl.Status()
+		data["ctlDevices"] = s.matterCtl.Devices()
 	} else {
-		data["status"] = mc.Status{}
-		data["devices"] = []mc.DeviceStatus{}
+		data["ctl"] = mc.Status{}
+		data["ctlDevices"] = []mc.DeviceStatus{}
 	}
-	s.renderHTML(c, http.StatusOK, "matter_devices.html", data)
 }
 
 // Who may pair and remove: on the panel a person in a session (as the bridge's pairing); away

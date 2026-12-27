@@ -45,7 +45,7 @@ func (s *MCPServer) handleMatter(ctx context.Context, req mcplib.CallToolRequest
 		"pairing_hint": "the pairing codes are shown only on the panel's Matter page, to a person logged in"}
 	if s.matterCtl != nil {
 		out["controller"] = map[string]any{"status": s.matterCtl.Status(), "devices": s.matterCtl.Devices(),
-			"hint": "devices are paired and removed on the panel's Matter devices page (/matter/devices), never through MCP"}
+			"hint": "devices are paired and removed on the panel's Matter page (/matter, tab Devices), never through MCP"}
 	}
 	s.recordActivity("vclu_matter", "", true, start, "", ctx)
 	return toolJSON(out)

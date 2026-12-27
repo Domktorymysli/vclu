@@ -32,16 +32,23 @@ type MatterBridge interface {
 // SetMatterServer connects the Matter page to the bridge.
 func (s *Server) SetMatterServer(m MatterBridge) { s.matter = m }
 
-// handleMatter shows the Matter page: the bridge, pairing, paired ecosystems and the objects' Matter access.
+// handleMatter shows the Matter page: the devices vclu controls (tab devices) and the bridge
+// with pairing, paired ecosystems and the objects' Matter access (tab bridge).
 func (s *Server) handleMatter(c *gin.Context) {
+	tab := c.DefaultQuery("tab", "devices")
+	if tab != "bridge" {
+		tab = "devices"
+	}
 	data := gin.H{
 		"title":           "Matter",
 		"currentPage":     "matter",
+		"activeTab":       tab,
 		"configured":      s.isConfigured,
 		"supportsModules": s.supportsModules,
 	}
 	trans := s.getTranslations(c)
 	data["lang"], data["t"], data["langs"] = trans["lang"], trans["t"], trans["langs"]
+	s.matterCtlData(c, data)
 	data["accessTable"] = accessTableData(s.getLang(c), accessTable{
 		ID: "matter-objects", Title: "access.in_matter", Link: "/access", LinkText: "access.overview_link",
 		Columns: []accesscontrol.Integration{accesscontrol.IntegrationMatter}, Cell: "select", Filter: "visible",

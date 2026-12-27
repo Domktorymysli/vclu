@@ -1,4 +1,4 @@
-// The Matter devices page: pair a device, list, rename and remove the devices vclu controls.
+// The Matter page's devices tab: pair a device, list, rename and remove the devices vclu controls.
 // Every text from a device or a person goes in as textContent, never as markup.
 (function () {
     var script = document.currentScript;
@@ -73,6 +73,15 @@
         tr0.dataset.id = d.id;
         var name = el('td', 'mtd-name');
         name.appendChild(el('strong', '', d.name));
+        if (/^http:\/\/[0-9a-f.:\[\]]+\/$/i.test(d.webUrl || '')) {
+            var a = el('a', 'text-muted ms-1');
+            a.href = d.webUrl;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.title = tr('web_page');
+            a.appendChild(icon('bi-box-arrow-up-right'));
+            name.appendChild(a);
+        }
         name.appendChild(document.createElement('br'));
         name.appendChild(el('small', 'text-muted font-monospace', 'matter.' + d.id));
         tr0.appendChild(name);
@@ -126,10 +135,16 @@
         }).catch(function () { /* keep the last list */ });
     }
 
+    function shown() {
+        var pane = $('pane-devices');
+        return document.visibilityState === 'visible' && (!pane || pane.classList.contains('active'));
+    }
+
     render();
     if ($('mtdRefresh')) $('mtdRefresh').addEventListener('click', refresh);
-    setInterval(function () { if (document.visibilityState === 'visible') refresh(); }, 10000);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
+    setInterval(function () { if (shown()) refresh(); }, 10000);
+    document.addEventListener('visibilitychange', function () { if (shown()) refresh(); });
+    if ($('tab-devices')) $('tab-devices').addEventListener('shown.bs.tab', refresh);
 
     if (!session) return;
 
