@@ -1029,6 +1029,10 @@ html, body {
     background: rgba(0,0,0,0.1);
 }
 
+.help-link {
+    text-decoration: none;
+}
+
 /* Hide sun icon in light mode, moon in dark */
 [data-bs-theme="light"] .theme-toggle .bi-sun-fill {
     display: none;
