@@ -20,6 +20,7 @@ var helpPages = map[string]string{
 	"history.html":             "/docs/runtime/history/",
 	"homekit.html":             "/docs/integrations/homekit/",
 	"matter.html":              "/docs/integrations/matter/",
+	"notifications.html":       "/docs/runtime/notify/",
 	"mcp.html":                 "/docs/ai-mcp/dashboard/",
 	"media.html":               "/docs/runtime/media/",
 	"mqtt.html":                "/docs/integrations/mqtt/",
