@@ -2,7 +2,7 @@
 
 **Polski** | [English](README.en.md)
 
-**Drugi CLU dla instalacji Grenton, na Raspberry Pi. Automatyki w Lua, które agent AI pisze, testuje na wirtualnym zegarze i dopiero potem wdraża.**
+**System automatyki AI-native, ale deterministyczny. Agent AI pisze automatyki w Lua i testuje je na wirtualnym zegarze, a potem działają same, bez AI. Odpalisz na ziemniaku, podłączysz do Home Assistanta. Dla instalacji Grenton to drugi CLU.**
 
 [![Build](https://img.shields.io/github/actions/workflow/status/Domktorymysli/vclu/test.yml?branch=main)](https://github.com/Domktorymysli/vclu/actions)
 [![Go Version](https://img.shields.io/badge/go-1.26+-00ADD8.svg)](https://go.dev)

@@ -2,7 +2,7 @@
 
 [Polski](README.md) | **English**
 
-**A second CLU for Grenton installations, on a Raspberry Pi. Automations in Lua that an AI agent writes, tests on a virtual clock and only then deploys.**
+**An AI-native home automation system that stays deterministic. An AI agent writes automations in Lua and tests them on a virtual clock; then they run on their own, with no AI involved. It runs on a potato and connects to Home Assistant. For Grenton installations it is a second CLU.**
 
 [![Build](https://img.shields.io/github/actions/workflow/status/Domktorymysli/vclu/test.yml?branch=main)](https://github.com/Domktorymysli/vclu/actions)
 [![Go Version](https://img.shields.io/badge/go-1.26+-00ADD8.svg)](https://go.dev)
