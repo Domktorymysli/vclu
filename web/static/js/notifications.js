@@ -190,13 +190,13 @@
         if (sh.from === 'page') {
             out = '<span class="small text-warning">' + esc(t('changed')) + '</span> <a href="#" class="small" data-reset="' + si + '">' + esc(t('as_code')) + '</a>';
         } else if (sh.from === 'code') {
-            out = '<span class="small text-muted">' + esc(t('from_code')) + ' <code>Notify.route(' + esc(JSON.stringify(s.id)) + ', …)</code></span>';
+            out = '<span class="small text-muted" title="Notify.route(' + esc(JSON.stringify(s.id)) + ', …)">' + esc(t('from_code')) + '</span>';
         } else {
-            out = '<span class="small text-muted">' + esc(t(s.kind === 'plugin' ? 'no_route_plugin' : 'no_route')) + '</span>';
+            out = '';
         }
         var m = muteUntil(s);
-        if (m) out += '<br><span class="small text-muted"><i class="bi bi-bell-slash"></i> ' + esc(m) + '</span>';
-        if (s.kind === 'plugin' && !s.running) out += '<br><span class="small text-muted">' + esc(t('sender_stopped')) + '</span>';
+        if (m) out += (out ? '<br>' : '') + '<span class="small text-muted"><i class="bi bi-bell-slash"></i> ' + esc(m) + '</span>';
+        if (s.kind === 'plugin' && !s.running) out += (out ? '<br>' : '') + '<span class="small text-muted">' + esc(t('sender_stopped')) + '</span>';
         return out;
     }
 
@@ -214,10 +214,11 @@
     function renderRoutes() {
         var html = '<thead><tr><th>' + esc(t('col_sender')) + '</th>';
         view.channels.forEach(function(ch) { html += channelHead(ch); });
-        html += '<th class="text-end">24 h</th><th></th></tr></thead><tbody>';
+        var since = view.countersSince ? ' title="' + esc(t('counters_note', when(view.countersSince))) + '"' : '';
+        html += '<th class="text-end"' + since + '>24 h</th><th></th></tr></thead><tbody>';
         view.senders.forEach(function(s, si) {
             var sh = shown(s);
-            html += '<tr' + (muteUntil(s) ? ' class="nr-muted"' : '') + '><td><strong>' + esc(senderLabel(s)) + '</strong> ' + kindBadge(s) + '<br>' + senderNote(s, si) + '</td>';
+            html += '<tr' + (muteUntil(s) ? ' class="nr-muted"' : '') + '><td><strong>' + esc(senderLabel(s)) + '</strong> ' + kindBadge(s) + (function(n) { return n ? '<br>' + n : ''; })(senderNote(s, si)) + '</td>';
             view.channels.forEach(function(ch, ci) {
                 html += '<td class="nr-cell">' + cellHTML(cellOf(sh.list, ch.id), sh.from === 'default', si, ci) + '</td>';
             });
@@ -268,7 +269,6 @@
     function render() {
         renderChannels();
         renderRoutes();
-        document.getElementById('nrSince').textContent = view.countersSince ? t('counters_note', when(view.countersSince)) : '';
     }
 
     function save() {
