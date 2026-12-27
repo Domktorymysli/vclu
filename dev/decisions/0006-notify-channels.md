@@ -31,7 +31,8 @@ a notification goes must be visible in code and in `vclu_runtime_schema`.
     config (its wizard), not the routes.
   - Built in: `push` (every member of the home in the app) and `push:admins`.
   - `send(msg)` gets a fresh `msg = { id, title, body, priority, tag, link, from }` (`link` is the
-    dashboard's path, `/d/<id>`; `from` the sender's id) and returns true, or false and why.
+    dashboard's path, `/d/<id>`; `from` the sender's id) and returns true, or false and why;
+    only `true` counts as delivered (nil is a failure, "send returned no true").
     Action buttons go only with push.
 - **A sender** is who speaks:
   - a module: `Notify.send(title, body)` (sender `general`) and the chain
@@ -40,6 +41,9 @@ a notification goes must be visible in code and in `vclu_runtime_schema`.
   - a plugin: `plugin:notify{ title, body, priority, tag, open }` with the `notify` permission; its
     sender is the plugin (`plugin:<id>`), set again from the sandbox's id, whatever it asks; its
     `tag` is kept under `plugin:<id>:` and its `open` is one of its own dashboards;
+  - title at most 200 bytes, body 2000: a plugin's longer one is an error; a module's (and
+    `Cloud.notify`'s, which took any length before) is cut, with a warning once per sender, so a
+    module never fails over a long text;
   - vclu: `system:maxOn`, `calendar:<id>`; `Cloud.notify` is the sender `general`.
 - **A route** is a sender's list of channels.
   - In code: `Notify.route(sender, { 'push', 'telegram:rodzina' })`, a module's default.

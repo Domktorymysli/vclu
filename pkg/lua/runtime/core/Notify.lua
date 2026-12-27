@@ -16,6 +16,8 @@
 -- Push goes at once; every other channel in a timer of its own: one that fails is logged and tried
 -- once more after RETRY_MS, the others go on. Mutes and counters are per sender (Go keeps them);
 -- limits per sender: 5 a minute and 30 an hour, a plugin 2 and 10, all plugins together 3 and 20.
+-- Title at most MAX_TITLE bytes, body MAX_BODY: a plugin's longer one is an error, a module's
+-- (Cloud.notify too) is cut, with a warning once per sender. A channel's send must return true.
 -- send() returns the id when at least one channel took it, else nil and why.
 -- @module core.Notify
 
@@ -28,6 +30,7 @@ local PUSH = { push = 'all', ['push:admins'] = 'admins' } -- built-in channels: 
 local channels = {}   -- id -> { id, owner, plugin, module, label, send }
 local routes = {}     -- sender -> { { channel, high }, ... }: Notify.route
 local senders = {}    -- plugin id -> true: plugins allowed "notify"
+local labels = {}     -- sender -> its name on the page before it sends (a calendar's)
 local windows = {}    -- sender -> { times = { unix s, ... } }
 local warned = {}     -- what was logged once: "push" -> reason, "missing:<channel>" -> true
 local seq = { n = 0 }
@@ -37,6 +40,28 @@ local function count(sender, event, channel, why)
     if __go_notify_count then __go_notify_count(sender, event, channel or '', why and tostring(why) or '') end
 end
 local function now() return __go_time_ms and __go_time_ms() / 1000 or os.time() end
+
+-- s cut to max bytes, not inside a UTF-8 character
+local function clip(s, max)
+    if type(s) ~= 'string' or #s <= max then return s end
+    local cut = max
+    while cut > 0 and s:byte(cut + 1) and s:byte(cut + 1) >= 0x80 and s:byte(cut + 1) < 0xC0 do cut = cut - 1 end
+    return s:sub(1, cut)
+end
+
+-- A module's title and body over the limits are cut (a plugin's never get here), warned once per sender
+local function fitText(sender, n)
+    for field, max in pairs({ title = Notify.MAX_TITLE, body = Notify.MAX_BODY }) do
+        local v = n[field]
+        if type(v) == 'string' and #v > max then
+            n[field] = clip(v, max)
+            if not warned['long:' .. field .. ':' .. sender] then
+                warned['long:' .. field .. ':' .. sender] = true
+                log():warn('[NOTIFY] %s from %s: %d bytes cut to %d', field, sender, #v, max)
+            end
+        end
+    end
+end
 
 local function registry()
     if not __go_notify_registry then return end
@@ -48,6 +73,7 @@ local function registry()
     for id in pairs(senders) do out.senders[#out.senders + 1] = id end
     table.sort(out.senders)
     for s, list in pairs(routes) do out.code[s] = list end
+    out.labels = labels
     __go_notify_registry(JSON.encode(out))
 end
 
@@ -188,7 +214,13 @@ local function call(ch, msg)
     for k, v in pairs(msg) do copy[k] = v end
     local ok, r1, r2 = pcall(ch.send, copy)
     if not ok then return tostring(r1) end
+    if r1 == true then return nil end
     if r1 == false then return type(r2) == 'string' and r2 or 'refused' end
+    if not warned['notrue:' .. ch.id] then
+        warned['notrue:' .. ch.id] = true
+        log():warn('[NOTIFY] channel %s: send returned %s, only true counts as delivered', ch.id, tostring(r1))
+    end
+    return 'send returned no true'
 end
 
 -- One try of channel id (looked up again: a restarted plugin's new channel takes the retry)
@@ -231,6 +263,7 @@ end
 -- n: { title, body, priority, tag, open ("/d/<id>"), actions, expires, id, label, to, users };
 -- plugin: the sending plugin's id (its sender is plugin:<id>).
 function Notify._deliver(sender, n, plugin)
+    fitText(sender, n)
     local p, perr = plan(sender, n)
     if not p then
         log():error('[NOTIFY] no plan for %s: %s', sender, tostring(perr))
@@ -310,7 +343,7 @@ local function moduleFile()
     end
 end
 
---- A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true, or false and why (an error or false is tried once more). Routes name it by its name.
+--- A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true when delivered, or false and why; an error, false or anything but true (nil too) is tried once more. Routes name it by its name.
 -- @param name string Lower-case letters, digits and _ (at most 32), not "push"
 -- @param spec table { label = "ntfy: Tytus", send = function(msg) ... return true end }
 -- @return string The channel's id (its name)
@@ -357,7 +390,7 @@ Builder.__index = Builder
 
 local function nonEmpty(s) return type(s) == 'string' and not s:match('^%s*$') end
 
---- A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :from(id), then :send().
+--- A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :from(id), then :send(). A title over 200 bytes or a body over 2000 is cut, with a warning in the log.
 -- @param title string The title
 -- @return table The builder
 -- @api public
@@ -366,7 +399,7 @@ function Notify.new(title)
     return setmetatable({ _n = { title = title } }, Builder)
 end
 
---- The text under the title. @api public
+--- The text under the title; over 2000 bytes it is cut. @api public
 function Builder:body(text)
     if text ~= nil and type(text) ~= 'string' then error('Notify: body is a string', 2) end
     self._n.body = text
@@ -414,7 +447,7 @@ function Builder:send()
     return Notify._deliver(self._n.from or 'general', self._n)
 end
 
---- Notify.new(title):body(body):send(), sender "general". @return string|nil The id; nil and why @api public
+--- Notify.new(title):body(body):send(), sender "general"; a title over 200 bytes or a body over 2000 is cut. @return string|nil The id; nil and why @api public
 function Notify.send(title, body)
     if not nonEmpty(title) then error('Notify.send: title is required', 2) end
     if body ~= nil and type(body) ~= 'string' then error('Notify.send: body is a string', 2) end
@@ -442,6 +475,15 @@ end
 --- A plugin's notification (PluginSandbox's plugin:notify checked and masked it).
 function Notify._plugin(pluginId, n)
     return Notify._deliver('plugin:' .. pluginId, n, pluginId)
+end
+
+--- A calendar with :notify(true) (Calendar's :build): its sender and name on the page before its first reminder; nil label drops it.
+function Notify._calendar(id, label)
+    local sender = 'calendar:' .. tostring(id)
+    if not validSender(sender) then return end
+    if labels[sender] == label then return end
+    labels[sender] = label
+    registry()
 end
 
 --- A plugin allowed "notify" (PluginSandbox:create), for the page's list of senders.

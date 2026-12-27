@@ -66,7 +66,7 @@ local function prune(t)
     end
 end
 
---- Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out of the push for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+--- Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out of the push for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). A title over 200 bytes or a body over 2000 is cut, with a warning in the log. Cloud.notify(title, body) is the short form.
 -- @param opts table|string The options, or the title
 -- @param body string|nil The body, with a title
 -- @return string|nil The notification's id; nil and the reason when not sent

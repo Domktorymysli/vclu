@@ -768,6 +768,12 @@ function Builder:build()
         order[#order + 1] = cal.id
     end
     calendars[cal.id] = cal
+    if Notify and Notify._calendar then
+        -- its name on the Powiadomienia page before the first reminder
+        local viaNotify = cal._notify == true
+        for _, ev in ipairs(cal._events) do viaNotify = viaNotify or ev.notify == true end
+        Notify._calendar(cal.id, viaNotify and cal.name or nil)
+    end
     -- first check on the next turn of the loop, after the module subscribed with :on()
     cal._s.timer = EventBus:getShared():setTimeout(function() cal:_tick() end, 1)
     return cal

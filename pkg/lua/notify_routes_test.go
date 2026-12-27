@@ -854,3 +854,86 @@ func TestNotify_ModuleChannelSurvivesReload(t *testing.T) {
 		}
 	}
 }
+
+// A module's title and body over the plugins' limits are cut, not refused, Cloud.notify's too,
+// with one warning per sender and field; a plugin's longer one stays an error.
+func TestNotify_ModuleTextCut(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, sent := notifyEngine(t, rs)
+	luaOK(t, engine, `
+		WARNS = {}
+		Logger:getShared().warn = function(self, fmt, ...) WARNS[#WARNS + 1] = string.format(fmt, ...) end
+		assert(Notify.send(("ą"):rep(150), ("b"):rep(3000)))
+		assert(Notify.new("t"):body(("c"):rep(2500)):send())
+		assert(Cloud.notify{ title = "Cloud", body = ("d"):rep(2001) })`)
+	m := sent.last(t)
+	if b, _ := m["body"].(string); len(b) != 2000 || m["title"] != "Cloud" {
+		t.Errorf("Cloud.notify: body %d bytes, title %v", len(b), m["title"])
+	}
+	if out := mustExec(t, engine, `return #WARNS .. " " .. table.concat(WARNS, ";")`); !strings.HasPrefix(out, "2 ") ||
+		!strings.Contains(out, "title from general: 300 bytes cut to 200") || !strings.Contains(out, "body from general") {
+		t.Errorf("warnings: %s", out)
+	}
+	// "ą" is two bytes: the cut keeps whole characters
+	luaOK(t, engine, `
+		local seen = {}
+		Notify.channel("rec", { send = function(msg) seen.t = msg.title; return true end })
+		Notify.route("dlugi", { "rec" })
+		Notify.new("x" .. ("ą"):rep(150)):from("dlugi"):send()
+		runTimers()
+		assert(#seen.t == 199, tostring(#seen.t))`)
+	mustExec(t, engine, `PluginSandbox:create("@jan/long", {api = 2, notify = true})`)
+	if _, e := runPlugin(t, engine, "@jan/long", `Plugin:new("x", {}):notify{ title = ("t"):rep(201) }`); !strings.Contains(e, "1 to 200 bytes") {
+		t.Errorf("plugin's long title: %s", e)
+	}
+}
+
+// Only true is delivered: nil (no return) fails with a reason, logged once per channel, and is
+// tried again like false.
+func TestNotify_SendMustReturnTrue(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, _ := notifyEngine(t, rs)
+	luaOK(t, engine, `
+		WARNS, TRIES = {}, { n = 0 }
+		Logger:getShared().warn = function(self, fmt, ...) WARNS[#WARNS + 1] = string.format(fmt, ...) end
+		Notify.channel("mute", { send = function() TRIES.n = TRIES.n + 1 end })
+		Notify.route("x", { "mute" })
+		Notify.new("Raz"):from("x"):send()
+		runTimers(); runTimers()
+		Notify.new("Dwa"):from("x"):send()
+		runTimers(); runTimers()`)
+	if n := mustExec(t, engine, `return TRIES.n`); n != "4" {
+		t.Errorf("tries %s, want 2 per notification", n)
+	}
+	c := rs.Stats().Channels()["mute"]
+	if c.Failed.Day != 2 || c.Sent.Day != 0 || c.LastError != "send returned no true" {
+		t.Errorf("channel %+v", c)
+	}
+	if out := mustExec(t, engine, `local n = 0; for _, w in ipairs(WARNS) do if w:find("only true counts", 1, true) then n = n + 1 end end; return n`); out != "1" {
+		t.Errorf("%s contract warnings, want 1", out)
+	}
+	if out := mustExec(t, engine, `return Notify._test("mute")`); !strings.Contains(out, "send returned no true") {
+		t.Errorf("test: %s", out)
+	}
+}
+
+// A calendar with :notify(true) (or an event's notify = true) shows on the page with its name
+// before its first reminder; one without stays off the list.
+func TestNotify_CalendarLabelAtBuild(t *testing.T) {
+	rs := notify.NewRouteStore("", nil)
+	engine, _ := notifyEngine(t, rs)
+	luaOK(t, engine, `
+		Calendar.new("smieci"):name("Śmieci"):notify(true):event("bio", { title = "Bio", every = "day", time = "06:30" }):build()
+		Calendar.new("wizyty"):name("Wizyty"):event("x", { title = "X", every = "day", time = "08:00", notify = true }):build()
+		Calendar.new("cicho"):name("Cicho"):event("y", { title = "Y", every = "day", time = "09:00" }):build()`)
+	labels := map[string]string{}
+	for _, s := range rs.Overview().Senders {
+		labels[s.ID] = s.Label
+	}
+	if labels["calendar:smieci"] != "Śmieci" || labels["calendar:wizyty"] != "Wizyty" {
+		t.Errorf("labels %v", labels)
+	}
+	if _, ok := labels["calendar:cicho"]; ok {
+		t.Errorf("a silent calendar listed: %v", labels)
+	}
+}

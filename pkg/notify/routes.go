@@ -265,12 +265,13 @@ func (s *RouteStore) ForgetPlugin(plugin string) error {
 	return s.saveLocked()
 }
 
-// Registry is what Lua tells after every change: its channels, the plugins allowed "notify"
-// and the routes set in code.
+// Registry is what Lua tells after every change: its channels, the plugins allowed "notify",
+// the routes set in code and senders' names known before they send (a calendar's).
 type Registry struct {
 	Channels []Channel          `json:"channels"`
 	Plugins  []string           `json:"senders"`
 	Code     map[string][]Route `json:"code"`
+	Labels   map[string]string  `json:"labels"`
 }
 
 // SetRegistry takes what Lua has now; entries that are not well formed are dropped.
@@ -303,6 +304,13 @@ func (s *RouteStore) SetRegistry(r Registry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.channels, s.plugins, s.code = chans, ps, code
+	n := 0
+	for sender, label := range r.Labels {
+		if n < maxSenders && ValidSender(sender) && label != "" {
+			s.seeLocked(sender, label)
+			n++
+		}
+	}
 }
 
 // SetRegistryJSON is SetRegistry from Lua's JSON (an empty Lua table comes as []).
@@ -311,6 +319,7 @@ func (s *RouteStore) SetRegistryJSON(js string) error {
 		Channels json.RawMessage `json:"channels"`
 		Plugins  json.RawMessage `json:"senders"`
 		Code     json.RawMessage `json:"code"`
+		Labels   json.RawMessage `json:"labels"`
 	}
 	if err := json.Unmarshal([]byte(js), &raw); err != nil {
 		return err
@@ -323,6 +332,9 @@ func (s *RouteStore) SetRegistryJSON(js string) error {
 		return err
 	}
 	if err := unmarshalLua(raw.Code, &r.Code); err != nil {
+		return err
+	}
+	if err := unmarshalLua(raw.Labels, &r.Labels); err != nil {
 		return err
 	}
 	s.SetRegistry(r)
