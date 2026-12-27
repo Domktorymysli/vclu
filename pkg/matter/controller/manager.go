@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/netip"
 	"path/filepath"
@@ -71,6 +72,8 @@ type Options struct {
 	Logf        func(format string, args ...any)            // default log.Printf
 	Now         func() time.Time                            // default time.Now
 	Retry       time.Duration                               // first resubscribe wait; 0: retryMin
+	// WebDial checks a device's web page (tests); nil: net.Dialer.
+	WebDial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Manager is the controller with vclu's devices.
@@ -109,6 +112,9 @@ type device struct {
 	level    map[uint16]float64
 	cmds     chan func()
 	stop     context.CancelFunc
+	webAddr  netip.Addr // the address webURL was checked on
+	webAt    time.Time
+	webURL   string
 }
 
 // New makes a Manager; Start loads it.
@@ -216,6 +222,8 @@ func (m *Manager) controller() (*loomctl.Controller, error) {
 			m.watch(d)
 		}
 	}
+	m.wg.Add(1)
+	go m.webLoop(ctl)
 	m.mu.Unlock()
 	return ctl, nil
 }
@@ -270,10 +278,11 @@ type DeviceStatus struct {
 	LastSeen *time.Time          `json:"lastSeen,omitempty"`
 	Fabrics  int                 `json:"fabrics,omitempty"` // controllers the device has (vclu among them), 0 unknown
 	Values   map[string]*float64 `json:"values"`            // by function key, null while unknown
+	WebURL   string              `json:"webUrl,omitempty"`  // the device's own web page, when it serves one
 }
 
 func (d *device) status() DeviceStatus {
-	s := DeviceStatus{Device: d.rec, Online: d.online, Fabrics: d.fabrics, Values: map[string]*float64{}}
+	s := DeviceStatus{Device: d.rec, Online: d.online, Fabrics: d.fabrics, Values: map[string]*float64{}, WebURL: d.webURL}
 	s.Functions = append([]Function(nil), d.rec.Functions...)
 	if !d.lastSeen.IsZero() {
 		t := d.lastSeen

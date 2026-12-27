@@ -189,7 +189,7 @@ func (s *Server) handleAPIMatterCtlAreas(c *gin.Context) {
 // handleAPIMatterCtlDevices lists the paired devices.
 //
 //	@Summary		Paired Matter devices
-//	@Description	Each device vclu paired: id (the object matter.<id>), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values. Through the cloud or the LAN listener for the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.
+//	@Description	Each device vclu paired: id (the object matter.<id>), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values, and webUrl (http://<its LAN address>/) when the device answers on port 80. Through the cloud or the LAN listener for the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.
 //	@Tags			matter
 //	@Produce		json
 //	@Success		200	{array}		controller.DeviceStatus

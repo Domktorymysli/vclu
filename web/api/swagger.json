@@ -2010,7 +2010,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Each device vclu paired: id (the object matter.\u003cid\u003e), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values. Through the cloud or the LAN listener for the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.",
+                "description": "Each device vclu paired: id (the object matter.\u003cid\u003e), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values, and webUrl (http://\u003cits LAN address\u003e/) when the device answers on port 80. Through the cloud or the LAN listener for the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.",
                 "produces": [
                     "application/json"
                 ],
@@ -4808,6 +4808,10 @@
                     "type": "integer"
                 },
                 "vendorName": {
+                    "type": "string"
+                },
+                "webUrl": {
+                    "description": "the device's own web page, when it serves one",
                     "type": "string"
                 }
             }

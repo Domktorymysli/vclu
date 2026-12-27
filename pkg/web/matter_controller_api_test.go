@@ -39,7 +39,7 @@ func (f *fakeMatterCtl) Status() mc.Status {
 }
 func (f *fakeMatterCtl) Devices() []mc.DeviceStatus {
 	return []mc.DeviceStatus{{Device: mc.Device{ID: "gniazdko", Name: "Gniazdko", Area: "Salon",
-		Functions: []mc.Function{{Kind: mc.KindSwitch, Endpoint: 1}}}, Online: true}}
+		Functions: []mc.Function{{Kind: mc.KindSwitch, Endpoint: 1}}}, Online: true, WebURL: "http://192.168.0.102/"}}
 }
 func (f *fakeMatterCtl) Commission(req mc.CommissionRequest) (mc.Job, error) {
 	f.mu.Lock()
@@ -112,7 +112,8 @@ func TestMatterCtlPanelAPI(t *testing.T) {
 	e := newHistoryEnv(t)
 	f := &fakeMatterCtl{}
 	e.s.SetMatterController(f)
-	if w := e.do(t, "GET", "/api/matter/controller/devices", "", "apikey"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"gniazdko"`) {
+	if w := e.do(t, "GET", "/api/matter/controller/devices", "", "apikey"); w.Code != http.StatusOK || (!strings.Contains(w.Body.String(), `"gniazdko"`) ||
+		!strings.Contains(w.Body.String(), `"webUrl":"http://192.168.0.102/"`)) {
 		t.Fatalf("devices with the API key: %d %s", w.Code, w.Body)
 	}
 	if w := e.do(t, "GET", "/api/matter/controller", "", "apikey"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"commission":false`) ||
