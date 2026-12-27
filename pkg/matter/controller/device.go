@@ -10,7 +10,7 @@ import (
 )
 
 // Kinds of the functions vclu makes objects of; each is also the object's expose type,
-// except contact, which is exposed as "sensor".
+// except contact, which is exposed as "binary_sensor".
 const (
 	KindSwitch      = "switch"
 	KindLight       = "light"

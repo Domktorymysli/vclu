@@ -206,7 +206,7 @@ function MatterBinarySensor:new(name, f, dev)
 end
 
 function MatterBinarySensor:_getExposeType()
-    return self._matterKind == "motion" and "motion" or "sensor"
+    return self._matterKind == "motion" and "motion" or "binary_sensor" -- contact: a contact sensor in HomeKit and HA
 end
 
 mix(MatterBinarySensor)

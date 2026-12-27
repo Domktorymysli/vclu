@@ -137,7 +137,7 @@ func TestMatterDevicesObjects(t *testing.T) {
 		local c = ExposedObjects:get("matter.lampa.contact")
 		return string.format("%s %s %s %s %s %s %s", h.type, tostring(h.options.name), tostring(h.options.area), w.type,
 			c.type, tostring(h:isAvailable()), tostring(ExposedObjects:get("matter.lampa"):isAvailable()))`)
-	if out != "switch Gniazdko ]] salon Salon power sensor true false" {
+	if out != "switch Gniazdko ]] salon Salon power binary_sensor true false" {
 		t.Fatalf("exposed %q", out)
 	}
 	luaOK(t, engine, `_av = {} StateBus:getShared():on("availability_changed", function(d) table.insert(_av, d.clu .. "=" .. tostring(d.available)) end)`)
