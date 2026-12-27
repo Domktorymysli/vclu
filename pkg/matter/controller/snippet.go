@@ -56,10 +56,11 @@ func LuaSnippet(d DeviceStatus) string {
 	switchable := main.Kind == KindSwitch || main.Kind == KindLight || main.Kind == KindDimmer
 	switch {
 	case hasPower && switchable:
-		line("-- moc spadła poniżej 5 W: urządzenie pewnie skończyło")
+		line("-- moc spadła poniżej 5 W: urządzenie skończyło, wyłącz zasilanie")
 		line("power:onChange(function(w, old)")
 		line("    if (old or 0) >= 5 and (w or 0) < 5 then")
 		line("        Logger:info(%s: koniec pracy\")", plainName)
+		line("        dev:switchOff()")
 		line("    end")
 		line("end)")
 	case main.Kind == KindDimmer:

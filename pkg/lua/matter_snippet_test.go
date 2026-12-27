@@ -42,7 +42,7 @@ func TestMatterLuaSnippet(t *testing.T) {
 	engine.SetMatterController(f.bridge())
 
 	plug := mc.LuaSnippet(snippetDevice("shelly_plug_m_gen3", `Gniazdko "100%" biurko`, "Biuro", mc.KindSwitch, mc.KindPower, mc.KindEnergy))
-	for _, want := range []string{`Matter.device("shelly_plug_m_gen3.power")`, `power:onChange(`, `dev:switchOff()`, `koniec pracy`,
+	for _, want := range []string{`Matter.device("shelly_plug_m_gen3.power")`, `power:onChange(`, `dev:switchOff()`,
 		`Dashboard.new("matter_shelly_plug_m_gen3")`, `:toggle("dev"`, `:status("power"`, `:status("energy"`} {
 		if !strings.Contains(plug, want) {
 			t.Errorf("snippet lacks %s:\n%s", want, plug)
@@ -58,10 +58,10 @@ func TestMatterLuaSnippet(t *testing.T) {
 			t.Errorf("dashboard values lack %s: %s", want, vals)
 		}
 	}
-	// the power drops: only a log line, the plug stays as it was
+	// the power drops: the device finished, the plug goes off
 	f.push(`{"type":"state","id":"shelly_plug_m_gen3","key":"power","value":2,"known":true}`)
 	luaOK(t, engine, `MatterDevices.pollEvents()`)
-	if got := f.took(); got != "" {
+	if got := f.took(); got != "shelly_plug_m_gen3/ off []" {
 		t.Errorf("after the power drop: %q", got)
 	}
 	if out := luaOut(t, engine, `return Dashboard.API.executeAction("matter_shelly_plug_m_gen3", "dev", "toggle", true)`); !strings.Contains(out, "success") {
