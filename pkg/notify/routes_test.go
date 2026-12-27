@@ -116,7 +116,7 @@ func TestOverview(t *testing.T) {
 
 func TestValidateRoutes(t *testing.T) {
 	ok := Routes{Senders: map[string][]Route{
-		"general":            {{Channel: "push"}, {Channel: "push:admins"}, {Channel: "email_tytus", High: true}, {Channel: tg}},
+		"general":            {{Channel: "push"}, {Channel: "push:admins"}, {Channel: "email_jan", High: true}, {Channel: tg}},
 		"plugin:@jan/pralka": {}, "calendar:smieci": {{Channel: "@a.b/c-d:x1"}}, "system:maxOn": {{Channel: "push"}},
 	}}
 	if err := ValidateRoutes(ok); err != nil {
