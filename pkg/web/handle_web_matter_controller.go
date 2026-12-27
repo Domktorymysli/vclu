@@ -379,7 +379,7 @@ func (s *Server) handleAPIMatterCtlUpdate(c *gin.Context) {
 		Area string `json:"area"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "code": "invalid_request"})
 		return
 	}
 	d, err := s.matterCtl.Update(c.Param("id"), req.Name, req.Area)

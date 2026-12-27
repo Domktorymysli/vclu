@@ -151,6 +151,10 @@ func TestMatterCtlPanelAPI(t *testing.T) {
 	if w := e.do(t, "PATCH", "/api/matter/controller/devices/gniazdko", `{"name":"Lampa","area":"Biuro"}`, "session"); w.Code != http.StatusOK || f.renamed[0] != "Lampa/Biuro" {
 		t.Fatalf("rename: %d %s", w.Code, w.Body)
 	}
+	if w := e.do(t, "PATCH", "/api/matter/controller/devices/gniazdko", `{"name":`, "session"); w.Code != http.StatusBadRequest ||
+		!strings.Contains(w.Body.String(), `"code":"invalid_request"`) {
+		t.Fatalf("rename with a broken body: %d %s", w.Code, w.Body)
+	}
 	if w := e.do(t, "DELETE", "/api/matter/controller/devices/gniazdko", "", "session"); w.Code != http.StatusServiceUnavailable ||
 		!strings.Contains(w.Body.String(), `"code":"unreachable"`) {
 		t.Fatalf("remove of a device that does not answer: %d %s", w.Code, w.Body)
