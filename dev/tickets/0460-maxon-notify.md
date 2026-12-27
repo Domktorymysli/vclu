@@ -27,7 +27,7 @@ The docs (tutorial 30, expose API) leave the notification out until this is sett
 ## To decide (owner) before implementing
 1. When the first notification goes: at the first failed off, or from the second (today).
 2. Whether a notification follows once the output is off (today: yes).
-3. Who gets it: everyone in the home (today, `Cloud.notify` default) or admins only.
+3. Who gets it: since #363 the route of the sender `system:maxOn` (a push to everyone in the home by default; the Powiadomienia page or `Notify.route('system:maxOn', {...})` changes it), or a default of admins only.
 
 ## Files
 - `pkg/lua/runtime/core/OutputGuard.lua`

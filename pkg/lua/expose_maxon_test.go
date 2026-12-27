@@ -487,6 +487,20 @@ func TestExposeMaxOn_OneNotificationAnIncident(t *testing.T) {
 	}
 }
 
+// The notification goes from the sender system:maxOn along its route, as any other: here to a
+// module's channel only, no push.
+func TestExposeMaxOn_NotificationFollowsTheRoute(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `GOT = {}
+		Notify.channel("dom", { label = "Dom", send = function(msg) GOT[#GOT + 1] = msg.from .. "|" .. msg.title .. "|" .. msg.priority; return true end })
+		Notify.route("system:maxOn", { "dom" })
+		PUMP:expose():name("Pompa"):maxOn(60); report(0); press(); CLU.offline = true`)
+	me.advance(t, 90*time.Second)
+	if got := me.exec(t, `return table.concat(GOT, ";") .. "#" .. notes()`); got != "system:maxOn|Nie udało się wyłączyć|high#" {
+		t.Errorf("routed: %q, want the channel only", got)
+	}
+}
+
 // A notification that fails (Notify raising) is logged and never holds up the retries.
 func TestExposeMaxOn_NotificationFailureKeepsRetrying(t *testing.T) {
 	me := newMaxOn(t)
