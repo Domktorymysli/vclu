@@ -8,8 +8,11 @@
     <link rel="stylesheet" href="/static/vendor/bootstrap-icons/font/bootstrap-icons.css">
     <link rel="stylesheet" href="/static/css/dark-theme.css?v={{.v}}">
     <style>
-        .mtd-name { min-width: 10rem; overflow-wrap: anywhere; }
+        .mtd-name small, .mtd-dev small { display: block; }
+        .mtd-name small { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .mtd-value { white-space: nowrap; }
+        .mtd-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+        .mtd-act .btn { margin-left: 4px; }
     </style>
     <meta name="csrf-token" content="{{.csrfToken}}">
 </head>
@@ -157,25 +160,21 @@
                                 <table class="table table-sm table-hover mb-0 align-middle table-card-edge">
                                     <thead><tr>
                                         <th>{{index .t "matter_devices.col_name"}}</th>
+                                        <th>{{index .t "matter_devices.col_device"}}</th>
                                         <th>{{index .t "matter_devices.col_area"}}</th>
-                                        <th>{{index .t "matter_devices.col_vendor"}}</th>
-                                        <th>{{index .t "matter_devices.col_model"}}</th>
                                         <th>{{index .t "matter_devices.col_state"}}</th>
-                                        <th title="{{index .t "matter_devices.controllers_hint"}}">{{index .t "matter_devices.col_controllers"}}</th>
                                         <th>{{index .t "matter_devices.col_value"}}</th>
-                                        {{if .session}}<th></th>{{end}}
+                                        <th></th>
                                     </tr></thead>
                                     <tbody id="mtdBody">
                                     {{range .ctlDevices}}
                                     <tr data-id="{{.ID}}">
-                                        <td class="mtd-name"><strong>{{.Name}}</strong>{{if .WebURL}} <a href="{{.WebURL}}" target="_blank" rel="noopener noreferrer" class="text-muted" title="{{index $.t "matter_devices.web_page"}}"><i class="bi bi-box-arrow-up-right"></i></a>{{end}}<br><small class="text-muted font-monospace">matter.{{.ID}}</small></td>
+                                        <td class="mtd-name"><strong>{{.Name}}</strong><small class="text-muted font-monospace">matter.{{.ID}}</small></td>
+                                        <td class="mtd-dev">{{.ProductName}}<small class="text-muted">{{.VendorName}}</small></td>
                                         <td>{{.Area}}</td>
-                                        <td>{{.VendorName}}</td>
-                                        <td>{{.ProductName}}</td>
-                                        <td>{{if .Online}}<span class="badge bg-success">{{index $.t "matter_devices.online"}}</span>{{else}}<span class="badge bg-secondary">{{index $.t "matter_devices.offline"}}</span>{{end}}</td>
-                                        <td>{{if .Fabrics}}{{.Fabrics}}{{else}}—{{end}}</td>
+                                        <td class="text-nowrap"><span class="mtd-dot {{if .Online}}bg-success{{else}}bg-secondary{{end}}"></span>{{if .Online}}{{index $.t "matter_devices.online"}}{{else}}{{index $.t "matter_devices.offline"}}{{end}}</td>
                                         <td class="mtd-value" data-mtd="value"></td>
-                                        {{if $.session}}<td class="text-end text-nowrap"></td>{{end}}
+                                        <td class="text-end text-nowrap mtd-act">{{if .WebURL}}<a href="{{.WebURL}}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary" title="{{index $.t "matter_devices.web_page"}}"><i class="bi bi-box-arrow-up-right"></i></a>{{end}}</td>
                                     </tr>
                                     {{end}}
                                     </tbody>

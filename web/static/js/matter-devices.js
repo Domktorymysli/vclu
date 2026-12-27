@@ -34,7 +34,7 @@
     // ---- values ----
 
     var units = { power: ' W', energy: ' kWh', temperature: ' °C', humidity: ' %', illuminance: ' lx' };
-    var digits = { power: 1, energy: 3, temperature: 1, humidity: 0, illuminance: 0 };
+    var digits = { power: 1, energy: 2, temperature: 1, humidity: 0, illuminance: 0 };
 
     function fmtValue(f, v) {
         if (v === null || v === undefined) return null;
@@ -64,8 +64,23 @@
     var devices = [];
     try { devices = JSON.parse($('mtdData').textContent) || []; } catch (e) { devices = []; }
 
-    function badge(online) {
-        return el('span', 'badge ' + (online ? 'bg-success' : 'bg-secondary'), tr(online ? 'online' : 'offline'));
+    function iconLink(href, title, name, rel) {
+        var a = el('a', 'btn btn-sm btn-outline-secondary');
+        a.href = href;
+        a.target = '_blank';
+        a.rel = rel;
+        a.title = title;
+        a.appendChild(icon(name));
+        return a;
+    }
+
+    function iconButton(cls, title, name, onClick) {
+        var b = el('button', 'btn btn-sm ' + cls);
+        b.type = 'button';
+        b.title = title;
+        b.appendChild(icon(name));
+        b.addEventListener('click', onClick);
+        return b;
     }
 
     // what one can do with a device of this kind: its section in the docs
@@ -82,52 +97,32 @@
         tr0.dataset.id = d.id;
         var name = el('td', 'mtd-name');
         name.appendChild(el('strong', '', d.name));
-        if (/^http:\/\/[0-9a-f.:\[\]]+\/$/i.test(d.webUrl || '')) {
-            var a = el('a', 'text-muted ms-1');
-            a.href = d.webUrl;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.title = tr('web_page');
-            a.appendChild(icon('bi-box-arrow-up-right'));
-            name.appendChild(a);
-        }
-        name.appendChild(document.createElement('br'));
-        name.appendChild(el('small', 'text-muted font-monospace', 'matter.' + d.id));
-        var kind = docKind(d);
-        if (kind) {
-            var doc = el('a', 'text-muted ms-1');
-            doc.href = DOCS + kind;
-            doc.target = '_blank';
-            doc.rel = 'noopener';
-            doc.title = tr('docs');
-            doc.appendChild(icon('bi-book'));
-            name.appendChild(doc);
-        }
+        var path = el('small', 'text-muted font-monospace', 'matter.' + d.id);
+        path.title = 'matter.' + d.id;
+        name.appendChild(path);
         tr0.appendChild(name);
+        var dev = el('td', 'mtd-dev', d.productName || '');
+        dev.appendChild(el('small', 'text-muted', d.vendorName || ''));
+        tr0.appendChild(dev);
         tr0.appendChild(el('td', '', d.area || ''));
-        tr0.appendChild(el('td', '', d.vendorName || ''));
-        tr0.appendChild(el('td', '', d.productName || ''));
-        var st = el('td');
-        st.appendChild(badge(d.online));
+        var st = el('td', 'text-nowrap');
+        st.appendChild(el('span', 'mtd-dot ' + (d.online ? 'bg-success' : 'bg-secondary')));
+        st.appendChild(document.createTextNode(tr(d.online ? 'online' : 'offline')));
+        if (d.fabrics) st.title = tr('controllers').replace('{0}', d.fabrics);
         tr0.appendChild(st);
-        tr0.appendChild(el('td', '', d.fabrics ? d.fabrics : '—'));
         tr0.appendChild(el('td', 'mtd-value', valueText(d)));
-        if (session) {
-            var act = el('td', 'text-end text-nowrap');
-            var edit = el('button', 'btn btn-sm btn-outline-secondary me-1');
-            edit.type = 'button';
-            edit.title = tr('edit');
-            edit.appendChild(icon('bi-pencil'));
-            edit.addEventListener('click', function () { openEdit(d.id); });
-            var rm = el('button', 'btn btn-sm btn-outline-danger');
-            rm.type = 'button';
-            rm.title = tr('remove');
-            rm.appendChild(icon('bi-trash'));
-            rm.addEventListener('click', function () { remove(d.id, rm); });
-            act.appendChild(edit);
-            act.appendChild(rm);
-            tr0.appendChild(act);
+        var act = el('td', 'text-end text-nowrap mtd-act');
+        if (/^http:\/\/[0-9a-f.:\[\]]+\/$/i.test(d.webUrl || '')) {
+            act.appendChild(iconLink(d.webUrl, tr('web_page'), 'bi-box-arrow-up-right', 'noopener noreferrer'));
         }
+        var kind = docKind(d);
+        if (kind) act.appendChild(iconLink(DOCS + kind, tr('docs'), 'bi-book', 'noopener'));
+        if (session) {
+            act.appendChild(iconButton('btn-outline-secondary', tr('edit'), 'bi-pencil', function () { openEdit(d.id); }));
+            var rm = iconButton('btn-outline-danger', tr('remove'), 'bi-trash', function () { remove(d.id, rm); });
+            act.appendChild(rm);
+        }
+        tr0.appendChild(act);
         return tr0;
     }
 
