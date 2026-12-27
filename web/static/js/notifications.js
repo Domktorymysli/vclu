@@ -211,6 +211,15 @@
             }).join('') + '</ul></div>';
     }
 
+    // sent in 24 h, and how many the route had no channel for
+    function senderDay(s) {
+        var c = s.counts || {};
+        var out = String((c.sent && c.sent.day) || 0);
+        var dropped = c.dropped && c.dropped.day;
+        if (dropped) out += ' <span class="small text-muted" title="' + esc(t('dropped_title')) + '">' + esc(t('count_dropped', dropped)) + '</span>';
+        return out;
+    }
+
     function renderRoutes() {
         var html = '<thead><tr><th>' + esc(t('col_sender')) + '</th>';
         view.channels.forEach(function(ch) { html += channelHead(ch); });
@@ -222,7 +231,7 @@
             view.channels.forEach(function(ch, ci) {
                 html += '<td class="nr-cell">' + cellHTML(cellOf(sh.list, ch.id), sh.from === 'default', si, ci) + '</td>';
             });
-            html += '<td class="text-end">' + ((s.counts && s.counts.sent.day) || 0) + '</td><td class="text-end">' + muteHTML(s) + '</td></tr>';
+            html += '<td class="text-end">' + senderDay(s) + '</td><td class="text-end">' + muteHTML(s) + '</td></tr>';
         });
         var table = document.getElementById('nrRoutes');
         table.innerHTML = html + '</tbody>';
@@ -248,6 +257,10 @@
         });
     }
 
+    function sameRoute(a, b) {
+        return a.length === b.length && a.every(function(r) { return cellOf(b, r.channel) === (r.high ? 'high' : 'all'); });
+    }
+
     // off -> all -> high only -> off; the first change copies the route shown into the page's
     function cycle(si, ci) {
         var s = view.senders[si], id = view.channels[ci].id;
@@ -256,7 +269,9 @@
         list = list.filter(function(r) { return r.channel !== id; });
         if (state === 'off') list.push({ channel: id });
         else if (state === 'all') list.push({ channel: id, high: true });
-        draft[s.id] = list.map(function(r) { return r.high ? r : { channel: r.channel }; });
+        list = list.map(function(r) { return r.high ? r : { channel: r.channel }; });
+        // the same as the code's or the default: no route of the page's
+        draft[s.id] = sameRoute(list, s.code || defaultRoute(s)) ? null : list;
         setDirty(true);
         renderRoutes();
     }

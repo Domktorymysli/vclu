@@ -130,10 +130,9 @@ local function allow(sender, isPlugin)
 end
 
 -- The page's word on n from Go: { page, route, muted }; {} without Go (the draft sandbox)
-local function plan(sender, n, plugin)
+local function plan(sender, n)
     if not __go_notify_plan then return {} end
-    local js, err = __go_notify_plan(JSON.encode({ sender = sender, priority = n.priority or 'normal',
-        plugin = plugin ~= nil or nil, label = n.label }))
+    local js, err = __go_notify_plan(JSON.encode({ sender = sender, priority = n.priority or 'normal', label = n.label }))
     if not js then return nil, err end
     local ok, p = pcall(JSON.decode, js)
     if ok and type(p) == 'table' then return p end
@@ -147,11 +146,40 @@ local function resolve(sender, p, plugin)
     return { { channel = plugin and 'push:admins' or 'push' } }, 'default'
 end
 
--- What a channel gets: text only, whatever a module put in n
+-- Whether dashboard id is LAN-only (:remote({lan = true})), and whether it is a dashboard
+local function lanOnly(id)
+    local api = Dashboard and Dashboard.API
+    if not (api and api._lanOnly) then return false, true end
+    return api._lanOnly(id)
+end
+
+--- A notification's open as "/d/<id>": ' sejf', '/d/sejf?x=1' and 'sejf/' are 'sejf'; nil and a warning when it names none (Cloud.notify, :open).
+function Notify._dashboard(open, title, tag)
+    local d = tostring(open):match('^%s*(.-)%s*$'):gsub('^/d/', ''):match('^[^/?#]*')
+    if d == '' then
+        log():warn('[%s] notification "%s": open = "%s" names no dashboard, left out', tag, tostring(title), tostring(open))
+        return nil
+    end
+    if not select(2, lanOnly(d)) then
+        log():warn('[%s] notification "%s": open = "%s" is no dashboard yet, sent as it is', tag, tostring(title), d)
+    end
+    return '/d/' .. d
+end
+
+-- What a channel gets: text only, whatever a module put in n; no link to a LAN-only dashboard
 local function message(id, n, sender)
     local function text(v) return type(v) == 'string' and v or nil end
+    local link = text(n.open)
+    local d = link and link:gsub('^/d/', '')
+    if d and lanOnly(d) then
+        if not warned['lan:' .. d] then
+            warned['lan:' .. d] = true
+            log():warn('[NOTIFY] notification "%s": open = "%s" is a LAN-only dashboard, left out of other channels', tostring(n.title), d)
+        end
+        link = nil
+    end
     return { id = tostring(id), title = tostring(n.title), body = text(n.body), priority = n.priority == 'high' and 'high' or 'normal',
-        tag = text(n.tag), link = text(n.open), from = sender }
+        tag = text(n.tag), link = link, from = sender }
 end
 
 -- One call of a channel's send with a fresh copy of msg: nil when it took it, else why
@@ -203,7 +231,7 @@ end
 -- n: { title, body, priority, tag, open ("/d/<id>"), actions, expires, id, label, to, users };
 -- plugin: the sending plugin's id (its sender is plugin:<id>).
 function Notify._deliver(sender, n, plugin)
-    local p, perr = plan(sender, n, plugin)
+    local p, perr = plan(sender, n)
     if not p then
         log():error('[NOTIFY] no plan for %s: %s', sender, tostring(perr))
         return nil, perr
@@ -232,7 +260,10 @@ function Notify._deliver(sender, n, plugin)
             channels = targets, route = source }))
         return nil, 'blocked: sandbox mode'
     end
-    if #targets == 0 then return nil, 'no channel for ' .. sender .. ' at this priority' end
+    if #targets == 0 then
+        count(sender, 'dropped')
+        return nil, 'no channel for ' .. sender .. ' at this priority'
+    end
     seq.n = seq.n + 1
     local id = n.id or string.format('n%d-%d', math.floor(now()), seq.n)
     local took, err = false, nil
@@ -365,11 +396,10 @@ function Builder:from(id)
     return self
 end
 
---- The dashboard a tap opens (its id); other channels get it as msg.link. @api public
+--- The dashboard a tap opens (its id, as Cloud.notify's open); other channels get it as msg.link, a LAN-only one (:remote({lan = true})) neither. @api public
 function Builder:open(dashboardId)
     if not nonEmpty(dashboardId) then error('Notify: open takes a dashboard id', 2) end
-    local d = (tostring(dashboardId):gsub('^/d/', ''))
-    self._n.open = '/d/' .. d
+    self._n.open = Notify._dashboard(dashboardId, self._n.title, 'NOTIFY')
     return self
 end
 
@@ -400,7 +430,7 @@ function Notify._system(sender, n)
     return Notify._deliver(sender, n)
 end
 
---- A calendar reminder's title, body and tag (Calendar's default and Cloud.channel).
+--- A calendar reminder's title, body and tag (Calendar's :notify(true) and Cloud.channel).
 function Notify._reminder(e)
     local kinds = { reminder = 'Przypomnienie', start = 'Teraz', ['end'] = 'Koniec' }
     local when = e.at and os.date and os.date('%H:%M', math.floor(e.at)) or nil

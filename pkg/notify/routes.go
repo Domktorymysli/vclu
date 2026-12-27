@@ -66,7 +66,6 @@ const (
 	maxName       = 80
 	maxSender     = 160 // bytes
 	routesVersion = 2
-	priorityHigh  = "high"
 )
 
 var channelNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
@@ -102,8 +101,7 @@ type Seen struct {
 type PlanRequest struct {
 	Sender   string `json:"sender"`
 	Priority string `json:"priority,omitempty"`
-	Plugin   bool   `json:"plugin,omitempty"` // the sender is a plugin: muted means silent, even high priority
-	Label    string `json:"label,omitempty"`  // the sender's name (a calendar's)
+	Label    string `json:"label,omitempty"` // the sender's name (a calendar's)
 }
 
 // Plan is the page's word on one notification: its route when the page set one, or muted.
@@ -127,6 +125,7 @@ type RouteStore struct {
 	code     map[string][]Route // routes set in code (Notify.route), as Lua last told
 	mutes    map[string]string  // sender -> until (RFC 3339 or MuteForever)
 	seen     []Seen             // senders that sent, oldest first
+	broken   bool               // the file was not read: kept as .bak before the first save
 }
 
 type routesFile struct {
@@ -137,8 +136,8 @@ type routesFile struct {
 	Topics  []Seen            `json:"topics,omitempty"` // version 1 (people), read once
 }
 
-// NewRouteStore loads the routes from path ("" keeps them in memory); a broken file is logged
-// and the defaults apply. A file of version 1 (people) keeps its mutes and senders only.
+// NewRouteStore loads the routes from path ("" keeps them in memory); a broken file is logged,
+// the defaults apply and the first save moves it to <path>.bak. A file of version 1 (people) keeps its mutes and senders only.
 func NewRouteStore(path string, logf func(string, ...any)) *RouteStore {
 	if logf == nil {
 		logf = log.Printf
@@ -152,12 +151,14 @@ func NewRouteStore(path string, logf func(string, ...any)) *RouteStore {
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			logf("[NOTIFY] routes not read, using the defaults: %v", err)
+			s.broken = true
 		}
 		return s
 	}
 	var f routesFile
 	if err := json.Unmarshal(b, &f); err != nil {
 		logf("[NOTIFY] routes not read, using the defaults: %v", err)
+		s.broken = true
 		return s
 	}
 	switch f.Version {
@@ -165,8 +166,10 @@ func NewRouteStore(path string, logf func(string, ...any)) *RouteStore {
 		var r Routes
 		if err := json.Unmarshal(f.Routes, &r); err != nil {
 			logf("[NOTIFY] routes not read, using the defaults: %v", err)
+			s.broken = true
 		} else if err := ValidateRoutes(r); err != nil {
 			logf("[NOTIFY] routes not used, using the defaults: %v", err)
+			s.broken = true
 		} else {
 			s.routes = cloneRoutes(r)
 		}
@@ -175,6 +178,7 @@ func NewRouteStore(path string, logf func(string, ...any)) *RouteStore {
 		f.Seen = f.Topics
 	default:
 		logf("[NOTIFY] routes of version %d not read, using the defaults", f.Version)
+		s.broken = true
 		return s
 	}
 	for t, until := range f.Mutes {
@@ -349,14 +353,12 @@ func (s *RouteStore) PlanJSON(req string) (string, error) {
 	return string(b), err
 }
 
-// Plan is the page's word on one notification. A muted sender reaches nobody, except high
-// priority from a module or vclu (a plugin's priority is its own word).
+// Plan is the page's word on one notification. A muted sender reaches nobody, high priority too.
 func (s *RouteStore) Plan(req PlanRequest) Plan {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seeLocked(req.Sender, req.Label)
-	plugin := req.Plugin || strings.HasPrefix(req.Sender, "plugin:")
-	if s.mutedLocked(req.Sender) && (plugin || req.Priority != priorityHigh) {
+	if s.mutedLocked(req.Sender) {
 		return Plan{Muted: true}
 	}
 	if list, ok := s.routes.Senders[req.Sender]; ok {
@@ -548,6 +550,13 @@ func (s *RouteStore) saveLocked() error {
 	b, err := json.MarshalIndent(routesFile{Version: routesVersion, Routes: r, Mutes: s.mutes, Seen: s.seen}, "", "  ")
 	if err != nil {
 		return err
+	}
+	if s.broken {
+		if err := os.Rename(s.path, s.path+".bak"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("unread routes not kept aside: %w", err)
+		}
+		s.logf("[NOTIFY] routes that could not be read kept as %s.bak", filepath.Base(s.path))
+		s.broken = false
 	}
 	return writeAtomic(s.path, b)
 }

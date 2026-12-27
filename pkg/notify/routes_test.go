@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -182,6 +183,45 @@ func TestRouteStore_Persists(t *testing.T) {
 	}
 }
 
+// A file that cannot be read (unknown version, not valid, not JSON) is moved to .bak, replacing
+// an older one, before the first save; a file read well is never moved.
+func TestRouteStore_UnreadFileKeptAside(t *testing.T) {
+	path := RoutesPath(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`{"version":3,"routes":{"senders":{}}}`, `{"version":2,"routes":{"senders":{"a:b":[]}}}`, `{not json`} {
+		if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var logged []string
+		rs := NewRouteStore(path, func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
+		if b, _ := os.ReadFile(path); string(b) != bad {
+			t.Fatalf("%s: changed before a save", bad)
+		}
+		if err := rs.Mute("dom", 0); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(path + ".bak"); err != nil || string(b) != bad {
+			t.Errorf("%s: .bak %q %v", bad, b, err)
+		}
+		if !strings.Contains(strings.Join(logged, "\n"), "kept as "+RoutesFileName+".bak") {
+			t.Errorf("%s: not logged: %v", bad, logged)
+		}
+		if again := NewRouteStore(path, nil); !again.Plan(PlanRequest{Sender: "dom"}).Muted {
+			t.Errorf("%s: the new file not read", bad)
+		}
+	}
+	// read well: saved in place, the .bak left as it is
+	rs := NewRouteStore(path, nil)
+	if err := rs.Unmute("dom"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path + ".bak"); string(b) != `{not json` {
+		t.Errorf(".bak replaced by a good file: %s", b)
+	}
+}
+
 // An uninstall forgets the plugin: its page route, its channels in other routes, its mute and
 // its place among senders seen.
 func TestRouteStore_ForgetPlugin(t *testing.T) {
@@ -194,7 +234,7 @@ func TestRouteStore_ForgetPlugin(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	rs.Plan(PlanRequest{Sender: "plugin:@vclu/telegram", Plugin: true})
+	rs.Plan(PlanRequest{Sender: "plugin:@vclu/telegram"})
 	if err := rs.Mute("plugin:@vclu/telegram", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +265,7 @@ func TestRouteStore_Mutes(t *testing.T) {
 	if err := rs.Mute(SenderGeneral, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := rs.Mute("plugin:@jan/pralka", 0); err != nil {
+	if err := rs.Mute("plugin:@jan/pralka", 0); err != nil || rs.Mute(SenderMaxOn, 0) != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -233,11 +273,12 @@ func TestRouteStore_Mutes(t *testing.T) {
 		muted bool
 	}{
 		{PlanRequest{Sender: "general"}, true},
-		{PlanRequest{Sender: "general", Priority: "high"}, false},
+		{PlanRequest{Sender: "general", Priority: "high"}, true},
+		{PlanRequest{Sender: "system:maxOn", Priority: "high"}, true},
 		{PlanRequest{Sender: "dom"}, false},
-		{PlanRequest{Sender: "plugin:@jan/pralka", Plugin: true}, true},
+		{PlanRequest{Sender: "plugin:@jan/pralka"}, true},
 		{PlanRequest{Sender: "plugin:@jan/pralka", Priority: "high"}, true},
-		{PlanRequest{Sender: "plugin:@jan/inna", Plugin: true}, false},
+		{PlanRequest{Sender: "plugin:@jan/inna"}, false},
 	} {
 		if got := rs.Plan(c.req); got.Muted != c.muted || (got.Muted && got.Page) {
 			t.Errorf("%+v: %+v, muted %v", c.req, got, c.muted)
@@ -248,21 +289,21 @@ func TestRouteStore_Mutes(t *testing.T) {
 	}
 	again := NewRouteStore(path, nil)
 	again.SetClock(func() time.Time { return at.Add(30 * time.Minute) })
-	if !again.Plan(PlanRequest{Sender: "general"}).Muted || len(again.Mutes()) != 2 {
+	if !again.Plan(PlanRequest{Sender: "general"}).Muted || len(again.Mutes()) != 3 {
 		t.Errorf("after a restart: %v", again.Mutes())
 	}
 	again.SetClock(func() time.Time { return at.Add(time.Hour) })
 	if again.Plan(PlanRequest{Sender: "general"}).Muted {
 		t.Error("an ended mute still holds")
 	}
-	if m := again.Mutes(); len(m) != 1 {
+	if m := again.Mutes(); len(m) != 2 {
 		t.Errorf("ended mute listed: %v", m)
 	}
 	b, _ := os.ReadFile(path)
 	if strings.Contains(string(b), ends) {
 		t.Errorf("ended mute kept in the file: %s", b)
 	}
-	if err := again.Unmute("plugin:@jan/pralka"); err != nil || again.Plan(PlanRequest{Sender: "plugin:@jan/pralka", Plugin: true}).Muted {
+	if err := again.Unmute("plugin:@jan/pralka"); err != nil || again.Plan(PlanRequest{Sender: "plugin:@jan/pralka"}).Muted {
 		t.Errorf("unmute: %v", err)
 	}
 	for _, bad := range []string{"", "x:y", "plugin:../x", " dom"} {

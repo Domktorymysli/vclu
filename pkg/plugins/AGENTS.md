@@ -343,4 +343,5 @@ channel's id is `<plugin id>:<name>` with a name without `:`, so it never takes 
 routes, and a plugin named `push` offers none (`push:admins` is built in). Where a channel
 delivers is the plugin's own config, never the routes. Routes live in Go (`pkg/notify/routes.go`)
 and reach Lua only as the page's word per notification; nothing of them is in a plugin's
-environment. Tests: `pkg/lua/notify_routes_test.go`, `pkg/plugins/notify_permission_test.go`.
+environment. A plugin using `notify` or `notifyChannel` declares `"requires": {"vclu": ">=1.17.0"}`:
+an older vclu refuses the permission. Tests: `pkg/lua/notify_routes_test.go`, `pkg/plugins/notify_permission_test.go`.

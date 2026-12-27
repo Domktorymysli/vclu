@@ -92,23 +92,7 @@ function Cloud.notify(opts, body)
     else
         error('Cloud.notify: to is "all", "admins" or a list of people', 2)
     end
-    if opts.open ~= nil then
-        -- the id alone: ' sejf', '/d/sejf?x=1' and 'sejf/' are 'sejf'
-        local trimmed = tostring(opts.open):match('^%s*(.-)%s*$')
-        local bare = trimmed:gsub('^/d/', '')
-        local d = bare:match('^[^/?#]*')
-        local api = Dashboard and Dashboard.API
-        local known = true
-        if api and api._lanOnly then known = select(2, api._lanOnly(d)) end
-        if d == '' then
-            log():warn('[CLOUD] notification "%s": open = "%s" names no dashboard, left out', tostring(opts.title), tostring(opts.open))
-        else
-            if not known then
-                log():warn('[CLOUD] notification "%s": open = "%s" is no dashboard yet, sent as it is', tostring(opts.title), d)
-            end
-            n.open = '/d/' .. d
-        end
-    end
+    if opts.open ~= nil then n.open = Notify._dashboard(opts.open, opts.title, 'CLOUD') end
     if opts.actions ~= nil then n.actions = Cloud._checkActions(opts.actions, 'Cloud.notify', 3) end
     return Notify._deliver('general', n)
 end

@@ -57,10 +57,9 @@ a notification goes must be visible in code and in `vclu_runtime_schema`.
   or a time limit is logged and retried once after `RETRY_MS`, other channels go on. `send`
   returns the id when at least one channel took it.
 - **Mutes** are per sender, for 1, 8, 24 hours or until unmuted, kept with the routes; an ended one
-  is ignored and dropped. A muted sender reaches nobody, except high priority from a module or vclu
-  (a mute is about noise, and those may be a leak or a pump); a muted plugin is silent entirely, as
-  its priority is its own word.
-- **Counters** per sender (sent, the last, failed per channel, over the limit, muted; a day and
+  is ignored and dropped. A muted sender reaches nobody, high priority included: the user who mutes
+  `system:maxOn` asked for silence.
+- **Counters** per sender (sent, the last, failed per channel, over the limit, muted, dropped by the route; a day and
   7 days) are in Go's memory, in hourly buckets for at most 100 senders; a restart starts them
   again. Lua reports each outcome (`__go_notify_count`). Each channel shows its last error.
 - **Limits per sender**, counted after the mute and before delivery: modules and vclu senders
@@ -80,8 +79,8 @@ The user changes who gets what in one table, and a new channel is a few lines of
 plugin. A channel plugin sees the text routed to it; the panel says so next to the permission.
 Sending to one person is a channel for that person, not a feature of notifications. The cloud
 still limits pushes per home, so many senders together can hit it. `Calendar:notify(ch)` keeps
-a fixed channel for a module that wants one; a calendar without it sends its reminders through
-`Notify` (`:notify(false)` keeps them silent).
+a fixed channel for a module that wants one; `:notify(true)` sends its reminders through
+`Notify` (sender `calendar:<id>`); a calendar without `:notify` stays silent, as before.
 
 Dropped from the first version: people and contacts, addresses on the page, topics a person turns
 off, `:to()` and `:topic()` (now `:from()`).

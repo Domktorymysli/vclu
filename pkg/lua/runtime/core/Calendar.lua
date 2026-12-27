@@ -389,10 +389,10 @@ function Builder:location(lat, lon)
     return self
 end
 
---- Default channel for reminders: function(e) or an object with :send(e); false for none. Without it reminders go through Notify (the Powiadomienia page's routes). @api public
+--- Default channel for reminders: function(e), an object with :send(e), or true for Notify (sender "calendar:<id>", its route on the Powiadomienia page); false for none. Without it a reminder only fires on('reminder'). @api public
 function Builder:notify(channel)
-    if channel ~= false and type(channel) ~= 'function' and not (type(channel) == 'table' and type(channel.send) == 'function') then
-        error('Calendar ' .. self._id .. ': notify expects a function, an object with :send(e) or false', 2)
+    if type(channel) ~= 'boolean' and type(channel) ~= 'function' and not (type(channel) == 'table' and type(channel.send) == 'function') then
+        error('Calendar ' .. self._id .. ': notify expects true, false, a function or an object with :send(e)', 2)
     end
     self._notify = channel
     return self
@@ -717,9 +717,9 @@ function Builder:build()
         local ev = { id = it.id, source = 'code', title = o.title or it.id, icon = o.icon,
             tags = list(o.tags), notify = o.notify, catchup = o.catchup == true,
             rule = compile(where .. ' event ' .. it.id, o, EVENT_KEYS, ctx) }
-        if o.notify ~= nil and o.notify ~= false and type(o.notify) ~= 'function'
+        if o.notify ~= nil and type(o.notify) ~= 'boolean' and type(o.notify) ~= 'function'
             and not (type(o.notify) == 'table' and type(o.notify.send) == 'function') then
-            error(where .. ' event ' .. it.id .. ': notify expects a function, an object with :send(e) or false', 2)
+            error(where .. ' event ' .. it.id .. ': notify expects true, false, a function or an object with :send(e)', 2)
         end
         checkHolidaysNeeded(where .. ' event ' .. it.id, o, hol)
         ev.remind = {}
@@ -810,8 +810,8 @@ for k in pairs(EVENT_KEYS) do EXPORT_EVENT_KEYS[k] = k ~= 'notify' or nil end
 local EXPORT_WINDOW_KEYS = copy(RULE_KEYS)
 EXPORT_WINDOW_KEYS.value = true
 
---- The calendars as the MCP sandbox copies them: what the module defined (no notify channels,
--- no handlers) and the saved state without who changed it (the actor of an added event or a
+--- The calendars as the MCP sandbox copies them: what the module defined (notify only as true
+-- or false, no handlers) and the saved state without who changed it (the actor of an added event or a
 -- saved week). Read only.
 function Calendar._export()
     local out = {}
@@ -823,8 +823,11 @@ function Calendar._export()
             clock = { wait = cal._clock.wait }, daylight = plain(dl, 3), ready = cal._s.ready == true,
             location = cal._ctx.lat and { lat = cal._ctx.lat, lon = cal._ctx.lon } or nil,
             events = {}, schedules = {} }
+        if type(cal._notify) == 'boolean' then d.notify = cal._notify end
         for _, it in ipairs(cal._def.items) do
-            d.events[#d.events + 1] = { id = it.id, opts = pick(it.opts or {}, EXPORT_EVENT_KEYS) }
+            local opts = pick(it.opts or {}, EXPORT_EVENT_KEYS)
+            if type((it.opts or {}).notify) == 'boolean' then opts.notify = it.opts.notify end
+            d.events[#d.events + 1] = { id = it.id, opts = opts }
         end
         for _, it in ipairs(cal._def.schedules) do
             local o = it.opts
@@ -1630,14 +1633,14 @@ function Cal:_fire(m, extra)
         local ch = ev.notify
         if ch == nil then ch = self._notify end
         local ok, err = true, nil
-        if ch == nil and Notify then
-            -- no channel of its own: through the routes, as the calendar
+        if ch == true and Notify then
+            -- :notify(true): through the routes, as the calendar
             local title, body, tag = Notify._reminder(e)
             ok, err = pcall(Notify._system, 'calendar:' .. self.id,
                 { title = title, body = body, tag = tag, label = self.name })
         elseif type(ch) == 'function' then
             ok, err = pcall(ch, e)
-        elseif ch then
+        elseif type(ch) == 'table' then
             ok, err = pcall(ch.send, ch, e)
         end
         if not ok then log():error('[CALENDAR] %s %s notify: %s', self.id, ev.id, tostring(err)) end

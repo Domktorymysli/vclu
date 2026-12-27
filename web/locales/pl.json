@@ -1512,6 +1512,8 @@
     "state_missing": "nie działa",
     "count_sent": "wysłane: {0}",
     "count_failed": "nieudane: {0}",
+    "count_dropped": "({0} odrzucone)",
+    "dropped_title": "Trasa nie miała kanału dla tych powiadomień: jest pusta albo ma tylko kanały na ważne.",
     "test": "Test",
     "test_title": "Test powiadomienia z vclu",
     "test_ok": "Wysłano test: {0}",

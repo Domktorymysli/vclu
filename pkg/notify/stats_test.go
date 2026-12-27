@@ -10,7 +10,7 @@ import (
 const tg = "@vclu/telegram:rodzina"
 
 // Counters per sender over the last day and 7 days: sent with the time of the last, failed per
-// channel, limited and muted; older buckets go, and so does a sender with nothing left.
+// channel, limited, muted and dropped; older buckets go, and so does a sender with nothing left.
 func TestStats_Counts(t *testing.T) {
 	at := time.Date(2026, 12, 22, 18, 0, 0, 0, time.UTC)
 	s := newStats(func() time.Time { return at })
@@ -20,6 +20,7 @@ func TestStats_Counts(t *testing.T) {
 	s.Count("dom", EventFailed, tg, "down")
 	s.Count("plugin:@jan/pralka", EventLimited, "", "")
 	s.Count("plugin:@jan/pralka", EventMuted, "", "")
+	s.Count("plugin:@jan/pralka", EventDropped, "", "")
 	s.Count("dom", "other", "", "")        // not an event
 	s.Count("x:y", EventSent, "", "")      // not a sender
 	s.Count("dom", EventFailed, "Bad", "") // not a channel
@@ -31,7 +32,7 @@ func TestStats_Counts(t *testing.T) {
 		d.Failed[tg] != (Count{Week: 2}) || len(v) != 2 {
 		t.Errorf("dom %+v, all %+v", d, v)
 	}
-	if p := v["plugin:@jan/pralka"]; p.Limited != (Count{Week: 1}) || p.Muted != (Count{Week: 1}) || p.Sent != (Count{}) {
+	if p := v["plugin:@jan/pralka"]; p.Limited != (Count{Week: 1}) || p.Muted != (Count{Week: 1}) || p.Dropped != (Count{Week: 1}) || p.Sent != (Count{}) {
 		t.Errorf("plugin %+v", p)
 	}
 	at = at.Add(7*24*time.Hour - 29*time.Hour) // the first hour is out of the week
