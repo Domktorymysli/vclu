@@ -14,8 +14,8 @@ func TestDraftTest_ReportsNotifyChannels(t *testing.T) {
 	se, ws, _ := newTestSandbox(t)
 	writeDraft(t, ws, "modules/alarm.lua", `
 		local sent = { n = 0 }
-		Notify.channel('email_tytus', { label = 'E-mail', send = function() sent.n = sent.n + 1; return true end })
-		Notify.route('alarm', { 'push', 'email_tytus', { '@vclu/sms:tytus', high = true } })
+		Notify.channel('email_jan', { label = 'E-mail', send = function() sent.n = sent.n + 1; return true end })
+		Notify.route('alarm', { 'push', 'email_jan', { '@vclu/sms:tytus', high = true } })
 		print('A:' .. tostring(select(2, Notify.new('Ruch'):from('alarm'):send())))
 		Notify.new('Zalanie'):from('alarm'):priority('high'):send()
 		Notify.send('Pralka')
@@ -32,8 +32,8 @@ func TestDraftTest_ReportsNotifyChannels(t *testing.T) {
 		lines = append(lines, string(b))
 	}
 	for i, want := range []string{
-		`{"channels":["push","email_tytus"],"priority":"normal","route":"code","sender":"alarm","title":"Ruch"}`,
-		`{"channels":["push","email_tytus","@vclu/sms:tytus"],"priority":"high","route":"code","sender":"alarm","title":"Zalanie"}`,
+		`{"channels":["push","email_jan"],"priority":"normal","route":"code","sender":"alarm","title":"Ruch"}`,
+		`{"channels":["push","email_jan","@vclu/sms:tytus"],"priority":"high","route":"code","sender":"alarm","title":"Zalanie"}`,
 		`{"channels":["push"],"priority":"normal","route":"default","sender":"general","title":"Pralka"}`,
 	} {
 		if lines[i] != want {

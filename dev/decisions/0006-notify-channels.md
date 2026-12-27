@@ -23,7 +23,7 @@ a notification goes must be visible in code and in `vclu_runtime_schema`.
 - **Three things: channels, senders, routes.** A channel delivers, a sender says something, a
   route connects a sender to channels. Senders never name a channel or a person.
 - **A channel** is a name, a label and `send(msg)`. It knows where it delivers: "Telegram:
-  rodzina" holds its chat id, "E-mail Tytusa" its address; one recipient more is one channel more.
+  rodzina" holds its chat id, "E-mail Jana" its address; one recipient more is one channel more.
   - Modules (trusted): `Notify.channel(name, { label, send })`, id `<name>`.
   - Plugins: `plugin:notifyChannel(name, { label, send })` with the `notifyChannel` permission,
     id `<plugin id>:<name>`, so another plugin, also one installed later under the same name,
@@ -49,7 +49,7 @@ a notification goes must be visible in code and in `vclu_runtime_schema`.
   - In code: `Notify.route(sender, { 'push', 'telegram:rodzina' })`, a module's default.
   - On the Powiadomienia page: one table, senders as rows, channels as columns. A route set
     there wins over the code's; "as in code" puts it back.
-  - A route may take a channel for high priority only (`{ 'push', { 'email_tytus', high = true } }`;
+  - A route may take a channel for high priority only (`{ 'push', { 'email_jan', high = true } }`;
     a switch in the table's cell).
   - Routes set on the page live in Go (`workspace/notify-routes.json`, in backups; plugins and the
     MCP draft sandbox never reach it). Lua asks Go for a sender's channels (`__go_notify_plan`).

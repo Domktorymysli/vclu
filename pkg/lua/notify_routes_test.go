@@ -157,9 +157,9 @@ func TestNotify_WithoutTheCloud(t *testing.T) {
 func TestNotify_ModuleChannelAndCodeRoute(t *testing.T) {
 	rs := notify.NewRouteStore("", nil)
 	engine, sent := notifyEngine(t, rs)
-	moduleChannel(t, engine, "email_tytus", "")
+	moduleChannel(t, engine, "email_jan", "")
 	moduleChannel(t, engine, "sms", "")
-	luaOK(t, engine, `Notify.route("alarm", { "email_tytus", { "sms", high = true } })`)
+	luaOK(t, engine, `Notify.route("alarm", { "email_jan", { "sms", high = true } })`)
 	luaOK(t, engine, `assert(Notify.new("Ruch"):from("alarm"):open("alarm"):actions{ { label = "OK", run = function() end } }:send())`)
 	if sent.count() != 0 {
 		t.Errorf("no push in the route, %d sent", sent.count())
@@ -167,7 +167,7 @@ func TestNotify_ModuleChannelAndCodeRoute(t *testing.T) {
 	if n := mustExec(t, engine, `return runTimers()`); n != "1" {
 		t.Errorf("%s channel sends, want 1", n)
 	}
-	if got := msgs(t, engine, "email_tytus"); got != "Ruch|alarm|from,id,link,priority,title" {
+	if got := msgs(t, engine, "email_jan"); got != "Ruch|alarm|from,id,link,priority,title" {
 		t.Errorf("email got %q", got)
 	}
 	luaOK(t, engine, `assert(Notify.new("Zalanie"):from("alarm"):priority("high"):send())`)
@@ -175,7 +175,7 @@ func TestNotify_ModuleChannelAndCodeRoute(t *testing.T) {
 	if got := msgs(t, engine, "sms"); got != "Zalanie|alarm|from,id,priority,title" {
 		t.Errorf("sms (high only) got %q", got)
 	}
-	if got := msgs(t, engine, "email_tytus"); !strings.HasSuffix(got, ";Zalanie|alarm|from,id,priority,title") {
+	if got := msgs(t, engine, "email_jan"); !strings.HasSuffix(got, ";Zalanie|alarm|from,id,priority,title") {
 		t.Errorf("email got %q", got)
 	}
 	// a route with only high channels has nothing for normal priority
@@ -186,11 +186,11 @@ func TestNotify_ModuleChannelAndCodeRoute(t *testing.T) {
 	o := rs.Overview()
 	var email notify.ChannelInfo
 	for _, ch := range o.Channels {
-		if ch.ID == "email_tytus" {
+		if ch.ID == "email_jan" {
 			email = ch
 		}
 	}
-	if email.Owner != notify.OwnerModule || email.Label != "email_tytus label" || !email.Running {
+	if email.Owner != notify.OwnerModule || email.Label != "email_jan label" || !email.Running {
 		t.Errorf("channel %+v in %+v", email, o.Channels)
 	}
 	if r, src := rs.Effective("alarm"); src != notify.RouteCode || len(r) != 2 || r[1].Channel != "sms" || !r[1].High {
@@ -220,14 +220,14 @@ func TestNotify_ModuleChannelAndCodeRoute(t *testing.T) {
 func TestNotify_PageRouteWins(t *testing.T) {
 	rs := notify.NewRouteStore("", nil)
 	engine, sent := notifyEngine(t, rs)
-	moduleChannel(t, engine, "email_tytus", "")
+	moduleChannel(t, engine, "email_jan", "")
 	telegram(t, engine, "@vclu/telegram", "rodzina", "")
-	luaOK(t, engine, `Notify.route("pralka", { "email_tytus" })`)
+	luaOK(t, engine, `Notify.route("pralka", { "email_jan" })`)
 	setRoutes(t, rs, map[string][]notify.Route{"pralka": {{Channel: tgChannel}, {Channel: "push", High: true}}})
 	luaOK(t, engine, `assert(Notify.new("Pranie"):from("pralka"):send())`)
 	mustExec(t, engine, `runTimers()`)
-	if got := seen(t, engine, "@vclu/telegram"); got != "Pranie|pralka|from,id,priority,title" || msgs(t, engine, "email_tytus") != "" || sent.count() != 0 {
-		t.Errorf("page's route: telegram %q, email %q, %d pushes", got, msgs(t, engine, "email_tytus"), sent.count())
+	if got := seen(t, engine, "@vclu/telegram"); got != "Pranie|pralka|from,id,priority,title" || msgs(t, engine, "email_jan") != "" || sent.count() != 0 {
+		t.Errorf("page's route: telegram %q, email %q, %d pushes", got, msgs(t, engine, "email_jan"), sent.count())
 	}
 	luaOK(t, engine, `assert(Notify.new("Pilne"):from("pralka"):priority("high"):send())`)
 	if sent.count() != 1 {
@@ -240,7 +240,7 @@ func TestNotify_PageRouteWins(t *testing.T) {
 	setRoutes(t, rs, nil)
 	luaOK(t, engine, `assert(Notify.new("Znów"):from("pralka"):send())`)
 	mustExec(t, engine, `runTimers()`)
-	if got := msgs(t, engine, "email_tytus"); got != "Znów|pralka|from,id,priority,title" {
+	if got := msgs(t, engine, "email_jan"); got != "Znów|pralka|from,id,priority,title" {
 		t.Errorf("as in code: %q", got)
 	}
 }

@@ -3190,12 +3190,12 @@ Calls fn(n) for each notification of the panel's bell: n = { id, kind ("state"|"
 A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true when delivered, or false and why; an error, false or anything but true (nil too) is tried once more. Routes name it by its name.
 
 - `name` (string) — Lower-case letters, digits and _ (at most 32), not "push"
-- `spec` (table) — { label = "ntfy: Tytus", send = function(msg) ... return true end }
+- `spec` (table) — { label = "ntfy: Jan", send = function(msg) ... return true end }
 
 **Returns:** string The channel's id (its name)
 
 ```lua
-Notify.channel("ntfy_tytus", { label = "ntfy: Tytus", send = function(msg) return HTTP:new():post("https://ntfy.sh/dom-tytus", msg.title).status == 200 end })
+Notify.channel("ntfy_jan", { label = "ntfy: Jan", send = function(msg) return HTTP:new():post("https://ntfy.sh/dom-jan", msg.title).status == 200 end })
 ```
 
 ### `Notify.route(sender, list)`
@@ -3206,7 +3206,7 @@ Where a sender's notifications go unless the Powiadomienia page says otherwise: 
 - `list` (table) — Channel ids: "push", "push:admins", a module's channel, "<plugin id>:<name>"
 
 ```lua
-Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_tytus", high = true } })
+Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_jan", high = true } })
 ```
 
 ### `Notify.new(title) → table The builder`

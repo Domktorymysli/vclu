@@ -29,7 +29,7 @@ func notifyEnv(t *testing.T) (*historyEnv, *notify.RouteStore, *[]string) {
 	})
 	rs.SetRegistry(notify.Registry{
 		Channels: []notify.Channel{{ID: tgCh, Label: "Telegram: rodzina", Owner: notify.OwnerPlugin, Plugin: "@vclu/telegram"},
-			{ID: "email", Label: "E-mail Tytusa", Owner: notify.OwnerModule, Module: "powiadomienia.lua"}},
+			{ID: "email", Label: "E-mail Jana", Owner: notify.OwnerModule, Module: "powiadomienia.lua"}},
 		Plugins: []string{"@jan/pralka"},
 		Code:    map[string][]notify.Route{"alarm": {{Channel: "push"}, {Channel: "email", High: true}}},
 	})

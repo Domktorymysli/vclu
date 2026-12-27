@@ -342,18 +342,18 @@ Powiadomienia page wins over the one in code.
 local http = HTTP:new('ntfy')
 
 -- a channel knows its recipient: one recipient more is one channel more
-Notify.channel('ntfy_tytus', {
-    label = 'ntfy: Tytus',
+Notify.channel('ntfy_jan', {
+    label = 'ntfy: Jan',
     send = function(msg)                 -- msg = { id, title, body, priority, tag, link, from }
-        local r = http:post('https://ntfy.sh/dom-tytus', msg.title .. '\n' .. (msg.body or ''))
+        local r = http:post('https://ntfy.sh/dom-jan', msg.title .. '\n' .. (msg.body or ''))
         if r.status ~= 200 then return false, 'ntfy answered ' .. tostring(r.status) end   -- tried once more after 10 s
         return true
     end,
 })
 
 -- '@vclu/telegram:rodzina' is a plugin's channel ("<plugin id>:<name>"); { ..., high = true }: high priority only
-Notify.route('alarm', { 'push', '@vclu/telegram:rodzina', { 'ntfy_tytus', high = true } })
-Notify.route('system:maxOn', { 'push:admins', 'ntfy_tytus' })      -- vclu's own sender
+Notify.route('alarm', { 'push', '@vclu/telegram:rodzina', { 'ntfy_jan', high = true } })
+Notify.route('system:maxOn', { 'push:admins', 'ntfy_jan' })      -- vclu's own sender
 Notify.route('calendar:smieci', { '@vclu/telegram:rodzina' })       -- reminders of Calendar.new('smieci'):notify(true)
 
 -- modules/alarm.lua: the sender says only what happened

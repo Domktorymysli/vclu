@@ -4,8 +4,8 @@
 --   Notify.new("Alarm!"):body("Strefa 2: ruch"):priority("high"):tag("alarm"):open("alarm")
 --       :actions{ { label = "Rozbrój", roles = { "admin" }, run = function(who) Satel.partition(1):disarm() end } }
 --       :from("alarm"):send()
---   Notify.channel("ntfy_tytus", { label = "ntfy: Tytus", send = function(msg) ... return true end })
---   Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_tytus", high = true } })
+--   Notify.channel("ntfy_jan", { label = "ntfy: Jan", send = function(msg) ... return true end })
+--   Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_jan", high = true } })
 --
 -- A sender says what, a channel knows where, a route joins them. A route set on the Powiadomienia
 -- page wins over the code's; a sender with neither sends a push to every member, a plugin to the
@@ -345,9 +345,9 @@ end
 
 --- A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true when delivered, or false and why; an error, false or anything but true (nil too) is tried once more. Routes name it by its name.
 -- @param name string Lower-case letters, digits and _ (at most 32), not "push"
--- @param spec table { label = "ntfy: Tytus", send = function(msg) ... return true end }
+-- @param spec table { label = "ntfy: Jan", send = function(msg) ... return true end }
 -- @return string The channel's id (its name)
--- @usage Notify.channel("ntfy_tytus", { label = "ntfy: Tytus", send = function(msg) return HTTP:new():post("https://ntfy.sh/dom-tytus", msg.title).status == 200 end })
+-- @usage Notify.channel("ntfy_jan", { label = "ntfy: Jan", send = function(msg) return HTTP:new():post("https://ntfy.sh/dom-jan", msg.title).status == 200 end })
 -- @api public
 function Notify.channel(name, spec)
     if type(name) ~= 'string' or #name > 32 or not name:match('^[a-z][a-z0-9_]*$') or PUSH[name] then
@@ -375,7 +375,7 @@ end
 --- Where a sender's notifications go unless the Powiadomienia page says otherwise: a list of channel ids; { id, high = true } takes high priority only. Again replaces it.
 -- @param sender string "general", a module's :from() id, "plugin:<id>", "calendar:<id>" or "system:maxOn"
 -- @param list table Channel ids: "push", "push:admins", a module's channel, "<plugin id>:<name>"
--- @usage Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_tytus", high = true } })
+-- @usage Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_jan", high = true } })
 -- @api public
 function Notify.route(sender, list)
     if not validSender(sender) then
