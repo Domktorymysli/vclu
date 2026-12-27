@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 )
 
@@ -498,6 +499,30 @@ func TestExposeMaxOn_NotificationFollowsTheRoute(t *testing.T) {
 	me.advance(t, 90*time.Second)
 	if got := me.exec(t, `return table.concat(GOT, ";") .. "#" .. notes()`); got != "system:maxOn|Nie udało się wyłączyć|high#" {
 		t.Errorf("routed: %q, want the channel only", got)
+	}
+}
+
+// Muting system:maxOn on the Powiadomienia page silences it, high priority too: counted as muted,
+// and the guard goes on trying.
+func TestExposeMaxOn_MutedIsSilent(t *testing.T) {
+	me := newMaxOn(t)
+	rs := notify.NewRouteStore("", nil)
+	me.SetNotify(NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON, Count: rs.Count})
+	if err := rs.Mute(notify.SenderMaxOn, 0); err != nil {
+		t.Fatal(err)
+	}
+	me.exec(t, `PUMP:expose():maxOn(60); report(0); press(); CLU.offline = true`)
+	me.advance(t, 90*time.Second)
+	if got := me.exec(t, `return notes()`); got != "" {
+		t.Errorf("muted: %q, want nothing", got)
+	}
+	if m := rs.Stats().View()[notify.SenderMaxOn]; m.Muted.Day != 1 || m.Sent.Day != 0 {
+		t.Errorf("counters %+v, want one muted", m)
+	}
+	me.exec(t, `CLU.offline = false`)
+	me.advance(t, 45*time.Second)
+	if got := me.exec(t, `return CLU.relay .. "/" .. entry() .. "|" .. notes()`); got != "0/none|" {
+		t.Errorf("back online: %s, want off and still nothing", got)
 	}
 }
 
