@@ -1033,6 +1033,11 @@ html, body {
     text-decoration: none;
 }
 
+/* muted like the bell, not the theme toggle's orange */
+[data-bs-theme="dark"] .help-link {
+    color: var(--bs-secondary-color);
+}
+
 /* Hide sun icon in light mode, moon in dark */
 [data-bs-theme="light"] .theme-toggle .bi-sun-fill {
     display: none;
