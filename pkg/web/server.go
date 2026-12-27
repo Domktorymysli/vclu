@@ -212,7 +212,7 @@ type Server struct {
 
 	// the roles each remote dashboard names, for the app on the LAN (local.go)
 	remoteRolesMu    sync.Mutex
-	remoteRolesCache map[string][]string
+	remoteRolesCache map[string]remoteDash
 	remoteRolesAt    time.Time // when the cache was made: roles from a function change on their own
 	cameraDashMu     sync.Mutex
 	cameraDash       map[string]cameraDashEntry // the dashboards showing a camera (viewerCameraDashboards)

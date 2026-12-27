@@ -225,6 +225,7 @@ type sharedDashboard struct {
 	Roles          []string // empty: every member
 	Nobody         []string // roles that no member has
 	Pin            bool
+	LANOnly        bool // :remote({ lan = true }): the apps on the home network only
 }
 
 // sharedDashboards reads Dashboard.API.remoteList()'s JSON; members are the cloud's last list
@@ -236,13 +237,15 @@ func sharedDashboards(remoteJSON string, members []proto.Member) []sharedDashboa
 		Icon  string   `json:"icon"`
 		Roles []string `json:"roles"`
 		Pin   bool     `json:"pin"`
+		LAN   bool     `json:"lan"`
 	}
 	if remoteJSON == "" || json.Unmarshal([]byte(remoteJSON), &list) != nil {
 		return nil
 	}
 	out := make([]sharedDashboard, 0, len(list))
 	for _, d := range list {
-		sd := sharedDashboard{ID: d.ID, Name: d.Name, Icon: d.Icon, Roles: d.Roles, Pin: d.Pin}
+		sd := sharedDashboard{ID: d.ID, Name: d.Name, Icon: d.Icon, Roles: d.Roles, Pin: d.Pin,
+			LANOnly: d.LAN}
 		if sd.Name == "" {
 			sd.Name = d.ID
 		}

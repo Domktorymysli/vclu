@@ -324,6 +324,12 @@ func (w *Workspace) ListBackups() ([]BackupInfo, error) {
 // Promote copies a draft to its production path.
 // Creates a backup first, then copies the draft.
 func (w *Workspace) Promote(path string) (backupName string, err error) {
+	return w.PromoteChecked(path, nil)
+}
+
+// PromoteChecked is Promote that first passes the draft's content to check; an error stops it.
+// The content checked is the content written.
+func (w *Workspace) PromoteChecked(path string, check func(content string) error) (backupName string, err error) {
 	if err := ValidatePath(path); err != nil {
 		return "", err
 	}
@@ -332,6 +338,11 @@ func (w *Workspace) Promote(path string) (backupName string, err error) {
 	draftContent, err := w.GetDraft(path)
 	if err != nil {
 		return "", err
+	}
+	if check != nil {
+		if err := check(draftContent); err != nil {
+			return "", err
+		}
 	}
 
 	// Create backup of existing production file

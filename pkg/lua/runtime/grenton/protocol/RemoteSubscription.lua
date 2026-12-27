@@ -519,6 +519,8 @@ local function applyValue(registryKey, objInfo, newValue, ctx)
     end
     if newValue == nil then return end
     obj._lastSeen = os.time()
+    -- every report counts, the same value too: a CLU repeats it only in renewal answers
+    obj._reports = (obj._reports or 0) + 1
 
     local oldValue = obj._lastState
 

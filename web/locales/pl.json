@@ -961,6 +961,7 @@
     "disconnected": "Odłączono od chmury.",
     "error": "Błąd",
     "shared_title": "Udostępnione dashboardy",
+    "shared_lan_only": "tylko w domu",
     "shared_everyone": "domownicy",
     "shared_nobody": "Nikt w domu nie ma roli „%s”: sprawdź nazwę w Lua albo nadaj ją w chmurze.",
     "members_title": "Domownicy",

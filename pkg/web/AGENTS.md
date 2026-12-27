@@ -91,3 +91,14 @@ Session only: an API key gets 403, as a route decides who reads what. The view i
 `notify.RouteStore.Overview` plus counters; a save replaces the whole map of page routes, and "as
 in code" is a sender left out of it. A channel's Test runs through Lua (`Notify._test`), once in
 5 s a channel. Tests: `notify_routes_test.go`.
+
+## Ways to the apps (`:remote({ lan = true })`, #473)
+- Only `{ lan = true }` (LAN-only) for now; `cloud = ...` is an error in `Dashboard.lua`
+  (`_remoteCloud`). `remoteDashboardsLocked` keeps each remote dashboard's roles and `LANOnly`;
+  `mayView`, `remoteDashboardRoles` and `remoteDashboardsFor` take the way (`lan`: the LAN
+  listener, else the tunnel), so a LAN-only dashboard is the unknown one's 404 through the tunnel,
+  its camera and pictures too.
+- The cloud's list never has a LAN-only dashboard: the LAN listener lists a member's dashboards
+  itself (`PathLocalDashboards`, `lan: true` on those), as `/api/v1/dashboards` does for clients.
+- A definition is cached per role, not per way: what it names of other dashboards (group tabs)
+  must hold on every way it is served (`DashboardBuilder._tabFor`).
