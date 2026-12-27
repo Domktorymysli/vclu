@@ -26,6 +26,8 @@ type fakeMatter struct {
 	unpaired bool // no ecosystem left, the window closed
 	never    bool // never paired: switching it on opens pairing
 	syncs    atomic.Int32
+	starts   int
+	stops    int
 }
 
 func (f *fakeMatter) Config() config.VCLUMatterConfig { return f.cfg }
@@ -85,6 +87,8 @@ func (f *fakeMatter) Configure(enabled bool, name string, port int) error {
 	return nil
 }
 func (f *fakeMatter) Sync() error           { f.syncs.Add(1); return nil }
+func (f *fakeMatter) Start() error          { f.starts++; f.running = f.cfg.Enabled; return nil }
+func (f *fakeMatter) Stop()                 { f.stops++; f.running = false }
 func (f *fakeMatter) Paired() (bool, error) { return !f.never, nil }
 
 func TestMatterPage(t *testing.T) {

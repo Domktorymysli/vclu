@@ -31,7 +31,8 @@ type fakeMatterCtl struct {
 	reqs     []mc.CommissionRequest
 	budget   time.Duration // the time Remove was given
 	hold     chan struct{} // Remove of a known device waits for it to close
-	removes  int           // Remove calls for a known device
+	stopped  bool
+	removes  int // Remove calls for a known device
 }
 
 func (f *fakeMatterCtl) Status() mc.Status {
@@ -66,6 +67,11 @@ func (f *fakeMatterCtl) Update(id, name, area string) (mc.DeviceStatus, error) {
 	f.renamed = append(f.renamed, name+"/"+area)
 	f.mu.Unlock()
 	return f.Devices()[0], nil
+}
+func (f *fakeMatterCtl) Stop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = true
 }
 func (f *fakeMatterCtl) Remove(ctx context.Context, id string, force bool) error {
 	if dl, ok := ctx.Deadline(); ok {

@@ -607,7 +607,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Restores a backup ZIP into the data directory. A safety backup (pre_restore_*.zip) of the current state is created first, then the archive is extracted and the Lua runtime is reloaded to pick up the restored files.",
+                "description": "Restores a backup ZIP into the data directory. A safety backup (pre_restore_*.zip) of the current state is created first, then the archive is extracted and the Lua runtime is reloaded to pick up the restored files. When the archive has the Matter bridge's or controller's directory, it replaces that directory: the bridge stops before and starts again after; the controller stops and comes back only with vclu's restart (restartRequired true).",
                 "consumes": [
                     "application/json"
                 ],
@@ -631,7 +631,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "success, restoredFrom, safetyBackup",
+                        "description": "success, restoredFrom, safetyBackup, restartRequired",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true

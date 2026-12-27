@@ -39,6 +39,7 @@ func (evilMatterCtl) Update(string, string, string) (mc.DeviceStatus, error) {
 	return mc.DeviceStatus{}, mc.ErrUnknownDevice
 }
 func (evilMatterCtl) Remove(context.Context, string, bool) error { return mc.ErrUnknownDevice }
+func (evilMatterCtl) Stop()                                      {}
 
 func TestMatterDevicesPage(t *testing.T) {
 	e := newHistoryEnv(t)

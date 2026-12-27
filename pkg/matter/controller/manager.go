@@ -28,7 +28,7 @@ import (
 	"github.com/Domktorymysli/vclu/pkg/matter/controller/paa"
 )
 
-// DirName is the controller's directory in vclu's data directory; backups leave it out.
+// DirName is the controller's directory in vclu's data directory; backups have it.
 const DirName = "matter-controller"
 
 // Keys of vclu's own records in the library's store.

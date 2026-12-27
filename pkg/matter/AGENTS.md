@@ -100,7 +100,8 @@ start (`Prune`), and keeps its number for when it comes back (`TestEndpointsFore
 
 ## Secrets
 `data/matter/` (0700, files 0600) holds the library's state and `vclu.setup` (UniqueID, mDNS
-host); backups leave it out (restored elsewhere, the bridge is paired again).
+host); backups have it, so a restored vclu keeps its pairings (a restore stops the bridge,
+replaces the directory and starts it again).
 The pairing code (passcode and discriminator) is drawn for each run and kept in memory only, and
 offered in one window at most: `OpenWindow` after a window that offered it restarts the node with
 a new one (the library has no window with another passcode), so every window has a new code

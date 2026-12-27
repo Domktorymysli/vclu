@@ -27,6 +27,8 @@ type MatterBridge interface {
 	Configure(enabled bool, name string, port int) error
 	Paired() (bool, error)
 	Sync() error // after an access change: hidden devices leave, read-only ones refuse commands
+	Start() error
+	Stop() // a restore replaces its directory
 }
 
 // SetMatterServer connects the Matter page to the bridge.

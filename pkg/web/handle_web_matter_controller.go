@@ -24,6 +24,7 @@ type MatterController interface {
 	Job(id string) (mc.Job, bool)
 	Update(id, name, area string) (mc.DeviceStatus, error)
 	Remove(ctx context.Context, id string, force bool) error
+	Stop() // for good: a restore replaced its directory, vclu restarts
 }
 
 // SetMatterController connects the Matter devices page and API to the controller.

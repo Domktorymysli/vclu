@@ -164,6 +164,8 @@
     "restore_confirm": "Przywrócić backup",
     "restore_warning": "Obecne dane zostaną nadpisane. Kopia bezpieczeństwa zostanie utworzona automatycznie.",
     "restore_success": "Backup przywrócony pomyślnie",
+    "restart_required": "Backup przywrócony. Matter wczyta go po ponownym uruchomieniu vclu. Uruchomić ponownie teraz?",
+    "restarting": "Ponowne uruchamianie...",
     "delete_confirm": "Czy na pewno chcesz usunąć backup",
     "info_title": "Informacje o backupie",
     "info_content": "Backup zawiera wszystkie pliki z katalogu danych:",

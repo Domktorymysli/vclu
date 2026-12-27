@@ -164,6 +164,8 @@
     "restore_confirm": "Restore backup",
     "restore_warning": "This will overwrite current data. A safety backup will be created first.",
     "restore_success": "Backup restored successfully",
+    "restart_required": "Backup restored. Matter loads it after vclu restarts. Restart now?",
+    "restarting": "Restarting...",
     "delete_confirm": "Are you sure you want to delete backup",
     "info_title": "Backup Information",
     "info_content": "Backup includes all files from the data directory:",
