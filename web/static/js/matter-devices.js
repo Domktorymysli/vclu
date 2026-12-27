@@ -68,6 +68,15 @@
         return el('span', 'badge ' + (online ? 'bg-success' : 'bg-secondary'), tr(online ? 'online' : 'offline'));
     }
 
+    // what one can do with a device of this kind: its section in the docs
+    var DOCS = 'https://docs.vclu.pl/docs/integrations/matter/#';
+    var docKinds = ['switch', 'light', 'dimmer', 'contact', 'motion', 'temperature', 'humidity', 'illuminance', 'power'];
+    function docKind(d) {
+        var fs = d.functions || [];
+        for (var i = 0; i < fs.length; i++) if (docKinds.indexOf(fs[i].kind) >= 0) return fs[i].kind;
+        return null;
+    }
+
     function row(d) {
         var tr0 = document.createElement('tr');
         tr0.dataset.id = d.id;
@@ -84,6 +93,16 @@
         }
         name.appendChild(document.createElement('br'));
         name.appendChild(el('small', 'text-muted font-monospace', 'matter.' + d.id));
+        var kind = docKind(d);
+        if (kind) {
+            var doc = el('a', 'text-muted ms-1');
+            doc.href = DOCS + kind;
+            doc.target = '_blank';
+            doc.rel = 'noopener';
+            doc.title = tr('docs');
+            doc.appendChild(icon('bi-book'));
+            name.appendChild(doc);
+        }
         tr0.appendChild(name);
         tr0.appendChild(el('td', '', d.area || ''));
         tr0.appendChild(el('td', '', d.vendorName || ''));

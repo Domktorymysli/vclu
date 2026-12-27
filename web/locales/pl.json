@@ -1533,6 +1533,7 @@
     "col_controllers": "Kontrolery",
     "controllers_hint": "Ile kontrolerów ma urządzenie (razem z vclu)",
     "web_page": "Strona urządzenia",
+    "docs": "Co zrobić z tym urządzeniem",
     "col_value": "Wartość",
     "online": "odpowiada",
     "offline": "nie odpowiada",
