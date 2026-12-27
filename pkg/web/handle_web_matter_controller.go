@@ -45,6 +45,20 @@ func (s *Server) handleMatterDevices(c *gin.Context) {
 	c.Redirect(http.StatusFound, to)
 }
 
+// handleMatterDeviceLua is a ready Lua snippet for one device, for the devices tab's code button.
+func (s *Server) handleMatterDeviceLua(c *gin.Context) {
+	if s.matterCtl != nil {
+		for _, d := range s.matterCtl.Devices() {
+			if d.ID == c.Param("id") {
+				c.Header("X-Content-Type-Options", "nosniff") // device names in it stay text
+				c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(mc.LuaSnippet(d)))
+				return
+			}
+		}
+	}
+	c.String(http.StatusNotFound, "not found")
+}
+
 // matterCtlData is the devices tab: the controller and the devices vclu controls.
 func (s *Server) matterCtlData(c *gin.Context, data gin.H) {
 	data["session"] = s.matterSession(c)

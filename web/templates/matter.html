@@ -163,7 +163,7 @@
                                         <th>{{index .t "matter_devices.col_state"}}</th>
                                         <th title="{{index .t "matter_devices.controllers_hint"}}">{{index .t "matter_devices.col_controllers"}}</th>
                                         <th>{{index .t "matter_devices.col_value"}}</th>
-                                        {{if .session}}<th></th>{{end}}
+                                        <th></th>
                                     </tr></thead>
                                     <tbody id="mtdBody">
                                     {{range .ctlDevices}}
@@ -175,7 +175,7 @@
                                         <td>{{if .Online}}<span class="badge bg-success">{{index $.t "matter_devices.online"}}</span>{{else}}<span class="badge bg-secondary">{{index $.t "matter_devices.offline"}}</span>{{end}}</td>
                                         <td>{{if .Fabrics}}{{.Fabrics}}{{else}}—{{end}}</td>
                                         <td class="mtd-value" data-mtd="value"></td>
-                                        {{if $.session}}<td class="text-end text-nowrap"></td>{{end}}
+                                        <td class="text-end text-nowrap"></td>
                                     </tr>
                                     {{end}}
                                     </tbody>
@@ -339,6 +339,19 @@
         </div>
     </div>
     {{end}}
+
+    <div class="modal fade" id="mtdCodeModal" tabindex="-1" aria-labelledby="mtdCodeTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header gap-2">
+                    <h5 class="modal-title text-truncate" id="mtdCodeTitle"></h5>
+                    <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="mtdCodeCopy"><i class="bi bi-clipboard"></i> {{index .t "matter_devices.copy"}}</button>
+                    <button type="button" class="btn-close ms-0" data-bs-dismiss="modal" aria-label="{{index .t "matter_devices.cancel"}}"></button>
+                </div>
+                <div class="modal-body p-0"><pre class="m-0 p-3 small"><code id="mtdCode"></code></pre></div>
+            </div>
+        </div>
+    </div>
 
     <div class="sidebar-overlay" id="sidebarOverlay"></div>
     <script type="application/json" id="matterI18n">{{json (tprefix .t "matter.")}}</script>

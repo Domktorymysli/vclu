@@ -93,8 +93,14 @@
         tr0.appendChild(st);
         tr0.appendChild(el('td', '', d.fabrics ? d.fabrics : '—'));
         tr0.appendChild(el('td', 'mtd-value', valueText(d)));
+        var act = el('td', 'text-end text-nowrap');
+        var code = el('button', 'btn btn-sm btn-outline-secondary me-1');
+        code.type = 'button';
+        code.title = tr('lua_code');
+        code.appendChild(icon('bi-code-slash'));
+        code.addEventListener('click', function () { showCode(d); });
+        act.appendChild(code);
         if (session) {
-            var act = el('td', 'text-end text-nowrap');
             var edit = el('button', 'btn btn-sm btn-outline-secondary me-1');
             edit.type = 'button';
             edit.title = tr('edit');
@@ -107,8 +113,8 @@
             rm.addEventListener('click', function () { remove(d.id, rm); });
             act.appendChild(edit);
             act.appendChild(rm);
-            tr0.appendChild(act);
         }
+        tr0.appendChild(act);
         return tr0;
     }
 
@@ -122,6 +128,36 @@
         if ($('mtdStatDevices')) $('mtdStatDevices').textContent = String(devices.length);
         if ($('mtdStatOnline')) $('mtdStatOnline').textContent = String(online);
     }
+
+    // ---- Lua code ----
+
+    var codeModal = null;
+    function showCode(d) {
+        fetch('/matter/devices/' + encodeURIComponent(d.id) + '/lua').then(function (r) {
+            if (!r.ok) throw new Error(r.statusText);
+            return r.text();
+        }).then(function (text) {
+            $('mtdCodeTitle').textContent = d.name;
+            $('mtdCode').textContent = text;
+            codeModal = codeModal || new bootstrap.Modal($('mtdCodeModal'));
+            codeModal.show();
+        }).catch(function (err) { VCLU.showToast(err.message, 'danger'); });
+    }
+    if ($('mtdCodeCopy')) $('mtdCodeCopy').addEventListener('click', function () {
+        var text = $('mtdCode').textContent;
+        var done = function () { VCLU.showToast(tr('copied'), 'success'); };
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(done);
+            return;
+        }
+        // the panel over plain http on the LAN has no clipboard API
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); done(); } catch (e) { /* the code stays selectable */ }
+        ta.remove();
+    });
 
     function byId(id) {
         for (var i = 0; i < devices.length; i++) if (devices[i].id === id) return devices[i];
