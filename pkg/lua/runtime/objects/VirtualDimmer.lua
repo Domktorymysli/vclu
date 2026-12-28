@@ -100,7 +100,8 @@ end
 function VirtualDimmer:updateState(newValue)
     local old = self._state
     VirtualObject.updateState(self, newValue)
-    if old ~= newValue then
+    if old ~= newValue and type(newValue) == "number" then
+        old = tonumber(old) or 0 -- a first reading: the state was unknown
         if old == 0 and newValue > 0 then
             self:emit("OnSwitchOn")
         elseif old > 0 and newValue == 0 then

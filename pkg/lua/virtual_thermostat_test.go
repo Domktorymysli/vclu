@@ -501,3 +501,61 @@ func TestVirtualThermostat_ImplausibleReadings(t *testing.T) {
 		t.Errorf("stuck on -40: %s, want 0/stale", got)
 	}
 }
+
+// A Grenton CLU reports a value only when it changes; its answers to subscription renewals
+// carry the value again. A stable temperature while the CLU answers is not a lost sensor;
+// no report at all for staleAfter still is.
+func TestVirtualThermostat_StableGrentonSource(t *testing.T) {
+	te := newVTEngine(t)
+	mustExec(t, te.LuaEngine, `
+		local clu = { executeNoReply = function() end }
+		SRC = RemoteThermometer:new(clu, "ONE0001", "temp")
+		registerObject("CLU212345678.ONE0001", SRC)
+		RemoteSubscription.activeSubscriptions = {}
+		RemoteSubscription.activeSubscriptions["192.168.0.5:7"] = { cluSerial = "CLU212345678",
+			objects = { { objId = "ONE0001", featureIndex = 0 } } }
+		function report(v) RemoteSubscription.updateRegistry("192.168.0.5", 7, { v }) end
+		function renewed(v)
+			RemoteSubscription.activeSubscriptions["192.168.0.5:7"].renewMarks = { StateChange.mark(SRC) }
+			RemoteSubscription.applyRenewAnswer("192.168.0.5", 7, { v })
+		end
+		TH = VirtualThermostat:new("salon", { source = "CLU212345678.ONE0001", output = HEATER, setpoint = 21, staleAfter = 900 })
+		report(20.0)
+		tick()
+		logs()`)
+	if got := mustExec(t, te.LuaEngine, `return HEATER:getValue() .. "/" .. seq()`); got != "1/1" {
+		t.Fatalf("after the first report: output/switches = %s, want 1/1", got)
+	}
+
+	// an hour of 20.0 again: a renewal answer every 30 s, now and then a report of it
+	for i := 0; i < 120; i++ {
+		if i%10 == 5 {
+			mustExec(t, te.LuaEngine, `report(20.0)`)
+		} else {
+			mustExec(t, te.LuaEngine, `renewed(20.0)`)
+		}
+		te.advance(t, 30*time.Second)
+	}
+	if got := mustExec(t, te.LuaEngine, `return HEATER:getValue() .. "/" .. tostring(TH:getFault()) .. "/" .. seq() .. "|" .. logs()`); got != "1/nil/|" {
+		t.Errorf("stable value, CLU answering: output/fault/switches|logs = %q, want 1/nil/|", got)
+	}
+
+	// the CLU goes quiet (the loop's last 30 s included): stale and off after staleAfter, told once
+	te.advance(t, 860*time.Second)
+	if got := mustExec(t, te.LuaEngine, `return HEATER:getValue() .. "/" .. tostring(TH:getFault())`); got != "1/nil" {
+		t.Errorf("before staleAfter: output/fault = %s, want 1/nil", got)
+	}
+	te.advance(t, 10*time.Second)
+	te.advance(t, time.Hour)
+	got := mustExec(t, te.LuaEngine, `return HEATER:getValue() .. "/" .. tostring(TH:getFault()) .. "/" .. seq() .. "|" .. logs()`)
+	if !strings.HasPrefix(got, "0/stale/0|warn ") || strings.Count(got, "warn ") != 1 || !strings.Contains(got, "no reading") {
+		t.Errorf("CLU quiet: %q, want 0/stale/0 and one warning", got)
+	}
+
+	// it answers again with the same value: back, heating again
+	mustExec(t, te.LuaEngine, `renewed(20.0)`)
+	te.advance(t, 10*time.Second)
+	if got := mustExec(t, te.LuaEngine, `return HEATER:getValue() .. "/" .. tostring(TH:getFault()) .. "/" .. seq()`); got != "1/nil/1" {
+		t.Errorf("after the CLU answers again: output/fault/switches = %s, want 1/nil/1", got)
+	}
+}

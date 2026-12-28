@@ -179,6 +179,7 @@ end
 local function reading(self, v, at)
     self._readAt = at
     self._rawSeen = self._source._rawChanges
+    self._heardSeen = self._source._reports
     self._hasReading = true
     if self._fault == "stale" then
         log():info("[Thermostat] %s: the source reports again", tostring(self._name))
@@ -206,10 +207,12 @@ local function tick(self)
             return
         end
     end
-    -- a change the source's expose filter kept from onChange is a reading too
-    local raw = self._source._rawChanges
-    if raw ~= self._rawSeen then
+    -- a change the source's expose filter kept from onChange is a reading too, and so is
+    -- a Grenton report of the same value (_reports): a stable temperature is not a lost sensor
+    local raw, heard = self._source._rawChanges, self._source._reports
+    if raw ~= self._rawSeen or heard ~= self._heardSeen then
         self._rawSeen = raw
+        self._heardSeen = heard
         local v = read(self)
         if v then
             reading(self, v, t)
@@ -261,8 +264,8 @@ end
 -- Options: source (object with getValue, or its path), output (object with switchOn and
 -- switchOff, or its path), hysteresis (0.5 °C), direction ("heat" or "cool"), setpoint (21),
 -- holiday (16 heating, 28 cooling), min (5), max (35), staleAfter (900 s without a change of
--- the source's value: output off), maxOn (s on in one go, then off until a setting changes;
--- default no limit), lease (s >= 30, a Grenton DOUT or dimmer only: switched on for that long and
+-- the source's value, or a Grenton source's report of it: output off), maxOn (s on in one go,
+-- then off until a setting changes; default no limit), lease (s >= 30, a Grenton DOUT or dimmer only: switched on for that long and
 -- renewed, so the CLU switches it off when vCLU stops), persist (true or a key: set point, mode
 -- and state survive restarts).
 -- Comfort control, not a safety device: what each failure does is in docs/ai/examples.md,
@@ -323,6 +326,7 @@ function VirtualThermostat:new(name, opts)
     -- a value from before (a default 0, one kept over a reload) is not a reading
     obj._before = read(obj)
     obj._rawSeen = obj._source._rawChanges
+    obj._heardSeen = obj._source._reports
     apply(obj, false, true)
     live[obj] = true
 

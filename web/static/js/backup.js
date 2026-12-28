@@ -214,6 +214,13 @@ BackupManager.prototype.restore = function(filename) {
     .then(function(data) {
         if (data.error) {
             VCLU.showToast('Error: ' + data.error, 'danger');
+        } else if (data.restartRequired) {
+            // the Matter controller loads the restored state only when vclu starts
+            self.loadList();
+            if (confirm(self.translations.restartRequired)) {
+                fetch('/api/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(function() {});
+                RestartOverlay.show({ title: self.translations.restarting, redirectUrl: '/backup' });
+            }
         } else {
             VCLU.showToast(self.translations.restoreSuccess, 'success');
             self.loadList();

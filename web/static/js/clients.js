@@ -65,7 +65,8 @@
             html += '<div class="list-group-item px-0 d-flex align-items-center gap-3">';
             html += '<div class="flex-grow-1"><strong>' + VCLU.esc(cl.name) + '</strong>' +
                 '<div class="small mt-1">' + badges(cl.profiles, 'bg-primary', t('no_profiles')) + ' ' +
-                (cl.roles && cl.roles.length ? badges(cl.roles, 'border border-info text-info', '') : '') + '</div></div>';
+                (cl.roles && cl.roles.length ? badges(cl.roles, 'border border-info text-info', '') : '') +
+                (cl.matterPairing ? ' <span class="badge border border-warning text-warning">' + VCLU.esc(t('matter_pairing')) + '</span>' : '') + '</div></div>';
             html += exp;
             html += '<div class="btn-group btn-group-sm flex-shrink-0">';
             html += '<button class="btn btn-outline-secondary" data-act="edit" data-id="' + VCLU.esc(cl.id) + '" title="' + VCLU.esc(t('edit')) + '"><i class="bi bi-pencil"></i></button>';
@@ -97,6 +98,7 @@
         document.getElementById('clientModalTitle').textContent = cl ? t('edit') + ': ' + cl.name : t('add');
         document.getElementById('clientName').value = cl ? cl.name : '';
         document.getElementById('clientExpires').value = cl && cl.expiresAt ? day(cl.expiresAt) : '';
+        document.getElementById('clientMatterPairing').checked = !!(cl && cl.matterPairing);
         document.getElementById('clientForm').style.display = '';
         document.getElementById('clientTokenResult').style.display = 'none';
         var save = document.getElementById('btnSaveClient');
@@ -135,6 +137,7 @@
             name: name,
             profiles: picked('client-prof'),
             roles: picked('client-role'),
+            matterPairing: document.getElementById('clientMatterPairing').checked,
             // the end of the chosen day, local time
             expiresAt: exp ? Math.floor(new Date(exp + 'T23:59:59').getTime() / 1000) : 0
         };

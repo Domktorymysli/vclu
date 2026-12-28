@@ -277,7 +277,7 @@ function ExposedHandle:confirm(on)
     return self
 end
 
---- Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
+--- Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried with backoff and logged as an error; from the second failed try the home gets one important notification (sender "system:maxOn", along its route; e.g. "Pompa (Kotłownia) nie wyłącza się po 30 min. vclu próbuje dalej.", the dashboard name and area, Polish or with OutputGuard.LANG = "en" English) and one more once it is off. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
 -- @param s number Seconds > 0, or false
 -- @return ExposedHandle self for chaining
 -- @api public
@@ -413,15 +413,33 @@ function ExposedHandle:_clu()
     return nil
 end
 
+-- An object's link (only "matter.<id>" for now: it names an MQTT topic)
+local function linkOf(o)
+    local link = type(o) == "table" and rawget(o, "_link")
+    if type(link) == "string" and link:match("^matter%.[a-z0-9_]+$") then return link end
+    return nil
+end
+
 --- Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals,
 -- polls or firmware checks in a row and a minute without an answer), true again on its next
--- answer; true for an object on no CLU.
+-- answer; true for an object on no CLU. A Matter device's object: false while it does not answer.
 -- StateBus "availability_changed" {clu, available} tells when it changes.
 -- @api public
 -- @return boolean
 function ExposedHandle:isAvailable()
     local clu = self:_clu()
-    return not (clu and clu._available == false)
+    if clu then return clu._available ~= false end
+    local o = self.object
+    return not (linkOf(o) and rawget(o, "_offline") == true)
+end
+
+-- What the object's availability follows: its CLU's serial, or the link of an object behind
+-- another connection (a Matter device's "matter.<id>", false while _offline); nil for none.
+-- StateBus "availability_changed" names it as clu.
+function ExposedHandle:_linkId()
+    local clu = self:_clu()
+    if clu then return clu:_serial() end
+    return linkOf(self.object)
 end
 
 -- The value as last reported, never asked from a CLU (getValue may fall back to a blocking get)

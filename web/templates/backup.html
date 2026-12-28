@@ -19,6 +19,7 @@
                 <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
                 <h1 class="page-title">{{index .t "backup.title"}}</h1>
                 <div class="topbar-actions">
+                    {{template "help" .}}
                     <button class="theme-toggle" id="themeToggle" title="Toggle theme">
                         <i class="bi bi-moon-fill"></i>
                         <i class="bi bi-sun-fill"></i>
@@ -146,6 +147,7 @@
     <script src="/static/js/csrf.js"></script>
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/sidebar.js"></script>
+    <script src="/static/js/restart-overlay.js"></script>
     <script>
         window.backupTranslations = {
             creating: {{json (index .t "backup.creating")}},
@@ -155,6 +157,8 @@
             restoreConfirm: {{json (index .t "backup.restore_confirm")}},
             restoreWarning: {{json (index .t "backup.restore_warning")}},
             restoreSuccess: {{json (index .t "backup.restore_success")}},
+            restartRequired: {{json (index .t "backup.restart_required")}},
+            restarting: {{json (index .t "backup.restarting")}},
             deleteConfirm: {{json (index .t "backup.delete_confirm")}},
             settingsSaved: {{json (index .t "backup.settings_saved")}}
         };
