@@ -129,8 +129,17 @@ of the moment and an `object` option what `toPlugin` gives (a home object read-o
 needs `clu`; another plugin's object refused). The plugin writes to no home object through a widget: an
 action it marks `"user"` is mapped by the user in `opts.actions`, which runs as the module's code in place
 of the plugin's. Cleanup removes its types (`Draw._unregisterPlugin`); a placed tile then shows that the
-type is not available. A plugin's own dashboard refuses `scene` and `widget`. The sandbox gives `Draw.bind`
-only. Tests: `pkg/lua/plugin_widget_test.go`.
+type is not available. The sandbox gives `Draw.bind` only. Tests: `pkg/lua/plugin_widget_test.go`.
+
+On its own dashboard a plugin places its own types (#481): `:widget(name, id, label, options, opts)` with
+the short name (`"lista"`) or the full one (`"@ns/zadania.lista"`, `"zadania.lista"`). `Draw._placed` sees
+`_plugin` on the builder and `ownType` resolves only `pluginTypes["<plugin id>.<name>"]` of that plugin,
+defined before it is placed (a module's type of the same name never stands in, also for a plugin id
+without a namespace). Refused at the plugin's line: another plugin's or a module's type, a type with a
+`"user"` action (no module maps it), `opts.actions`, an `object` option and a `value` option that is not
+a constant or a function (functions are wrapped as every callback of the dashboard). `:scene` stays
+refused; `plugin:has("dashboard:widget")` says the vclu has this. Who opens the dashboard stays the
+user's grant; `readonly`/`confirm` in `opts.remote` only narrow. Tests: `pkg/lua/plugin_own_widget_test.go`.
 
 Which actions the cloud may call is the user's too: a module grants them with
 `Plugin.getPlugin(id):action("*" | names...):remote()`, `:remote(false)`, `:roles(...)` and `:pin(p)` (a name wins
