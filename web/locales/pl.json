@@ -4,7 +4,8 @@
     "home": "Start",
     "status": "Status",
     "settings": "Ustawienia",
-    "tools": "Narzędzia"
+    "tools": "Narzędzia",
+    "help": "Pomoc"
   },
   "setup": {
     "title": "Konfiguracja vclu",

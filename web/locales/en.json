@@ -4,7 +4,8 @@
     "home": "Home",
     "status": "Status",
     "settings": "Settings",
-    "tools": "Tools"
+    "tools": "Tools",
+    "help": "Help"
   },
   "setup": {
     "title": "vclu Setup",

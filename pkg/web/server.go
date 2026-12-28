@@ -1252,6 +1252,7 @@ func (s *Server) renderHTML(c *gin.Context, code int, name string, data gin.H) {
 	data["csrfToken"] = s.getCSRFToken(c)
 	data["appVersion"] = s.version
 	data["v"] = s.assetVersion()
+	data["helpURL"] = helpURL(name)
 	c.HTML(code, name, data)
 }
 
