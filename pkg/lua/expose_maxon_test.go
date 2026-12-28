@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Domktorymysli/vclu/pkg/notify"
 	"github.com/Domktorymysli/vclu/pkg/plugins"
 )
 
@@ -41,6 +42,12 @@ const maxOnHarness = `
 	function notes()
 		local out = {}
 		for i, n in ipairs(NOTES) do out[i] = n.title .. "|" .. tostring(n.tag) end
+		NOTES = {}
+		return table.concat(out, ";")
+	end
+	function bodies()
+		local out = {}
+		for i, n in ipairs(NOTES) do out[i] = n.title .. ": " .. n.body .. "|" .. tostring(n.priority) end
 		NOTES = {}
 		return table.concat(out, ";")
 	end
@@ -373,7 +380,7 @@ func TestExposeMaxOn_NoValueIsRead(t *testing.T) {
 	me.exec(t, `CLU.offline = true; PUMP:expose():maxOn(1800); logs()`)
 	me.advance(t, 61*time.Second)
 	got := me.exec(t, `return notes() .. "|" .. logs()`)
-	if !strings.HasPrefix(got, "Output state unknown|maxon:CLU212345678.DOU0001|") || !strings.Contains(got, "error [OutputGuard] CLU212345678.DOU0001: no value") {
+	if !strings.HasPrefix(got, "Nie wiadomo, czy wyłączone|maxon:CLU212345678.DOU0001|") || !strings.Contains(got, "error [OutputGuard] CLU212345678.DOU0001: no value") {
 		t.Errorf("no answer: %q, want an error and a notification", got)
 	}
 }
@@ -402,7 +409,7 @@ func TestExposeMaxOn_FailedOffIsRetried(t *testing.T) {
 		t.Fatalf("no retry after 10 s: %q", got)
 	}
 	got = me.exec(t, `return entry() .. "|" .. notes() .. "|" .. logs()`)
-	if !strings.HasPrefix(got, "grenton@0|Output not switched off|maxon:CLU212345678.DOU0001|") || !strings.Contains(got, "timeout") || strings.Count(got, "error ") != 1 {
+	if !strings.HasPrefix(got, "grenton@0|Nie udało się wyłączyć|maxon:CLU212345678.DOU0001|") || !strings.Contains(got, "timeout") || strings.Count(got, "error ") != 1 {
 		t.Fatalf("after the second failed off: %q, want an error and a notification", got)
 	}
 	// then after 20 s: an error, no second notification
@@ -416,8 +423,122 @@ func TestExposeMaxOn_FailedOffIsRetried(t *testing.T) {
 	me.exec(t, `CLU.offline = false`)
 	me.advance(t, 45*time.Second)
 	got = me.exec(t, `return CLU.relay .. "/" .. entry() .. "|" .. notes()`)
-	if got != "0/none|Output switched off|maxon:CLU212345678.DOU0001" {
+	if got != "0/none|Udało się wyłączyć|maxon:CLU212345678.DOU0001" {
 		t.Errorf("back online: %q, want off, no entry and the notification replaced", got)
+	}
+}
+
+// The household reads the device's name and area and the limit, no path and no internal error;
+// the log keeps the path in English. English with LANG "en"; without any name, the path.
+func TestExposeMaxOn_NotificationTexts(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `PUMP:expose():name("Pompa"):area("Kotłownia"):maxOn(1800); report(0); press(); CLU.offline = true; logs()`)
+	me.advance(t, 1820*time.Second) // two failed offs
+	got := me.exec(t, `return bodies() .. "#" .. logs()`)
+	want := "Nie udało się wyłączyć: Pompa (Kotłownia) nie wyłącza się po 30 min. vclu próbuje dalej.|high#"
+	if !strings.HasPrefix(got, want) || !strings.Contains(got, "error [OutputGuard] CLU212345678.DOU0001: not switched off after maxOn (timeout)") {
+		t.Fatalf("failed off: %q, want %q and the path in the log", got, want)
+	}
+	me.exec(t, `CLU.offline = false`)
+	me.advance(t, 30*time.Second)
+	if got := me.exec(t, `return bodies()`); got != "Udało się wyłączyć: Pompa (Kotłownia): wyłączenie potwierdzone.|high" {
+		t.Fatalf("off: %q", got)
+	}
+
+	// a name (a plugin's too) is one line of at most 60 bytes
+	long := newMaxOn(t)
+	long.exec(t, `PUMP:expose():name("Pompa\n" .. string.rep("ż", 40)):maxOn(60); report(0); press(); CLU.offline = true`)
+	long.advance(t, 80*time.Second)
+	if got := long.exec(t, `return bodies()`); got != "Nie udało się wyłączyć: Pompa "+strings.Repeat("ż", 27)+"… nie wyłącza się po 1 min. vclu próbuje dalej.|high" {
+		t.Errorf("long name: %q", got)
+	}
+
+	en := newMaxOn(t)
+	en.exec(t, `OutputGuard.LANG = "en"; PUMP._name = nil; PUMP:expose():maxOn(5400).options.name = nil; report(0); press(); CLU.offline = true`)
+	en.advance(t, 5420*time.Second)
+	if got := en.exec(t, `return bodies()`); got != "Did not switch off: CLU212345678.DOU0001 is still on after 1 h 30 min. vclu keeps trying.|high" {
+		t.Errorf("English, no name: %q", got)
+	}
+}
+
+// One notification an incident however many retries, one follow-up when it is off, also when a
+// person switched it off in the meantime; nothing more after it.
+func TestExposeMaxOn_OneNotificationAnIncident(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `PUMP:expose():maxOn(60); report(0); press(); CLU.offline = true`)
+	me.advance(t, 15*time.Minute) // retries at 10, 20, 40, 80, 160, 300 s
+	if got := me.exec(t, `return notes()`); got != "Nie udało się wyłączyć|maxon:CLU212345678.DOU0001" {
+		t.Fatalf("during the retries: %q, want one notification", got)
+	}
+	// a person switches it off at the wall while the guard waits for its next try
+	me.exec(t, `CLU.offline = false; CLU.relay = 0; report(0)`)
+	me.advance(t, 6*time.Minute)
+	if got := me.exec(t, `return notes() .. "|" .. CLU.relay .. "/" .. entry()`); got != "Udało się wyłączyć|maxon:CLU212345678.DOU0001|0/none" {
+		t.Fatalf("switched off by a person: %q, want one follow-up", got)
+	}
+	me.advance(t, 10*time.Minute)
+	if got := me.exec(t, `return notes()`); got != "" {
+		t.Errorf("after the follow-up: %q", got)
+	}
+	// a new incident is told again
+	me.exec(t, `press(); CLU.offline = true`)
+	me.advance(t, 90*time.Second)
+	if got := me.exec(t, `return notes()`); got != "Nie udało się wyłączyć|maxon:CLU212345678.DOU0001" {
+		t.Errorf("next incident: %q", got)
+	}
+}
+
+// The notification goes from the sender system:maxOn along its route, as any other: here to a
+// module's channel only, no push.
+func TestExposeMaxOn_NotificationFollowsTheRoute(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `GOT = {}
+		Notify.channel("dom", { label = "Dom", send = function(msg) GOT[#GOT + 1] = msg.from .. "|" .. msg.title .. "|" .. msg.priority; return true end })
+		Notify.route("system:maxOn", { "dom" })
+		PUMP:expose():name("Pompa"):maxOn(60); report(0); press(); CLU.offline = true`)
+	me.advance(t, 90*time.Second)
+	if got := me.exec(t, `return table.concat(GOT, ";") .. "#" .. notes()`); got != "system:maxOn|Nie udało się wyłączyć|high#" {
+		t.Errorf("routed: %q, want the channel only", got)
+	}
+}
+
+// Muting system:maxOn on the Powiadomienia page silences it, high priority too: counted as muted,
+// and the guard goes on trying.
+func TestExposeMaxOn_MutedIsSilent(t *testing.T) {
+	me := newMaxOn(t)
+	rs := notify.NewRouteStore("", nil)
+	me.SetNotify(NotifyBridge{Plan: rs.PlanJSON, Registry: rs.SetRegistryJSON, Count: rs.Count})
+	if err := rs.Mute(notify.SenderMaxOn, 0); err != nil {
+		t.Fatal(err)
+	}
+	me.exec(t, `PUMP:expose():maxOn(60); report(0); press(); CLU.offline = true`)
+	me.advance(t, 90*time.Second)
+	if got := me.exec(t, `return notes()`); got != "" {
+		t.Errorf("muted: %q, want nothing", got)
+	}
+	if m := rs.Stats().View()[notify.SenderMaxOn]; m.Muted.Day != 1 || m.Sent.Day != 0 {
+		t.Errorf("counters %+v, want one muted", m)
+	}
+	me.exec(t, `CLU.offline = false`)
+	me.advance(t, 45*time.Second)
+	if got := me.exec(t, `return CLU.relay .. "/" .. entry() .. "|" .. notes()`); got != "0/none|" {
+		t.Errorf("back online: %s, want off and still nothing", got)
+	}
+}
+
+// A notification that fails (Notify raising) is logged and never holds up the retries.
+func TestExposeMaxOn_NotificationFailureKeepsRetrying(t *testing.T) {
+	me := newMaxOn(t)
+	me.exec(t, `Notify._system = function() error("no route") end
+		PUMP:expose():maxOn(60); report(0); press(); CLU.offline = true; logs()`)
+	me.advance(t, 90*time.Second)
+	if got := me.exec(t, `return logs()`); !strings.Contains(got, "warn [OutputGuard] CLU212345678.DOU0001: notification not sent") {
+		t.Fatalf("logs %q, want the failed notification logged", got)
+	}
+	me.exec(t, `CLU.offline = false`)
+	me.advance(t, 45*time.Second)
+	if got := me.exec(t, `return CLU.relay .. "/" .. entry()`); got != "0/none" {
+		t.Errorf("after a failed notification: %s, want 0/none", got)
 	}
 }
 

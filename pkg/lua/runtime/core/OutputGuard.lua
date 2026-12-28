@@ -13,8 +13,8 @@
 -- A Lua reload switches nothing off, unlike VirtualThermostat's release: a running pump would
 -- stop on every promote. The new state reads the start and goes on.
 -- The off is checked CONFIRM_MS later (a Grenton output is read back). Not off: tried again with
--- backoff; from the second failure on, logged at error level and sent as a notification
--- (Notify, sender system:maxOn). Starts of paths no guard watches are dropped PRUNE_DELAY_MS after a load.
+-- backoff; from the second failure on, logged at error level and told once an incident (Notify,
+-- sender system:maxOn, high), again once off; the texts name the device, the log the path. Starts of paths no guard watches are dropped PRUNE_DELAY_MS after a load.
 -- A CLU drops a burst of packets: the guard's offs and reads go out one CLU at a time, spaced by
 -- RemoteSubscription's batchDelay (30-100 ms), without blocking; other objects at once.
 -- @module core.OutputGuard
@@ -108,9 +108,56 @@ local function since(g, e)
     return g.monoSince
 end
 
-local function notify(g, title, body)
+-- The household's texts: the device by its name (and area), the limit; LANG "pl" or "en"
+OutputGuard.LANG = "pl"
+local TEXTS = {
+    pl = {
+        failed = { "Nie udało się wyłączyć", "%s nie wyłącza się po %s. vclu próbuje dalej." },
+        off = { "Udało się wyłączyć", "%s: wyłączenie potwierdzone." },
+        unknown = { "Nie wiadomo, czy wyłączone", "%s nie podaje stanu. Może działać dłużej niż %s, a vclu nie może tego sprawdzić." },
+    },
+    en = {
+        failed = { "Did not switch off", "%s is still on after %s. vclu keeps trying." },
+        off = { "Switched off", "%s is off now." },
+        unknown = { "State unknown", "%s gives no state. It may be on past %s and vclu cannot check." },
+    },
+}
+
+-- A name (a plugin's own too) on one line, at most 60 bytes cut on a UTF-8 boundary
+local function plain(s)
+    if type(s) ~= "string" then return nil end
+    s = s:gsub("%c", " ")
+    if #s > 60 then
+        local cut = 60
+        while cut > 0 and s:byte(cut + 1) and s:byte(cut + 1) >= 0x80 and s:byte(cut + 1) < 0xC0 do cut = cut - 1 end
+        s = s:sub(1, cut) .. "…"
+    end
+    return s ~= "" and s or nil
+end
+
+local function label(g)
+    local o = g.h.options or {}
+    local name = plain(o.name) or plain(g.obj._name) or g.path
+    local area = plain(o.area)
+    return area and (name .. " (" .. area .. ")") or name
+end
+
+local function duration(ms)
+    local s = math.floor(ms / 1000)
+    if s < 60 then return s .. " s" end
+    local m = math.floor(s / 60)
+    if m < 60 then return m .. " min" end
+    local h, rest = math.floor(m / 60), m % 60
+    return rest > 0 and (h .. " h " .. rest .. " min") or (h .. " h")
+end
+
+local function notify(g, kind)
     if not Notify then return end
-    local ok, err = pcall(Notify._system, "system:maxOn", { title = title, body = body, priority = "high", tag = "maxon:" .. g.path })
+    local ok, err = pcall(function()
+        local t = (TEXTS[OutputGuard.LANG] or TEXTS.pl)[kind]
+        return Notify._system("system:maxOn", { title = t[1], body = string.format(t[2], label(g), duration(g.ms)),
+            priority = "high", tag = "maxon:" .. g.path })
+    end)
     if not ok then log():warn("[OutputGuard] %s: notification not sent: %s", g.path, tostring(err)) end
 end
 
@@ -127,8 +174,7 @@ local function failed(g, why)
     log():error(msg, g.path, tostring(why), math.floor(delay / 1000))
     if not g.notified then
         g.notified = true
-        notify(g, "Output not switched off", g.path .. " is on past its maxOn and did not switch off ("
-            .. tostring(why) .. "). vclu keeps trying.")
+        notify(g, "failed")
     end
 end
 
@@ -138,7 +184,7 @@ end
 
 local function confirmed(g)
     if g.failures then log():info("[OutputGuard] %s: switched off after %d failed tries", g.path, g.failures) end
-    if g.notified then notify(g, "Output switched off", g.path .. " is off now.") end
+    if g.notified then notify(g, "off") end
     settle(g)
     clear(g)
 end
@@ -216,7 +262,7 @@ local function noValue(g, t)
         g.noValueTold = true
         log():error("[OutputGuard] %s: no value for %d s while a maxOn window is open: it cannot be switched off",
             g.path, math.floor((t - g.waitSince) / 1000))
-        notify(g, "Output state unknown", g.path .. " may be on past its maxOn: vclu has no value from it.")
+        notify(g, "unknown")
     end
 end
 
