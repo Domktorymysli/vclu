@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	mc "github.com/Domktorymysli/vclu/pkg/matter/controller"
 	"io"
 	"log"
 	"net/http"
@@ -243,12 +244,12 @@ func (s *Server) handleAPIBackupDelete(c *gin.Context) {
 // handleAPIBackupRestore restores a backup ZIP to the data directory
 //
 //	@Summary		Restore a backup
-//	@Description	Restores a backup ZIP into the data directory. A safety backup (pre_restore_*.zip) of the current state is created first, then the archive is extracted and the Lua runtime is reloaded to pick up the restored files.
+//	@Description	Restores a backup ZIP into the data directory. A safety backup (pre_restore_*.zip) of the current state is created first, then the archive is extracted and the Lua runtime is reloaded to pick up the restored files. When the archive has the Matter bridge's or controller's directory, it replaces that directory: the bridge stops before and starts again after; the controller stops and comes back only with vclu's restart (restartRequired true).
 //	@Tags			backup
 //	@Accept			json
 //	@Produce		json
 //	@Param			request	body		object	true	"Restore request: {filename}"
-//	@Success		200		{object}	map[string]interface{}	"success, restoredFrom, safetyBackup"
+//	@Success		200		{object}	map[string]interface{}	"success, restoredFrom, safetyBackup, restartRequired"
 //	@Failure		400		{object}	web.APIError
 //	@Failure		404		{object}	web.APIError
 //	@Failure		500		{object}	web.APIError
@@ -295,6 +296,34 @@ func (s *Server) handleAPIBackupRestore(c *gin.Context) {
 		return
 	}
 
+	// Matter's state in the backup replaces the running one: both stop first, so they cannot
+	// write their state from memory over the restored files
+	bridge, ctl, err := backupHasMatter(zipPath, s.serverDir)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to restore backup: %v", err)})
+		return
+	}
+	if bridge && s.matter != nil {
+		s.matter.Stop()
+	}
+	if ctl && s.matterCtl != nil {
+		s.matterCtl.Stop()
+	}
+	for dir, on := range map[string]bool{matterBridgeDir: bridge, mc.DirName: ctl} {
+		if !on {
+			continue
+		}
+		p := filepath.Join(s.serverDir, dir)
+		err := os.RemoveAll(p)
+		if err == nil {
+			err = os.Mkdir(p, 0o700)
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to restore backup: %v", err)})
+			return
+		}
+	}
+
 	// Extract ZIP to serverDir
 	if err := extractBackupZip(zipPath, s.serverDir); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to restore backup: %v", err)})
@@ -315,12 +344,37 @@ func (s *Server) handleAPIBackupRestore(c *gin.Context) {
 			log.Printf("Warning: Failed to reload Lua after restore: %v", err)
 		}
 	}
+	if bridge && s.matter != nil {
+		if err := s.matter.Start(); err != nil {
+			log.Printf("[Matter] after restore: %v", err)
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"success":      true,
-		"restoredFrom": req.Filename,
-		"safetyBackup": safetyFilename,
+		"success":         true,
+		"restoredFrom":    req.Filename,
+		"safetyBackup":    safetyFilename,
+		"restartRequired": ctl && s.matterCtl != nil, // the controller starts again only with vclu
 	})
+}
+
+// matterBridgeDir is the Matter bridge's directory in the data directory (pkg/matter).
+const matterBridgeDir = "matter"
+
+// backupHasMatter reports whether the backup has files of the Matter bridge and of the controller.
+func backupHasMatter(zipPath, dataDir string) (bridge, ctl bool, err error) {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return false, false, fmt.Errorf("failed to open zip: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	base := filepath.Base(dataDir) + "/"
+	for _, f := range r.File {
+		name := filepath.ToSlash(f.Name)
+		bridge = bridge || strings.HasPrefix(name, base+matterBridgeDir+"/")
+		ctl = ctl || strings.HasPrefix(name, base+mc.DirName+"/")
+	}
+	return bridge, ctl, nil
 }
 
 // extractBackupZip extracts a ZIP archive to the data directory
@@ -368,7 +422,11 @@ func extractBackupZip(zipPath string, destDir string) error {
 			return fmt.Errorf("failed to open zip entry %s: %w", f.Name, err)
 		}
 
-		outFile, err := os.Create(destPath)
+		perm := f.Mode().Perm() // Matter's keys stay 0600
+		if perm == 0 {
+			perm = 0o644
+		}
+		outFile, err := os.OpenFile(destPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 		if err != nil {
 			rc.Close()
 			return fmt.Errorf("failed to create file %s: %w", destPath, err)
@@ -603,10 +661,8 @@ func createBackupZip(zipPath string, dataDir string) error {
 		if base := filepath.Base(path); base == localKeyFile || base == localCertFile {
 			return nil
 		}
-		// nor the Matter bridge's keys (pkg/matter): restored elsewhere, it pairs again
-		if info.IsDir() && path == filepath.Join(dataDir, "matter") {
-			return filepath.SkipDir
-		}
+		// the Matter bridge's keys and the controller's fabric, CA and devices are in it: a
+		// restored vclu keeps its pairings
 		// the bell's entries say what happened here, not how to set it up again
 		if path == notify.Path(dataDir) {
 			return nil

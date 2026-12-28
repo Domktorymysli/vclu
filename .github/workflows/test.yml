@@ -33,6 +33,12 @@ jobs:
         # -coverpkg: Lua harness tests in pkg/lua run code of other packages too
         run: go test ./... -timeout 5m -coverpkg=./... -coverprofile=coverage.out
 
+      # Where a draft test spends its time in a house of 400 modules (#431), for comparison between runs
+      - name: Draft test benchmark
+        run: |
+          set -o pipefail
+          go test ./pkg/mcp -run '^$' -bench DraftTestMCP -benchtime 10x -count 1 2>&1 | grep -E '^(Benchmark|ok|FAIL|---)'
+
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -1
 

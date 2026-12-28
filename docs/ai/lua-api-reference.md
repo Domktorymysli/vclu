@@ -20,7 +20,7 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
-- [Dashboard](#dashboard) (100 functions)
+- [Dashboard](#dashboard) (102 functions)
 - [core.Draw](#coredraw) (15 functions)
 - [lib.panel](#libpanel) (55 functions)
 - [objects.RemotePanel](#objectsremotepanel) (6 functions)
@@ -28,12 +28,13 @@ Only public API is listed — internal/private functions are omitted.
 - [GPIO_DOUT](#gpio_dout) (1 functions)
 - [GPIO_DIN](#gpio_din) (1 functions)
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
-- [PluginAPI](#pluginapi) (2 functions)
+- [PluginAPI](#pluginapi) (4 functions)
 - [Wire](#wire) (13 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
 - [core.Matter](#corematter) (4 functions)
 - [core.Notifications](#corenotifications) (1 functions)
+- [core.Notify](#corenotify) (11 functions)
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
 - [lib.cct](#libcct) (1 functions)
 - [lib.tasmota](#libtasmota) (5 functions)
@@ -638,7 +639,7 @@ Checks if this object is currently exposed.
 
 ### `VirtualThermostat:new(name, opts) → VirtualThermostat The new thermostat`
 
-Creates a thermostat that switches `output` by the temperature of `source`. The output is switched off at once (also after a restart or a reload) and goes on only on a reading that arrives after; the source's value at creation does not count. Options: source (object with getValue, or its path), output (object with switchOn and switchOff, or its path), hysteresis (0.5 °C), direction ("heat" or "cool"), setpoint (21), holiday (16 heating, 28 cooling), min (5), max (35), staleAfter (900 s without a change of the source's value: output off), maxOn (s on in one go, then off until a setting changes; default no limit), lease (s >= 30, a Grenton DOUT or dimmer only: switched on for that long and renewed, so the CLU switches it off when vCLU stops), persist (true or a key: set point, mode and state survive restarts). Comfort control, not a safety device: what each failure does is in docs/ai/examples.md, "What happens when".
+Creates a thermostat that switches `output` by the temperature of `source`. The output is switched off at once (also after a restart or a reload) and goes on only on a reading that arrives after; the source's value at creation does not count. Options: source (object with getValue, or its path), output (object with switchOn and switchOff, or its path), hysteresis (0.5 °C), direction ("heat" or "cool"), setpoint (21), holiday (16 heating, 28 cooling), min (5), max (35), staleAfter (900 s without a change of the source's value, or a Grenton source's report of it: output off), maxOn (s on in one go, then off until a setting changes; default no limit), lease (s >= 30, a Grenton DOUT or dimmer only: switched on for that long and renewed, so the CLU switches it off when vCLU stops), persist (true or a key: set point, mode and state survive restarts). Comfort control, not a safety device: what each failure does is in docs/ai/examples.md, "What happens when".
 
 - `name` (string) — Name (also the persist key with persist = true)
 - `opts` (table) — Options, see above
@@ -888,7 +889,7 @@ Each command needs a confirmation, from the cloud's app, by voice or from an API
 
 ### `ExposedHandle:maxOn(s) → ExposedHandle self for chaining`
 
-Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried, logged as an error and sent as a notification. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
+Switch the output off once it has been on for this many seconds, whoever switched it on: a dashboard, Home Assistant, HomeKit, MCP, module code, an OM script or a wall button (maxOn subscribes a Grenton object, also with Sync off). A repeated ON does not extend it; the start survives a restart and a Lua reload (a reload switches nothing off). An off that does not happen is retried with backoff and logged as an error; from the second failed try the home gets one important notification (sender "system:maxOn", along its route; e.g. "Pompa (Kotłownia) nie wyłącza się po 30 min. vclu próbuje dalej.", the dashboard name and area, Polish or with OutputGuard.LANG = "en" English) and one more once it is off. :maxOn(false) removes it. A hidden object is guarded too (by its registry path or id).
 
 - `s` (number) — Seconds > 0, or false
 
@@ -1117,7 +1118,7 @@ Where the house is, for sunrise and sunset in times ('sunset-30m'): degrees, eas
 
 ### `Builder:notify(channel)`
 
-Default channel for reminders: function(e) or an object with :send(e). @api public
+Default channel for reminders: function(e), an object with :send(e), or true for Notify (sender "calendar:<id>", its route on the Powiadomienia page); false for none. Without it a reminder only fires on('reminder'). @api public
 
 ### `Builder:clock(opts)`
 
@@ -1359,7 +1360,7 @@ Add a link widget to this section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `icon` (string) — Bootstrap icon name
-- `url` (string) — |function URL string or function() -> string
+- `url` (string) — |function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 - `opts` (table) — Optional: {disabled=function()->bool, visible=function()->bool}
 
 ### `SectionHandle:chart(id, label, metricPath, opts)`
@@ -1737,9 +1738,9 @@ Set the poll interval in seconds. A page gets state changes at once over its Web
 
 ### `DashboardBuilder:theme(t)`
 
-Set the dashboard theme.
+Set the dashboard theme: a table, or a function returning one that vclu calls each time the page or its definition is served (an error or no table: no theme, logged once until it gives one again).
 
-- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}
+- `t` (table) — {accent, background, cardBg, text (CSS colours), wallpaper ("media:<name>", a /path of this vclu or an https:// address; anything else is dropped with a log line)}, or a function returning it
 
 ### `DashboardBuilder:tabGroup(name)`
 
@@ -1749,13 +1750,21 @@ Add this dashboard to a named tab group for navigation.
 
 ### `DashboardBuilder:remote(spec)`
 
-Make the dashboard reachable through vclu cloud: :remote() (or true), :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
+Make the dashboard reachable from the apps: :remote() (or true) through vclu cloud and on the home network, :remote(false) to take it back, or a table {pin = true (remote viewers also enter the PIN), poll = seconds (default 5, at least 2), lan = true (only on the home network, never through the cloud)}. Every member of the home sees it, or with :roles(...) only those given one of those roles in the cloud. Without it the dashboard never leaves the house. Widgets narrow it with opts.remote: false (not sent), 'readonly', or {confirm = true}.
 
 - `spec` (boolean) — |table|nil nothing or true, false, or the options
 
 ### `DashboardBuilder:roles(...)`
 
 Who sees the remote dashboard in vclu cloud: people given one of these roles there (e.g. 'domownicy', 'gosia'). The cloud decides; vCLU only passes the names on. Without it every member of the home sees it. A function instead of names decides again and again (e.g. the cleaner only on Tuesdays 9-13): it returns the roles as a table, and the cloud gets each change within about 15 s; nil, an empty table or an error hide the dashboard from everyone in the cloud.
+
+### `DashboardBuilder:car()`
+
+Mark the dashboard for the apps' car screen: at most 6 widgets in one section (no header), only toggle, button, gate (with hold = false) and cover, no hold, no visible, no remote = false, no lan = true (a car is away from home); it must be :remote(). It may have :remote({ pin = true }) with its :pin(): the apps keep the PIN on the phone behind Face ID or the fingerprint and send it with the action; it is never typed in the car. Checked when the module loads; it stays an ordinary dashboard too. A label over 12 characters is cut in the car (a warning).
+
+### `SectionHandle:car()`
+
+Mark the dashboard for the apps' car screen (see DashboardBuilder:car).
 
 ### `DashboardBuilder:header()`
 
@@ -1843,7 +1852,7 @@ Add a link widget to the current section.
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `icon` (string) — Bootstrap icon name
-- `url` (string) — |function URL string or function() -> string
+- `url` (string) — |function http(s):// URL, a path starting with /, tel:, mailto: or a dashboard id; or function() -> one of these (anything else: no link, the tile disabled)
 - `opts` (table) — Optional: {disabled=function()->bool, visible=function()->bool}
 
 ### `DashboardBuilder:chart(id, label, metricPath, opts)`
@@ -2877,7 +2886,7 @@ Publish state update for object
 
 ### `Plugin:dashboard(id) → table DashboardBuilder (in a module: the access chain)`
 
-A dashboard of the plugin's own: the builder of Dashboard.new (name, icon, auth, poll, section, widgets, build). Its id is <shortId>_<id> ("-" as "_"), at /d/<that id>; auth is "session" unless set. Widgets reaching the house by name (area, floor, room, covers, calendar, schedule, chart, bars) are not available. Removed when the plugin stops. In a module, Plugin.getPlugin(id):dashboard(id) is the same chain for who opens a dashboard the plugin declares in plugin.json "dashboards": name, icon, auth ("session", "pin", "public", "off": not served, not listed), pin, remote and roles, as on Dashboard.new; each call applies at once (no :build()), a new chain replaces the last, a Lua reload clears it. The widgets stay the plugin's; a plugin never sets this for itself or another plugin.
+A dashboard of the plugin's own: the builder of Dashboard.new (name, icon, auth, poll, section, widgets, build). Its id is <shortId>_<id> ("-" as "_"), at /d/<that id>; auth is "session" unless set. Widgets reaching the house by name (area, floor, room, covers, calendar, schedule, chart, bars) are not available, nor scene: :widget(name, id, label, options, opts) places the plugin's own plugin:widget (by its name; no object options, no "user" actions, no opts.actions; plugin:has("dashboard:widget")). Removed when the plugin stops. In a module, Plugin.getPlugin(id):dashboard(id) is the same chain for who opens a dashboard the plugin declares in plugin.json "dashboards": name, icon, auth ("session", "pin", "public", "off": not served, not listed), pin, remote and roles, as on Dashboard.new; each call applies at once (no :build()), a new chain replaces the last, a Lua reload clears it. The widgets stay the plugin's; a plugin never sets this for itself or another plugin.
 
 - `id` (string) — Lower-case letters, digits and _ (in a module: the id in plugin.json "dashboards")
 
@@ -2889,7 +2898,7 @@ Plugin.getPlugin("@vclu/zakupy"):dashboard("lista"):name("Zakupy"):auth("public"
 
 ### `Plugin:widget(name, spec) → string The type's full name, "<plugin id>.<name>"`
 
-A dashboard widget the user places on a dashboard of theirs: section:widget("<shortId>.<name>", id, label, options, opts). The core checks the options at the user's line; draw(s, o, given) builds the scene once per definition (Draw's builder, docs/scene-contract.md), values(o) gives its variables on every poll, actions[name](o, value) runs on a tap or a drag after the dashboard's checks, and strings translates the scene's Polish strings. In o a "value" option is its value of the moment (nil before a home object's first report: given.name is true for every option the user gave, so draw keeps the part it needs) and an "object" option a home object read-only: the plugin changes only its own objects; an action marked "user" is one the user maps in opts.actions to act on the house. Removed when the plugin stops.
+A dashboard widget the user places on a dashboard of theirs: section:widget("<shortId>.<name>", id, label, options, opts). The core checks the options at the user's line; draw(s, o, given) builds the scene once per definition (Draw's builder, docs/scene-contract.md), values(o) gives its variables on every poll, actions[name](o, value) runs on a tap or a drag after the dashboard's checks, and strings translates the scene's Polish strings. In o a "value" option is its value of the moment (nil before a home object's first report: given.name is true for every option the user gave, so draw keeps the part it needs) and an "object" option a home object read-only: the plugin changes only its own objects; an action marked "user" is one the user maps in opts.actions to act on the house. The plugin places it on its own dashboard too: plugin:dashboard(id) ... :widget(name, ...). Removed when the plugin stops.
 
 - `name` (string) — Lower-case letters, digits and _; the type is "<shortId>.<name>"
 - `spec` (table) — { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o, given), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
@@ -2898,6 +2907,31 @@ A dashboard widget the user places on a dashboard of theirs: section:widget("<sh
 
 ```lua
 plugin:widget("aquarium", { options = { temp = { type = "value" } }, draw = function(s, o) s:size(400, 240); s:text{ x = 200, y = 120, text = Draw.bind("temp", { format = "%.1f °C" }) } end, values = function(o) return { temp = o.temp } end })
+```
+
+### `Plugin:notify(opts) → string|nil The notification's id; nil and why when no channel took it`
+
+A notification (permission notify). Its sender is the plugin ("plugin:<id>"): where it goes is the user's route for it on the Powiadomienia page, a push to the admins by default; the plugin names no channel or person. The user may mute it. Limited to 2 a minute and 10 an hour. plugin.json declares "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
+
+- `opts` (table) — { title, body, priority = "normal"|"high", tag (a newer one with it replaces the older in the app), open (a dashboard of plugin.json "dashboards") }
+
+**Returns:** string|nil The notification's id; nil and why when no channel took it
+
+```lua
+plugin:notify({ title = "Zmywarka", body = "Skończyła", tag = "dishwasher" })
+```
+
+### `Plugin:notifyChannel(name, spec) → string The channel's id`
+
+A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>": the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's path, "/d/<id>", or nil, also for a LAN-only one; from: the sender's id), and returns true when delivered, or false and why; an error or anything but true (nil too) is tried once more. At most 4 channels a plugin. plugin.json declares "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
+
+- `name` (string) — Lower-case letters, digits and _
+- `spec` (table) — { label = "Telegram: rodzina", send = function(msg) end }
+
+**Returns:** string The channel's id
+
+```lua
+plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) local ok, err = sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")); return ok == true, err end })
 ```
 
 ---
@@ -3044,7 +3078,7 @@ bind(lamp, zigbee, { map = function(v) return v * 100 end, unmap = function(v) r
 
 ### `Cloud.notify(opts, body) → string|nil The notification's id; nil and the reason when not sent`
 
-Sends a notification to the members' phones. opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). Cloud.notify(title, body) is the short form.
+Sends a notification through Notify as the sender "general": a push to the members' phones unless its route says otherwise (to narrows the push). opts: title (required), body, priority ("normal" or "high"), to ("all", "admins" or a list of cloud ids), tag (a newer one with the same tag replaces it), open (a dashboard id; left out of the push for one with :remote({lan = true})), actions (up to 3 buttons { label, run = function(who) ... end, roles = { "admin" } (who may press it; "admin" includes the owner), id }; run returns the text shown, or false and why), expires (seconds the buttons work, default 3600). A title over 200 bytes or a body over 2000 is cut, with a warning in the log. Cloud.notify(title, body) is the short form.
 
 - `opts` (table) — |string The options, or the title
 - `body` (string) — |nil The body, with a title
@@ -3146,6 +3180,74 @@ Calls fn(n) for each notification of the panel's bell: n = { id, kind ("state"|"
 - `fn` (function) — The handler
 
 **Returns:** function Call it to stop
+
+---
+
+## core.Notify
+
+### `Notify.channel(name, spec) → string The channel's id (its name)`
+
+A channel notifications can go through: send(msg) gets msg = { id, title, body, priority, tag, link, from } and returns true when delivered, or false and why; an error, false or anything but true (nil too) is tried once more. Routes name it by its name.
+
+- `name` (string) — Lower-case letters, digits and _ (at most 32), not "push"
+- `spec` (table) — { label = "ntfy: Jan", send = function(msg) ... return true end }
+
+**Returns:** string The channel's id (its name)
+
+```lua
+Notify.channel("ntfy_jan", { label = "ntfy: Jan", send = function(msg) return HTTP:new():post("https://ntfy.sh/dom-jan", msg.title).status == 200 end })
+```
+
+### `Notify.route(sender, list)`
+
+Where a sender's notifications go unless the Powiadomienia page says otherwise: a list of channel ids; { id, high = true } takes high priority only. Again replaces it.
+
+- `sender` (string) — "general", a module's :from() id, "plugin:<id>", "calendar:<id>" or "system:maxOn"
+- `list` (table) — Channel ids: "push", "push:admins", a module's channel, "<plugin id>:<name>"
+
+```lua
+Notify.route("alarm", { "push", "@vclu/telegram:rodzina", { "ntfy_jan", high = true } })
+```
+
+### `Notify.new(title) → table The builder`
+
+A notification to build: :body(text), :priority("high"), :tag(t), :open(dashboardId), :actions{...}, :from(id), then :send(). A title over 200 bytes or a body over 2000 is cut, with a warning in the log.
+
+- `title` (string) — The title
+
+**Returns:** table The builder
+
+### `Builder:body(text)`
+
+The text under the title; over 2000 bytes it is cut. @api public
+
+### `Builder:priority(p)`
+
+"normal" (default) or "high": a route's channels marked high get high only; high sounds at once in the app. @api public
+
+### `Builder:tag(t)`
+
+A newer notification with the same tag replaces the older (in the app). @api public
+
+### `Builder:from(id)`
+
+Who speaks ("alarm", "pralka"): its route, mute and counters; without it "general". @api public
+
+### `Builder:open(dashboardId)`
+
+The dashboard a tap opens (its id, as Cloud.notify's open); other channels get it as msg.link, a LAN-only one (:remote({lan = true})) neither. @api public
+
+### `Builder:actions(list)`
+
+Up to 3 buttons in the app (push only), as Cloud.notify's actions: { label, run = function(who) ... end, roles = { "admin" }, id }. @api public
+
+### `Builder:send()`
+
+Sends it. @return string|nil The id; nil and why when no channel took it @api public
+
+### `Notify.send(title, body)`
+
+Notify.new(title):body(body):send(), sender "general"; a title over 200 bytes or a body over 2000 is cut. @return string|nil The id; nil and why @api public
 
 ---
 

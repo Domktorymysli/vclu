@@ -449,3 +449,19 @@ func TestBindRevertErrors(t *testing.T) {
 		}
 	}
 }
+
+// A dimmer whose state is not known yet (a device's first reading) takes a number without
+// an error, and the first brightness above 0 is a switch-on.
+func TestDimmerFirstReading(t *testing.T) {
+	engine := newBindEngine(t)
+	got := mustExec(t, engine, `
+local dim = VirtualDimmer:new("dim")
+dim._state = nil
+local on = 0
+dim:onSwitchOn(function() on = on + 1 end)
+dim:updateState(0.4)
+return tostring(dim:getValue()) .. " " .. on`)
+	if got != "0.4 1" {
+		t.Fatalf("got %q", got)
+	}
+}

@@ -199,7 +199,8 @@ func TestViewerCtxLua(t *testing.T) {
 	c.Set(ctxRemoteRole, "member")
 	c.Set(ctxRemoteActor, "client:7")
 	c.Set(ctxViewerRoles, []string{`a"b`})
-	if got := viewerCtxLua(c, ""); got != `{ role = "member", roles = "[\"a\\\"b\"]", client = true, }` {
+	c.Set(ctxLAN, true)
+	if got := viewerCtxLua(c, ""); got != `{ role = Dashboard.API._via("member", "lan"), roles = "[\"a\\\"b\"]", client = true, }` {
 		t.Errorf("client: %s", got)
 	}
 }
