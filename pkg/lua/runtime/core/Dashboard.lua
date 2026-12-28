@@ -2939,14 +2939,16 @@ end
 -- @api public
 function DashboardBuilder:auth(s)
     self._auth = s
+    self._authSet = true
     return self
 end
 
---- Set the PIN code for pin-authenticated dashboards.
--- @param s string PIN code (used when auth="pin")
+--- Set the PIN code: without :auth(...) the panel asks for it too (auth "pin"); :auth("public") keeps the panel open and the PIN only for remote{pin = true}.
+-- @param s string PIN code
 -- @api public
 function DashboardBuilder:pin(s)
     self._pin = s
+    if s ~= nil and not self._authSet then self._auth = 'pin' end -- a PIN given is asked for in the panel too
     return self
 end
 
@@ -3880,6 +3882,9 @@ end
 -- build(); level points a car dashboard's errors at the module's line
 ;(function()
 function DashboardBuilder:_build(level)
+    if self._remote and self._remote.pin and self._pin == nil then
+        error('dash:remote({ pin = true }) needs the PIN: add :pin("1234"), or the apps never get this dashboard', level)
+    end
     if self._car then
         if not self._remote then error('dash:car: a car dashboard is for the apps: call :remote()', level) end
         if self._remote.cloud == false then
@@ -4322,7 +4327,12 @@ local function resolveDashboard(id, bare)
     end
     -- Auto-build if the function didn't call build()
     if not _dashboards[id] or _dashboards[id]._isDynamic then
-        builder:build()
+        ok, err = pcall(builder.build, builder) -- a refused dashboard is this one's error, not every list's
+        if not ok then
+            _dashboards[id] = entry
+            Logger:getShared():warn("[DASHBOARD] Dynamic build error for '" .. id .. "': " .. tostring(err))
+            return nil
+        end
     end
     local result = _dashboards[id]
     -- Restore the dynamic sentinel so next call rebuilds again

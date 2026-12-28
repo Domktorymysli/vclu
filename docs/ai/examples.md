@@ -856,6 +856,9 @@ Dashboard.new('home')
 
 `:remote()` puts a dashboard in the vclu app both through vclu cloud and on the home network.
 `{ lan = true }` keeps it to the home network: the cloud never gets its name, values or actions.
+`remote({ pin = true })` needs the dashboard's `:pin(...)`: without it the module does not load.
+`:pin(...)` alone asks for the PIN in the panel too; `:auth('public')` keeps the panel open and the
+PIN only for the apps.
 
 ```lua
 -- File: modules/dashboards/sejf.lua
@@ -2014,7 +2017,7 @@ other), and its actions go the same way, with the same `:roles()`, `remote = 're
   dashboard must be `:remote()`.
 
 A car dashboard may have a remote PIN, as any remote dashboard: `:remote({ pin = true })` with its
-own `:pin('1234')`. The apps ask for the PIN once, on the phone, and keep it there behind Face ID,
+own `:pin('1234')` (without it the module does not load). The apps ask for the PIN once, on the phone, and keep it there behind Face ID,
 Touch ID or the fingerprint; a tap in the car unlocks it with the phone's check and sends it with
 the action. It is never typed in the car, and the dashboards list carries only `pin: true`.
 

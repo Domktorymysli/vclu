@@ -206,7 +206,7 @@ func TestCarDashboardActionsAreTheWidgets(t *testing.T) {
 }
 
 // A car dashboard behind a remote PIN (#510), in any order: listed with pin, car and items and
-// never the PIN; its auth is the PIN's, as on any PIN dashboard; without :pin() it stays closed.
+// never the PIN; its auth is the PIN's, as on any PIN dashboard; without :pin() it does not load.
 func TestCarDashboardPin(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
@@ -220,7 +220,9 @@ func TestCarDashboardPin(t *testing.T) {
 			t.Errorf("order %d: %s", i+1, e)
 		}
 	}
-	mustExec(t, engine, `Dashboard.new('nopin'):car():remote({ pin = true }):section('S'):button('b', 'B', 'i', function() end):build()`)
+	if e := inModule(t, engine, "nopin", `Dashboard.new('nopin'):car():remote({ pin = true }):section('S'):button('b', 'B', 'i', function() end):build()`); !strings.Contains(e, "modules/nopin.lua:1:") || !strings.Contains(e, ":pin(") {
+		t.Errorf("a PIN car dashboard without :pin(): %q", e)
+	}
 	var list []struct {
 		ID    string    `json:"id"`
 		Pin   bool      `json:"pin"`
