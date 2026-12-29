@@ -1,5 +1,69 @@
 # Changelog
 
+## v1.17.0 (2026-12-29)
+
+### English
+
+**Highlights:** Matter devices of other brands in vclu; one way to send notifications, with a Powiadomienia page and channels from plugins; dashboards for the car screen.
+
+**Before you update**
+- A dashboard with `:remote({ pin = true })` needs its `:pin("1234")`, or the module stops loading ([#517](https://github.com/Domktorymysli/vclu/issues/517)).
+- `:pin()` without `:auth()` now asks for the PIN in the panel too; add `:auth('public')` to keep the panel open ([#517](https://github.com/Domktorymysli/vclu/issues/517)).
+- A `link` tile opens only `http(s)://`, `tel:`, `mailto:` or a panel page; another address stops the module ([#505](https://github.com/Domktorymysli/vclu/pull/505)).
+- An AI agent promotes a module only after its test passed, or asks you first ([#432](https://github.com/Domktorymysli/vclu/issues/432)).
+
+**New**
+- Matter devices: pair a Shelly plug or another Matter device with its sticker code and use it as a vclu object ([#470](https://github.com/Domktorymysli/vclu/pull/470)).
+- Notifications: modules say what happened, routes say where it goes: the app, Telegram, your own channel ([#363](https://github.com/Domktorymysli/vclu/issues/363)).
+- Powiadomienia page: who sends where, mute a sender, test a channel ([#363](https://github.com/Domktorymysli/vclu/issues/363)).
+- Car dashboards: up to 6 big buttons for the apps' car screen, optionally behind a PIN kept on the phone; CarPlay comes in the next iPhone app ([#468](https://github.com/Domktorymysli/vclu/issues/468)).
+- `:remote({ lan = true })`: a dashboard in the app only on the home network, never through the cloud ([#473](https://github.com/Domktorymysli/vclu/issues/473)).
+- `:theme()` takes a function: the dashboard's look follows the home, day and night ([#512](https://github.com/Domktorymysli/vclu/issues/512)).
+- Lists: tap an item to edit it in place (`onEdit`) ([#487](https://github.com/Domktorymysli/vclu/issues/487)).
+- Plugins: their own widgets on their own dashboard, working right after install ([#481](https://github.com/Domktorymysli/vclu/issues/481)).
+- Plugin wizard: select all devices at once. Thanks @VonXavier ([#360](https://github.com/Domktorymysli/vclu/issues/360)).
+- AI agents: draft tests are 3-4× faster and see the CLU's last values ([#431](https://github.com/Domktorymysli/vclu/issues/431), [#474](https://github.com/Domktorymysli/vclu/issues/474)).
+
+**Fixes**
+- A thermostat no longer switches off when the temperature stays the same for 15 minutes ([#490](https://github.com/Domktorymysli/vclu/issues/490)).
+- MQTT subscriptions made at start are no longer lost after a restart ([#491](https://github.com/Domktorymysli/vclu/issues/491)).
+- `:maxOn` notifications name the device and come once per incident ([#460](https://github.com/Domktorymysli/vclu/issues/460)).
+- A thermostat or light changed right after a Matter command no longer jumps back in Apple Home ([#503](https://github.com/Domktorymysli/vclu/issues/503)).
+- Smaller fixes: a help link on every panel page, myGrenton import keeps widgets without an action, buttons in the admins' push work ([#515](https://github.com/Domktorymysli/vclu/pull/515), [#506](https://github.com/Domktorymysli/vclu/pull/506), [#518](https://github.com/Domktorymysli/vclu/issues/518)).
+
+Full list: https://github.com/Domktorymysli/vclu/compare/v1.16.1...v1.17.0
+
+### Po polsku
+
+**Najważniejsze:** urządzenia Matter innych marek w vclu; jeden sposób wysyłania powiadomień, ze stroną Powiadomienia i kanałami z pluginów; dashboardy na ekran samochodu.
+
+**Przed aktualizacją**
+- Dashboard z `:remote({ pin = true })` musi mieć `:pin("1234")`, inaczej moduł się nie załaduje ([#517](https://github.com/Domktorymysli/vclu/issues/517)).
+- `:pin()` bez `:auth()` pyta teraz o PIN także w panelu; dopisz `:auth('public')`, jeśli panel ma zostać otwarty ([#517](https://github.com/Domktorymysli/vclu/issues/517)).
+- Kafel `link` otwiera tylko `http(s)://`, `tel:`, `mailto:` albo stronę panelu; inny adres zatrzymuje moduł ([#505](https://github.com/Domktorymysli/vclu/pull/505)).
+- Agent AI wgrywa moduł dopiero po udanym teście albo najpierw pyta Ciebie ([#432](https://github.com/Domktorymysli/vclu/issues/432)).
+
+**Nowe**
+- Urządzenia Matter: sparuj gniazdko Shelly albo inne urządzenie Matter kodem z naklejki i używaj go jak obiektu vclu ([#470](https://github.com/Domktorymysli/vclu/pull/470)).
+- Powiadomienia: moduł mówi, co się stało, a trasa, dokąd to idzie: aplikacja, Telegram, własny kanał ([#363](https://github.com/Domktorymysli/vclu/issues/363)).
+- Strona Powiadomienia: kto wysyła dokąd, wyciszanie nadawcy, test kanału ([#363](https://github.com/Domktorymysli/vclu/issues/363)).
+- Dashboardy do samochodu: do 6 dużych przycisków na ekran auta, także z PIN-em trzymanym w telefonie; CarPlay w kolejnej wersji aplikacji na iPhone'a ([#468](https://github.com/Domktorymysli/vclu/issues/468)).
+- `:remote({ lan = true })`: dashboard w aplikacji tylko w sieci domowej, nigdy przez chmurę ([#473](https://github.com/Domktorymysli/vclu/issues/473)).
+- `:theme()` przyjmuje funkcję: wygląd dashboardu idzie za domem, w dzień i w nocy ([#512](https://github.com/Domktorymysli/vclu/issues/512)).
+- Listy: stuknij pozycję, żeby ją poprawić w miejscu (`onEdit`) ([#487](https://github.com/Domktorymysli/vclu/issues/487)).
+- Pluginy: własne widgety na własnym dashboardzie, działają zaraz po instalacji ([#481](https://github.com/Domktorymysli/vclu/issues/481)).
+- Kreator pluginu: zaznacz wszystkie urządzenia naraz. Dzięki @VonXavier ([#360](https://github.com/Domktorymysli/vclu/issues/360)).
+- Agenci AI: testy szkiców 3-4× szybsze i z ostatnimi wartościami z CLU ([#431](https://github.com/Domktorymysli/vclu/issues/431), [#474](https://github.com/Domktorymysli/vclu/issues/474)).
+
+**Poprawki**
+- Termostat nie wyłącza się, gdy temperatura przez 15 minut stoi w miejscu ([#490](https://github.com/Domktorymysli/vclu/issues/490)).
+- Subskrypcje MQTT robione przy starcie nie giną po restarcie ([#491](https://github.com/Domktorymysli/vclu/issues/491)).
+- Powiadomienia `:maxOn` podają nazwę urządzenia i przychodzą raz na zdarzenie ([#460](https://github.com/Domktorymysli/vclu/issues/460)).
+- Termostat albo światło zmienione zaraz po komendzie z Matter nie wraca już do starego stanu w Apple Home ([#503](https://github.com/Domktorymysli/vclu/issues/503)).
+- Drobne poprawki: link do pomocy na każdej stronie panelu, import myGrenton zachowuje widgety bez akcji, działają przyciski w pushu dla adminów ([#515](https://github.com/Domktorymysli/vclu/pull/515), [#506](https://github.com/Domktorymysli/vclu/pull/506), [#518](https://github.com/Domktorymysli/vclu/issues/518)).
+
+Pełna lista: https://github.com/Domktorymysli/vclu/compare/v1.16.1...v1.17.0
+
 ## v1.16.1 (2026-12-23)
 
 ### English
