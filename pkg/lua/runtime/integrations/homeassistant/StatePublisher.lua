@@ -535,10 +535,10 @@ function HAStatePublisher.republishCluAvailability()
     if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance or not ExposedObjects then return end
     local seen = {}
     for _, h in pairs(ExposedObjects:list()) do
-        local clu = h:_clu()
-        if clu and not seen[clu] and h.options.mqtt ~= false then
-            seen[clu] = true
-            publishCluAvailability(clu:_serial(), h:isAvailable())
+        local link = h:_linkId()
+        if link and not seen[link] and h.options.mqtt ~= false then
+            seen[link] = true
+            publishCluAvailability(link, h:isAvailable())
         end
     end
 end
@@ -846,9 +846,8 @@ local function onObjectExposed(data)
 
     -- An object on a CLU is available while vCLU runs and the CLU answers (published
     -- before the discovery: HA waits for every topic of the list)
-    local clu = handle and handle:_clu()
-    if clu then
-        local serial = clu:_serial()
+    local serial = handle and handle:_linkId()
+    if serial then
         if not HAStatePublisher._cluAnnounced[serial] then publishCluAvailability(serial, handle:isAvailable()) end
         discoveryPayload.availability_topic = nil
         discoveryPayload.payload_available = nil

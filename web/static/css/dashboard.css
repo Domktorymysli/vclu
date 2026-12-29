@@ -1956,6 +1956,9 @@ label.dash-list-body { cursor: pointer; }
     overflow-wrap: anywhere;
 }
 .dash-list-label { font-size: 0.95rem; }
+.dash-list-label.editable { cursor: text; }
+.dash-list-text.editing { flex: 1; }
+.dash-list-edit { width: 100%; min-height: 36px; padding: 4px 10px; }
 .dash-list-note {
     font-size: 0.78rem;
     opacity: 0.6;

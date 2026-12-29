@@ -19,7 +19,8 @@ import (
 )
 
 // perfHouse is a data directory the size of a real house: a vCLU om.lua with
-// user functions and 8 CLU proxies generated from an OM export.
+// user functions, 8 CLU proxies generated from an OM export and 400 modules
+// (timers, exposed objects, dashboards) running in the live runtime.
 type perfHouse struct {
 	serverDir string
 	ws        *workspace.Workspace
@@ -83,11 +84,26 @@ func newPerfHouse(tb testing.TB) *perfHouse {
 	}
 	se := NewSandboxEngine(runtimePath, a, serverDir, ws)
 
-	// the live runtime with the same proxies, its loop running
+	modules := filepath.Join(serverDir, "modules")
+	if err := os.MkdirAll(modules, 0755); err != nil {
+		tb.Fatal(err)
+	}
+	for i := range perfModules {
+		if err := os.WriteFile(filepath.Join(modules, fmt.Sprintf("m%03d.lua", i)), []byte(perfModule(i)), 0644); err != nil {
+			tb.Fatal(err)
+		}
+	}
+
+	// the live runtime with the same proxies and modules, its loop running
 	live := vclulua.NewLuaEngine()
 	for _, p := range proxies {
 		if _, err := live.Execute(p); err != nil {
 			tb.Fatal(err)
+		}
+	}
+	for _, r := range live.LoadUserModules(serverDir) {
+		if !r.OK {
+			tb.Fatalf("module %s: %s", r.Name, r.Error)
 		}
 	}
 	stop := make(chan struct{})
@@ -115,6 +131,28 @@ func newPerfHouse(tb testing.TB) *perfHouse {
 	return &perfHouse{serverDir: serverDir, ws: ws, se: se, live: live, srv: srv, http: srv.Handler()}
 }
 
+const perfModules = 400
+
+// perfModule is one of the house's modules: an exposed switch and a timer, every 20th a dashboard.
+func perfModule(i int) string {
+	src := fmt.Sprintf(`
+local sw = VirtualSwitch:new("perf_sw_%[1]d")
+sw:expose({ name = "Switch %[1]d" })
+local ticks = 0
+EventBus:getShared():setInterval(function() ticks = ticks + 1 end, 60000)
+`, i)
+	if i%20 == 0 {
+		src += fmt.Sprintf(`
+local d = Dashboard.new("perf%[1]d"):name("Perf %[1]d")
+d:section("Lights")
+for j = 1, 10 do
+  d:toggle("t" .. j, "Light " .. j, "bulb", function() return sw:getValue() end, function(x) sw:setValue(x) end)
+end
+`, i)
+	}
+	return src
+}
+
 // perfDashboard is a dashboard module, the kind most draft tests load.
 const perfDashboard = `
 local d = Dashboard.new("perf"):name("Perf")
@@ -127,8 +165,12 @@ end
 
 // call sends one tools/call over the MCP HTTP handler, as a client does.
 func (h *perfHouse) call(tb testing.TB) (time.Duration, int, map[string]any) {
+	return h.callPath(tb, "modules/dashboards/perf.lua")
+}
+
+func (h *perfHouse) callPath(tb testing.TB, path string) (time.Duration, int, map[string]any) {
 	tb.Helper()
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vclu_draft_test","arguments":{"path":"modules/dashboards/perf.lua"}}}`
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vclu_draft_test","arguments":{"path":"` + path + `"}}}`
 	req := httptest.NewRequest("POST", "/mcp", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+perfKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -185,12 +227,37 @@ func TestDraftTestLatency(t *testing.T) {
 	}
 }
 
+// BenchmarkDraftTestMCP is one vclu_draft_test call over MCP in the generated house, after a
+// first call; it reports the result's timing per phase.
 // go test ./pkg/mcp -run '^$' -bench DraftTestMCP -benchtime 20x
 func BenchmarkDraftTestMCP(b *testing.B) {
 	h := newPerfHouse(b)
-	h.call(b)
-	b.ResetTimer()
-	for range b.N {
-		h.call(b)
+	if err := h.ws.CreateDraft("modules/empty.lua", "-- empty\n"); err != nil {
+		b.Fatal(err)
+	}
+	for _, bc := range []struct{ name, path string }{
+		{"empty", "modules/empty.lua"},
+		{"dashboard", "modules/dashboards/perf.lua"},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			h.callPath(b, bc.path)
+			b.ReportAllocs()
+			b.ResetTimer()
+			var phases [6]float64
+			for range b.N {
+				_, _, res := h.callPath(b, bc.path)
+				if res["success"] != true {
+					b.Fatalf("%v", res["errors"])
+				}
+				tm, _ := res["timing"].(map[string]any)
+				for i, k := range []string{"start_ms", "gc_ms", "objects_ms", "runtime_ms", "om_ms", "draft_ms"} {
+					v, _ := tm[k].(float64)
+					phases[i] += v
+				}
+			}
+			for i, k := range []string{"start_ms", "gc_ms", "objects_ms", "runtime_ms", "om_ms", "draft_ms"} {
+				b.ReportMetric(phases[i]/float64(b.N), k)
+			}
+		})
 	}
 }

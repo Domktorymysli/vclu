@@ -112,11 +112,12 @@ function mt.scene(h)
 	h:executeScene() -- false within the echo cooldown: already run
 end
 
--- "ok", then a cover's, a thermostat's or a colour light's whole state for Matter to report
+-- a cover's, a thermostat's or a colour light's whole state is queued here, on the Lua loop:
+-- queued by Go after the run, it could land after a newer change made in vclu and hide it
 local function command(h, call)
 	if not h then return "missing" end
 	call(h)
-	local st = ExposedObjects._matterState(h)
-	if st then return "ok " .. st end
+	local st = __go_matter_state and ExposedObjects._matterState(h)
+	if st then __go_matter_state(h.path, st) end
 	return "ok"
 end
