@@ -125,7 +125,7 @@ func (s *MCPServer) registerDevTools() {
 			"cursor": map[string]any{"type": "string", "description": "The next value of the previous page"},
 		}, nil)
 
-	s.addTool("vclu_registry", "Get full device registry with metadata (area, group, tags, description); not_exposed lists objects imported from Object Manager that nothing exposes (a thermostat), each with a line of Lua that exposes it", s.handleRegistry,
+	s.addTool("vclu_registry", "Get full device registry with metadata (area, group, tags, description); not_exposed lists objects imported from Object Manager that nothing exposes (a GATE Alarm zone, or all when exposeRegistry() is not run), each with a line of Lua that exposes it", s.handleRegistry,
 		map[string]any{
 			"filter": map[string]any{
 				"type":        "object",
@@ -603,7 +603,7 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 			},
 			"RemoteThermostat (THERMOSTAT)": map[string]any{
 				"methods": []string{"getValue()", "getTarget()", "getSetpoint()", "setSetpoint(v)", "getState()", "getMode()", "start()", "stop()", "setMode(0|1|2)", "heatUp(deltaC, minutes)", "onChange(cb)"},
-				"note":    "A CLU's Thermostat (class 18, THE…): value = temperature at its sensor, getTarget() = target in effect (with auto/holiday mode), setSetpoint writes PointValue; mode 0 set point, 1 holiday, 2 auto, 3 heat-up; start/stop, setMode and heatUp send the CLU's Start/Stop, Holiday/AutoMode Start/Stop and HeatUp (not yet verified on a CLU). In the registry (add it to Grenton → Sync for values); the OM import and exposeRegistry() do not expose it (vclu_registry lists it under not_exposed): expose(_:get(\"CLU….THE…\"), \"climate\", {name=..., area=...}) shows it in Home Assistant and Apple Home",
+				"note":    "A CLU's Thermostat (class 18, THE…): value = temperature at its sensor, getTarget() = target in effect (with auto/holiday mode), setSetpoint writes PointValue; mode 0 set point, 1 holiday, 2 auto, 3 heat-up; start/stop, setMode and heatUp send the CLU's Start/Stop, Holiday/AutoMode Start/Stop and HeatUp (not yet verified on a CLU). In the registry (add it to Grenton → Sync for values); exposeRegistry() exposes it as a writable climate with its OM name (access in the panel: read-only/hidden; ExposedObjects:defaults(path, {name, area})), or expose(_:get(\"CLU….THE…\"), \"climate\", {name=..., area=...}) shows it in Home Assistant and Apple Home",
 			},
 			"RemoteEventScheduler (EVENT_SCHEDULER)": map[string]any{
 				"methods": []string{"getRules()", "getNextRule()", "getState()", "isRunning()", "addRule(rule)", "deleteRule(id)", "enableRule(id)", "disableRule(id)", "start()", "stop()", "readonly()", "refresh()"},

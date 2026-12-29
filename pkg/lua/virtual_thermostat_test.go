@@ -360,7 +360,7 @@ func TestVirtualThermostat_HomeAssistant(t *testing.T) {
 		local th = VirtualThermostat:new("salon", { source = temp, output = heater, setpoint = 21 })
 		registerObject("virt.salon", th)
 		exposeRegistry()
-		local registry = tostring(ExposedObjects:get("virt.salon"))
+		local registry = tostring(ExposedObjects:get("virt.salon") and ExposedObjects:get("virt.salon").type)
 		local h = th:expose({ name = "Salon", max = 24 })
 		local base = "vclu/exposed/vclu/climate/virt_salon"
 		temp:setValue(20.2)
@@ -370,8 +370,8 @@ func TestVirtualThermostat_HomeAssistant(t *testing.T) {
 		th:stop()
 		return registry .. "," .. h.type .. "," .. a .. "," .. b .. "," .. last(base .. "/mode") .. "/" .. heater:getValue()
 	end)()`)
-	if got != "nil,climate,20.2/21/heat,true/24/24,off/0" {
-		t.Errorf("HA climate = %s, want nil,climate,20.2/21/heat,true/24/24,off/0", got)
+	if got != "climate,climate,20.2/21/heat,true/24/24,off/0" {
+		t.Errorf("HA climate = %s, want climate,climate,20.2/21/heat,true/24/24,off/0", got)
 	}
 }
 

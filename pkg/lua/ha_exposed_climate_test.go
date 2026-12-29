@@ -254,8 +254,8 @@ func TestHAClimateTargetCommand(t *testing.T) {
 	}
 }
 
-// A thermostat is never a switch: exposeRegistry() leaves it out (feature 0 is its sensor
-// binding), expose() without a type makes it a climate.
+// A thermostat is never a switch (feature 0 is its sensor binding): exposeRegistry() and
+// expose() without a type make it a climate.
 func TestHAClimateRegistryNotSwitch(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
@@ -276,8 +276,8 @@ func TestHAClimateRegistryNotSwitch(t *testing.T) {
 		exposeRegistry()
 		return out .. "|" .. ExposedObjects:get("CLU1.THE1").type
 	end)()`)
-	if got != "nil|switch|0|climate|climate" {
-		t.Errorf("registry/expose types = %s, want nil|switch|0|climate|climate", got)
+	if got != "climate|switch|1|climate|climate" {
+		t.Errorf("registry/expose types = %s, want climate|switch|1|climate|climate", got)
 	}
 }
 
@@ -305,5 +305,74 @@ func TestHAClimateExposeSubscribesNothingNew(t *testing.T) {
 	end)()`)
 	if got != "6,8,3,12,14|6,8,3,12,14|6,8,3,12|CLU1.DOU9|0" {
 		t.Errorf("features before|after|v1|whitelist|CLU calls = %s, want 6,8,3,12,14|6,8,3,12,14|6,8,3,12|CLU1.DOU9|0", got)
+	}
+}
+
+// exposeRegistry() makes a Grenton thermostat a full climate in Home Assistant without expose():
+// its OM name, the target, off/heat and the presets are commands; the panel's access can make it
+// read-only, and a module's own expose() keeps its options.
+func TestHAClimateRegistryExposesWritable(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(haClimateSetup); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+	mustExec(t, engine, `exposeRegistry()`)
+	d := climateDiscovery(t, engine)
+	for _, k := range []string{"temperature_command_topic", "mode_command_topic", "preset_mode_command_topic"} {
+		if _, ok := d[k]; !ok {
+			t.Errorf("registry climate lacks %s: %v", k, d)
+		}
+	}
+	if d["name"] != "aSalon" {
+		t.Errorf("name = %v, want the OM name aSalon", d["name"])
+	}
+	got := mustExec(t, engine, `(function()
+		report(1, 0, 21, 21, 20.4)
+		_calls = {}
+		local a = HACommands.handleExposedMessage(BASE .. "/target_temp/set", "22")
+		local b = HACommands.handleExposedMessage(BASE .. "/preset_mode/set", "away")
+		local c = HACommands.handleExposedMessage(BASE .. "/mode/set", "off")
+		return tostring(a) .. tostring(b) .. tostring(c) .. "|" .. table.concat(_calls, ";")
+	end)()`)
+	if want := "truetruetrue|THE1:set(3, 22);THE1:execute(5);THE1:execute(1)"; got != want {
+		t.Errorf("registry climate commands\n got: %s\nwant: %s", got, want)
+	}
+
+	// the panel's access: read-only for MQTT refuses every command
+	got = mustExec(t, engine, `(function()
+		AccessControl.set("mqtt", "CLU1.THE1", "readonly")
+		_calls = {}
+		local out = {}
+		for _, c in ipairs({ { "target_temp", "23" }, { "mode", "heat" }, { "preset_mode", "none" } }) do
+			table.insert(out, tostring((HACommands.handleExposedMessage(BASE .. "/" .. c[1] .. "/set", c[2]))))
+		end
+		return table.concat(out, ",") .. "|" .. #_calls
+	end)()`)
+	if got != "false,false,false|0" {
+		t.Errorf("read-only by access: %s, want false,false,false|0", got)
+	}
+}
+
+// A module that exposes the thermostat itself (before exposeRegistry(), as vCLU runs them) keeps
+// its name, range and read-only.
+func TestHAClimateRegistryKeepsModuleExpose(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(haClimateSetup); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+	got := mustExec(t, engine, `(function()
+		expose(TH, "climate", { name = "Salon", min = 18, max = 24, readonly = true })
+		exposeRegistry()
+		local h = ExposedObjects:get("CLU1.THE1")
+		return h.type .. "|" .. h.options.name .. "|" .. h.options.max .. "|" .. tostring(h.options.readonly)
+	end)()`)
+	if got != "climate|Salon|24|true" {
+		t.Errorf("module expose after exposeRegistry = %s, want climate|Salon|24|true", got)
+	}
+	d := climateDiscovery(t, engine)
+	if _, ok := d["temperature_command_topic"]; ok {
+		t.Errorf("module's read-only lost: %v", d)
 	}
 }

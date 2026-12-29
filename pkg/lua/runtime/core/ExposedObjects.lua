@@ -687,8 +687,8 @@ local capabilities = {
     -- New types
     lock = { read = true, write = true, binary = true },
     fan = { read = true, write = true, speed = true, range = {0, 100} },
-    -- a thermostat (getValue, getTarget, setSetpoint): only by expose(), never by exposeRegistry()
-    climate = { read = true, write = true, temperature = true, range = {5, 35}, explicitOnly = true },
+    -- a thermostat (getValue, getTarget, setSetpoint); exposeRegistry() exposes a Grenton one too
+    climate = { read = true, write = true, temperature = true, range = {5, 35} },
     garage_door = { read = true, write = true, binary = true },
 }
 
@@ -1867,8 +1867,8 @@ local function registryType(obj)
     return TypeMap.getExposeType(obj._type or "switch", "switch")
 end
 
--- Exposed by expose() only, never by exposeRegistry(): a type (climate) or an object that
--- says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms)
+-- Exposed by expose() only, never by exposeRegistry(): a type whose capabilities say so, or an
+-- object that says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms)
 local function explicitOnly(obj)
     return obj._explicitOnly == true or (capabilities[registryType(obj)] or {}).explicitOnly == true
 end
@@ -1947,7 +1947,7 @@ function ExposedObjects:_exposeRegistry(options, newOnly)
         elseif registryType(obj) == nil then
             -- nothing to expose it as: no switch fallback
         elseif explicitOnly(obj) then
-            -- a thermostat, a GATE Alarm's zone or section: exposed by expose() only
+            -- a GATE Alarm's zone or section, a GATE Modbus object: exposed by expose() only
         elseif self._hidden[obj] then
             -- a module exposed it with hidden = true
             skipped = skipped + 1
@@ -2067,7 +2067,7 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     return res
 end
 
---- Objects imported from Object Manager that nothing exposes (a thermostat, or all when
+--- Objects imported from Object Manager that nothing exposes (a GATE Alarm's zone, or all when
 -- exposeRegistry() is not called), by path. Left out: those a module hid or unexposed and
 -- those the panel's access closes for every integration.
 -- @return table Array of { path, class, type, name }; type nil: nothing to expose it as

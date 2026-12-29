@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -11,8 +12,9 @@ import (
 // Contract "MCP dev tool answers": vclu_registry's not_exposed lists the objects imported from
 // Object Manager that nothing exposes, with a line of Lua that exposes each (see CONTRIBUTING.md).
 
-// newNotExposedServer runs the real runtime: an OM switch exposed by exposeRegistry(), three
-// thermostats it leaves out (one the bot's profile hides, one a module hid).
+// newNotExposedServer runs the real runtime: an OM switch and thermostats exposed by
+// exposeRegistry() (one thermostat the bot's profile hides, one a module hid) and a GATE Alarm's
+// Satel zone it leaves out (explicit only: it arms and disarms).
 func newNotExposedServer(t *testing.T, script string) (*MCPServer, *lua.LuaEngine) {
 	t.Helper()
 	engine := lua.NewLuaEngine()
@@ -26,6 +28,8 @@ func newNotExposedServer(t *testing.T, script string) (*MCPServer, *lua.LuaEngin
 		registerObject("CLU1.THE3", hid)
 		expose(hid, "climate", { hidden = true })
 		registerObject("CLU1.DOU1", RemoteSwitch:new(clu, "DOU1", "Lampa"))
+		ZONE = RemoteGateSatelZone:new(clu, "SAT1", "aStrefa")
+		registerObject("CLU1.SAT1", ZONE)
 	` + script); err != nil {
 		t.Fatal(err)
 	}
@@ -47,24 +51,25 @@ func notExposedByPath(t *testing.T, m map[string]any) map[string]map[string]any 
 	return out
 }
 
-func TestContract_MCPRegistry_NotExposedThermostat(t *testing.T) {
+func TestContract_MCPRegistry_NotExposedExplicitOnly(t *testing.T) {
 	srv, _ := newNotExposedServer(t, `exposeRegistry()`)
 	m := devCall(t, srv.handleRegistry, nil)
 	got := notExposedByPath(t, m)
 
-	th, ok := got["CLU1.THE1"]
+	zone, ok := got["CLU1.SAT1"]
 	if !ok {
-		t.Fatalf("CLU1.THE1 not in not_exposed: %v", m["not_exposed"])
+		t.Fatalf("CLU1.SAT1 not in not_exposed: %v", m["not_exposed"])
 	}
-	if th["class"] != "THERMOSTAT" || th["type"] != "climate" || th["name"] != "aSalon" {
-		t.Errorf("CLU1.THE1 = %v", th)
+	if zone["class"] != "GATE_SATEL_ZONE" || zone["type"] != "switch" || zone["name"] != "aStrefa" {
+		t.Errorf("CLU1.SAT1 = %v", zone)
 	}
-	want := `expose(_:get("CLU1.THE1"), "climate", { name = "aSalon", area = "<room>" })`
-	if th["hint"] != want {
-		t.Errorf("hint = %v, want %s", th["hint"], want)
+	want := `expose(_:get("CLU1.SAT1"), "switch", { name = "aStrefa", area = "<room>" })`
+	if zone["hint"] != want {
+		t.Errorf("hint = %v, want %s", zone["hint"], want)
 	}
-	// exposed: in devices only; hidden by the bot's profile or by a module: nowhere
-	for _, p := range []string{"CLU1.DOU1", "CLU1.THE2", "CLU1.THE3"} {
+	// exposed (the switch, a thermostat): in devices only; hidden by the bot's profile or by a
+	// module: nowhere
+	for _, p := range []string{"CLU1.DOU1", "CLU1.THE1", "CLU1.THE2", "CLU1.THE3"} {
 		if _, ok := got[p]; ok {
 			t.Errorf("%s in not_exposed: %v", p, got[p])
 		}
@@ -76,7 +81,8 @@ func TestContract_MCPRegistry_NotExposedThermostat(t *testing.T) {
 	for _, d := range m["devices"].([]any) {
 		paths = append(paths, d.(map[string]any)["path"].(string))
 	}
-	if strings.Join(paths, ",") != "CLU1.DOU1" {
+	sort.Strings(paths)
+	if strings.Join(paths, ",") != "CLU1.DOU1,CLU1.THE1" {
 		t.Errorf("devices = %v", paths)
 	}
 }
@@ -89,31 +95,31 @@ func TestContract_MCPRegistry_NotExposedWithoutExposeRegistry(t *testing.T) {
 	if !ok || !strings.HasPrefix(sw["hint"].(string), `expose(_:get("CLU1.DOU1"), "switch"`) {
 		t.Errorf("CLU1.DOU1 = %v", sw)
 	}
-	if _, ok := got["CLU1.THE1"]; !ok || len(got) != 2 {
+	if _, ok := got["CLU1.THE1"]; !ok || len(got) != 3 {
 		t.Errorf("not_exposed = %v", got)
 	}
 }
 
-// Once a module exposes it, the thermostat is a device and not_exposed is gone.
+// Once a module exposes it, the zone is a device and not_exposed is gone.
 func TestContract_MCPRegistry_ExposedLeavesNotExposed(t *testing.T) {
 	srv, _ := newNotExposedServer(t, `exposeRegistry()
-		expose(TH, "climate", { name = "Salon", area = "Salon" })`)
+		expose(ZONE, "switch", { name = "Strefa", area = "Salon" })`)
 	m := devCall(t, srv.handleRegistry, nil)
 	if _, ok := m["not_exposed"]; ok {
 		t.Errorf("not_exposed = %v", m["not_exposed"])
 	}
-	if m["count"] != 2.0 {
+	if m["count"] != 3.0 {
 		t.Errorf("count = %v, devices %v", m["count"], m["devices"])
 	}
 }
 
 func TestRegistry_NotExposedFilter(t *testing.T) {
 	srv, _ := newNotExposedServer(t, `exposeRegistry()`)
-	byText := devCall(t, srv.handleRegistry, map[string]any{"filter": map[string]any{"text": "salon"}})
-	if _, ok := notExposedByPath(t, byText)["CLU1.THE1"]; !ok {
+	byText := devCall(t, srv.handleRegistry, map[string]any{"filter": map[string]any{"text": "strefa"}})
+	if _, ok := notExposedByPath(t, byText)["CLU1.SAT1"]; !ok {
 		t.Errorf("text filter: %v", byText["not_exposed"])
 	}
-	for _, f := range []map[string]any{{"area": "Salon"}, {"type": "switch"}, {"text": "kuchnia"}} {
+	for _, f := range []map[string]any{{"area": "Salon"}, {"type": "climate"}, {"text": "kuchnia"}} {
 		if m := devCall(t, srv.handleRegistry, map[string]any{"filter": f}); m["not_exposed"] != nil {
 			t.Errorf("filter %v: not_exposed = %v", f, m["not_exposed"])
 		}

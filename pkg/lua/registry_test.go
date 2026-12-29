@@ -581,8 +581,8 @@ func TestRegistryGroupExposeOptionsOnly(t *testing.T) {
 	}
 }
 
-// group:expose() must not make a thermostat a switch (feature 0 is its sensor binding) and
-// leaves it out: a climate is exposed on its own, as by exposeRegistry().
+// group:expose() must not make a thermostat a switch (feature 0 is its sensor binding): it is a
+// climate, as exposeRegistry() makes it.
 func TestRegistryGroupExposeThermostatNotSwitch(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
@@ -594,8 +594,8 @@ func TestRegistryGroupExposeThermostatNotSwitch(t *testing.T) {
 		pcall(function() _:byTag("g"):expose() end)
 	end)()`)
 	got := mustExec(t, engine, `local h = ExposedObjects:get("CLU1.THE1") return tostring(h and h.type)`)
-	if got != "nil" {
-		t.Errorf("thermostat exposed through group as %q, want not exposed", got)
+	if got != "climate" {
+		t.Errorf("thermostat exposed through group as %q, want climate", got)
 	}
 }
 
