@@ -10,6 +10,7 @@ import (
 // A thermostat exposed as climate is a climate entity in Home Assistant: current and target
 // temperature and the mode (off/heat) are published, a target from HA reaches setSetpoint
 // clamped to min/max, and discovery announces only the topics that are published or taken (#61).
+// Off/heat and the presets (away, schedule, boost) are set too: ha_climate_modes_test.go.
 
 const haClimateSetup = `
 	_pub = {}
@@ -93,8 +94,8 @@ func TestHAClimateDiscovery(t *testing.T) {
 	}
 
 	d := climateDiscovery(t, engine)
-	want := []string{"availability_topic", "current_temperature_topic", "mode_state_topic",
-		"temperature_command_topic", "temperature_state_topic"}
+	want := []string{"availability_topic", "current_temperature_topic", "mode_command_topic", "mode_state_topic",
+		"preset_mode_command_topic", "preset_mode_state_topic", "temperature_command_topic", "temperature_state_topic"}
 	if got := topicKeys(d); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("announced topics = %v, want %v", got, want)
 	}
@@ -103,6 +104,9 @@ func TestHAClimateDiscovery(t *testing.T) {
 		"temperature_state_topic":   "vclu/exposed/vclu/climate/clu1_the1/target_temp",
 		"temperature_command_topic": "vclu/exposed/vclu/climate/clu1_the1/target_temp/set",
 		"mode_state_topic":          "vclu/exposed/vclu/climate/clu1_the1/mode",
+		"mode_command_topic":        "vclu/exposed/vclu/climate/clu1_the1/mode/set",
+		"preset_mode_state_topic":   "vclu/exposed/vclu/climate/clu1_the1/preset_mode",
+		"preset_mode_command_topic": "vclu/exposed/vclu/climate/clu1_the1/preset_mode/set",
 		"temperature_unit":          "C",
 	} {
 		if d[k] != v {
@@ -115,6 +119,9 @@ func TestHAClimateDiscovery(t *testing.T) {
 	if modes, _ := json.Marshal(d["modes"]); string(modes) != `["off","heat"]` {
 		t.Errorf("modes = %s, want [\"off\",\"heat\"]", modes)
 	}
+	if presets, _ := json.Marshal(d["preset_modes"]); string(presets) != `["away","schedule","boost"]` {
+		t.Errorf("preset_modes = %s, want [\"away\",\"schedule\",\"boost\"]", presets)
+	}
 	if dev, _ := d["device"].(map[string]any); dev == nil || dev["suggested_area"] != "Salon" {
 		t.Errorf("device = %v, want suggested_area Salon", d["device"])
 	}
@@ -124,16 +131,18 @@ func TestHAClimateDiscovery(t *testing.T) {
 		_pub = {}
 		report(1, 0, 21, 21, 20.4)
 		local out = {}
-		for _, s in ipairs({ "current_temp", "target_temp", "mode" }) do
+		for _, s in ipairs({ "current_temp", "target_temp", "mode", "preset_mode" }) do
 			table.insert(out, _count(BASE .. "/" .. s) > 0 and "y" or "n")
 		end
-		local taken = false
-		for _, p in ipairs(_subs) do if p == "vclu/exposed/+/+/+/target_temp/set" then taken = true end end
-		table.insert(out, tostring(taken))
+		for _, c in ipairs({ "target_temp", "mode", "preset_mode" }) do
+			local taken = false
+			for _, p in ipairs(_subs) do if p == "vclu/exposed/+/+/+/" .. c .. "/set" then taken = true end end
+			table.insert(out, tostring(taken))
+		end
 		return table.concat(out, ",")
 	end)()`)
-	if got != "y,y,y,true" {
-		t.Errorf("published current/target/mode, command subscribed = %s, want y,y,y,true", got)
+	if got != "y,y,y,y,true,true,true" {
+		t.Errorf("published current/target/mode/preset, commands subscribed = %s, want y,y,y,y,true,true,true", got)
 	}
 }
 
@@ -209,14 +218,16 @@ func TestHAClimateTargetCommand(t *testing.T) {
 		t.Errorf("target commands\n got: %s\nwant: %s", got, want)
 	}
 
-	// refused: not a number, a mode, the plain command topic; nothing is sent
+	// refused: not a number, a mode it does not have, another subpath, the plain command topic;
+	// nothing is sent
 	refused := mustExec(t, engine, `(function()
 		_calls = {}
 		local out = {}
 		for _, c in ipairs({
 			{ BASE .. "/target_temp/set", "abc" },
 			{ BASE .. "/target_temp/set", "nan" },
-			{ BASE .. "/mode/set", "off" },
+			{ BASE .. "/mode/set", "cool" },
+			{ BASE .. "/brightness/set", "50" },
 			{ BASE .. "/set", "21" },
 		}) do
 			local ok, err = HACommands.handleExposedMessage(c[1], c[2])
@@ -224,8 +235,8 @@ func TestHAClimateTargetCommand(t *testing.T) {
 		end
 		return table.concat(out, ",") .. "|" .. #_calls
 	end)()`)
-	want = "false:invalid temperature value,false:invalid temperature value,false:climate takes only target_temp," +
-		"false:climate takes only target_temp|0"
+	want = "false:invalid temperature value,false:invalid temperature value,false:invalid mode," +
+		"false:climate takes target_temp, mode or preset_mode,false:climate takes target_temp, mode or preset_mode|0"
 	if refused != want {
 		t.Errorf("refused commands\n got: %s\nwant: %s", refused, want)
 	}

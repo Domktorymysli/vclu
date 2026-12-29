@@ -16,7 +16,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
 - [objects.VirtualClick](#objectsvirtualclick) (3 functions)
-- [ExposedObjects](#exposedobjects) (29 functions)
+- [ExposedObjects](#exposedobjects) (31 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
@@ -960,6 +960,22 @@ Set value on object
 
 **Returns:** boolean Success, false if handle is inactive or readonly
 
+### `ExposedHandle:setClimateMode(mode) → boolean Success, and a string saying why when false`
+
+Switches a climate on or off: "off" calls stop(), its mode when on ("heat" or "cool", ExposedObjects.climateMode) calls start(). Refused when read-only or without start/stop.
+
+- `mode` (string) — off, heat or cool
+
+**Returns:** boolean Success, and a string saying why when false
+
+### `ExposedHandle:setClimatePreset(preset) → boolean Success, and a string saying why when false`
+
+Switches a climate to a preset (ExposedObjects.climatePresets): "none" is setMode(0), "away" setMode(1), "schedule" setMode(2), "boost" heatUp with the expose option boost (default 2 °C for 60 minutes). Refused when read-only or not one of its presets.
+
+- `preset` (string) — none, away, schedule or boost
+
+**Returns:** boolean Success, and a string saying why when false
+
 ### `ExposedObjects:get(path) → ExposedHandle or nil when nothing is exposed at that path`
 
 Get an exposed handle by path (fields as in list())
@@ -1545,7 +1561,7 @@ Add a colour temperature slider (warm to cool white) to this section. The slider
 
 ### `SectionHandle:thermostat(id, label, icon, fns, opts)`
 
-Add a thermostat: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+Add a thermostat: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
@@ -2065,7 +2081,7 @@ Add a colour temperature slider (warm to cool white) to the current section. The
 
 ### `DashboardBuilder:thermostat(id, label, icon, fns, opts)`
 
-Add a thermostat to the current section: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+Add a thermostat to the current section: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label

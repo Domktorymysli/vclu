@@ -1,0 +1,21 @@
+### Home Assistant
+
+- **Contract change: a Grenton thermostat's mode is set from Home Assistant** - an exposed
+  climate takes `hvac_mode` off/heat (`stop()`/`start()`) and presets: none (set point), away
+  (holiday), schedule (the CLU's AutoMode) and boost (HeatUp; expose option
+  `boost = { delta = 2, minutes = 60 }`, `boost = false` drops it). Discovery announces
+  `mode_command_topic` and the preset topics only for a writable thermostat that has the methods;
+  a read-only one refuses them. Apple Home still only shows the mode.
+
+### Lua runtime
+
+- **Contract change: `RemoteThermostat` has `start()`, `stop()`, `setMode(0|1|2)` and
+  `heatUp(°C, minutes)`** - they send the Thermostat's Start/Stop, HolidayModeStart/Stop,
+  AutoModeStart/Stop and HeatUp (alike in v1 and v2), not yet verified on a CLU. A thermostat
+  declares the modes `setMode` takes in `MODES` (`VirtualThermostat.MODES = {0, 1}`).
+
+### Dashboards
+
+- **Contract change: a Grenton thermostat's tile switches its mode** - manual, holiday, schedule and
+  off, where it only showed the mode; a dashboard that should keep it shown only passes
+  `modes = false`.

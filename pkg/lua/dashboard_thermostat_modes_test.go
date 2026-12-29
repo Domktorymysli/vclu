@@ -1,6 +1,7 @@
 package lua
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -253,23 +254,42 @@ func TestDashboardThermostatModesRefused(t *testing.T) {
 	}
 }
 
-// A RemoteThermostat has no setMode: its mode shows, there is no switch; opts.modes says why.
+// A RemoteThermostat switches its modes: manual, holiday, schedule (its MODES) and off, each by
+// the CLU's own methods. An object without setMode only shows its mode; opts.modes says why.
 func TestDashboardThermostatModesRemote(t *testing.T) {
 	te := newThermoModesEngine(t)
 	e := te.LuaEngine
 	mustExec(t, e, `
-		CLU = { executeNoReply = function() end, execute = function() end }
+		SENT = {}
+		CLU = { executeNoReply = function(s, i, cmd) table.insert(SENT, cmd) end, execute = function() end }
 		RT = RemoteThermostat:new(CLU, "THE1", "Salon")
+		RT:fromFeature(6, 1); RT:fromFeature(8, 0)
 		Dashboard.new("r"):section("S"):thermostat("rt", "RT", nil, RT):build()`)
 	var def dashDef
 	dashJSON(t, e, `Dashboard.API.getDefinition("r")`, &def)
 	w := def.widget("rt")
-	if caps, _ := w["capabilities"].(map[string]interface{}); caps["mode"] != false || w["modes"] != nil {
+	if caps, _ := w["capabilities"].(map[string]interface{}); caps["mode"] != true ||
+		fmt.Sprint(modeValues(w)) != "[0 1 2 off]" {
 		t.Errorf("remote = %v", w)
 	}
-	_, err := e.Execute("local ok, err = pcall(function()\n  Dashboard.new('x'):section('S'):thermostat('a', 'A', nil, RT, { modes = { [0] = 'A' } })\nend)\nerror(err, 0)")
+	var res map[string]interface{}
+	for _, v := range []string{"2", `"off"`, "0"} {
+		dashJSON(t, e, `Dashboard.API.executeAction("r", "rt", "mode", `+v+`)`, &res)
+		if res["success"] != true {
+			t.Errorf("remote mode %s = %v", v, res)
+		}
+	}
+	// schedule: holiday stopped, auto started; off: Stop; manual while stopped: holiday and auto
+	// stopped, then Start
+	want := "THE1:execute(6);THE1:execute(7);THE1:execute(1);THE1:execute(6);THE1:execute(8);THE1:execute(0)"
+	if got := mustExec(t, e, `return table.concat(SENT, ";")`); got != want {
+		t.Errorf("sent\n got: %s\nwant: %s", got, want)
+	}
+
+	mustExec(t, e, `NM = RemoteThermostat:new(CLU, "THE2", "Kuchnia"); NM.setMode = false`)
+	_, err := e.Execute("local ok, err = pcall(function()\n  Dashboard.new('x'):section('S'):thermostat('a', 'A', nil, NM, { modes = { [0] = 'A' } })\nend)\nerror(err, 0)")
 	if err == nil || !strings.Contains(err.Error(), "<string>:2: ") || !strings.Contains(err.Error(), "has no setMode") {
-		t.Errorf("remote with modes: %v", err)
+		t.Errorf("no setMode with modes: %v", err)
 	}
 }
 

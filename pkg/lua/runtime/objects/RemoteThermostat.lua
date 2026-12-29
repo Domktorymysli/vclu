@@ -3,7 +3,9 @@
 -- the state and the mode are kept aside. Indices from Object Manager's device-interfaces
 -- (object Thermostat v2): features 3 PointValue (set by hand), 6 State (1 active),
 -- 8 Mode (0 PointValue, 1 holiday, 2 auto, 3 heat-up), 12 TargetTemp (in effect, with the
--- mode), 14 CurrentTemp; method set 3 SetPointValue.
+-- mode), 14 CurrentTemp; method set 3 SetPointValue; execute 0 Start, 1 Stop, 4 HeatUp(°C, min),
+-- 5/6 HolidayModeStart/Stop, 7/8 AutoModeStart/Stop (the same in Thermostat v1 and v2; set 8
+-- SetMode is v2 only, so modes go by the execute methods).
 -- @module objects.RemoteThermostat
 -- @inherits RemoteObject
 
@@ -15,6 +17,18 @@ RemoteThermostat.FEATURE_STATE = 6
 RemoteThermostat.FEATURE_MODE = 8
 RemoteThermostat.FEATURE_TARGET = 12
 RemoteThermostat.FEATURE_CURRENT = 14
+
+RemoteThermostat.METHOD_START = 0
+RemoteThermostat.METHOD_STOP = 1
+RemoteThermostat.METHOD_HEAT_UP = 4
+RemoteThermostat.METHOD_HOLIDAY_START = 5
+RemoteThermostat.METHOD_HOLIDAY_STOP = 6
+RemoteThermostat.METHOD_AUTO_START = 7
+RemoteThermostat.METHOD_AUTO_STOP = 8
+
+-- Modes setMode takes: 0 set point, 1 holiday, 2 auto (the CLU's schedule). 3 heat-up is
+-- reported, and started by heatUp(), which needs a rise and a time.
+RemoteThermostat.MODES = {0, 1, 2}
 
 -- Events besides OnChange that change what the object shows (a panel redraws on them)
 RemoteThermostat.CHANGE_EVENTS = {"OnSettingsChange"}
@@ -34,7 +48,8 @@ local ASIDE = {
 function RemoteThermostat:new(clu, objId, name)
     local obj = RemoteObject.new(self, clu, objId, name)
     obj._type = "THERMOSTAT"
-    obj._allowedMethods = {"getValue", "getTarget", "getSetpoint", "setSetpoint", "getState", "getMode"}
+    obj._allowedMethods = {"getValue", "getTarget", "getSetpoint", "setSetpoint", "getState", "getMode",
+        "setMode", "start", "stop", "heatUp"}
     return obj
 end
 
@@ -155,6 +170,53 @@ end
 -- @return number|nil Mode, nil until reported
 function RemoteThermostat:getMode()
     return self._mode
+end
+
+--- Starts regulating (Start, State 1). Shown at once; the CLU's next report confirms it.
+function RemoteThermostat:start()
+    self:execute(RemoteThermostat.METHOD_START)
+    self:_setAside("_state", 1)
+end
+
+--- Stops regulating (Stop, State 0). Shown at once; the CLU's next report confirms it.
+function RemoteThermostat:stop()
+    self:execute(RemoteThermostat.METHOD_STOP)
+    self:_setAside("_state", 0)
+end
+
+--- Sets the mode: 0 set point (holiday and auto stopped), 1 holiday (HolidayModeStart),
+-- 2 auto, the target from the CLU's schedule (holiday stopped, AutoModeStart). The mode is
+-- shown at once; the target in effect comes with the CLU's next report.
+-- @param mode number 0, 1 or 2
+function RemoteThermostat:setMode(mode)
+    local T = RemoteThermostat
+    if mode == 0 then
+        self:execute(T.METHOD_HOLIDAY_STOP)
+        self:execute(T.METHOD_AUTO_STOP)
+    elseif mode == 1 then
+        self:execute(T.METHOD_HOLIDAY_START)
+    elseif mode == 2 then
+        self:execute(T.METHOD_HOLIDAY_STOP)
+        self:execute(T.METHOD_AUTO_START)
+    else
+        error("RemoteThermostat:setMode: mode must be 0 (set point), 1 (holiday) or 2 (auto)", 2)
+    end
+    self:_setAside("_mode", mode)
+end
+
+--- Raises the set point by delta °C for minutes (HeatUp, mode 3); the CLU ends it by itself.
+-- @param delta number Rise in °C, above 0 and at most 15
+-- @param minutes number How long, whole minutes above 0
+function RemoteThermostat:heatUp(delta, minutes)
+    delta, minutes = tonumber(delta), tonumber(minutes)
+    if not delta or delta <= 0 or delta > 15 then
+        error("RemoteThermostat:heatUp: delta must be above 0 and at most 15 °C", 2)
+    end
+    if not minutes or minutes < 1 or minutes ~= math.floor(minutes) then
+        error("RemoteThermostat:heatUp: minutes must be a whole number above 0", 2)
+    end
+    self:execute(RemoteThermostat.METHOD_HEAT_UP, delta, minutes)
+    self:_setAside("_mode", 3)
 end
 
 return RemoteThermostat
