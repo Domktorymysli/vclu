@@ -19,13 +19,23 @@ func TestRemoteThermostatModeCommands(t *testing.T) {
 	if _, err := engine.Execute(haClimateSetup); err != nil {
 		t.Fatalf("setup failed: %v", err)
 	}
+	// timers held: a mode change's first command goes at once, the others SEND_SPACING_MS apart
 	got := mustExec(t, engine, `(function()
+		_timers = {}
+		RemoteThermostat._timer = function(ms, fn) table.insert(_timers, { ms = ms, fn = fn }); return #_timers end
 		report(1, 0, 21, 21, 20.4)
 		local out = {}
 		local function step(name, fn)
 			_calls = {}
 			fn()
-			table.insert(out, name .. "=" .. table.concat(_calls, ";") .. "@" .. tostring(TH:getState()) .. "/" .. tostring(TH:getMode()))
+			local now, later = #_calls, {}
+			while #_timers > 0 do
+				local x = table.remove(_timers, 1)
+				table.insert(later, x.ms)
+				x.fn()
+			end
+			table.insert(out, name .. "=" .. table.concat(_calls, ";") .. "@" .. tostring(TH:getState()) .. "/" ..
+				tostring(TH:getMode()) .. "[" .. now .. (#later > 0 and "+" .. table.concat(later, "+") or "") .. "]")
 		end
 		step("stop", function() TH:stop() end)
 		step("start", function() TH:start() end)
@@ -33,13 +43,19 @@ func TestRemoteThermostatModeCommands(t *testing.T) {
 		step("auto", function() TH:setMode(2) end)
 		step("manual", function() TH:setMode(0) end)
 		step("heatUp", function() TH:heatUp(2.5, 45) end)
+		-- from a heat-up: +0 °C for a minute ends it, then the mode
+		step("heatUpEnd", function() TH:setMode(0) end)
+		-- a newer mode change replaces the commands still waiting
+		step("replaced", function() TH:setMode(2); TH:setMode(0) end)
 		return table.concat(out, ",")
 	end)()`)
-	want := "stop=THE1:execute(1)@0/0,start=THE1:execute(0)@1/0,holiday=THE1:execute(5)@1/1," +
-		"auto=THE1:execute(6);THE1:execute(7)@1/2,manual=THE1:execute(6);THE1:execute(8)@1/0," +
-		"heatUp=THE1:execute(4, 2.5, 45)@1/3"
+	want := "stop=THE1:execute(1)@0/0[1],start=THE1:execute(0)@1/0[1],holiday=THE1:execute(5)@1/1[1]," +
+		"auto=THE1:execute(6);THE1:execute(7)@1/2[1+100],manual=THE1:execute(6);THE1:execute(8)@1/0[1+100]," +
+		"heatUp=THE1:execute(4, 2.5, 45)@1/3[1]," +
+		"heatUpEnd=THE1:execute(4, 0, 1);THE1:execute(6);THE1:execute(8)@1/0[1+100+100]," +
+		"replaced=THE1:execute(6);THE1:execute(6);THE1:execute(8)@1/0[1+100+100]"
 	if got != want {
-		t.Errorf("commands@state/mode\n got: %s\nwant: %s", got, want)
+		t.Errorf("commands@state/mode[sent at once+timer ms]\n got: %s\nwant: %s", got, want)
 	}
 
 	// the CLU's report puts back what it says
@@ -77,9 +93,10 @@ func TestHAClimateModeAndPresetCommands(t *testing.T) {
 	mustExec(t, engine, `expose(TH, "climate", { name = "Salon", boost = { delta = 3, minutes = 30 } })`)
 
 	got := mustExec(t, engine, `(function()
+		RemoteThermostat.SEND_SPACING_MS = 0 -- what is sent, not when
 		report(1, 0, 21, 21, 20.4)
 		local out = {}
-		for _, c in ipairs({
+		for i, c in ipairs({
 			{ "mode", "off" }, { "mode", "heat" },
 			{ "preset_mode", "away" }, { "preset_mode", "schedule" }, { "preset_mode", "boost" },
 			{ "preset_mode", "none" },
@@ -93,7 +110,7 @@ func TestHAClimateModeAndPresetCommands(t *testing.T) {
 	end)()`)
 	want := "off:true=THE1:execute(1)@off/none,heat:true=THE1:execute(0)@heat/none," +
 		"away:true=THE1:execute(5)@heat/away,schedule:true=THE1:execute(6);THE1:execute(7)@heat/schedule," +
-		"boost:true=THE1:execute(4, 3, 30)@heat/boost,none:true=THE1:execute(6);THE1:execute(8)@heat/none"
+		"boost:true=THE1:execute(4, 3, 30)@heat/boost,none:true=THE1:execute(4, 0, 1);THE1:execute(6);THE1:execute(8)@heat/none"
 	if got != want {
 		t.Errorf("mode/preset commands\n got: %s\nwant: %s", got, want)
 	}

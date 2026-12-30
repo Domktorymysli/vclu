@@ -12,7 +12,9 @@
 
 - **Contract change: `RemoteThermostat` has `start()`, `stop()`, `setMode(0|1|2)` and
   `heatUp(°C, minutes)`** - they send the Thermostat's Start/Stop, HolidayModeStart/Stop,
-  AutoModeStart/Stop and HeatUp (alike in v1 and v2), not yet verified on a CLU. A thermostat
+  AutoModeStart/Stop and HeatUp (alike in v1 and v2), not yet verified on a CLU. A mode change's commands
+  go 100 ms apart (`RemoteThermostat.SEND_SPACING_MS`), and leaving a heat-up sends HeatUp(0 °C, 1 min)
+  first, as the CLU has no stop for it. A thermostat
   declares the modes `setMode` takes in `MODES` (`VirtualThermostat.MODES = {0, 1}`).
 
 ### Dashboards

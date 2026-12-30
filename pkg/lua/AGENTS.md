@@ -251,7 +251,12 @@ both take the mode from `ExposedObjects.climateMode`, the range from the expose 
 - `RemoteThermostat`'s `start`/`stop`/`setMode`/`heatUp` show the new state and mode at once, as
   `setSetpoint` shows the set point; the CLU's next report or renewal answer has the last word.
   To set point: HolidayModeStop and AutoModeStop; to auto: HolidayModeStop and AutoModeStart (holiday
-  may outrank auto on the CLU). Leaving a heat-up early is not known to work: it ends by its time.
+  may outrank auto on the CLU). The CLU has no stop for a heat-up, and neither the other modes nor
+  Stop/Start end it (seen on a CLU 05.17.06): from mode 3, `setMode` first sends HeatUp(0 °C, 1 min)
+  (`HEAT_UP_END`), which replaces it and ends it a minute later (not verified yet).
+  A mode change's commands go one per `SEND_SPACING_MS` (per CLU queue in `_send`; the CLU drops a
+  burst); a newer mode change replaces the thermostat's waiting ones, never a waiting heat-up end.
+  Set point and start/stop are one command and go at once (the HA, HomeKit and retained contracts).
   None of these methods is verified on a CLU yet; say so in a PR that changes them.
 - A read-only climate (expose option or access level) announces no command topic and refuses every
   command on the handle (`setValue`, `setClimateMode`, `setClimatePreset`) and in `HACommands`.

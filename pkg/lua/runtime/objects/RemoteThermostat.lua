@@ -30,6 +30,20 @@ RemoteThermostat.METHOD_AUTO_STOP = 8
 -- reported, and started by heatUp(), which needs a rise and a time.
 RemoteThermostat.MODES = {0, 1, 2}
 
+-- A mode change is two or three commands, and a CLU drops a burst of packets: its first goes at
+-- once, the others SEND_SPACING_MS apart, and a mode change on the same CLU waits while one is
+-- going out. A newer mode change of the same thermostat replaces its commands still waiting.
+-- Set point and start/stop are one command each and go at once. 0 sends all at once.
+RemoteThermostat.SEND_SPACING_MS = 100
+local queues = setmetatable({}, { __mode = "k" }) -- CLU -> { items, busy }
+RemoteThermostat._timer = function(ms, fn)
+    if type(setTimeout) == "function" then return setTimeout(fn, ms) end
+end
+
+-- Leaving a heat-up early: the CLU has no stop for it, so a new one of +0 °C for a minute
+-- replaces it and ends it then (not verified on a CLU)
+RemoteThermostat.HEAT_UP_END = {0, 1}
+
 -- Events besides OnChange that change what the object shows (a panel redraws on them)
 RemoteThermostat.CHANGE_EVENTS = {"OnSettingsChange"}
 
@@ -151,6 +165,52 @@ function RemoteThermostat:getSetpoint()
     return self._point
 end
 
+-- Sends the next command of a CLU's queue, the one after it SEND_SPACING_MS later
+local function runQueue(q)
+    local item = table.remove(q.items, 1)
+    if not item then
+        q.busy = false
+        return
+    end
+    q.busy = true
+    local ok, err = pcall(item.send)
+    if not ok and Logger then Logger:getShared():error("[RemoteThermostat] send: %s", tostring(err)) end
+    if #q.items == 0 then
+        q.busy = false
+    elseif RemoteThermostat.SEND_SPACING_MS <= 0 then
+        return runQueue(q)
+    elseif not RemoteThermostat._timer(RemoteThermostat.SEND_SPACING_MS, function() runQueue(q) end) then
+        return runQueue(q) -- no timers here: at once, as before the queue
+    end
+end
+
+-- Queues sends (functions, or { send = fn, keep = true }) of one kind for the thermostat's CLU,
+-- dropping that kind's waiting ones but those to keep (a heat-up's end)
+function RemoteThermostat:_send(kind, sends)
+    local clu = self._clu
+    local q = queues[clu]
+    if not q then
+        q = { items = {} }
+        queues[clu] = q
+    end
+    for i = #q.items, 1, -1 do
+        local item = q.items[i]
+        if item.obj == self and item.kind == kind and not item.keep then table.remove(q.items, i) end
+    end
+    for i, x in ipairs(sends) do
+        local fn, keep = x, false
+        if type(x) == "table" then fn, keep = x.send, x.keep end
+        q.items[#q.items + 1] = { obj = self, kind = kind, send = fn, keep = keep }
+    end
+    if not q.busy then return runQueue(q) end
+end
+
+-- One execute of the thermostat, as a send for _send
+local function exec(self, method, ...)
+    local args = { ... }
+    return function() self:execute(method, unpack(args)) end
+end
+
 --- Sets the temperature by hand (SetPointValue); the target follows in manual mode.
 -- @param value number Set point in °C
 function RemoteThermostat:setSetpoint(value)
@@ -185,22 +245,28 @@ function RemoteThermostat:stop()
 end
 
 --- Sets the mode: 0 set point (holiday and auto stopped), 1 holiday (HolidayModeStart),
--- 2 auto, the target from the CLU's schedule (holiday stopped, AutoModeStart). The mode is
--- shown at once; the target in effect comes with the CLU's next report.
+-- 2 auto, the target from the CLU's schedule (holiday stopped, AutoModeStart). From a heat-up
+-- it first sends a heat-up of +0 °C for a minute (HEAT_UP_END), which ends it then. The mode
+-- is shown at once; the target in effect comes with the CLU's next report.
 -- @param mode number 0, 1 or 2
 function RemoteThermostat:setMode(mode)
     local T = RemoteThermostat
+    local sends = {}
+    if self._mode == 3 then
+        sends[1] = { send = exec(self, T.METHOD_HEAT_UP, T.HEAT_UP_END[1], T.HEAT_UP_END[2]), keep = true }
+    end
     if mode == 0 then
-        self:execute(T.METHOD_HOLIDAY_STOP)
-        self:execute(T.METHOD_AUTO_STOP)
+        sends[#sends + 1] = exec(self, T.METHOD_HOLIDAY_STOP)
+        sends[#sends + 1] = exec(self, T.METHOD_AUTO_STOP)
     elseif mode == 1 then
-        self:execute(T.METHOD_HOLIDAY_START)
+        sends[#sends + 1] = exec(self, T.METHOD_HOLIDAY_START)
     elseif mode == 2 then
-        self:execute(T.METHOD_HOLIDAY_STOP)
-        self:execute(T.METHOD_AUTO_START)
+        sends[#sends + 1] = exec(self, T.METHOD_HOLIDAY_STOP)
+        sends[#sends + 1] = exec(self, T.METHOD_AUTO_START)
     else
         error("RemoteThermostat:setMode: mode must be 0 (set point), 1 (holiday) or 2 (auto)", 2)
     end
+    self:_send("mode", sends)
     self:_setAside("_mode", mode)
 end
 
@@ -215,7 +281,7 @@ function RemoteThermostat:heatUp(delta, minutes)
     if not minutes or minutes < 1 or minutes ~= math.floor(minutes) then
         error("RemoteThermostat:heatUp: minutes must be a whole number above 0", 2)
     end
-    self:execute(RemoteThermostat.METHOD_HEAT_UP, delta, minutes)
+    self:_send("mode", { exec(self, RemoteThermostat.METHOD_HEAT_UP, delta, minutes) })
     self:_setAside("_mode", 3)
 end
 

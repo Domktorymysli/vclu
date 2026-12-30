@@ -261,6 +261,7 @@ func TestDashboardThermostatModesRemote(t *testing.T) {
 	e := te.LuaEngine
 	mustExec(t, e, `
 		SENT = {}
+		RemoteThermostat.SEND_SPACING_MS = 0 -- what is sent, not when
 		CLU = { executeNoReply = function(s, i, cmd) table.insert(SENT, cmd) end, execute = function() end }
 		RT = RemoteThermostat:new(CLU, "THE1", "Salon")
 		RT:fromFeature(6, 1); RT:fromFeature(8, 0)
