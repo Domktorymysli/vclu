@@ -346,12 +346,10 @@ function HACommands.setup(mqttInstance)
 
     mqttInstance:subscribe(expTarget, onCommand)
 
-    -- a climate's off/heat and its preset
-    for i, pattern in ipairs({ expMode, expPreset }) do
-        mqttInstance:subscribe(pattern, function(topic, payload)
-            HACommands.handleExposedMessage(topic, payload)
-        end)
-    end
+    -- a climate's off/heat and its preset (a retained "off" would stop the heating at every subscribe)
+    mqttInstance:subscribe(expMode, onCommand)
+
+    mqttInstance:subscribe(expPreset, onCommand)
 
     if Logger then
         Logger:getShared():info("[HA] Command handler setup complete")

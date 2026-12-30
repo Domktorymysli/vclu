@@ -5,7 +5,8 @@
   (holiday), schedule (the CLU's AutoMode) and boost (HeatUp; expose option
   `boost = { delta = 2, minutes = 60 }`, `boost = false` drops it). Discovery announces
   `mode_command_topic` and the preset topics only for a writable thermostat that has the methods;
-  a read-only one refuses them. Apple Home still only shows the mode.
+  a read-only one refuses them. A mode or preset command the broker kept (retained) runs nothing,
+  as every other command. Apple Home still only shows the mode.
 
 ### Lua runtime
 

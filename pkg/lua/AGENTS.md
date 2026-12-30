@@ -255,6 +255,9 @@ both take the mode from `ExposedObjects.climateMode`, the range from the expose 
   None of these methods is verified on a CLU yet; say so in a PR that changes them.
 - A read-only climate (expose option or access level) announces no command topic and refuses every
   command on the handle (`setValue`, `setClimateMode`, `setClimatePreset`) and in `HACommands`.
+- `mode/set` and `preset_mode/set` go through `onCommand` in `HACommands.setup`, as every `/set`:
+  a retained one runs nothing (#416), or a retained `off` would stop the heating at every subscribe.
+  A new command topic subscribes with `onCommand` too (`TestContract_HA_RetainedClimateCommandIgnored`).
 - The target shown is `getTarget()` as the CLU reports it, never the value just sent: in holiday
   or auto mode a set point does not change the target. A target from HA is clamped to `min`/`max`
   of the expose options (default 5..35).
