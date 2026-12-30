@@ -18,6 +18,13 @@ local shared = nil
 -- Callbacks for one event name at which `on` warns; again at each doubling.
 local CALLBACK_WARN_THRESHOLD = 100
 
+-- Where a callback is written, "file:line"; gopher-lua gives source, not short_src
+local function callbackSource(callback)
+    local info = debug and debug.getinfo and debug.getinfo(callback, "S")
+    if not info then return "unknown" end
+    return tostring(info.short_src or info.source or "?") .. ":" .. tostring(info.linedefined or "?")
+end
+
 --- Create a new EventBus instance
 -- @return EventBus A new EventBus object with empty callbacks and timers
 function EventBus:new()
@@ -112,11 +119,10 @@ function EventBus:fire(module, name)
         local elapsed = os.clock() - t0
 
         if not success then
-            Logger:getShared():error("EventBus:fire callback error: " .. tostring(err))
+            Logger:getShared():error("[EVENT] Callback for '%s' failed: %s", eventName, tostring(err))
         end
         if elapsed > 0.5 then
-            local info = debug and debug.getinfo and debug.getinfo(callback, "Sl")
-            local src = info and ((info.short_src or "?") .. ":" .. (info.linedefined or "?")) or "unknown"
+            local src = callbackSource(callback)
             if elapsed > 2.0 then
                 Logger:getShared():error("[EVENT] Slow callback for '%s' took %.1fs at %s", eventName, elapsed, src)
             else
@@ -143,11 +149,10 @@ function EventBus:emit(eventName, ...)
         local elapsed = os.clock() - t0
 
         if not success then
-            Logger:getShared():error("EventBus:emit callback error: " .. tostring(err))
+            Logger:getShared():error("[EVENT] Callback for '%s' failed: %s", eventName, tostring(err))
         end
         if elapsed > 0.5 then
-            local info = debug and debug.getinfo and debug.getinfo(callback, "Sl")
-            local src = info and ((info.short_src or "?") .. ":" .. (info.linedefined or "?")) or "unknown"
+            local src = callbackSource(callback)
             if elapsed > 2.0 then
                 Logger:getShared():error("[EVENT] Slow callback for '%s' took %.1fs at %s", eventName, elapsed, src)
             else

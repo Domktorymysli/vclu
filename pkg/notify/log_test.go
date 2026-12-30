@@ -42,7 +42,7 @@ func TestLogHook(t *testing.T) {
 		m.Params["source"] != "Modbus" || m.Title != "Error in the log: Modbus" || m.Link != "/debug" {
 		t.Errorf("modbus %+v", m)
 	}
-	if p := list[0]; p.Key != "log::plain error" || p.Detail != "plain error" {
+	if p := list[0]; p.Key != "log::plain error" || p.Detail != "plain error" || p.Title != "Error in the log" || p.Msg != MsgLogPlain {
 		t.Errorf("verbose %+v", p)
 	}
 }

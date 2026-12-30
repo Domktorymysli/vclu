@@ -15,6 +15,7 @@ const (
 	MsgPluginSuspend       = "notify.plugin.suspended"   // plugin
 	MsgModule              = "notify.module.failed"      // module
 	MsgLog                 = "notify.log.error"          // source
+	MsgLogPlain            = "notify.log.error_plain"    // no source in the line
 	MsgLogin               = "notify.login.failed"       // ip
 	MsgLockLogin           = "notify.lock.login"         // ip, until
 	MsgLockPIN             = "notify.lock.pin"           // dashboard, until
@@ -36,6 +37,7 @@ var english = map[string][2]string{
 	MsgPluginSuspend:       {"Plugin {plugin} suspended", "Its code went over the time limit 3 times in 10 minutes; it stays off until you turn it on on the plugins page."},
 	MsgModule:              {"Module {module} did not load", ""},
 	MsgLog:                 {"Error in the log: {source}", ""},
+	MsgLogPlain:            {"Error in the log", ""},
 	MsgLogin:               {"Failed login to the panel", "From {ip}."},
 	MsgLockLogin:           {"Panel login locked for {ip}", "Too many failed logins, locked until {until}."},
 	MsgLockPIN:             {"PIN of dashboard {dashboard} locked", "Too many wrong PINs, locked until {until}."},

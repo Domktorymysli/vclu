@@ -34,13 +34,17 @@ func FromLog(le logstream.LogEntry) (Entry, bool) {
 	if logDenied[strings.ToUpper(source)] || msg == "" {
 		return Entry{}, false
 	}
+	text, params := MsgLog, map[string]string{"source": source}
+	if source == "" {
+		text, params = MsgLogPlain, nil
+	}
 	return Entry{
 		Kind:   KindEvent,
 		Source: SourceLog,
 		Level:  LevelError,
 		Key:    "log:" + source + ":" + clip(digitsRe.ReplaceAllString(msg, "#")),
-		Msg:    MsgLog,
-		Params: map[string]string{"source": source},
+		Msg:    text,
+		Params: params,
 		Detail: msg,
 		Link:   "/debug",
 	}, true

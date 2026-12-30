@@ -1175,7 +1175,8 @@
       "failed": "Module {module} failed to load"
     },
     "log": {
-      "error": "Error in the log: {source}"
+      "error": "Error in the log: {source}",
+      "error_plain": "Error in the log"
     },
     "login": {
       "failed": "Failed panel login from {ip}"

@@ -69,9 +69,16 @@ function CLU_REMOTE:execute(method, script)
         return nil, "command sender not configured"
     end
 
+    local t0 = os.clock()
     local result, err = __go_send_command(targetIP, script)
     if err then
-        Logger:getShared():error("CLU_REMOTE:execute failed: " .. tostring(err))
+        -- the raw error goes back to the caller; the log says it in words
+        if tostring(err):find("timeout", 1, true) then
+            Logger:getShared():error("[CLU] %s (%s) did not answer within %.0f s; check its power and network",
+                self:_serial(), targetIP, os.clock() - t0)
+        else
+            Logger:getShared():error("[CLU] %s (%s): command failed: %s", self:_serial(), targetIP, tostring(err))
+        end
         return nil, err
     end
     if result ~= nil then self:_answered() end
