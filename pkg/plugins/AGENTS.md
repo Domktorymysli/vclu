@@ -360,4 +360,5 @@ an older vclu refuses the permission. Tests: `pkg/lua/notify_routes_test.go`, `p
 read at the index's commit, not at the plugin's tag, so a new picture is no new version. What does not
 read (an SVG, a path out of the plugin, no `sha256`) is dropped, never a refusal. The browser asks vclu
 (`/api/plugin-pictures/<sha256>`), which serves only pictures of the last available list and checks
-size, digest and the first bytes.
+size, digest and the first bytes. The panel shows them only on request: the card's Preview button, and
+in the first document and each README, before the first `##`.

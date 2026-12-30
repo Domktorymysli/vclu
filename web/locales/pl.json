@@ -1362,7 +1362,9 @@
       "uninstall_confirm": "Odinstalować plugin {0}?",
       "uninstall_module": "Jego moduł zostanie w modules/plugins/, wyłączony (linia require zakomentowana).",
       "no_docs": "Ten plugin nie ma dokumentacji.",
-      "pictures": "Pokaż zrzuty ekranu"
+      "pictures": "Pokaż zrzuty ekranu",
+      "preview": "Podgląd",
+      "pictures_failed": "Nie udało się pobrać zrzutów ekranu."
     }
   },
   "sync": {

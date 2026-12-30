@@ -1362,7 +1362,9 @@
       "uninstall_confirm": "Uninstall plugin {0}?",
       "uninstall_module": "Its module stays in modules/plugins/, turned off (its require line commented out).",
       "no_docs": "This plugin has no documentation.",
-      "pictures": "Show screenshots"
+      "pictures": "Show screenshots",
+      "preview": "Preview",
+      "pictures_failed": "The screenshots could not be downloaded."
     }
   },
   "sync": {
