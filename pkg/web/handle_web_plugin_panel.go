@@ -117,10 +117,10 @@ func (s *Server) handlePluginPanel(c *gin.Context) {
 	if !strings.HasPrefix(id, "@") {
 		ns = ""
 	}
-	dashID := plugins.RealDashboardID(id, manifest.Panel.Dashboard)
+	dashID := loader.DashboardIDs(id, manifest.Dashboards)[manifest.Panel.Dashboard]
 	dashNote := ""
 	if state == panelRunning {
-		dashNote = s.pluginPanelDashboard(c, id, dashID)
+		dashID, dashNote = s.pluginPanelDashboard(c, id, manifest.Panel.Dashboard, dashID)
 	}
 
 	data := gin.H{
@@ -172,28 +172,30 @@ func (s *Server) pluginSuspended(id string) bool {
 	return ok && sp.IsSuspended(id)
 }
 
-// pluginPanelDashboard: "" when the page may draw dashboard dashID, else why not ("missing":
-// not built or closed by the user, "foreign": a module's or another plugin's).
-func (s *Server) pluginPanelDashboard(c *gin.Context, pluginID, dashID string) string {
+// pluginPanelDashboard: the id at /d/ the plugin built its dashboard dash under (dashID unless it
+// runs with another) and "" when the page may draw it, else why not ("missing": not built or
+// closed by the user, "foreign": a module's or another plugin's).
+func (s *Server) pluginPanelDashboard(c *gin.Context, pluginID, dash, dashID string) (id, note string) {
 	if s.luaExecutor == nil {
-		return "missing"
+		return dashID, "missing"
 	}
-	res, err := s.luaExecutor.Execute(pluginDashboardOwnerLua + "\nreturn owner(" + luastr.Quote(dashID) + ")")
+	res, err := s.luaExecutor.Execute(pluginDashboardOwnerLua + "\nreturn owner(" + luastr.Quote(dashID) + ", " + luastr.Quote(pluginID) + ", " + luastr.Quote(dash) + ")")
 	if err != nil {
-		return "missing"
+		return dashID, "missing"
 	}
 	var owner struct {
+		ID     string `json:"id"`
 		Exists bool   `json:"exists"`
 		Plugin string `json:"plugin"`
 	}
 	if json.Unmarshal([]byte(res), &owner) != nil || !owner.Exists {
-		return "missing"
+		return dashID, "missing"
 	}
 	if owner.Plugin != pluginID {
-		return "foreign"
+		return dashID, "foreign"
 	}
-	if status, _, _ := s.dashboardAccess(c, dashID); status != 0 {
-		return "missing" // closed by the user ("off") or not served
+	if status, _, _ := s.dashboardAccess(c, owner.ID); status != 0 {
+		return owner.ID, "missing" // closed by the user ("off") or not served
 	}
-	return ""
+	return owner.ID, ""
 }

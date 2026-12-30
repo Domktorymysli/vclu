@@ -275,3 +275,55 @@ func TestPluginPanelSandboxDashboard(t *testing.T) {
 		t.Errorf("definition without its plugin: %s", def)
 	}
 }
+
+// Two plugins of one short name: each page draws its own plugin's dashboard, the later installed
+// plugin's under the id the loader gave it, also when that is not the one computed now.
+func TestPluginPanelCollision(t *testing.T) {
+	e := newPanelEnv(t)
+	body := strings.Replace(panelPluginJSON, "%s", "zakupy", 1)
+	m := writePanelPlugin(t, e.s.serverDir, "ola", "zakupy", body)
+	if err := config.UpdateMasterConfig(e.s.serverDir, func(mc *config.VCLUConfig) error {
+		mc.Plugins.Installed = append(mc.Plugins.Installed, config.InstalledPlugin{ID: "@ola/zakupy", Version: "1.2.0", Enabled: true})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.ctl.loaded["@ola/zakupy"] = &plugins.LoadedPlugin{Manifest: m, Enabled: true}
+	loader := plugins.NewLoader(e.s.serverDir)
+	own := map[string]string{}
+	for _, id := range []string{"@jan/zakupy", "@ola/zakupy"} {
+		own[id] = loader.DashboardIDs(id, m.Dashboards)["lista"]
+		if _, err := e.engine.Execute(`PluginSandbox:create("` + id + `", {api = 2, notify = true, dashboards = {lista = {name = "Z", real = "` + own[id] + `"}}})`); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.runPlugin(t, id, `Plugin:new("zakupy", {}):dashboard("lista"):section("A", "cart")
+			:status("n", "Mleko", "cart", function() return 2 end):build()`); err != "nil" {
+			t.Fatalf("%s: %s", id, err)
+		}
+	}
+	if own["@jan/zakupy"] != "zakupy_lista" || own["@ola/zakupy"] == "zakupy_lista" {
+		t.Fatalf("ids %v", own)
+	}
+	drawn := func(id string) {
+		t.Helper()
+		want := `<div id="dashboardApp" data-id="` + own[id] + `" data-plugin="` + id + `">`
+		if page := e.get(t, "/integrations/"+id, true).Body.String(); !strings.Contains(page, want) {
+			t.Errorf("%s: no %s", id, want)
+		}
+	}
+	drawn("@jan/zakupy")
+	drawn("@ola/zakupy")
+
+	// the first is uninstalled: the other keeps running under its suffix until it is loaded again
+	delete(e.ctl.loaded, "@jan/zakupy")
+	if _, err := e.engine.Execute(`PluginSandbox:cleanup("@jan/zakupy")`); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.UpdateMasterConfig(e.s.serverDir, func(mc *config.VCLUConfig) error {
+		mc.Plugins.Installed = mc.Plugins.Installed[1:]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	drawn("@ola/zakupy")
+}

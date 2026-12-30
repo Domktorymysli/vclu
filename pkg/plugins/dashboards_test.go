@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	lua "github.com/yuin/gopher-lua"
 )
 
@@ -175,5 +177,68 @@ func TestSavedDashboardAccess(t *testing.T) {
 	got = SavedDashboardAccess(declaredZakupy, cfg)
 	if a := got["lista"]; a.Name != "K" || a.Auth != "public" || len(got) != 1 {
 		t.Fatalf("saved: %+v", got)
+	}
+}
+
+// Two plugins whose dashboards come to one id at /d/ (another namespace, a hyphen elsewhere)
+// both get an address: the first installed keeps it, also while disabled, the other's gets a suffix.
+func TestDashboardIDsCollision(t *testing.T) {
+	loader, dir := newTestLoader(t)
+	add := func(id, version string, enabled bool, dashboards ...string) config.InstalledPlugin {
+		t.Helper()
+		_, short := parseFullId(id)
+		var list []string
+		for _, d := range dashboards {
+			list = append(list, `{"id": "`+d+`", "name": "D"}`)
+		}
+		pdir := filepath.Join(dir, "plugins", safePluginDir(id), version)
+		if err := os.MkdirAll(pdir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, pdir, "plugin.json", `{"id": "`+short+`", "api": 2, "permissions": {}, "dashboards": [`+strings.Join(list, ",")+`]}`)
+		writeFile(t, pdir, ".complete", "ok")
+		return config.InstalledPlugin{ID: id, Version: version, Enabled: enabled}
+	}
+	save := func(installed ...config.InstalledPlugin) {
+		t.Helper()
+		if err := config.UpdateMasterConfig(dir, func(mc *config.VCLUConfig) error {
+			mc.Plugins = &config.VCLUPluginsConfig{Installed: installed}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(id string) map[string]string {
+		t.Helper()
+		declared, err := loader.Dashboards(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loader.DashboardIDs(id, declared)
+	}
+	jan := add("@jan/zakupy", "1.0.0", false, "lista", "lista_x")
+	ola := add("@ola/zakupy", "1.0.0", true, "lista", "inna")
+	ewa := add("@ewa/zakupy-lista", "1.0.0", true, "x")
+	save(jan, ola, ewa)
+
+	if got := ids("@jan/zakupy"); got["lista"] != "zakupy_lista" || got["lista_x"] != "zakupy_lista_x" {
+		t.Errorf("the first: %v", got)
+	}
+	got := ids("@ola/zakupy")
+	if !strings.HasPrefix(got["lista"], "zakupy_lista_") || got["inna"] != "zakupy_inna" {
+		t.Errorf("another namespace: %v", got)
+	}
+	if again := ids("@ola/zakupy"); again["lista"] != got["lista"] {
+		t.Errorf("not the same twice: %v, %v", got, again)
+	}
+	if x := ids("@ewa/zakupy-lista")["x"]; !strings.HasPrefix(x, "zakupy_lista_x_") {
+		t.Errorf("a hyphen elsewhere: %q", x)
+	}
+	if !regexp.MustCompile(`^[a-z0-9_]+$`).MatchString(got["lista"]) {
+		t.Errorf("not an id: %q", got["lista"])
+	}
+	save(ola, ewa)
+	if got := ids("@ola/zakupy"); got["lista"] != "zakupy_lista" {
+		t.Errorf("alone: %v", got)
 	}
 }

@@ -20,7 +20,7 @@ Integracje and draws it from the plugin's own dashboard; the core gets no page p
   read on API 2 only (`pkg/plugins/panel.go`); another key refuses the manifest (`ErrNewerVclu`),
   as everywhere in plugin.json.
 - The dashboard is one of plugin.json `"dashboards"`; at `/d/` it is `<shortId>_<id>`
-  (`RealDashboardID`). The page draws it only when the builder in `_dashboards` carries the
+  (`Loader.DashboardIDs`: a suffix follows when a plugin installed earlier has that id). The page draws it only when the builder in `_dashboards` carries the
   plugin's id in `_plugin` (set by `plugin:dashboard`, out of plugin code's reach): a module's or
   another plugin's dashboard with the same id is not shown.
 - The renderer is `dashboard.js` itself, inside the panel's layout; a plugin's dashboard already

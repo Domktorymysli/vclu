@@ -69,7 +69,8 @@ MQTT/HA read those. The sandbox masks the plugin's secret values (4+ characters)
 
 ## Apps: a dashboard and actions of the plugin's own
 `plugin:dashboard(id)` (id `[a-z0-9_]+`) returns a facade of `Dashboard.new("<shortId>_<id>")`
-(`-` in the short id as `_`): the same chain API, auth `"session"` unless the plugin sets `"pin"`.
+(`-` in the short id as `_`; when a plugin installed earlier declares a dashboard of that id, a
+suffix follows: `Loader.DashboardIDs`): the same chain API, auth `"session"` unless the plugin sets `"pin"`.
 `build()` refuses an id held by a module's dashboard or another plugin's (`_plugin` on the
 builder marks the owner; `Dashboard.API.list()` gives it as `plugin`). Functions the plugin passes
 (also inside opts/fns tables) are wrapped: errors go to the plugin's log, once per message, and

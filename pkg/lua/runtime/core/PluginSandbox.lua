@@ -1404,12 +1404,12 @@ function PluginSandbox:create(pluginId, permissions)
     -- permissions, 2 adds prefixes and drops the HTTP and MQTT globals; the loader always
     -- passes it, any other caller gets the strict one
     sandbox.apiVersion = tonumber(permissions.api) or 2
-    -- dashboards in plugin.json: id -> {name}; on API 2 plugin:dashboard builds only these
+    -- dashboards in plugin.json: id -> {name, real: its id at /d/}; on API 2 plugin:dashboard builds only these
     sandbox.declaredDashboards = {}
     if type(permissions.dashboards) == "table" then
         for id, d in pairs(permissions.dashboards) do
             if type(id) == "string" and type(d) == "table" and type(d.name) == "string" then
-                sandbox.declaredDashboards[id] = { name = d.name }
+                sandbox.declaredDashboards[id] = { name = d.name, real = type(d.real) == "string" and d.real or nil }
             end
         end
     end
@@ -2152,6 +2152,11 @@ function PluginSandbox:buildAPI(sandbox)
 
     -- A dashboard of the plugin's own at /d/<shortId>_<id>, "session" auth unless it sets one
     local dashPrefix = ((pluginId:match("^@[^/]+/(.+)$") or pluginId):gsub("-", "_"))
+    -- the loader gives another id when a plugin installed earlier has this one
+    local function dashboardId(id)
+        local declared = sandbox.declaredDashboards[id]
+        return declared and declared.real or dashPrefix .. "_" .. id
+    end
     api.dashboard = function(id)
         if type(id) ~= "string" or #id > 64 or not id:match("^[a-z0-9_]+$") then
             error("plugin:dashboard: id " .. tostring(id) .. " is lower-case letters, digits and _", 0)
@@ -2161,7 +2166,7 @@ function PluginSandbox:buildAPI(sandbox)
         if not declared and sandbox.apiVersion >= 2 then
             error("plugin:dashboard: " .. id .. ' is not declared: declare it in plugin.json "dashboards"', 0)
         end
-        local realId = dashPrefix .. "_" .. id
+        local realId = dashboardId(id)
         dashboardFree(pluginId, realId)
         local raw = Dashboard.new(realId)
         raw._plugin, raw._pluginDash = pluginId, id
@@ -2282,11 +2287,11 @@ function PluginSandbox:buildAPI(sandbox)
             priority = priority, tag = tag and ("plugin:" .. pluginId .. ":" .. maskSecrets(sandbox, tag)) or nil }
         if open ~= nil then
             -- a dashboard it built itself: a name another plugin or a module took does not count
-            local d = type(open) == "string" and _dashboards and _dashboards[dashPrefix .. "_" .. open]
+            local d = type(open) == "string" and _dashboards and _dashboards[dashboardId(open)]
             if not sandbox.declaredDashboards[open] or not d or d._plugin ~= pluginId then
                 error("plugin:notify: open is a dashboard of the plugin's plugin.json \"dashboards\" it built", 0)
             end
-            n.open = "/d/" .. dashPrefix .. "_" .. open
+            n.open = "/d/" .. dashboardId(open)
         end
         return Notify._plugin(pluginId, n)
     end

@@ -2,6 +2,8 @@ package plugins
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -10,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/luastr"
 )
 
@@ -151,10 +154,43 @@ func plainText(s string, n int) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
-// RealDashboardID: the dashboard's id at /d/, "<shortId with - as _>_<id>" (PluginSandbox).
+// RealDashboardID: the dashboard's id at /d/, "<shortId with - as _>_<id>" (PluginSandbox),
+// unless an earlier installed plugin has it (Loader.DashboardIDs).
 func RealDashboardID(pluginID, id string) string {
 	_, short := parseFullId(pluginID)
 	return strings.ReplaceAll(short, "-", "_") + "_" + id
+}
+
+// DashboardIDs: declared id -> id at /d/ of an installed plugin's dashboards. Two plugins may
+// come to one id (another namespace, a hyphen elsewhere): the one installed first keeps it, also
+// while disabled, and the other's gets a suffix made of its plugin id, the same after a restart.
+func (l *Loader) DashboardIDs(pluginID string, declared []ManifestDashboard) map[string]string {
+	out := map[string]string{}
+	for _, d := range declared {
+		out[d.ID] = RealDashboardID(pluginID, d.ID)
+	}
+	mc, err := config.ReadMasterConfig(l.serverDir)
+	if len(out) == 0 || err != nil || mc == nil || mc.Plugins == nil {
+		return out
+	}
+	taken := map[string]bool{}
+	for _, inst := range mc.Plugins.Installed {
+		if inst.ID == pluginID {
+			break
+		}
+		if m, err := l.diskManifest(inst.ID); err == nil {
+			for _, d := range m.Dashboards {
+				taken[RealDashboardID(inst.ID, d.ID)] = true
+			}
+		}
+	}
+	for id, realID := range out {
+		if taken[realID] {
+			sum := sha256.Sum256([]byte(pluginID))
+			out[id] = realID + "_" + hex.EncodeToString(sum[:4])
+		}
+	}
+	return out
 }
 
 // Dashboards: the dashboards the installed plugin declares.
