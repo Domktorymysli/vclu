@@ -531,3 +531,41 @@ func TestHARediscovery_BrokerUpAfterStart(t *testing.T) {
 	mustLua(t, engine, `_fire()`, "1")
 	mustLua(t, engine, `_logs[2]`, "[HA] republished discovery for 1 objects after Home Assistant came online")
 }
+
+// A republish of many objects goes out REPUBLISH_BATCH at a time, REPUBLISH_BATCH_MS apart:
+// a thousand configs at once kept HA from answering its broker, so it reconnected and asked
+// again. A reconnect meanwhile joins it; every object is published once.
+func TestHARediscovery_ManyObjectsInBatches(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	if _, err := engine.Execute(haRediscoverySetup + `
+		for i = 1, 60 do
+			expose({ _type = "DOUT", _lastState = 0, get = function(s) return s._lastState end,
+				set = function(s, k, v) s._lastState = v end, onChange = function(s, cb) return function() end end },
+				"switch", { name = "B" .. i, path = string.format("t:b%02d", i) })
+		end
+	`); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if _, err := engine.Execute(`HAIntegration.setup(MQTT); _events("connect_result")`); err != nil {
+		t.Fatalf("HA setup: %v", err)
+	}
+	mustLua(t, engine, `_fire()`, "0")
+	mustLua(t, engine, `return HAStatePublisher.REPUBLISH_BATCH .. "/" .. HAStatePublisher.REPUBLISH_BATCH_MS`, "25/100")
+	const b60 = "homeassistant/switch/t_b60/config"
+	before := mustExec(t, engine, `return tostring(_configs("`+b60+`"))`)
+
+	reconnect(t, engine)
+	// the delay, then the first batch: 62 objects (one hidden) in 25 + 25 + 12
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `return tostring(#_timers) .. "/" .. _timers[1].ms`, "1/100")
+	mustLua(t, engine, `return tostring(_configs("`+b60+`"))`, before)
+	// a reconnect while it runs joins it
+	reconnect(t, engine)
+	mustLua(t, engine, `return tostring(#_timers)`, "1")
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `_fire()`, "0")
+	mustLua(t, engine, `return tostring(_configs("`+b60+`") - `+before+`) .. "|" .. #__link.logs .. "|" .. (__link.logs[1] or "")`,
+		"1|1|[HA] republished discovery for 62 objects after reconnect")
+}

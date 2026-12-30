@@ -19,6 +19,11 @@ HAStatePublisher.REPUBLISH_MIN_MS = 1000
 HAStatePublisher.REPUBLISH_MAX_MS = 5000
 -- at most one republish per this interval; a request inside it waits for its end
 HAStatePublisher.REPUBLISH_INTERVAL_MS = 60000
+-- a republish goes out this many objects at a time, this far apart: a thousand discovery
+-- configs at once kept HA (busy with its own resubscribe) from answering its broker, so it
+-- reconnected, said online again and got the next burst
+HAStatePublisher.REPUBLISH_BATCH = 25
+HAStatePublisher.REPUBLISH_BATCH_MS = 100
 -- only a connect event this soon after setup can be the one setup published on
 HAStatePublisher.SKIP_CONNECT_MS = 5000
 HAStatePublisher._republish = { pending = false, skipConnect = false, setupAt = 0, lastAt = nil, hooked = nil }
@@ -1095,16 +1100,47 @@ local function scheduleRepublish(reason)
         if wait > delay then delay = wait end
     end
     HAStatePublisher.timer(delay, function()
-        st.pending = false
-        local mqtt = HAStatePublisher.mqttInstance
+        local function live()
+            local mqtt = HAStatePublisher.mqttInstance
+            return HAStatePublisher.enabled and mqtt and mqtt:isConnected() and mqtt
+        end
+        local mqtt = live()
         -- dropped again: the next connect asks once more
-        if not HAStatePublisher.enabled or not mqtt or not mqtt:isConnected() then return end
+        if not mqtt then st.pending = false; return end
         st.lastAt = HAStatePublisher.clock()
         mqtt:publish(HAStatePublisher.availabilityTopic, "online", 0, true)
-        local n = publishExposed()
-        if Logger then
-            Logger:getShared():info("[HA] republished discovery for %d objects %s", n, reason)
+        HAStatePublisher._cluAnnounced = {} -- the CLUs' availability again, with the discovery
+        local paths = {}
+        for path in pairs(ExposedObjects and ExposedObjects:list() or {}) do paths[#paths + 1] = path end
+        table.sort(paths)
+        -- the first batch at once, the rest REPUBLISH_BATCH_MS apart; a request meanwhile joins it
+        local i, n = 1, 0
+        local function batch()
+            if not live() then st.pending = false; return end
+            local list = ExposedObjects:list()
+            local last = math.min(#paths, i + HAStatePublisher.REPUBLISH_BATCH - 1)
+            for k = i, last do
+                local handle = list[paths[k]] -- unexposed meanwhile: left out
+                if handle and onObjectExposed({
+                    path = paths[k],
+                    type = handle.type,
+                    name = handle.options.name,
+                    options = handle.options,
+                }) then
+                    n = n + 1
+                end
+            end
+            i = last + 1
+            if i <= #paths then
+                HAStatePublisher.timer(HAStatePublisher.REPUBLISH_BATCH_MS, batch)
+                return
+            end
+            st.pending = false
+            if Logger then
+                Logger:getShared():info("[HA] republished discovery for %d objects %s", n, reason)
+            end
         end
+        batch()
     end)
 end
 
