@@ -74,7 +74,7 @@ function CLU_REMOTE:execute(method, script)
     if err then
         -- the raw error goes back to the caller; the log says it in words
         if tostring(err):find("timeout", 1, true) then
-            Logger:getShared():error("[CLU] %s (%s) did not answer within %.0f s; check its power and network",
+            Logger:getShared():error("[CLU] %s (%s) did not answer within %.0f s; check its power and network, or the command sent (logged above)",
                 self:_serial(), targetIP, os.clock() - t0)
         else
             Logger:getShared():error("[CLU] %s (%s): command failed: %s", self:_serial(), targetIP, tostring(err))

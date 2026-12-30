@@ -14,7 +14,7 @@ var (
 	goFileRe   = regexp.MustCompile(`^\S+\.go:\d+:\s+`)
 	levelTagRe = regexp.MustCompile(`^\[(?i:error)\]\s*`)
 	sourceRe   = regexp.MustCompile(`^\[([^\]]+)\]\s*`)
-	digitsRe   = regexp.MustCompile(`\d+`)
+	digitsRe   = regexp.MustCompile(`CLU\d+|\d+`)
 )
 
 // FromLog is the entry for a log line tagged [ERROR]; false for any other line.
@@ -42,12 +42,23 @@ func FromLog(le logstream.LogEntry) (Entry, bool) {
 		Kind:   KindEvent,
 		Source: SourceLog,
 		Level:  LevelError,
-		Key:    "log:" + source + ":" + clip(digitsRe.ReplaceAllString(msg, "#")),
+		Key:    "log:" + source + ":" + clip(withoutNumbers(msg)),
 		Msg:    text,
 		Params: params,
 		Detail: msg,
 		Link:   "/debug",
 	}, true
+}
+
+// withoutNumbers makes one text of lines that differ in numbers only; a CLU's serial stays, so
+// two CLUs are two entries.
+func withoutNumbers(msg string) string {
+	return digitsRe.ReplaceAllStringFunc(msg, func(m string) string {
+		if strings.HasPrefix(m, "CLU") {
+			return m
+		}
+		return "#"
+	})
 }
 
 // LogHook is a logstream subscriber adding tagged errors to n. Log entries never reach Lua

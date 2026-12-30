@@ -48,6 +48,24 @@ end
 	}
 }
 
+// A plugin's callback runs in the sandbox's wrapper: the log names the plugin, not vclu's file.
+func TestSlowPluginCallbackNamesThePlugin(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	mustExec(t, engine, `T = 0; CLOCK = os.clock
+		PluginSandbox:create("@jan/wolny", {api = 1})
+		PluginSandbox:execute("@jan/wolny", [==[Plugin:new("wolny", {}):on("evt", function() end)]==])`)
+	out := captureLog(t)
+	mustExec(t, engine, `
+		local seen = 0
+		os.clock = function() seen = seen + 1 return seen * 5 end
+		EventBus:getShared():emit("evt")
+		os.clock = CLOCK`)
+	if log := out.String(); !strings.Contains(log, "Slow callback for 'evt' took 5.0s at plugin @jan/wolny") {
+		t.Errorf("log:\n%s", log)
+	}
+}
+
 // A CLU that does not answer is logged by serial, address and time; another error keeps its
 // reason, and the caller gets the raw error either way (#523).
 func TestExecuteErrorNamesTheCLU(t *testing.T) {
@@ -72,7 +90,7 @@ func TestExecuteErrorNamesTheCLU(t *testing.T) {
 	}
 	log := out.String()
 	for _, want := range []string{
-		"[ERROR] [CLU] CLU212345678 (192.168.0.5) did not answer within 5 s; check its power and network",
+		"[ERROR] [CLU] CLU212345678 (192.168.0.5) did not answer within 5 s; check its power and network, or the command sent (logged above)",
 		"[ERROR] [CLU] CLU212345678 (192.168.0.5): command failed: command too long",
 	} {
 		if !strings.Contains(log, want) {
