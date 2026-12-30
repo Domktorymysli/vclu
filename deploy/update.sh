@@ -8,6 +8,7 @@ set -e
 #
 # Usage: curl -sSL https://raw.githubusercontent.com/Domktorymysli/vclu/main/deploy/update.sh | sudo bash
 #    or: ... | sudo bash -s -- --version v1.3.0
+#    or: ... | sudo bash -s -- --repo owner/vclu --version v1.3.0-fix.1   (a fork's GitHub releases)
 
 main() {
 REPO="Domktorymysli/vclu"
@@ -20,12 +21,20 @@ while [[ $# -gt 0 ]]; do
     --version)
       if [ -z "${2:-}" ]; then echo "Error: --version needs a value, e.g. --version v1.3.0"; exit 1; fi
       VERSION="v${2#v}"; shift 2 ;;
+    --repo)
+      # GitHub owner/name only: it goes into the download URLs
+      if ! [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] || [[ "${2:-}" == */.* ]]; then
+        echo "Error: --repo needs a GitHub repository as owner/name, e.g. --repo Domktorymysli/vclu"; exit 1
+      fi
+      REPO="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --help)
       echo "Usage: curl -sSL https://raw.githubusercontent.com/${REPO}/main/deploy/update.sh | sudo bash -s -- [OPTIONS]"
       echo ""
       echo "Options:"
       echo "  --version VERSION    Update to a specific version (default: latest)"
+      echo "  --repo OWNER/NAME    Take the release from this GitHub repository, such as a fork"
+      echo "                       with its own builds (default: ${REPO})"
       echo "  --force              Reinstall even if this version is installed, and even if"
       echo "                       the service file was edited (install.sh rewrites it)"
       exit 0
@@ -103,6 +112,7 @@ echo "Virtual CLU Updater"
 echo "==================="
 echo "  Installed: ${CURRENT:-unknown}"
 echo "  New:       $VERSION"
+[ "$REPO" = "Domktorymysli/vclu" ] || echo "  From:      github.com/$REPO"
 echo "  Install:   $INSTALL_DIR"
 echo "  Data:      $DATA_DIR"
 echo "  Web port:  $WEB_PORT"

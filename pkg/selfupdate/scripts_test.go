@@ -105,7 +105,7 @@ func (f *fakeSystem) fakeTools() {
 	tool("curl", `out=""; url=""
 while [ $# -gt 0 ]; do case $1 in -o|--proto|--proto-redir) [ "$1" = -o ] && out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
 echo "curl $url" >>"$FAKE_CALLS"
-p=${url#`+repoReleases+`}
+p=${url#https://github.com/*/*/releases/download/} # any repository: the tests read the URL in FAKE_CALLS
 { [ "$p" != "$url" ] && [ -f "$FAKE_RELEASES/$p" ]; } || exit 22
 cp "$FAKE_RELEASES/$p" "$out"
 `)
@@ -513,6 +513,48 @@ func TestUpdateShChecksBeforeChanging(t *testing.T) {
 	if f.file("vclu") != fakeBinary("1.13.0") {
 		t.Fatal("not updated with a good checksum")
 	}
+}
+
+// update.sh --repo takes the release and its checksums from that repository (a fork's builds).
+func TestUpdateShTakesARepo(t *testing.T) {
+	f := newFakeSystem(t, false)
+	f.release("v1.13.0-fix.1", false)
+	out, err := f.run(filepath.Join(deployDir(t), "update.sh"), "--repo", "someone/vclu", "--version", "v1.13.0-fix.1")
+	if err != nil {
+		t.Fatalf("update.sh --repo: %v\n%s", err, out)
+	}
+	if f.file("vclu") != fakeBinary("1.13.0-fix.1") {
+		t.Fatal("not updated from the fork")
+	}
+	calls := f.callLog()
+	for _, want := range []string{"vclu-linux-amd64.tar.gz", "checksums.txt"} {
+		if !strings.Contains(calls, "curl https://github.com/someone/vclu/releases/download/v1.13.0-fix.1/"+want) {
+			t.Errorf("%s not taken from someone/vclu:\n%s", want, calls)
+		}
+	}
+	if strings.Contains(calls, repoReleases) {
+		t.Errorf("a download from the default repository:\n%s", calls)
+	}
+	if !strings.Contains(out, "From:      github.com/someone/vclu") || !strings.Contains(out, "github.com/someone/vclu/releases/tag/v1.13.0-fix.1") {
+		t.Errorf("the output does not name the fork:\n%s", out)
+	}
+}
+
+// update.sh --repo takes only owner/name: anything else goes nowhere and changes nothing.
+func TestUpdateShRefusesABadRepo(t *testing.T) {
+	f := newFakeSystem(t, false)
+	f.release("v1.13.0", false)
+	for _, repo := range []string{"", "someone", "someone/vclu/x", "../vclu", "someone/..", "someone/.x",
+		"https://github.com/someone/vclu", "someone/vclu?x=1", "some one/vclu", "-x/vclu"} {
+		out, err := f.run(filepath.Join(deployDir(t), "update.sh"), "--version", "v1.13.0", "--repo", repo)
+		if err == nil || !strings.Contains(out, "--repo needs a GitHub repository") {
+			t.Errorf("--repo %q: %v\n%s", repo, err, out)
+		}
+	}
+	if c := f.callLog(); c != "" {
+		t.Errorf("calls after a bad --repo:\n%s", c)
+	}
+	f.unchanged()
 }
 
 // The program members of a backup are checked before the first one is unpacked.
