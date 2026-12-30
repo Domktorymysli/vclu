@@ -2,9 +2,11 @@ package plugins
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,64 +183,87 @@ func TestSavedDashboardAccess(t *testing.T) {
 }
 
 // Two plugins whose dashboards come to one id at /d/ (another namespace, a hyphen elsewhere)
-// both get an address: the first installed keeps it, also while disabled, the other's gets a suffix.
+// both get an address at load, and keep it whatever happens to the other.
 func TestDashboardIDsCollision(t *testing.T) {
-	loader, dir := newTestLoader(t)
-	add := func(id, version string, enabled bool, dashboards ...string) config.InstalledPlugin {
+	l := permissionsLoader(t, nil, []config.InstalledPlugin{{ID: "@jan/zakupy", Enabled: true}, {ID: "@ola/zakupy", Enabled: true},
+		{ID: "@ewa/zakupy-lista", Enabled: true}, {ID: "@zly/zakupy", Enabled: true}})
+	exec := &recordingExecutor{}
+	l.SetLuaExecutor(exec)
+	write := func(id string, dashboards ...string) {
 		t.Helper()
 		_, short := parseFullId(id)
 		var list []string
 		for _, d := range dashboards {
 			list = append(list, `{"id": "`+d+`", "name": "D"}`)
 		}
-		pdir := filepath.Join(dir, "plugins", safePluginDir(id), version)
-		if err := os.MkdirAll(pdir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, pdir, "plugin.json", `{"id": "`+short+`", "api": 2, "permissions": {}, "dashboards": [`+strings.Join(list, ",")+`]}`)
-		writeFile(t, pdir, ".complete", "ok")
-		return config.InstalledPlugin{ID: id, Version: version, Enabled: enabled}
+		writePluginFiles(t, l, id, "1.0.0", `{"id": "`+short+`", "version": "1.0.0", "api": 2, "permissions": {}, "dashboards": [`+strings.Join(list, ",")+`]}`)
 	}
-	save := func(installed ...config.InstalledPlugin) {
+	// load gives the ids the sandbox is made with
+	load := func(id string) map[string]string {
 		t.Helper()
-		if err := config.UpdateMasterConfig(dir, func(mc *config.VCLUConfig) error {
-			mc.Plugins = &config.VCLUPluginsConfig{Installed: installed}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ids := func(id string) map[string]string {
-		t.Helper()
-		declared, err := loader.Dashboards(id)
+		exec.scripts = nil
+		_ = l.LoadPlugin(id, nil)
+		_ = l.UnloadPlugin(id)
+		declared, err := l.Dashboards(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return loader.DashboardIDs(id, declared)
+		ids := l.DashboardIDs(id, declared)
+		for d, realID := range ids {
+			if !strings.Contains(strings.Join(exec.scripts, "\n"), `\"`+d+`\":{\"name\":\"D\",\"real\":\"`+realID+`\"}`) {
+				t.Errorf("%s: the sandbox is not given %s as %s", id, d, realID)
+			}
+		}
+		if inst, _, _ := l.installedEntry(id); !maps.Equal(inst.Dashboards, ids) {
+			t.Errorf("%s: kept %v, given %v", id, inst.Dashboards, ids)
+		}
+		return ids
 	}
-	jan := add("@jan/zakupy", "1.0.0", false, "lista", "lista_x")
-	ola := add("@ola/zakupy", "1.0.0", true, "lista", "inna")
-	ewa := add("@ewa/zakupy-lista", "1.0.0", true, "x")
-	save(jan, ola, ewa)
 
-	if got := ids("@jan/zakupy"); got["lista"] != "zakupy_lista" || got["lista_x"] != "zakupy_lista_x" {
-		t.Errorf("the first: %v", got)
+	// jan is installed first but not loaded (disabled): ola has the address and keeps it
+	write("@ola/zakupy", "lista", "lista_x")
+	if got := load("@ola/zakupy"); got["lista"] != "zakupy_lista" || got["lista_x"] != "zakupy_lista_x" {
+		t.Fatalf("alone: %v", got)
 	}
-	got := ids("@ola/zakupy")
-	if !strings.HasPrefix(got["lista"], "zakupy_lista_") || got["inna"] != "zakupy_inna" {
-		t.Errorf("another namespace: %v", got)
+	write("@jan/zakupy", "lista", "inna")
+	jan := load("@jan/zakupy")
+	if !regexp.MustCompile(`^zakupy_lista_[0-9a-f]{8}$`).MatchString(jan["lista"]) || jan["inna"] != "zakupy_inna" {
+		t.Fatalf("another namespace: %v", jan)
 	}
-	if again := ids("@ola/zakupy"); again["lista"] != got["lista"] {
-		t.Errorf("not the same twice: %v, %v", got, again)
+	write("@ewa/zakupy-lista", "x")
+	if got := load("@ewa/zakupy-lista"); !strings.HasPrefix(got["x"], "zakupy_lista_x_") {
+		t.Errorf("a hyphen elsewhere: %v", got)
 	}
-	if x := ids("@ewa/zakupy-lista")["x"]; !strings.HasPrefix(x, "zakupy_lista_x_") {
-		t.Errorf("a hyphen elsewhere: %q", x)
+	// a plugin that declares another's suffixed id does not get it
+	squat := strings.TrimPrefix(jan["lista"], "zakupy_")
+	write("@zly/zakupy", squat)
+	if got := load("@zly/zakupy"); got[squat] == jan["lista"] {
+		t.Errorf("taken over: %v", got)
 	}
-	if !regexp.MustCompile(`^[a-z0-9_]+$`).MatchString(got["lista"]) {
-		t.Errorf("not an id: %q", got["lista"])
+	if again := load("@jan/zakupy"); !maps.Equal(again, jan) {
+		t.Errorf("moved: %v, was %v", again, jan)
 	}
-	save(ola, ewa)
-	if got := ids("@ola/zakupy"); got["lista"] != "zakupy_lista" {
-		t.Errorf("alone: %v", got)
+
+	// the other uninstalled: the address stays
+	if err := config.UpdateMasterConfig(l.serverDir, func(mc *config.VCLUConfig) error {
+		mc.Plugins.Installed = slices.DeleteFunc(mc.Plugins.Installed, func(i config.InstalledPlugin) bool { return i.ID == "@ola/zakupy" })
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if again := load("@jan/zakupy"); !maps.Equal(again, jan) {
+		t.Errorf("moved after the other was removed: %v, was %v", again, jan)
+	}
+}
+
+// Ids already taken when the plugin first loads, also its suffixed one: the suffix grows.
+func TestDashboardIDsSuffixTaken(t *testing.T) {
+	declared := []ManifestDashboard{{ID: "lista"}}
+	other := config.InstalledPlugin{ID: "@zly/zakupy", Dashboards: map[string]string{"a": "zakupy_lista"}}
+	short := dashboardIDs([]config.InstalledPlugin{other}, "@ola/zakupy", declared)["lista"]
+	other.Dashboards["b"] = short
+	long := dashboardIDs([]config.InstalledPlugin{other}, "@ola/zakupy", declared)["lista"]
+	if !strings.HasPrefix(long, short) || len(long) != len(short)+8 {
+		t.Errorf("%q then %q", short, long)
 	}
 }

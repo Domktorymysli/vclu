@@ -207,3 +207,19 @@ func TestPluginDashboardAccessServed(t *testing.T) {
 		t.Fatalf("off is not remote: %v", roles)
 	}
 }
+
+// The wizard shows the address the plugin was given, not the usual one.
+func TestPluginsAPIFormDashboardGivenID(t *testing.T) {
+	s, dir := dashWizardServer(t)
+	if err := config.UpdateMasterConfig(dir, func(mc *config.VCLUConfig) error {
+		mc.Plugins.Installed[0].Dashboards = map[string]string{"lista": "clu_lista_0a1b2c3d"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, out := wizardCall(t, s, http.MethodGet, "", s.handlePluginsAPIForm)
+	list, _ := out["dashboards"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["path"] != "/d/clu_lista_0a1b2c3d" {
+		t.Fatalf("dashboards: %v", out["dashboards"])
+	}
+}

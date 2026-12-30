@@ -2152,7 +2152,7 @@ function PluginSandbox:buildAPI(sandbox)
 
     -- A dashboard of the plugin's own at /d/<shortId>_<id>, "session" auth unless it sets one
     local dashPrefix = ((pluginId:match("^@[^/]+/(.+)$") or pluginId):gsub("-", "_"))
-    -- the loader gives another id when a plugin installed earlier has this one
+    -- the loader gives another id when another plugin has this one
     local function dashboardId(id)
         local declared = sandbox.declaredDashboards[id]
         return declared and declared.real or dashPrefix .. "_" .. id

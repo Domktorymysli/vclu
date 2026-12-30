@@ -423,6 +423,8 @@ type InstalledPlugin struct {
 	InstalledAt    string                 `json:"installedAt,omitempty"` // ISO timestamp
 	Config         map[string]interface{} `json:"config,omitempty"`      // Plugin-specific config (simple key-value)
 	Grants         *PluginGrants          `json:"grants,omitempty"`      // What the user allowed; nil: what plugin.json asks for
+	// Dashboards: declared id -> id at /d/, given at the first load and kept (pkg/plugins/dashboards.go)
+	Dashboards map[string]string `json:"dashboards,omitempty"`
 	// Links: those the user confirmed in the wizard; only these are applied (pkg/plugins/links.go)
 	Links []PluginLink `json:"links,omitempty"`
 }

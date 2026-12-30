@@ -283,6 +283,7 @@ func TestPluginPanelCollision(t *testing.T) {
 	body := strings.Replace(panelPluginJSON, "%s", "zakupy", 1)
 	m := writePanelPlugin(t, e.s.serverDir, "ola", "zakupy", body)
 	if err := config.UpdateMasterConfig(e.s.serverDir, func(mc *config.VCLUConfig) error {
+		mc.Plugins.Installed[0].Dashboards = map[string]string{"lista": "zakupy_lista"}
 		mc.Plugins.Installed = append(mc.Plugins.Installed, config.InstalledPlugin{ID: "@ola/zakupy", Version: "1.2.0", Enabled: true})
 		return nil
 	}); err != nil {

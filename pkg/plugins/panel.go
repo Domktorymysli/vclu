@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // plugin.json on plugin API 2 may give the plugin a page under Integracje in the panel (#409):
@@ -59,6 +60,9 @@ func readPanel(v json.RawMessage, dashboards ManifestDashboards) (*ManifestPanel
 		if !plainText(s, maxPanelName) || strings.ContainsAny(s, "<>") {
 			return nil, fmt.Errorf("panel.name: up to %d characters on one line, without < or >", maxPanelName)
 		}
+		if mixedScripts(s) {
+			return nil, fmt.Errorf("panel.name: %q mixes Latin letters with another alphabet's", s)
+		}
 		if slices.Contains(builtinIntegrationNames, strings.ToLower(strings.TrimSpace(s))) {
 			return nil, fmt.Errorf("panel.name: %q is the name of one of the panel's own integrations", s)
 		}
@@ -66,13 +70,19 @@ func readPanel(v json.RawMessage, dashboards ManifestDashboards) (*ManifestPanel
 	if !KnownIcon(p.Icon) {
 		return nil, fmt.Errorf("panel.icon: %q is not an icon of the panel's set (Bootstrap Icons, without \"bi-\")", p.Icon)
 	}
-	if slices.Contains(builtinIntegrationIcons, strings.TrimSuffix(p.Icon, "-fill")) {
+	if slices.Contains(builtinIntegrationIcons, strings.ReplaceAll(p.Icon, "-fill", "")) {
 		return nil, fmt.Errorf("panel.icon: %q is the icon of one of the panel's own integrations", p.Icon)
 	}
 	if !slices.ContainsFunc(dashboards, func(d ManifestDashboard) bool { return d.ID == p.Dashboard }) {
 		return nil, fmt.Errorf(`panel.dashboard: %q is not among the plugin's "dashboards"`, p.Dashboard)
 	}
 	return &p, nil
+}
+
+// mixedScripts: Latin letters next to Cyrillic or Greek ones, which look the same ("Satеl").
+func mixedScripts(s string) bool {
+	latin := strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Latin, r) })
+	return latin && strings.ContainsFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cyrillic, unicode.Greek) })
 }
 
 // Manifest: the installed plugin's plugin.json as its files on disk give it.

@@ -773,7 +773,7 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 			"sensors":   "plugin:get('id') → obj with :get()",
 			"controls":  "plugin:get('id') → obj with :get() and :set(value)",
 			"expose":    "expose(obj, type, { name, path, area, description }); a meter reading as power (W, kW), energy (kWh, Wh, MWh), voltage (V, mV, kV) or current (A, mA), unit = one of them, else the object's: a read-only HA sensor with device_class and state_class (the Energy dashboard), not in HomeKit; a button's presses as click (kinds = {'single','double','long'}, a subset): an HA event entity and an Apple Home programmable switch, no state, no commands",
-			"apps": "in a plugin (no permission): plugin:dashboard(id) → the builder of Dashboard.new at /d/<shortId>_<id> ('-' as '_'; a suffix follows when a plugin installed earlier has that id), " +
+			"apps": "in a plugin (no permission): plugin:dashboard(id) → the builder of Dashboard.new at /d/<shortId>_<id> ('-' as '_'; a suffix follows when another plugin has that id already), " +
 				"id declared in plugin.json \"dashboards\" (API 2), auth 'session' or 'pin' only (no public, pin code, remote or roles: those are the user's, pluginDashboards), " +
 				"its callbacks run as the plugin, no area/floor/room/covers/calendar/schedule/chart/bars, an id taken by a module or another plugin is refused; " +
 				"plugin:action(name, fn(params) → result | nil, err) for an action declared in plugin.json \"actions\" ({name, description = text|{pl, en}, " +
