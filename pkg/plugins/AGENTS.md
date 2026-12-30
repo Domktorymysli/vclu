@@ -354,3 +354,10 @@ delivers is the plugin's own config, never the routes. Routes live in Go (`pkg/n
 and reach Lua only as the page's word per notification; nothing of them is in a plugin's
 environment. A plugin using `notify` or `notifyChannel` declares `"requires": {"vclu": ">=1.17.0"}`:
 an older vclu refuses the permission. Tests: `pkg/lua/notify_routes_test.go`, `pkg/plugins/notify_permission_test.go`.
+
+## Store pictures (`pictures.go`, `pkg/web/plugin_pictures.go`)
+`"screenshots"` of an entry of plugins.json, never of plugin.json: up to 2 of `{file, caption, sha256}`,
+read at the index's commit, not at the plugin's tag, so a new picture is no new version. What does not
+read (an SVG, a path out of the plugin, no `sha256`) is dropped, never a refusal. The browser asks vclu
+(`/api/plugin-pictures/<sha256>`), which serves only pictures of the last available list and checks
+size, digest and the first bytes.

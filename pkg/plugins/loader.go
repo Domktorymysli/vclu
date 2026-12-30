@@ -108,6 +108,8 @@ type PluginListing struct {
 	GitTag      string   `json:"tag,omitempty"` // JSON: "tag" (git tag for immutable download)
 	// SHA256: file name -> hex digest of each file the version downloads, plugin.json too
 	SHA256 map[string]string `json:"sha256,omitempty"`
+	// Pictures of the plugin for the store (pictures.go)
+	Pictures Pictures `json:"screenshots,omitempty"`
 }
 
 // LockEntry represents a single plugin entry in the lock file

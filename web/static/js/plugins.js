@@ -114,6 +114,33 @@ PluginsManager.prototype._setupStore = function() {
             self._renderStore();
         });
     }
+    var list = this.elements.availableList;
+    if (!list) return;
+    list.addEventListener('click', function(e) {
+        var btn = e.target.closest('[data-pictures]');
+        if (btn) self.showPictures(btn.dataset.pictures, btn.dataset.repository);
+    });
+    // a picture that cannot be read leaves a plain card; error does not bubble, so capture
+    list.addEventListener('error', function(e) {
+        var btn = e.target.closest && e.target.closest('.store-picture');
+        if (btn) btn.remove();
+    }, true);
+};
+
+/**
+ * The store pictures of a plugin, in full
+ */
+PluginsManager.prototype.showPictures = function(fullId, repository) {
+    var plugin = this.availablePlugins.filter(function(p) { return p.fullId === fullId && p.repository === repository; })[0];
+    var modal = document.getElementById('picturesModal');
+    if (!plugin || !modal) return;
+    document.getElementById('picturesTitle').textContent = plugin.name || fullId;
+    document.getElementById('picturesBody').innerHTML = (plugin.screenshots || []).map(function(p) {
+        var caption = localText(p.caption);
+        return '<figure class="store-figure"><img src="' + pictureUrl(p) + '" alt="' + VCLU.esc(caption || plugin.name || fullId) + '">' +
+               (caption ? '<figcaption>' + VCLU.esc(caption) + '</figcaption>' : '') + '</figure>';
+    }).join('');
+    bootstrap.Modal.getOrCreateInstance(modal).show();
 };
 
 /**
@@ -388,8 +415,17 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
         }
     }
 
+    // Store cards only: what the plugin looks like, larger on a click
+    var pictures = options.isInstalled ? [] : (plugin.screenshots || []);
+    var pictureHtml = pictures.length ?
+        '<button type="button" class="store-picture" data-pictures="' + VCLU.esc(fullId) + '" data-repository="' + VCLU.esc(repository) + '" ' +
+        'aria-label="' + VCLU.esc(pt('store_pictures') + ': ' + name) + '">' +
+        '<img src="' + pictureUrl(pictures[0]) + '" alt="" loading="lazy">' +
+        (pictures.length > 1 ? '<span class="store-picture-count"><i class="bi bi-images me-1"></i>' + pictures.length + '</span>' : '') +
+        '</button>' : '';
+
     return '<div class="col-md-6 mb-3">' +
-           '<div class="card h-100">' +
+           '<div class="card h-100">' + pictureHtml +
            '<div class="card-body">' +
            '<div class="d-flex justify-content-between align-items-start mb-2">' +
            '<h6 class="card-title mb-0">' + VCLU.esc(name) +
@@ -1008,6 +1044,10 @@ var STORE_ICONS = {
 
 function categoryName(c) {
     return c === 'all' ? pt('store_all') : pt('cat_' + c);
+}
+
+function pictureUrl(p) {
+    return '/api/plugin-pictures/' + encodeURIComponent(p.sha256);
 }
 
 // A text of plugin.json: a string or {pl, en}, in the panel's language

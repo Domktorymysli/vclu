@@ -1361,7 +1361,8 @@
       "module_mark_title": "The plugin writes a module to modules/plugins/ that runs outside its sandbox",
       "uninstall_confirm": "Uninstall plugin {0}?",
       "uninstall_module": "Its module stays in modules/plugins/, turned off (its require line commented out).",
-      "no_docs": "This plugin has no documentation."
+      "no_docs": "This plugin has no documentation.",
+      "pictures": "Show screenshots"
     }
   },
   "sync": {
