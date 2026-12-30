@@ -16,7 +16,7 @@ func TestMCPExecutePublicMethodsOfBuiltInClasses(t *testing.T) {
 		local remote = { "RemoteSwitch", "RemoteSensor", "RemoteLight", "RemoteRGBLight",
 			"RemoteLedChannel", "RemoteCover", "RemoteNumber", "RemoteThermometer",
 			"RemoteValueSensor", "RemoteThermostat", "RemotePanel", "RemotePanelButton",
-			"RemoteZWaveDimmer", "RemoteZWaveCover", "RemoteZWaveRoller" }
+			"RemoteZWaveDimmer", "RemoteZWaveCover", "RemoteZWaveRoller", "RemoteZWaveRGB", "RemoteZWaveRGBW" }
 		local virtual = { "VirtualSwitch", "VirtualDimmer", "VirtualCover", "VirtualSensor",
 			"VirtualNumber", "VirtualText", "VirtualThermostat", "VirtualPresence" }
 		local function publicOf(class)

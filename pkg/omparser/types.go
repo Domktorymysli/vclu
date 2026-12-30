@@ -159,6 +159,10 @@ func (c ObjectClass) String() string {
 		return "ZWAVE_ROLLER_SHUTTER_V2"
 	case ClassZWaveLED:
 		return "ZWAVE_LED"
+	case ClassZWaveRGBW:
+		return "ZWAVE_RGBW_LED"
+	case ClassZWaveRGB:
+		return "ZWAVE_LEDRGB"
 	default:
 		return "UNKNOWN"
 	}
@@ -173,7 +177,7 @@ func (c ObjectClass) MQTTType() string {
 		return "binary_sensor"
 	case ClassDIMMER:
 		return "light"
-	case ClassLEDRGB, ClassLEDChannel, ClassZWaveDimmer, ClassZWaveLED:
+	case ClassLEDRGB, ClassLEDChannel, ClassZWaveDimmer, ClassZWaveLED, ClassZWaveRGBW, ClassZWaveRGB:
 		return "light"
 	case ClassROLLER_SH, ClassROLLER, ClassZWaveRoller, ClassZWaveRollerV2:
 		return "cover"

@@ -504,6 +504,8 @@ function RemoteSubscription.handleReport(cluIP, sessionID, valuesStr)
     RemoteSubscription.updateRegistry(cluIP, sessionID, values)
 end
 
+local storeValue
+
 --- Applies one reported feature value to the object at registryKey (a report or a poll).
 -- @param registryKey string Object path, e.g. "CLU220000592.DOU0001"
 -- @param objInfo table {objId, featureIndex}
@@ -517,7 +519,11 @@ local function applyValue(registryKey, objInfo, newValue, ctx)
     if obj.fromFeature then
         newValue = obj:fromFeature(objInfo.featureIndex or 0, newValue)
     end
-    if newValue == nil then return end
+    if newValue ~= nil then storeValue(registryKey, objInfo, obj, newValue, ctx) end
+end
+
+-- Makes newValue the object's value and publishes it when it changed
+function storeValue(registryKey, objInfo, obj, newValue, ctx)
     obj._lastSeen = os.time()
     -- every report counts, the same value too: a CLU repeats it only in renewal answers
     obj._reports = (obj._reports or 0) + 1
@@ -572,14 +578,26 @@ function RemoteSubscription.updateRegistry(cluIP, sessionID, values, skip)
     -- A clientReport is the CLU telling us its state
     local ctx = { origin = "grenton", actor = "device:" .. tostring(sub.cluSerial) }
 
-    -- Update each object in registry; a skipped entry is left as it is, its movement included
+    -- Update each object in registry; a skipped entry is left as it is, its movement included.
+    -- A value made of several features (reportedValue) is taken once all of them are in.
+    local made = {}
     for i, objInfo in ipairs(sub.objects) do
         if values[i] == nil then
             break
         end
         if not (skip and skip[i]) then
-            applyValue(sub.cluSerial .. "." .. objInfo.objId, objInfo, values[i], ctx)
+            local path = sub.cluSerial .. "." .. objInfo.objId
+            applyValue(path, objInfo, values[i], ctx)
+            local obj = _registry and _registry[path]
+            if obj and obj.reportedValue and not made[path] then
+                made[path] = true
+                made[#made + 1] = { path = path, info = objInfo, obj = obj }
+            end
         end
+    end
+    for _, m in ipairs(made) do
+        local value = m.obj:reportedValue()
+        if value ~= nil then storeValue(m.path, m.info, m.obj, value, ctx) end
     end
 end
 

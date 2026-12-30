@@ -13,6 +13,8 @@ against them only, not on hardware.
 | 25 | binary sensor | `RemoteSensor`, a binary sensor | feature 0 (0/1), read only |
 | 60 | dimmer | `RemoteZWaveDimmer`, a light | execute 0 switch, 1 on, 2 off, 3 hold; feature 0 value, 2 MaxValue |
 | 71 | LED | `RemoteLedChannel`, a light | as an LED RGBW channel: execute 0 set value (0..255), 1 on, 2 off, 3 switch, 4 hold |
+| 62 | RGBW controller (Fibaro) | `RemoteZWaveRGBW`, a colour light with white | features 0 red, 1 green, 2 blue, 3 white (0..255), 8 ramp time, all by set; no execute at all |
+| 70 | colour of Grenton's LED v2 | `RemoteZWaveRGB`, a colour light | execute 0 value, 1 hue, 2 saturation, 3 RGB, 4 on, 5 off, 6 switch; feature 3 RGB |
 | 59 | older roller | `RemoteZWaveRoller`, a cover | execute 0 up, 1 down, 3 stop; feature 2 state (0 on one device, below); position 4 and execute 7 on two devices |
 | 69 | roller v2 | `RemoteZWaveCover`, a cover | feature 2 state, 4 position, 6 slats; execute 7 set position, 9 set slats |
 
@@ -26,6 +28,14 @@ Where they differ from TF-Bus:
   0..1 like every light. Until MaxValue has come, `setValue` refuses; on, off and toggle work.
   `setValue` takes no ramp, as not every dimmer has a ramp feature.
 - The LED's value is 0..255 and read only; it switches by execute 3, not 0.
+- The Fibaro RGBW (010f09001000) has no on, off or brightness: vclu makes them of the four
+  channels, sent in one message. Its value is the brightest of red, green and blue, or the
+  white when they are out, so white alone is on. `setBrightness` dims the colour and leaves
+  the white, or dims the white when it is alone; off puts all four out and on brings them
+  back (full white the first time). A time and `dim` are refused; a ramp stays for later changes.
+- Grenton's LED v2 (040100020001) has the functions of a TF-Bus LED RGB under other numbers.
+  It has no hold (execute 7 clears the overcurrent protection) and no white in the colour
+  object: the module's channels are class 71 objects.
 - The older roller's state is feature 2 on every device (0 and 1 are its relays) except
   Grenton's own roller (type id 314228000000) on firmware API 0, where it is feature 0. vclu
   reads that API from the comment after the module's line in om.lua; when it is not there,

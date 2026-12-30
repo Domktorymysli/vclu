@@ -173,3 +173,26 @@ func TestZWaveFirmwareInOMLua(t *testing.T) {
 		t.Errorf("om.lua:\n%s", om)
 	}
 }
+
+// Colour lights of Z-Wave devices (#524) are read as lights, with no warning.
+func TestReadZWaveColorLights(t *testing.T) {
+	p, err := Read(projectZip(t, map[string]string{"system.xml": zwaveProject([]zwaveObj{
+		{"ZWA0020", "zw_rgbw", 62, 430000020, "20", "010f09001000", ""},
+		{"ZWA0021", "zw_rgb", 70, 430000021, "21", "040100020001", ""},
+	}), "properties.xml": properties}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := strings.Join(p.Warnings, "\n"); strings.Contains(w, "does not map") {
+		t.Errorf("warnings %s", w)
+	}
+	parsed, err := omparser.Parse(p.OMLua(p.CLUs[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"ZWA0020", "ZWA0021"} {
+		if got := parsed.ObjectMap[id].Class.MQTTType(); got != "light" {
+			t.Errorf("%s: %q, want light", id, got)
+		}
+	}
+}

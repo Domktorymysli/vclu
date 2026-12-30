@@ -12,7 +12,9 @@ const (
 	ClassZWaveDIN      ObjectClass = 53 // input: as a DIN (feature 0, the same events)
 	ClassZWaveRoller   ObjectClass = 59 // older roller: execute 0 Up, 1 Down, 3 Stop; State and Position by device (ZWaveRoller)
 	ClassZWaveDimmer   ObjectClass = 60 // dimmer: execute 0 Switch, 1 SwitchOn, 2 SwitchOff, 3 Hold
+	ClassZWaveRGBW     ObjectClass = 62 // RGBW controller (Fibaro): features 0..3 R, G, B, W by set, no methods
 	ClassZWaveRollerV2 ObjectClass = 69 // roller v2: feature 4 Position, execute 7 SetPosition
+	ClassZWaveRGB      ObjectClass = 70 // colour of Grenton's LED v2: LEDRGB's functions, other numbers
 	ClassZWaveLED      ObjectClass = 71 // LED: as an LED RGBW channel (execute 0 SetValue 0..255, 3 Switch)
 
 	// ClassUnknown is an object vclu gives no type: a TF-Bus class number on a Z-Wave
@@ -25,6 +27,7 @@ const (
 var zwaveClasses = map[ObjectClass]bool{
 	ClassZWaveBinary: true, ClassZWaveDOUT: true, ClassZWaveDIN: true, ClassZWaveRoller: true,
 	ClassZWaveDimmer: true, ClassZWaveRollerV2: true, ClassZWaveLED: true,
+	ClassZWaveRGBW: true, ClassZWaveRGB: true,
 }
 
 // IsZWave tells whether a class is a Z-Wave device's object vclu maps.
