@@ -569,3 +569,31 @@ func TestHARediscovery_ManyObjectsInBatches(t *testing.T) {
 	mustLua(t, engine, `return tostring(_configs("`+b60+`") - `+before+`) .. "|" .. #__link.logs .. "|" .. (__link.logs[1] or "")`,
 		"1|1|[HA] republished discovery for 62 objects after reconnect")
 }
+
+// One object whose discovery fails (a plugin's getColor raising an error) is logged and left
+// out: the rest go out, and the next reconnect republishes again.
+func TestHARediscovery_FailingObjectDoesNotBlockTheNext(t *testing.T) {
+	engine := newRediscoveryEngine(t)
+	if _, err := engine.Execute(`
+		_bad = false
+		expose({ _type = "LEDRGB", _lastState = 1, get = function() return 1 end, set = function() end,
+			getValue = function() return 1 end, setColor = function() end,
+			getColor = function() if _bad then error("no colour") end return 1, 2, 3 end,
+			onChange = function() return function() end end }, "light", { name = "Bad", path = "t:bad" })
+		_fire() -- the light's own schema change
+		_errors = {}
+		local lg = Logger:getShared()
+		lg.error = function(self, fmt, ...) table.insert(_errors, string.format(fmt, ...)) end
+		_bad = true
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 2; i++ {
+		before := mustExec(t, engine, `return tostring(_configs("`+shownTopic+`"))`)
+		mustExec(t, engine, `__clock.now = __clock.now + 61000; __link.logs = {}; _errors = {}`)
+		reconnect(t, engine)
+		mustLua(t, engine, `_fire()`, "1")
+		mustLua(t, engine, `return tostring(_configs("`+shownTopic+`") - `+before+`)`, "1")
+		mustLua(t, engine, `return #__link.logs .. "|" .. #_errors .. "|" .. tostring((_errors[1] or ""):find("t:bad not republished", 1, true) ~= nil)`, "1|1|true")
+	}
+}

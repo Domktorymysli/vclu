@@ -1121,13 +1121,19 @@ local function scheduleRepublish(reason)
             local last = math.min(#paths, i + HAStatePublisher.REPUBLISH_BATCH - 1)
             for k = i, last do
                 local handle = list[paths[k]] -- unexposed meanwhile: left out
-                if handle and onObjectExposed({
-                    path = paths[k],
-                    type = handle.type,
-                    name = handle.options.name,
-                    options = handle.options,
-                }) then
-                    n = n + 1
+                if handle then
+                    -- one failing object must not leave pending set: no republish would follow
+                    local ok, res = pcall(onObjectExposed, {
+                        path = paths[k],
+                        type = handle.type,
+                        name = handle.options.name,
+                        options = handle.options,
+                    })
+                    if ok and res then
+                        n = n + 1
+                    elseif not ok and Logger then
+                        Logger:getShared():error("[HA] discovery of %s not republished: %s", paths[k], tostring(res))
+                    end
                 end
             end
             i = last + 1
