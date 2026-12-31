@@ -36,7 +36,7 @@ Only public API is listed — internal/private functions are omitted.
 - [core.Matter](#corematter) (5 functions)
 - [core.Notifications](#corenotifications) (1 functions)
 - [core.Notify](#corenotify) (11 functions)
-- [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
+- [grenton.CLU_REMOTE](#grentonclu_remote) (8 functions)
 - [lib.cct](#libcct) (1 functions)
 - [lib.tasmota](#libtasmota) (5 functions)
 - [objects.RemoteEventScheduler](#objectsremoteeventscheduler) (16 functions)
@@ -3313,6 +3313,29 @@ Notify.new(title):body(body):send(), sender "general"; a title over 200 bytes or
 ---
 
 ## grenton.CLU_REMOTE
+
+### `CLU_REMOTE:execute(method, script) → string The answer, or nil and an error`
+
+Runs a script on the CLU and waits for the answer: the whole house waits too, up to 5 s when the CLU is slow or silent. In modules use executeNoReply (no answer needed) or executeAsync (answer in a callback).
+
+- `method` (number) — Ignored; 0
+- `script` (string) — Lua run on the CLU, without return, e.g. "SetThermostat(21)"
+
+**Returns:** string The answer, or nil and an error
+
+### `CLU_REMOTE:executeNoReply(method, script)`
+
+Runs a script on the CLU without waiting: for commands whose answer is not needed. A command the CLU did not take is not reported.
+
+- `method` (number) — Ignored; 0
+- `script` (string) — Lua run on the CLU, without return, e.g. "SetThermostat(21)"
+
+### `CLU_REMOTE:executeAsync(script, done)`
+
+Runs a script on the CLU without blocking: done(result, err) is called when the CLU answers, or with an error after 5 s. The script is the first argument (no 0 before it, unlike execute). In vclu_draft_test done gets "" at once.
+
+- `script` (string) — Lua run on the CLU, without return, e.g. "THE0855:get(5)"
+- `done` (function) — Optional: called with the answer (string), or nil or "" and an error
 
 ### `CLU_REMOTE:get(name) → any Number, string or boolean; nil when not set, or nil and an error when the CLU did not answer`
 
