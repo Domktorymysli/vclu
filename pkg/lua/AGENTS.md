@@ -257,11 +257,14 @@ both take the mode from `ExposedObjects.climateMode`, the range from the expose 
   To set point: HolidayModeStop and AutoModeStop; to auto: HolidayModeStop and AutoModeStart (holiday
   may outrank auto on the CLU). The CLU has no stop for a heat-up, and neither the other modes nor
   Stop/Start end it (seen on a CLU 05.17.06): from mode 3, `setMode` first sends HeatUp(0 °C, 1 min)
-  (`HEAT_UP_END`), which replaces it and ends it a minute later (not verified yet).
-  A mode change's commands go one per `SEND_SPACING_MS` (per CLU queue in `_send`; the CLU drops a
-  burst); a newer mode change replaces the thermostat's waiting ones, never a waiting heat-up end.
-  Set point and start/stop are one command and go at once (the HA, HomeKit and retained contracts).
-  None of these methods is verified on a CLU yet; say so in a PR that changes them.
+  (`HEAT_UP_END`), which replaces it and ends it a minute later (seen there too).
+  Their commands go one per `SEND_SPACING_MS` (per CLU queue in `_send`), also those of different
+  thermostats: a CLU drops a burst, and one HA scene switches a whole house
+  (`TestRemoteThermostatWholeHouseIsSpaced`). A newer command of the same kind (state, mode)
+  replaces the thermostat's waiting ones, never a waiting heat-up end. A set point goes at once.
+  Verified on one CLU (05.17.06, Thermostat v2); v1 is not.
+- Matter's SystemMode calls `start`/`stop` of any climate that has them (`mt.active` in
+  `pkg/matter/lua/command.lua`), so it switches a Grenton thermostat off too; read-only refuses it.
 - A read-only climate (expose option or access level) announces no command topic and refuses every
   command on the handle (`setValue`, `setClimateMode`, `setClimatePreset`) and in `HACommands`.
 - `mode/set` and `preset_mode/set` go through `onCommand` in `HACommands.setup`, as every `/set`:

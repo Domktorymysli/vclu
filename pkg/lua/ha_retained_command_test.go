@@ -199,6 +199,7 @@ func TestContract_HA_RetainedClimateCommandIgnored(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
 	if _, err := engine.Execute(retainedSetup + `
+		RemoteThermostat.SEND_SPACING_MS = 0 -- what is sent, not when
 		expose(TH, "climate", { name = "Termostat" })
 	`); err != nil {
 		t.Fatalf("setup failed: %v", err)
