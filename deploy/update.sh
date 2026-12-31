@@ -15,6 +15,8 @@ REPO="Domktorymysli/vclu"
 SERVICE_FILE="${VCLU_TEST_ROOT:-}/etc/systemd/system/vclu.service" # the root: tests only
 VERSION=""
 FORCE=0
+YES=0
+TTY="${VCLU_TEST_ROOT:-/dev}/tty"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -28,13 +30,15 @@ while [[ $# -gt 0 ]]; do
       fi
       REPO="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
+    --yes) YES=1; shift ;;
     --help)
       echo "Usage: curl -sSL https://raw.githubusercontent.com/${REPO}/main/deploy/update.sh | sudo bash -s -- [OPTIONS]"
       echo ""
       echo "Options:"
       echo "  --version VERSION    Update to a specific version (default: latest)"
       echo "  --repo OWNER/NAME    Take the release from this GitHub repository, such as a fork"
-      echo "                       with its own builds (default: ${REPO})"
+      echo "                       with its own builds (default: ${REPO}); asks first"
+      echo "  --yes                Do not ask about another repository (scripts without a terminal)"
       echo "  --force              Reinstall even if this version is installed, and even if"
       echo "                       the service file was edited (install.sh rewrites it)"
       exit 0
@@ -46,6 +50,22 @@ done
 if [ "$(id -u)" -ne 0 ]; then
   echo "Error: This script must be run as root (use sudo)"
   exit 1
+fi
+
+# Another repository's program runs in the house with every key vclu has, and its checksums.txt
+# is its own: the person at the terminal confirms it, stdin being this script (curl | bash)
+if [ "$(echo "$REPO" | tr '[:upper:]' '[:lower:]')" != "domktorymysli/vclu" ]; then
+  echo "WARNING: github.com/$REPO is not the official vCLU repository."
+  echo "Its program will control this house and read its passwords and keys. The checksum only"
+  echo "shows that the download is complete, not who built it. Go on only if you trust ${REPO%%/*}."
+  if [ "$YES" -eq 0 ]; then
+    ANSWER=""
+    if { printf 'Install from %s? Type yes: ' "$REPO" >"$TTY" && read -r ANSWER <"$TTY"; } 2>/dev/null; then :; fi
+    if [ "$ANSWER" != "yes" ]; then
+      echo "Nothing was changed. Without a terminal add --yes."
+      exit 1
+    fi
+  fi
 fi
 
 # tar and gzip unpack the release and pack the backup: check before anything changes

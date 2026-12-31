@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -519,7 +521,7 @@ func TestUpdateShChecksBeforeChanging(t *testing.T) {
 func TestUpdateShTakesARepo(t *testing.T) {
 	f := newFakeSystem(t, false)
 	f.release("v1.13.0-fix.1", false)
-	out, err := f.run(filepath.Join(deployDir(t), "update.sh"), "--repo", "someone/vclu", "--version", "v1.13.0-fix.1")
+	out, err := f.run(filepath.Join(deployDir(t), "update.sh"), "--repo", "someone/vclu", "--version", "v1.13.0-fix.1", "--yes")
 	if err != nil {
 		t.Fatalf("update.sh --repo: %v\n%s", err, out)
 	}
@@ -535,8 +537,64 @@ func TestUpdateShTakesARepo(t *testing.T) {
 	if strings.Contains(calls, repoReleases) {
 		t.Errorf("a download from the default repository:\n%s", calls)
 	}
+	if !strings.Contains(out, "WARNING: github.com/someone/vclu is not the official vCLU repository") {
+		t.Errorf("no warning about another repository:\n%s", out)
+	}
 	if !strings.Contains(out, "From:      github.com/someone/vclu") || !strings.Contains(out, "github.com/someone/vclu/releases/tag/v1.13.0-fix.1") {
 		t.Errorf("the output does not name the fork:\n%s", out)
+	}
+}
+
+// Another repository needs a typed yes (or --yes): anything else, and no terminal, downloads and
+// changes nothing. The official one, however its name is written, is not asked about.
+func TestUpdateShAsksAboutAnotherRepo(t *testing.T) {
+	script := filepath.Join(deployDir(t), "update.sh")
+	for _, c := range []struct {
+		name, answer string
+		tty, updated bool
+	}{
+		{"no terminal", "", false, false},
+		{"empty", "\n", true, false},
+		{"y", "y\n", true, false},
+		{"yes", "yes\n", true, true},
+	} {
+		f := newFakeSystem(t, false)
+		f.release("v1.13.0", false)
+		if c.tty {
+			// a FIFO stands in for the terminal
+			if err := syscall.Mkfifo(filepath.Join(f.root, "tty"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			go answerPrompt(filepath.Join(f.root, "tty"), c.answer)
+		}
+		out, err := f.run(script, "--repo", "someone/vclu", "--version", "v1.13.0")
+		if c.updated {
+			if err != nil || f.file("vclu") != fakeBinary("1.13.0") {
+				t.Errorf("%s: %v\n%s", c.name, err, out)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(out, "Nothing was changed") || strings.Contains(f.callLog(), "curl") {
+			t.Errorf("%s: %v\n%s\n%s", c.name, err, out, f.callLog())
+		}
+		f.unchanged()
+	}
+	f := newFakeSystem(t, false)
+	f.release("v1.13.0", false)
+	if out, err := f.run(script, "--repo", "domktorymysli/VCLU", "--version", "v1.13.0"); err != nil || strings.Contains(out, "WARNING") {
+		t.Errorf("the official repository: %v\n%s", err, out)
+	}
+}
+
+// answerPrompt reads the prompt from the FIFO, then writes the answer to it.
+func answerPrompt(fifo, answer string) {
+	if r, err := os.Open(fifo); err == nil {
+		_, _ = io.ReadAll(r)
+		r.Close()
+	}
+	if w, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
+		_, _ = io.WriteString(w, answer)
+		w.Close()
 	}
 }
 
