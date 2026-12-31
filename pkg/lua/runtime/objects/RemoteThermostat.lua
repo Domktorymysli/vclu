@@ -30,10 +30,10 @@ RemoteThermostat.METHOD_AUTO_STOP = 8
 -- reported, and started by heatUp(), which needs a rise and a time.
 RemoteThermostat.MODES = {0, 1, 2}
 
--- A mode change is two or three commands, and a CLU drops a burst of packets: its first goes at
--- once, the others SEND_SPACING_MS apart, and a mode change on the same CLU waits while one is
--- going out. A newer mode change of the same thermostat replaces its commands still waiting.
--- Set point and start/stop are one command each and go at once. 0 sends all at once.
+-- A CLU drops a burst of packets, and one HA scene can change every thermostat of a house: the
+-- start/stop, mode and heat-up commands of a CLU's thermostats go out SEND_SPACING_MS apart, the
+-- first at once. A newer command of the same kind replaces the thermostat's still waiting.
+-- A set point goes at once. 0 sends all at once.
 RemoteThermostat.SEND_SPACING_MS = 100
 local queues = setmetatable({}, { __mode = "k" }) -- CLU -> { items, busy }
 RemoteThermostat._timer = function(ms, fn)
@@ -41,7 +41,7 @@ RemoteThermostat._timer = function(ms, fn)
 end
 
 -- Leaving a heat-up early: the CLU has no stop for it, so a new one of +0 °C for a minute
--- replaces it and ends it then (not verified on a CLU)
+-- replaces it and ends it then (seen on a CLU 05.17.06)
 RemoteThermostat.HEAT_UP_END = {0, 1}
 
 -- Events besides OnChange that change what the object shows (a panel redraws on them)
@@ -165,7 +165,8 @@ function RemoteThermostat:getSetpoint()
     return self._point
 end
 
--- Sends the next command of a CLU's queue, the one after it SEND_SPACING_MS later
+-- Sends the next command of a CLU's queue, the one after it SEND_SPACING_MS later; busy also
+-- for that long after the last one, so a command that comes meanwhile waits
 local function runQueue(q)
     local item = table.remove(q.items, 1)
     if not item then
@@ -175,9 +176,7 @@ local function runQueue(q)
     q.busy = true
     local ok, err = pcall(item.send)
     if not ok and Logger then Logger:getShared():error("[RemoteThermostat] send: %s", tostring(err)) end
-    if #q.items == 0 then
-        q.busy = false
-    elseif RemoteThermostat.SEND_SPACING_MS <= 0 then
+    if RemoteThermostat.SEND_SPACING_MS <= 0 then
         return runQueue(q)
     elseif not RemoteThermostat._timer(RemoteThermostat.SEND_SPACING_MS, function() runQueue(q) end) then
         return runQueue(q) -- no timers here: at once, as before the queue
@@ -234,13 +233,13 @@ end
 
 --- Starts regulating (Start, State 1). Shown at once; the CLU's next report confirms it.
 function RemoteThermostat:start()
-    self:execute(RemoteThermostat.METHOD_START)
+    self:_send("state", { exec(self, RemoteThermostat.METHOD_START) })
     self:_setAside("_state", 1)
 end
 
 --- Stops regulating (Stop, State 0). Shown at once; the CLU's next report confirms it.
 function RemoteThermostat:stop()
-    self:execute(RemoteThermostat.METHOD_STOP)
+    self:_send("state", { exec(self, RemoteThermostat.METHOD_STOP) })
     self:_setAside("_state", 0)
 end
 

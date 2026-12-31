@@ -19,7 +19,8 @@ func TestRemoteThermostatModeCommands(t *testing.T) {
 	if _, err := engine.Execute(haClimateSetup); err != nil {
 		t.Fatalf("setup failed: %v", err)
 	}
-	// timers held: a mode change's first command goes at once, the others SEND_SPACING_MS apart
+	// timers held: the first command goes at once, the others SEND_SPACING_MS apart; the CLU is
+	// busy that long after the last one too
 	got := mustExec(t, engine, `(function()
 		_timers = {}
 		RemoteThermostat._timer = function(ms, fn) table.insert(_timers, { ms = ms, fn = fn }); return #_timers end
@@ -49,11 +50,11 @@ func TestRemoteThermostatModeCommands(t *testing.T) {
 		step("replaced", function() TH:setMode(2); TH:setMode(0) end)
 		return table.concat(out, ",")
 	end)()`)
-	want := "stop=THE1:execute(1)@0/0[1],start=THE1:execute(0)@1/0[1],holiday=THE1:execute(5)@1/1[1]," +
-		"auto=THE1:execute(6);THE1:execute(7)@1/2[1+100],manual=THE1:execute(6);THE1:execute(8)@1/0[1+100]," +
-		"heatUp=THE1:execute(4, 2.5, 45)@1/3[1]," +
-		"heatUpEnd=THE1:execute(4, 0, 1);THE1:execute(6);THE1:execute(8)@1/0[1+100+100]," +
-		"replaced=THE1:execute(6);THE1:execute(6);THE1:execute(8)@1/0[1+100+100]"
+	want := "stop=THE1:execute(1)@0/0[1+100],start=THE1:execute(0)@1/0[1+100],holiday=THE1:execute(5)@1/1[1+100]," +
+		"auto=THE1:execute(6);THE1:execute(7)@1/2[1+100+100],manual=THE1:execute(6);THE1:execute(8)@1/0[1+100+100]," +
+		"heatUp=THE1:execute(4, 2.5, 45)@1/3[1+100]," +
+		"heatUpEnd=THE1:execute(4, 0, 1);THE1:execute(6);THE1:execute(8)@1/0[1+100+100+100]," +
+		"replaced=THE1:execute(6);THE1:execute(6);THE1:execute(8)@1/0[1+100+100+100]"
 	if got != want {
 		t.Errorf("commands@state/mode[sent at once+timer ms]\n got: %s\nwant: %s", got, want)
 	}
@@ -80,6 +81,46 @@ func TestRemoteThermostatModeCommands(t *testing.T) {
 		if !strings.HasPrefix(got, "false|") || !strings.Contains(got, c.err) || !strings.HasSuffix(got, "|0") {
 			t.Errorf("%s = %s, want an error with %q and nothing sent", c.code, got, c.err)
 		}
+	}
+}
+
+// One HA scene for the whole house (away, off, boost on 14 thermostats) is no burst: a CLU gets
+// one command per SEND_SPACING_MS, each thermostat its own; another CLU does not wait for it.
+func TestRemoteThermostatWholeHouseIsSpaced(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	got := mustExec(t, engine, `(function()
+		local timers, sent = {}, {}
+		RemoteThermostat._timer = function(ms, fn) table.insert(timers, fn); return #timers end
+		local function clu(name)
+			return { execute = function() end, executeNoReply = function(s, i, cmd) table.insert(sent, name .. cmd) end }
+		end
+		local one, two = clu("a."), clu("b.")
+		local list = {}
+		for i = 1, 14 do list[i] = RemoteThermostat:new(one, "THE" .. i, "t" .. i) end
+		local other = RemoteThermostat:new(two, "THE1", "other")
+		local out = {}
+		for i, f in ipairs({ function(x) x:setMode(1) end, function(x) x:stop() end, function(x) x:heatUp(2, 60) end }) do
+			sent = {}
+			for j, th in ipairs(list) do f(th) end
+			local atOnce, most = #sent, 0
+			f(other)
+			local otherAtOnce = #sent - atOnce
+			while #timers > 0 do
+				local due = timers
+				timers = {}
+				local before = #sent
+				for j, fn in ipairs(due) do fn() end
+				most = math.max(most, #sent - before)
+			end
+			local seen, distinct = {}, 0
+			for j, c in ipairs(sent) do if not seen[c] then seen[c] = true; distinct = distinct + 1 end end
+			table.insert(out, atOnce .. "/" .. otherAtOnce .. "/" .. most .. "/" .. #sent .. "/" .. distinct)
+		end
+		return table.concat(out, ",")
+	end)()`)
+	if want := "1/1/1/15/15,1/1/1/15/15,1/1/1/15/15"; got != want {
+		t.Errorf("at once/other CLU at once/most per tick/sent/distinct = %s, want %s", got, want)
 	}
 }
 

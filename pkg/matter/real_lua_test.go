@@ -331,6 +331,62 @@ func TestNewTypesOnRealLua(t *testing.T) {
 	}
 }
 
+// Off and Heat from Matter stop and start a Grenton thermostat on the CLU; a read-only one
+// goes back to Heat and sends nothing.
+func TestGrentonThermostatModeOnRealLua(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		SENT = {}
+		RemoteThermostat.SEND_SPACING_MS = 0
+		local clu = { executeNoReply = function(self, n, s) SENT[#SENT + 1] = s end }
+		local function th(id, opts)
+			local o = RemoteThermostat:new(clu, id, id)
+			o:fromFeature(6, 1); o:fromFeature(8, 0); o:fromFeature(3, 21); o:fromFeature(12, 21)
+			o._lastState = 20.5
+			opts.name, opts.path = id, "CLU212345678." .. id
+			expose(o, "climate", opts)
+		end
+		th("THE0001", {})
+		th("THE0002", { readonly = true })
+	`)
+	s := New(Options{Dir: enabledDir(t), Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus,
+		Fabrics: s.LuaFabrics})
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	n := commission(t, s, newController(t, storage.NewMemory()))
+	ctx := ctx10(t)
+	set := func(id string, mode uint64) error {
+		return client.WriteAttribute(ctx, n, s.endpointOf("CLU212345678."+id), tc.ID,
+			uint32(tc.AttributeSystemMode), client.UintValue(mode), 0)
+	}
+	sent := func() string { return luaRun(t, e, `return table.concat(SENT, ";")`) }
+
+	if err := set("THE0001", uint64(tc.SystemModeOff)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "Stop on the CLU", func() bool { return sent() == "THE0001:execute(1)" })
+	if err := set("THE0001", uint64(tc.SystemModeHeat)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "Start on the CLU", func() bool { return sent() == "THE0001:execute(1);THE0001:execute(0)" })
+	// as with its set point: the write is answered, the mode comes back
+	_ = set("THE0002", uint64(tc.SystemModeOff))
+	eventually(t, "Heat back on the read-only one", func() bool {
+		return readU8(t, ctx, n, s.endpointOf("CLU212345678.THE0002"), tc.ID, uint32(tc.AttributeSystemMode)) ==
+			dm.NonNull(uint8(tc.SystemModeHeat))
+	})
+	if got := sent(); got != "THE0001:execute(1);THE0001:execute(0)" {
+		t.Errorf("a refused Off reached the CLU: %s", got)
+	}
+}
+
 type syncBuf struct {
 	mu sync.Mutex
 	b  bytes.Buffer
