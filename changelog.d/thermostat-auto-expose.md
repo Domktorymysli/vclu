@@ -1,8 +1,7 @@
 ### Home Assistant
 
-- **Contract change: Grenton thermostats are exposed without `expose()`** - `exposeRegistry()`
-  (run after the modules at every start) makes each registry thermostat a writable climate with its
-  Object Manager name, in Home Assistant and Apple Home, as it does switches and covers; it no longer
-  needs `expose(th, "climate", ...)`. To keep one shown only, set it read-only in the panel's access
-  (or `expose(th, "climate", { readonly = true })`); to keep it out, hide it there. Name and area:
-  `ExposedObjects:defaults(path, { name, area })` or the module's own `expose()`.
+- **Grenton thermostats without `expose()`** - a switch on the Grenton page, "Expose CLU thermostats"
+  (`grenton.exposeThermostats` in `.vclu.json`, off by default), makes every thermostat of the imported
+  CLUs a climate in Home Assistant, Apple Home and Matter with its Object Manager name, controllable.
+  To keep one shown only, set it read-only in the panel's access; to keep it out, hide it there. Name and
+  area: `ExposedObjects:defaults(path, { name, area })` or the module's own `expose()`, which keeps its options.

@@ -687,8 +687,8 @@ local capabilities = {
     -- New types
     lock = { read = true, write = true, binary = true },
     fan = { read = true, write = true, speed = true, range = {0, 100} },
-    -- a thermostat (getValue, getTarget, setSetpoint); exposeRegistry() exposes a Grenton one too
-    climate = { read = true, write = true, temperature = true, range = {5, 35} },
+    -- a thermostat (getValue, getTarget, setSetpoint): only by expose(); exposeRegistry() takes a CLU's one when switched on (see explicitOnly)
+    climate = { read = true, write = true, temperature = true, range = {5, 35}, explicitOnly = true },
     garage_door = { read = true, write = true, binary = true },
 }
 
@@ -1867,9 +1867,16 @@ local function registryType(obj)
     return TypeMap.getExposeType(obj._type or "switch", "switch")
 end
 
--- Exposed by expose() only, never by exposeRegistry(): a type whose capabilities say so, or an
--- object that says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms)
+-- grenton.exposeThermostats in .vclu.json (the Grenton page): exposeRegistry() takes CLU thermostats
+local goExposeThermostats = __go_expose_thermostats
+
+-- Exposed by expose() only, never by exposeRegistry(): a type (climate) or an object that
+-- says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms). A CLU's
+-- thermostat (_exposeWhenOn) is taken when the owner switched that on; a virtual one never is.
 local function explicitOnly(obj)
+    if obj._exposeWhenOn == true and type(goExposeThermostats) == "function" and goExposeThermostats() == true then
+        return false
+    end
     return obj._explicitOnly == true or (capabilities[registryType(obj)] or {}).explicitOnly == true
 end
 
@@ -1947,7 +1954,7 @@ function ExposedObjects:_exposeRegistry(options, newOnly)
         elseif registryType(obj) == nil then
             -- nothing to expose it as: no switch fallback
         elseif explicitOnly(obj) then
-            -- a GATE Alarm's zone or section, a GATE Modbus object: exposed by expose() only
+            -- a thermostat, a GATE Alarm's zone or section: exposed by expose() only
         elseif self._hidden[obj] then
             -- a module exposed it with hidden = true
             skipped = skipped + 1
@@ -2067,7 +2074,7 @@ function ExposedObjects:exposeRegistry(options, newOnly)
     return res
 end
 
---- Objects imported from Object Manager that nothing exposes (a GATE Alarm's zone, or all when
+--- Objects imported from Object Manager that nothing exposes (a thermostat, or all when
 -- exposeRegistry() is not called), by path. Left out: those a module hid or unexposed and
 -- those the panel's access closes for every integration.
 -- @return table Array of { path, class, type, name }; type nil: nothing to expose it as

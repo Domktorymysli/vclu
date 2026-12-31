@@ -18,6 +18,9 @@ RemoteThermostat.FEATURE_MODE = 8
 RemoteThermostat.FEATURE_TARGET = 12
 RemoteThermostat.FEATURE_CURRENT = 14
 
+-- exposeRegistry() takes it only with grenton.exposeThermostats (off by default: heating)
+RemoteThermostat._exposeWhenOn = true
+
 RemoteThermostat.METHOD_START = 0
 RemoteThermostat.METHOD_STOP = 1
 RemoteThermostat.METHOD_HEAT_UP = 4

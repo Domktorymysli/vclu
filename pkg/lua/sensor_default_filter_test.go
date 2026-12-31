@@ -168,8 +168,7 @@ func TestSensorDefaultFilter_ModuleDefaults(t *testing.T) {
 		fails("path", function() ExposedObjects:defaults("CLU1.PAN1", { path = "x" }) end, "path")
 		fails("hidden", function() ExposedObjects:defaults("CLU1.PAN1", { hidden = true }) end, "hidden")
 		registerObject("CLU1.THE1", RemoteThermostat:new(_clu, "THE1"))
-		ExposedObjects:defaults("CLU1.THE1", { name = "Salon", area = "Salon" })
-		fails("filter on a climate", function() ExposedObjects:defaults("CLU1.THE1", { filter = { delta = 1 } }) end, "read-only")
+		fails("climate", function() ExposedObjects:defaults("CLU1.THE1", { name = "x" }) end, "does not expose")
 		registerObject("CLU1.X1", RemoteObject:new(_clu, "X1"))
 		CLU1_X1 = _:get("CLU1.X1")
 		CLU1_X1._getExposeType = function() return nil end
@@ -178,9 +177,6 @@ func TestSensorDefaultFilter_ModuleDefaults(t *testing.T) {
 		exposeRegistry()
 		assert(filterOf("CLU1.PAN1") == "false", "PAN1: " .. filterOf("CLU1.PAN1"))
 		assert(ExposedObjects:get("CLU1.PAN1").options.area == "Salon", "area lost")
-		local th = ExposedObjects:get("CLU1.THE1")
-		assert(th and th.type == "climate" and th.options.name == "Salon" and th.options.area == "Salon",
-			"thermostat defaults: " .. tostring(th and th.type))
 		assert(filterOf("CLU1.PAN2") == "20/900", "PAN2: " .. filterOf("CLU1.PAN2"))
 		_:sync("CLU1.PAN1", 25.0)
 		_:sync("CLU1.PAN1", 25.1)

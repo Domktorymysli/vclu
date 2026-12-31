@@ -254,8 +254,8 @@ func TestHAClimateTargetCommand(t *testing.T) {
 	}
 }
 
-// A thermostat is never a switch (feature 0 is its sensor binding): exposeRegistry() and
-// expose() without a type make it a climate.
+// A thermostat is never a switch: exposeRegistry() leaves it out (feature 0 is its sensor
+// binding), expose() without a type makes it a climate.
 func TestHAClimateRegistryNotSwitch(t *testing.T) {
 	engine := NewLuaEngine()
 	defer engine.Close()
@@ -276,8 +276,8 @@ func TestHAClimateRegistryNotSwitch(t *testing.T) {
 		exposeRegistry()
 		return out .. "|" .. ExposedObjects:get("CLU1.THE1").type
 	end)()`)
-	if got != "climate|switch|1|climate|climate" {
-		t.Errorf("registry/expose types = %s, want climate|switch|1|climate|climate", got)
+	if got != "nil|switch|0|climate|climate" {
+		t.Errorf("registry/expose types = %s, want nil|switch|0|climate|climate", got)
 	}
 }
 
@@ -308,7 +308,7 @@ func TestHAClimateExposeSubscribesNothingNew(t *testing.T) {
 	}
 }
 
-// exposeRegistry() makes a Grenton thermostat a full climate in Home Assistant without expose():
+// With grenton.exposeThermostats exposeRegistry() makes a Grenton thermostat a full climate in Home Assistant without expose():
 // its OM name, the target, off/heat and the presets are commands; the panel's access can make it
 // read-only, and a module's own expose() keeps its options.
 func TestHAClimateRegistryExposesWritable(t *testing.T) {
@@ -317,7 +317,18 @@ func TestHAClimateRegistryExposesWritable(t *testing.T) {
 	if _, err := engine.Execute(haClimateSetup); err != nil {
 		t.Fatalf("setup failed: %v", err)
 	}
-	mustExec(t, engine, `exposeRegistry()`)
+	mustExec(t, engine, `RemoteThermostat.SEND_SPACING_MS = 0; exposeRegistry()`)
+	if got := mustExec(t, engine, `return tostring(ExposedObjects:get("CLU1.THE1"))`); got != "nil" {
+		t.Fatalf("a thermostat exposed with the setting off: %s", got)
+	}
+	engine.SetExposeThermostats(true)
+	// a virtual thermostat is the module's to expose, whatever the setting
+	mustExec(t, engine, `
+		registerObject("virt.th", VirtualThermostat:new("v", { source = VirtualNumber:new("t"), output = VirtualSwitch:new("o"), setpoint = 21 }))
+		exposeRegistry()`)
+	if got := mustExec(t, engine, `return tostring(ExposedObjects:get("virt.th"))`); got != "nil" {
+		t.Errorf("a virtual thermostat exposed: %s", got)
+	}
 	d := climateDiscovery(t, engine)
 	for _, k := range []string{"temperature_command_topic", "mode_command_topic", "preset_mode_command_topic"} {
 		if _, ok := d[k]; !ok {
@@ -362,6 +373,7 @@ func TestHAClimateRegistryKeepsModuleExpose(t *testing.T) {
 	if _, err := engine.Execute(haClimateSetup); err != nil {
 		t.Fatalf("setup failed: %v", err)
 	}
+	engine.SetExposeThermostats(true)
 	got := mustExec(t, engine, `(function()
 		expose(TH, "climate", { name = "Salon", min = 18, max = 24, readonly = true })
 		exposeRegistry()
