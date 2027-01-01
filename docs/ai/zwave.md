@@ -54,7 +54,8 @@ Where they differ from TF-Bus:
 
 Not mapped: battery (55), analog sensor (58), wake-up (54), tamper (56), configuration (64),
 unknown device (61) and the rest. They are in om.lua and the agent's notes under their IDs,
-without a type, and the import names their classes in one warning. A TF-Bus class number on
+without a type, and the import names their classes in one warning (not 64, which nearly every
+device has). A TF-Bus class number on
 a Z-Wave device (a door sensor's wake-up object is class 24) is not read as the TF-Bus object.
 
 Example path: `CLU212345678.ZWA0001`.

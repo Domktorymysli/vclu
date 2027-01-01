@@ -66,6 +66,7 @@ So `RemoteRGBLight` must not be used for it as it is: its `on` would send `execu
    - a ramp is written to feature 8 first and stays, as on a dimmer; a time (`switchOn(time)`) and `dim` are refused with a clear error.
 3. **`RemoteZWaveRGB`** (70): `RemoteRGBLight` with its own method and feature numbers. The numbers written into `RemoteRGBLight` (RGB is `execute` 6) become per-class; class 9 sends the same as before. `dim` is refused.
 4. Both refuse to read a feature their class lacks (`_lacksFeature`).
+5. **`omproject`**: class 64, a device's settings, is no longer in the "does not map yet" warning. A user's import showed 20 of them next to one RGBW; they stay in om.lua and the agent's notes.
 
 ## Files
 - `pkg/omparser/zwave.go`, `types.go`, `generator.go`

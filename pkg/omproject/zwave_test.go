@@ -58,6 +58,27 @@ var zwaveObjects = []zwaveObj{
 	{"ZWA0009", "zw_broken", 52, 430000009, "not-hex", "314227000000", ""},
 }
 
+// A Fibaro RGBW with its settings object imports as a light with no warning: every Z-Wave
+// device has settings, and they are nothing a user could miss.
+func TestReadZWaveSettingsNotReported(t *testing.T) {
+	p, err := Read(projectZip(t, map[string]string{"system.xml": zwaveProject([]zwaveObj{
+		{"ZWA0001", "zw_rgbw", 62, 430000001, "0a", "010f09001000", ""},
+		{"ZWA0002", "zw_rgbw_settings", 64, 430000001, "0a", "010f09001000", ""},
+	}), "properties.xml": properties}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := strings.Join(p.Warnings, "\n"); strings.Contains(w, "Z-Wave") {
+		t.Errorf("warnings: %s", w)
+	}
+	om := p.OMLua(p.CLUs[0])
+	for _, want := range []string{"ZWA0001 = OBJECT:new(62,", "ZWA0002 = OBJECT:new(64,"} {
+		if !strings.Contains(om, want) {
+			t.Errorf("om.lua lacks %q:\n%s", want, om)
+		}
+	}
+}
+
 func TestReadZWaveDevices(t *testing.T) {
 	p, err := Read(projectZip(t, map[string]string{"system.xml": zwaveProject(zwaveObjects), "properties.xml": properties}))
 	if err != nil {

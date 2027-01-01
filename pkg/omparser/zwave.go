@@ -13,6 +13,7 @@ const (
 	ClassZWaveRoller   ObjectClass = 59 // older roller: execute 0 Up, 1 Down, 3 Stop; State and Position by device (ZWaveRoller)
 	ClassZWaveDimmer   ObjectClass = 60 // dimmer: execute 0 Switch, 1 SwitchOn, 2 SwitchOff, 3 Hold
 	ClassZWaveRGBW     ObjectClass = 62 // RGBW controller (Fibaro): features 0..3 R, G, B, W by set, no methods
+	ClassZWaveConfig   ObjectClass = 64 // a device's settings (registers, node id): not mapped, nothing to control
 	ClassZWaveRollerV2 ObjectClass = 69 // roller v2: feature 4 Position, execute 7 SetPosition
 	ClassZWaveRGB      ObjectClass = 70 // colour of Grenton's LED v2: LEDRGB's functions, other numbers
 	ClassZWaveLED      ObjectClass = 71 // LED: as an LED RGBW channel (execute 0 SetValue 0..255, 3 Switch)

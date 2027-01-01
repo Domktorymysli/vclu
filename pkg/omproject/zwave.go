@@ -48,7 +48,8 @@ func zwaveFirmware(m Module) string {
 }
 
 // noteZWave reports the objects of Z-Wave devices whose classes vclu does not map: they stay
-// in om.lua and the agent's notes, without a type. A roller's slat setting is TF-Bus only.
+// in om.lua and the agent's notes, without a type. A device's settings are not reported: there
+// is nothing to control, and nearly every device has them. A roller's slat setting is TF-Bus only.
 func (p *Project) noteZWave(c *CLU, label string) {
 	zwave := map[uint64]bool{}
 	for _, m := range c.Modules {
@@ -66,7 +67,7 @@ func (p *Project) noteZWave(c *CLU, label string) {
 			continue
 		}
 		o.Lamel = ""
-		if !omparser.ObjectClass(o.Class).IsZWave() {
+		if cl := omparser.ObjectClass(o.Class); !cl.IsZWave() && cl != omparser.ClassZWaveConfig {
 			other[o.Class]++
 		}
 	}
