@@ -3,6 +3,7 @@ package lua
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // Colour lights of a CLU Z-Wave (#524): Fibaro RGBW (class 62), only four channels by set,
@@ -92,7 +93,8 @@ func TestZWaveRGBWReports(t *testing.T) {
 		channels(0, 0, 0, 0)
 		out[#out + 1] = state()
 		return table.concat(out, "|")`)
-	want := "0,1,2,3|nil|50 255,128,0 w7|100 0,255,0 w7 changes 1|20 0,0,0 w51|0 0,0,0 w0"
+	// out right after the white alone: one change, so the green stays what on brings back
+	want := "0,1,2,3|nil|50 255,128,0 w7|100 0,255,0 w7 changes 1|20 0,0,0 w51|0 0,255,0 w0"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
@@ -188,5 +190,43 @@ func TestZWaveColorHomeAssistant(t *testing.T) {
 	mustExec(t, engine, `ha("clu212345678_zwa0020", '{"state":"OFF"}')`)
 	if got := sent.take(); got != all("0", "0", "0", "0") {
 		t.Errorf("OFF sent %q", got)
+	}
+}
+
+// A CLU reports the channels one by one, and a ramp through the values between: on after such an
+// off brings back the light as it was, whoever switched it off.
+func TestZWaveRGBWOffReportedByChannel(t *testing.T) {
+	off := `channels(0, 0, 0, 40) channels(0, 0, 0, 0)`
+	for name, before := range map[string]string{
+		"off by vclu":             `channels(128, 64, 0, 40) rgbw:switchOff() channels(128, 64, 0, 40) ` + off,
+		"off by vclu with a ramp": `channels(128, 64, 0, 40) rgbw:switchOff() channels(60, 30, 0, 20) channels(5, 2, 0, 1) ` + off,
+		"off at the wall":         `channels(128, 64, 0, 40) channels(0, 64, 0, 40) ` + off,
+		"set by vclu, then off":   `channels(0, 0, 255, 0) rgbw:setRGB("#804000") rgbw:setWhite(40) rgbw:switchOff() ` + off,
+	} {
+		t.Run(name, func(t *testing.T) {
+			engine, sent := zwaveColorEngine(t)
+			mustExec(t, engine, before)
+			if got := mustExec(t, engine, `return state()`); got != "0 255,128,0 w0" {
+				t.Errorf("off: %q, want the colour kept", got)
+			}
+			sent.take()
+			mustExec(t, engine, `rgbw:switchOn()`)
+			if got := sent.take(); got != all("128", "64", "0", "40") {
+				t.Errorf("on sent %q", got)
+			}
+		})
+	}
+}
+
+// A light dimmed at the wall and left so comes back dimmed, not as bright as it once was.
+func TestZWaveRGBWKeepsTheSettledLight(t *testing.T) {
+	engine, sent := zwaveColorEngine(t)
+	mustExec(t, engine, `channels(255, 0, 0, 0) channels(51, 0, 0, 0)`)
+	time.Sleep(2100 * time.Millisecond)
+	mustExec(t, engine, `channels(20, 0, 0, 0) channels(0, 0, 0, 0)`)
+	sent.take()
+	mustExec(t, engine, `rgbw:switchOn()`)
+	if got := sent.take(); got != all("51", "0", "0", "0") {
+		t.Errorf("on sent %q, want the 20%% it was left at", got)
 	}
 }

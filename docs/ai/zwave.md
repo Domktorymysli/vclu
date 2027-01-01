@@ -32,7 +32,7 @@ Where they differ from TF-Bus:
   channels, sent in one message. Its value is the brightest of red, green and blue, or the
   white when they are out, so white alone is on. `setBrightness` dims the colour and leaves
   the white, or dims the white when it is alone; off puts all four out and on brings them
-  back (full white the first time). A time and `dim` are refused; a ramp stays for later changes.
+  back (full white the first time), also when the CLU reported them going out one by one. A time and `dim` are refused; a ramp stays for later changes.
 - Grenton's LED v2 (040100020001) has the functions of a TF-Bus LED RGB under other numbers.
   It has no hold (execute 7 clears the overcurrent protection) and no white in the colour
   object: the module's channels are class 71 objects.

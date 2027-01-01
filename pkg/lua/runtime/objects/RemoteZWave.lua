@@ -196,10 +196,43 @@ function RemoteZWaveRGBW:fromFeature(index, value)
     return nil
 end
 
+-- Channels changing within this many seconds are one change: a CLU reports them one by one,
+-- and a ramp through the values between.
+local SETTLE_SECONDS = 2
+
+local function sameLight(a, b)
+    if not (a and b) then return a == b end
+    return a.value == b.value and a.r == b.r and a.g == b.g and a.b == b.b and a.white == b.white
+end
+
+-- Keeps what on brings back: the brightest state of the change that put the light out, not the
+-- last one before it, which may be half out (the colour gone, the white still to go).
+-- light: {value, r, g, b, white}, nil when out; own: a state vclu asked for
+function RemoteZWaveRGBW:_remember(light, own)
+    if sameLight(light, self._light) and not own then return end
+    local now = os.clock()
+    if light and own then
+        self._kept = light
+    else
+        if not self._changedAt or now - self._changedAt > SETTLE_SECONDS then
+            self._kept = self._light or light or self._kept
+        end
+        local kept = self._kept
+        if light and (not kept or light.value * 255 + light.white >= kept.value * 255 + kept.white) then
+            self._kept = light
+        end
+    end
+    self._light, self._changedAt = light, now
+end
+
+-- What on brings back: the light as it is, or as it was before it went out; nil when not known
+function RemoteZWaveRGBW:_last() return self._light or self._kept end
+
 --- The value the four channels make, with the colour and the white kept aside; nil until
 -- all four are known.
+-- @param own boolean True for channels vclu has just sent
 -- @return number|nil 0..1
-function RemoteZWaveRGBW:reportedValue()
+function RemoteZWaveRGBW:reportedValue(own)
     local ch = self._reported
     local r, g, b, w = ch[0], ch[1], ch[2], ch[3]
     if not (r and g and b and w) then return nil end
@@ -214,9 +247,14 @@ function RemoteZWaveRGBW:reportedValue()
         self:_setColor(0, 0, 0)
     end
     self:_setWhite(w)
-    if m == 0 and w == 0 then return 0 end
+    if m == 0 and w == 0 then
+        self:_remember(nil, own)
+        local kept = self._kept
+        if kept then self:_setColor(kept.r, kept.g, kept.b) end
+        return 0
+    end
     local c = self._color
-    self._last = { value = m / 255, r = c.r, g = c.g, b = c.b, white = w }
+    self:_remember({ value = m / 255, r = c.r, g = c.g, b = c.b, white = w }, own)
     return (m > 0 and m or w) / 255
 end
 
@@ -239,7 +277,7 @@ function RemoteZWaveRGBW:_send(channels, ramp)
 
     -- a channel not reported yet counts as out until its report comes
     for index = 0, 3 do self._reported[index] = channels[index] or self._reported[index] or 0 end
-    self:updateState(self:reportedValue())
+    self:updateState(self:reportedValue(true))
 end
 
 -- The channels of a colour (brightest 255) at a value 0..1; a lit one never rounds to all 0
@@ -268,7 +306,7 @@ function RemoteZWaveRGBW:setValue(value, ramp)
     elseif (self._reported[3] or 0) > 0 then
         return self:_send({[3] = white}, ramp)
     end
-    local last = self._last
+    local last = self:_last()
     if last and last.value > 0 then
         local channels = scaled(last, value)
         channels[3] = last.white
@@ -292,7 +330,7 @@ end
 -- known, at full white.
 function RemoteZWaveRGBW:switchOn(time, ramp)
     noDuration(self, "switchOn", time)
-    local last = self._last
+    local last = self:_last()
     if not last then return self:_send({[0] = 0, 0, 0, 255}, ramp) end
     local channels = {[0] = 0, 0, 0}
     if last.value > 0 then channels = scaled(last, last.value) end
