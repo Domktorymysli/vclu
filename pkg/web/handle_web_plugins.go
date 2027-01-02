@@ -343,6 +343,8 @@ type installedPluginView struct {
 	Links []plugins.LinkView `json:"links,omitempty"`
 	// its wizard writes a module (form.json "code": true); uninstall leaves it turned off
 	WritesModule bool `json:"writesModule,omitempty"`
+	// its page under Integracje when plugin.json declares one (#409)
+	PanelURL string `json:"panelUrl,omitempty"`
 }
 
 func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []installedPluginView {
@@ -367,6 +369,9 @@ func (s *Server) installedPluginsView(installed []config.InstalledPlugin) []inst
 		view.Links = links[p.ID]
 		if form, _, err := loader.Form(p.ID); err == nil && form != nil {
 			view.WritesModule = form.Code
+		}
+		if m, err := loader.Manifest(p.ID); err == nil && m.Panel != nil {
+			view.PanelURL = pluginPanelURL(p.ID)
 		}
 		out = append(out, view)
 	}

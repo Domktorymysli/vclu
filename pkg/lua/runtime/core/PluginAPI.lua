@@ -472,8 +472,8 @@ end
 -- ============================================
 
 --- A dashboard of the plugin's own: the builder of Dashboard.new (name, icon, auth, poll,
--- section, widgets, build). Its id is <shortId>_<id> ("-" as "_"), at /d/<that id>; auth is
--- "session" unless set. Widgets reaching the house by name (area, floor, room, covers, calendar,
+-- section, widgets, build). Its id is <shortId>_<id> ("-" as "_"), at /d/<that id>, with a suffix when
+-- another plugin has it already (declared dashboards; the id then stays); auth is "session" unless set. Widgets reaching the house by name (area, floor, room, covers, calendar,
 -- schedule, chart, bars) are not available, nor scene: :widget(name, id, label, options, opts) places
 -- the plugin's own plugin:widget (by its name; no object options, no "user" actions, no opts.actions;
 -- plugin:has("dashboard:widget")). Removed when the plugin stops.
@@ -481,7 +481,8 @@ end
 -- the plugin declares in plugin.json "dashboards": name, icon, auth ("session", "pin", "public",
 -- "off": not served, not listed), pin, remote and roles, as on Dashboard.new; each call applies at
 -- once (no :build()), a new chain replaces the last, a Lua reload clears it. The widgets stay the
--- plugin's; a plugin never sets this for itself or another plugin.
+-- plugin's; a plugin never sets this for itself or another plugin. The dashboard plugin.json
+-- "panel" names is also the plugin's page under Integracje (/integrations/<plugin id>).
 -- @param id string Lower-case letters, digits and _ (in a module: the id in plugin.json "dashboards")
 -- @return table DashboardBuilder (in a module: the access chain)
 -- @usage plugin:dashboard("lista"):name("Zakupy"):section("Lista", "cart"):button("clear", "Wyczyść", "trash", function() items = {} end):build()

@@ -333,3 +333,24 @@ func TestPluginAppsUnload(t *testing.T) {
 	}
 	mustLua(t, engine, `_dashboards["zakupy_lista"]._plugin`, "@jan/zakupy")
 }
+
+// The loader's id for a dashboard ("real", when another plugin has the usual one) is what the
+// plugin builds and what plugin:notify opens.
+func TestPluginDashboardLoaderID(t *testing.T) {
+	engine := NewLuaEngine()
+	t.Cleanup(engine.Close)
+	luaOut(t, engine, `PluginSandbox:create("@jan/zakupy", {api = 2, dashboards = {lista = {name = "L", real = "zakupy_lista"}}})
+		PluginSandbox:create("@ola/zakupy", {api = 2, notify = true, dashboards = {lista = {name = "O", real = "zakupy_lista_0a1b2c3d"}}})
+		Notify._plugin = function(_, n) OPENED = n.open return true end`)
+	for _, id := range []string{"@jan/zakupy", "@ola/zakupy"} {
+		if _, e := runPlugin(t, engine, id, `Plugin:new("zakupy", {}):dashboard("lista"):section("A"):build()`); e != "nil" {
+			t.Fatalf("%s: %s", id, e)
+		}
+	}
+	mustLua(t, engine, `_dashboards["zakupy_lista"]._plugin`, "@jan/zakupy")
+	mustLua(t, engine, `_dashboards["zakupy_lista_0a1b2c3d"]._plugin`, "@ola/zakupy")
+	if _, e := runPlugin(t, engine, "@ola/zakupy", `Plugin.getPlugin("@ola/zakupy"):notify({ title = "x", open = "lista" })`); e != "nil" {
+		t.Fatal(e)
+	}
+	mustLua(t, engine, `OPENED`, "/d/zakupy_lista_0a1b2c3d")
+}

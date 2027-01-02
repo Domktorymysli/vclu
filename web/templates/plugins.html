@@ -475,6 +475,7 @@
             uninstall_confirm: '{{index .t "plugins.store.uninstall_confirm"}}',
             uninstall_module: '{{index .t "plugins.store.uninstall_module"}}',
             no_docs: '{{index .t "plugins.store.no_docs"}}',
+            open_page: '{{index .t "plugins.panel.open_page"}}',
             lang: '{{.lang}}'
         };
     </script>
@@ -504,6 +505,7 @@
                 pendingActions: {{if .PendingActions}}{{.PendingActions | json}}{{else}}[]{{end}},
                 api: {{.API}},
                 writesModule: {{.WritesModule}},
+                panelUrl: '{{.PanelURL}}',
                 usage: {{if .Usage}}{{.Usage | json}}{{else}}null{{end}}
             };
         }

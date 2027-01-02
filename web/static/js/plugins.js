@@ -81,6 +81,18 @@ PluginsManager.prototype.init = function() {
 
     // Check for plugin docs
     this.checkPluginDocs();
+    this._openFromQuery();
+};
+
+// /plugins?plugin=<id>&open=wizard|docs: the links of a plugin's page in the panel (#409)
+PluginsManager.prototype._openFromQuery = function() {
+    var q = new URLSearchParams(location.search);
+    var id = q.get('plugin'), what = q.get('open');
+    var p = id && Object.prototype.hasOwnProperty.call(this.installedPlugins, id) && this.installedPlugins[id];
+    if (!p) return;
+    this.switchTab('installed');
+    if (what === 'wizard') this.configure(id);
+    else if (what === 'docs') this.openDocs(id, p.repository || '');
 };
 
 /**
@@ -323,6 +335,12 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
                      'onclick="pluginsManager.configure(\'' + VCLU.esc(id) + '\')" ' +
                      'data-bs-toggle="tooltip" data-bs-placement="top" title="Configure">' +
                      '<i class="bi bi-gear"></i></button>';
+        // its page under Integracje (#409)
+        if (plugin.panelUrl) {
+            actionBtns += '<a class="btn btn-sm btn-outline-primary me-1" href="' + VCLU.esc(plugin.panelUrl) + '" ' +
+                         'data-bs-toggle="tooltip" data-bs-placement="top" title="' + VCLU.esc(pt('open_page')) + '">' +
+                         '<i class="bi bi-window"></i></a>';
+        }
         // Turn on a plugin suspended for going over its time limit
         if (plugin.usage && plugin.usage.suspended) {
             actionBtns += '<button class="btn btn-sm btn-danger me-1" ' +
@@ -569,6 +587,7 @@ PluginsManager.prototype._renderInstalledPlugins = function() {
             usage: p.usage || null,
             api: p.api || 0,
             writesModule: !!p.writesModule,
+            panelUrl: p.panelUrl || '',
             updateAvailable: available.updateAvailable,
             sourceMoved: (self.availablePlugins || []).some(function(a) { return a.fullId === p.id && a.sourceMoved; }),
             availableVersion: available.version

@@ -24,6 +24,7 @@ var helpPages = map[string]string{
 	"mcp.html":                 "/docs/ai-mcp/dashboard/",
 	"media.html":               "/docs/runtime/media/",
 	"mqtt.html":                "/docs/integrations/mqtt/",
+	"plugin_panel.html":        "/docs/plugins/",
 	"plugins.html":             "/docs/plugins/",
 	"satel.html":               "/docs/integrations/satel/",
 	"settings.html":            "/docs/security/auth/",

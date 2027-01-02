@@ -96,9 +96,10 @@ func (s *Server) handlePluginsAPIForm(c *gin.Context) {
 	if len(dashboards) > 0 {
 		// declared dashboards, the step as saved and the roles to offer
 		list := make([]gin.H, 0, len(dashboards))
+		realIDs := plugins.NewLoader(s.serverDir).DashboardIDs(id, dashboards)
 		for _, d := range dashboards {
 			list = append(list, gin.H{"id": d.ID, "name": d.Name, "description": d.Description,
-				"path": "/d/" + plugins.RealDashboardID(id, d.ID)})
+				"path": "/d/" + realIDs[d.ID]})
 		}
 		resp["dashboards"] = list
 		resp["dashboardAccess"] = plugins.SavedDashboardAccess(dashboards, entry.Config)

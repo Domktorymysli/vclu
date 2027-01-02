@@ -2,14 +2,19 @@ package plugins
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Domktorymysli/vclu/pkg/config"
 	"github.com/Domktorymysli/vclu/pkg/luastr"
 )
 
@@ -151,10 +156,87 @@ func plainText(s string, n int) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
-// RealDashboardID: the dashboard's id at /d/, "<shortId with - as _>_<id>" (PluginSandbox).
+// RealDashboardID: the dashboard's id at /d/, "<shortId with - as _>_<id>" (PluginSandbox),
+// unless another plugin has it already (Loader.DashboardIDs).
 func RealDashboardID(pluginID, id string) string {
 	_, short := parseFullId(pluginID)
 	return strings.ReplaceAll(short, "-", "_") + "_" + id
+}
+
+// DashboardIDs: declared id -> id at /d/ of an installed plugin's dashboards: those it was given,
+// for the others those it would get now.
+func (l *Loader) DashboardIDs(pluginID string, declared []ManifestDashboard) map[string]string {
+	var installed []config.InstalledPlugin
+	if mc, err := config.ReadMasterConfig(l.serverDir); err == nil && mc != nil && mc.Plugins != nil {
+		installed = mc.Plugins.Installed
+	}
+	return dashboardIDs(installed, pluginID, declared)
+}
+
+// dashboardIDs: two plugins may come to one id (another namespace, a hyphen elsewhere): the one
+// loaded first has it, the other's gets a suffix made of its plugin id, longer until it is free.
+func dashboardIDs(installed []config.InstalledPlugin, pluginID string, declared []ManifestDashboard) map[string]string {
+	taken := map[string]bool{}
+	var given map[string]string
+	for _, inst := range installed {
+		if inst.ID == pluginID {
+			given = inst.Dashboards
+			continue
+		}
+		for _, realID := range inst.Dashboards {
+			taken[realID] = true
+		}
+	}
+	out := map[string]string{}
+	for _, d := range declared {
+		if realID := given[d.ID]; realID != "" && !taken[realID] {
+			out[d.ID] = realID
+			taken[realID] = true
+		}
+	}
+	sum := sha256.Sum256([]byte(pluginID))
+	suffix := hex.EncodeToString(sum[:])
+	for _, d := range declared {
+		if out[d.ID] != "" {
+			continue
+		}
+		plain := RealDashboardID(pluginID, d.ID)
+		realID := plain
+		for n := 8; taken[realID] && n <= len(suffix); n += 8 {
+			realID = plain + "_" + suffix[:n]
+		}
+		out[d.ID] = realID
+		taken[realID] = true
+	}
+	return out
+}
+
+// giveDashboardIDs is DashboardIDs at load: what it gives is kept in the installed entry, so
+// another plugin installed, updated or removed later never moves a dashboard.
+func (l *Loader) giveDashboardIDs(pluginID string, declared []ManifestDashboard) map[string]string {
+	out := l.DashboardIDs(pluginID, declared)
+	if inst, ok, err := l.installedEntry(pluginID); err != nil || !ok || maps.Equal(inst.Dashboards, out) {
+		return out
+	}
+	err := config.UpdateMasterConfig(l.serverDir, func(mc *config.VCLUConfig) error {
+		if mc.Plugins == nil {
+			return nil
+		}
+		for i := range mc.Plugins.Installed {
+			if inst := &mc.Plugins.Installed[i]; inst.ID == pluginID {
+				out = dashboardIDs(mc.Plugins.Installed, pluginID, declared)
+				inst.Dashboards = out
+				if len(out) == 0 {
+					inst.Dashboards = nil
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("[PLUGINS] WARNING: dashboard ids of %s not recorded: %v", pluginID, err)
+	}
+	return out
 }
 
 // Dashboards: the dashboards the installed plugin declares.

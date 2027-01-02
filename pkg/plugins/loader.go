@@ -62,6 +62,8 @@ type PluginManifest struct {
 	Dashboards ManifestDashboards `json:"dashboards,omitempty"`
 	// Actions agents and voice call (plugin:action names one of them)
 	Actions ManifestActions `json:"actions,omitempty"`
+	// Panel: its page under Integracje, drawn by the panel from one of its dashboards (panel.go)
+	Panel *ManifestPanel `json:"panel,omitempty"`
 
 	unknownKeys []string
 }
@@ -959,10 +961,11 @@ func (l *Loader) LoadPlugin(pluginID string, pluginConfig map[string]interface{}
 		return err
 	}
 	limitsJSON, _ := json.Marshal(limits)
-	// declared dashboards by id, with the name they get unless the user's module renames them
+	// declared dashboards by id, with their id at /d/ and the name they get unless the user's module renames them
+	realIDs := l.giveDashboardIDs(pluginID, manifest.Dashboards)
 	dashboards := map[string]map[string]string{}
 	for _, d := range manifest.Dashboards {
-		dashboards[d.ID] = map[string]string{"name": d.Name.In("pl")}
+		dashboards[d.ID] = map[string]string{"name": d.Name.In("pl"), "real": realIDs[d.ID]}
 	}
 	dashJSON, _ := json.Marshal(dashboards)
 	// the ports the user allowed of those plugin.json lists; lan's nil: any port
