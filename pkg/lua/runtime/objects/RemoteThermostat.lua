@@ -181,9 +181,10 @@ local function runQueue(q)
     if not ok and Logger then Logger:getShared():error("[RemoteThermostat] send: %s", tostring(err)) end
     if RemoteThermostat.SEND_SPACING_MS <= 0 then
         return runQueue(q)
-    elseif not RemoteThermostat._timer(RemoteThermostat.SEND_SPACING_MS, function() runQueue(q) end) then
-        return runQueue(q) -- no timers here: at once, as before the queue
     end
+    local id = RemoteThermostat._timer(RemoteThermostat.SEND_SPACING_MS, function() runQueue(q) end)
+    -- no timers here, or none left (-1): the rest at once, a queue left busy would send nothing more
+    if not id or id < 0 then return runQueue(q) end
 end
 
 -- Queues sends (functions, or { send = fn, keep = true }) of one kind for the thermostat's CLU,

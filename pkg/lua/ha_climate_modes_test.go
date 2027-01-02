@@ -124,6 +124,27 @@ func TestRemoteThermostatWholeHouseIsSpaced(t *testing.T) {
 	}
 }
 
+// With the engine's timers used up (setTimeout gives -1) the commands go out at once, and a later
+// Stop still reaches the CLU: a queue left busy showed "off" while the heating ran.
+func TestRemoteThermostatNoTimersLeft(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	got := mustExec(t, engine, `(function()
+		local sent, real = {}, setTimeout
+		local th = RemoteThermostat:new({ execute = function() end,
+			executeNoReply = function(s, i, cmd) table.insert(sent, cmd) end }, "THE1", "t")
+		setTimeout = function() return -1 end
+		th:start()
+		th:setMode(2)
+		setTimeout = real
+		th:stop()
+		return table.concat(sent, ";")
+	end)()`)
+	if want := "THE1:execute(0);THE1:execute(6);THE1:execute(7);THE1:execute(1)"; got != want {
+		t.Errorf("sent %s, want %s", got, want)
+	}
+}
+
 // Off/heat and the presets from HA reach the thermostat; the preset is published from the mode.
 func TestHAClimateModeAndPresetCommands(t *testing.T) {
 	engine := NewLuaEngine()
