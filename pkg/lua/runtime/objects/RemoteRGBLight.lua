@@ -9,7 +9,7 @@ RemoteRGBLight.__index = RemoteRGBLight
 -- LEDRGB (class 9, LED RGB and LED RGBW 2.0; Object Manager device-interfaces) numbers its
 -- methods unlike DIMMER: execute 0 SetValue (Value is read-only), 7 HoldValue, 9 SwitchOn,
 -- 10 SwitchOff, 11 Switch, 12 SetWhiteValue; feature 15 WhiteValue (RGBW only).
-RemoteRGBLight.METHODS = { setValue = 0, hold = 7, switch = 11, switchOn = 9, switchOff = 10, setWhite = 12 }
+RemoteRGBLight.METHODS = { setValue = 0, setRGB = 6, hold = 7, switch = 11, switchOn = 9, switchOff = 10, setWhite = 12 }
 -- Feature 6 RGB ("#rrggbb"), 15 WhiteValue 0..255; the OM import sets _hasWhite on an RGBW module
 RemoteRGBLight.FEATURE_RGB = 6
 RemoteRGBLight.FEATURE_WHITE = 15
@@ -31,7 +31,7 @@ end
 -- the same report.
 -- @return table Feature indexes
 function RemoteRGBLight:subscribeFeatures()
-    local features = { 0, RemoteRGBLight.FEATURE_RGB }
+    local features = { 0, self.FEATURE_RGB }
     if self._hasWhite then features[#features + 1] = RemoteRGBLight.FEATURE_WHITE end
     return features
 end
@@ -41,7 +41,7 @@ end
 -- @param value any Reported value
 -- @return any The value to store, or nil for the colour and the white
 function RemoteRGBLight:fromFeature(index, value)
-    if index == RemoteRGBLight.FEATURE_RGB then
+    if index == self.FEATURE_RGB then
         self:_colorFromReport(RemoteRGBLight.parseHex(value))
         return nil
     elseif index == RemoteRGBLight.FEATURE_WHITE then
@@ -120,7 +120,7 @@ function RemoteRGBLight:_restore()
         return true
     end
     local function out(x) return math.max(0, math.min(255, math.floor(x * v + 0.5))) end
-    self:execute(6, string.format("#%02x%02x%02x", out(c.r), out(c.g), out(c.b)))
+    self:execute(self.METHODS.setRGB, string.format("#%02x%02x%02x", out(c.r), out(c.g), out(c.b)))
     self:updateState(v)
     return true
 end
@@ -169,14 +169,14 @@ end
 --- Gets the current RGB color as hex string.
 -- @return string Current color in hex format
 function RemoteRGBLight:getRGB()
-    return self:get(6)
+    return self:get(self.FEATURE_RGB)
 end
 
 --- Sets the RGB color using hex string.
 -- @param hex string Color in hex format (e.g., "#FF5500")
 -- @param ramp number Optional ramp time
 function RemoteRGBLight:setRGB(hex, ramp)
-    self:execute(6, hex, ramp)
+    self:execute(self.METHODS.setRGB, hex, ramp)
     self:_setColor(RemoteRGBLight.parseHex(hex))
 end
 
@@ -196,7 +196,7 @@ function RemoteRGBLight:setColor(r, g, b, ramp)
     local k = (v and v > 0) and v or 1
     local function out(x, f) return math.max(0, math.min(255, math.floor(x * f + 0.5))) end
     local hex = string.format("#%02x%02x%02x", out(r, 255 * k / m), out(g, 255 * k / m), out(b, 255 * k / m))
-    self:execute(6, hex, ramp)
+    self:execute(self.METHODS.setRGB, hex, ramp)
     self:_setColor(out(r, 255 / m), out(g, 255 / m), out(b, 255 / m))
 end
 

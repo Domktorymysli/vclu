@@ -416,3 +416,40 @@ func TestZWaveRollerV2Features(t *testing.T) {
 		t.Errorf("sent %q", cmds)
 	}
 }
+
+// The colour lights (#524): Fibaro RGBW (class 62) and Grenton's LED v2 (class 70) are lights
+// on a Z-Wave device only.
+func TestZWaveColorLights(t *testing.T) {
+	om := zwaveOM + `
+mm_430000020 = OBJECT:new(2, 0x19a14794, 0x010f09001000, "20")
+mm_430000021 = OBJECT:new(2, 0x19a14795, 0x040100020001, "21")
+ZWA0020 = OBJECT:new(62, mm_430000020, 0, "ZWA0020")
+-- NAME_IO zw_rgbw=ZWA0020
+ZWA0021 = OBJECT:new(70, mm_430000021, 0, "ZWA0021")
+-- NAME_IO zw_rgb=ZWA0021
+DOU0020 = OBJECT:new(62, mm_330000010, 0, "DOU0020")
+`
+	parsed, err := Parse(om)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, class := range map[string]ObjectClass{"ZWA0020": ClassZWaveRGBW, "ZWA0021": ClassZWaveRGB} {
+		if o := parsed.ObjectMap[id]; o.Class != class || o.Class.MQTTType() != "light" {
+			t.Errorf("%s: class %d (%q)", id, o.Class, o.Class.MQTTType())
+		}
+	}
+	if o := parsed.ObjectMap["DOU0020"]; o.Class != ClassUnknown {
+		t.Errorf("class 62 on a TF-Bus module read as %d", o.Class)
+	}
+	out := GenerateProxy(parsed, DefaultConfig())
+	for _, want := range []string{
+		`zwave.zw_rgbw = RemoteZWaveRGBW:new(_clu, "ZWA0020", "zw_rgbw")`,
+		`zwave.zw_rgb = RemoteZWaveRGB:new(_clu, "ZWA0021", "zw_rgb")`,
+		`registerObject("CLU212345678.ZWA0020", zwave.zw_rgbw)`,
+		`registerObject("CLU212345678.ZWA0021", zwave.zw_rgb)`,
+	} {
+		if !strings.Contains(out, want+"\n") {
+			t.Errorf("missing line: %s", want)
+		}
+	}
+}

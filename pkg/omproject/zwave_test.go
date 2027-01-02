@@ -58,6 +58,27 @@ var zwaveObjects = []zwaveObj{
 	{"ZWA0009", "zw_broken", 52, 430000009, "not-hex", "314227000000", ""},
 }
 
+// A Fibaro RGBW with its settings object imports as a light with no warning: every Z-Wave
+// device has settings, and they are nothing a user could miss.
+func TestReadZWaveSettingsNotReported(t *testing.T) {
+	p, err := Read(projectZip(t, map[string]string{"system.xml": zwaveProject([]zwaveObj{
+		{"ZWA0001", "zw_rgbw", 62, 430000001, "0a", "010f09001000", ""},
+		{"ZWA0002", "zw_rgbw_settings", 64, 430000001, "0a", "010f09001000", ""},
+	}), "properties.xml": properties}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := strings.Join(p.Warnings, "\n"); strings.Contains(w, "Z-Wave") {
+		t.Errorf("warnings: %s", w)
+	}
+	om := p.OMLua(p.CLUs[0])
+	for _, want := range []string{"ZWA0001 = OBJECT:new(62,", "ZWA0002 = OBJECT:new(64,"} {
+		if !strings.Contains(om, want) {
+			t.Errorf("om.lua lacks %q:\n%s", want, om)
+		}
+	}
+}
+
 func TestReadZWaveDevices(t *testing.T) {
 	p, err := Read(projectZip(t, map[string]string{"system.xml": zwaveProject(zwaveObjects), "properties.xml": properties}))
 	if err != nil {
@@ -171,5 +192,28 @@ func TestZWaveFirmwareInOMLua(t *testing.T) {
 	}
 	if om := p.OMLua(p.CLUs[0]); !strings.Contains(om, `0x314228000000, "0d")`+"\n") {
 		t.Errorf("om.lua:\n%s", om)
+	}
+}
+
+// Colour lights of Z-Wave devices (#524) are read as lights, with no warning.
+func TestReadZWaveColorLights(t *testing.T) {
+	p, err := Read(projectZip(t, map[string]string{"system.xml": zwaveProject([]zwaveObj{
+		{"ZWA0020", "zw_rgbw", 62, 430000020, "20", "010f09001000", ""},
+		{"ZWA0021", "zw_rgb", 70, 430000021, "21", "040100020001", ""},
+	}), "properties.xml": properties}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := strings.Join(p.Warnings, "\n"); strings.Contains(w, "does not map") {
+		t.Errorf("warnings %s", w)
+	}
+	parsed, err := omparser.Parse(p.OMLua(p.CLUs[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"ZWA0020", "ZWA0021"} {
+		if got := parsed.ObjectMap[id].Class.MQTTType(); got != "light" {
+			t.Errorf("%s: %q, want light", id, got)
+		}
 	}
 }

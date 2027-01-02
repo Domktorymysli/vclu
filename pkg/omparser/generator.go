@@ -124,6 +124,8 @@ func GenerateProxy(parsed *ParsedOM, config GeneratorConfig) string {
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveBinary, "RemoteSensor")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveDimmer, "RemoteZWaveDimmer")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveLED, "RemoteLedChannel")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveRGBW, "RemoteZWaveRGBW")
+	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveRGB, "RemoteZWaveRGB")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveRoller, "RemoteZWaveRoller")
 	generateObjectsForClass(&sb, parsed, namespace, names, ClassZWaveRollerV2, "RemoteZWaveCover")
 	// A GATE Alarm's objects (Parse keeps them only on a GATE Alarm)
