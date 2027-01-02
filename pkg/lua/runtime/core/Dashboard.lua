@@ -485,16 +485,22 @@ local function thermostatFns(o, readonly)
         setTarget = not readonly and function(v) o:setSetpoint(v) end or nil }
 end
 
--- The modes an object switches itself (VirtualThermostat): set point and holiday by setMode, "off"
--- by stop when it has start/stop; nil without setMode (a RemoteThermostat only reports its mode)
+-- The modes an object switches itself (VirtualThermostat, RemoteThermostat): those in its MODES
+-- (without MODES set point and holiday) by setMode, "off" by stop when it has start/stop; nil
+-- without setMode. Holiday and schedule set their own target: no +/-.
 local function objectModes(o)
     if o._type ~= 'THERMOSTAT' or type(o.setMode) ~= 'function' or type(o.getMode) ~= 'function' then return nil end
-    local list = {
-        { value = 0, name = 'manual', icon = 'hand-index' },
-        { value = 1, name = 'holiday', icon = 'airplane', readonly = true },
+    local known = {
+        [0] = { value = 0, name = 'manual', icon = 'hand-index' },
+        [1] = { value = 1, name = 'holiday', icon = 'airplane', readonly = true },
+        [2] = { value = 2, name = 'schedule', icon = 'calendar-week', readonly = true },
     }
+    local list = {}
+    for i, m in ipairs(type(o.MODES) == 'table' and o.MODES or { 0, 1 }) do
+        if known[m] then list[#list + 1] = known[m] end
+    end
     local canStop = type(o.start) == 'function' and type(o.stop) == 'function' and type(o.getState) == 'function'
-    if canStop then list[3] = { value = 'off', name = 'off', icon = 'power' } end
+    if canStop then list[#list + 1] = { value = 'off', name = 'off', icon = 'power' } end
     local function get()
         if canStop and o:getState() == 0 then return 'off' end
         return o:getMode()
@@ -2543,10 +2549,11 @@ end
 --   setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a
 --   new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the
 --   target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max.
---   Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another
---   mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with
+--   Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another
+--   mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat
+--   manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with
 --   fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one.
---   In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+--   In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 -- @param opts table Optional: {min=5, max=35, step=0.5, unit="°C", readonly=bool or function()->bool (true: no buttons and no mode switch; a function locks them while it returns true), modes={ {value=number|string, label=string, icon=string?, readonly=bool? (no + and - in this mode)}, ... } or {[value]=label} (ordered by value) or false (no switch for an object), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 -- @api public
 function SectionHandle:thermostat(id, label, icon, fns, opts)
@@ -3803,10 +3810,11 @@ end
 --   setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a
 --   new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the
 --   target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max.
---   Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another
---   mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with
+--   Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another
+--   mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat
+--   manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with
 --   fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one.
---   In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+--   In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 -- @param opts table Optional: {min=5, max=35, step=0.5, unit="°C", readonly=bool or function()->bool (true: no buttons and no mode switch; a function locks them while it returns true), modes={ {value=number|string, label=string, icon=string?, readonly=bool? (no + and - in this mode)}, ... } or {[value]=label} (ordered by value) or false (no switch for an object), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 -- @api public
 function DashboardBuilder:thermostat(id, label, icon, fns, opts)

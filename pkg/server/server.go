@@ -171,9 +171,10 @@ func (s *Server) reloadLua() error {
 		return fmt.Errorf("failed to reinitialize Lua engine: %w", err)
 	}
 
-	// A changed grenton.gateAlarm.allowDisarm takes effect with the reload
+	// A changed grenton.gateAlarm.allowDisarm or exposeThermostats takes effect with the reload
 	if mc, err := config.ReadMasterConfig(s.serverDir); err == nil {
 		s.luaEngine.SetGateAlarmAllowDisarm(mc.GateAlarmAllowDisarm())
+		s.luaEngine.SetExposeThermostats(mc.GrentonExposeThermostats())
 	}
 
 	// Set firmware version string for CLU:get(17)
@@ -304,6 +305,7 @@ func NewServer(serverDir string, localIP net.IP, macAddr net.HardwareAddr) (*Ser
 
 	// Whether a GATE Alarm's zones may be disarmed (grenton.gateAlarm.allowDisarm)
 	luaEngine.SetGateAlarmAllowDisarm(masterConfig.GateAlarmAllowDisarm())
+	luaEngine.SetExposeThermostats(masterConfig.GrentonExposeThermostats())
 
 	// Set firmware version string for CLU:get(17)
 	luaEngine.SetGlobal("_FIRMWARE_VERSION", deviceConfig.FirmwareVersionStr)

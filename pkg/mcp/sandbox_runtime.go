@@ -33,13 +33,17 @@ func (run *sandboxRun) registerRuntime(L *lua.LState) {
 		return 1
 	}))
 
-	// grenton.gateAlarm.allowDisarm of .vclu.json, read on every load as a production reload does
-	allow := false
+	// grenton.gateAlarm.allowDisarm and exposeThermostats of .vclu.json, read on every load as a production reload does
+	allow, thermostats := false, false
 	if mc, err := config.ReadMasterConfig(run.se.serverDir); err == nil {
-		allow = mc.GateAlarmAllowDisarm()
+		allow, thermostats = mc.GateAlarmAllowDisarm(), mc.GrentonExposeThermostats()
 	}
 	L.SetGlobal("__go_gate_alarm_allow_disarm", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LBool(allow))
+		return 1
+	}))
+	L.SetGlobal("__go_expose_thermostats", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LBool(thermostats))
 		return 1
 	}))
 }

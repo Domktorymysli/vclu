@@ -192,3 +192,50 @@ func TestContract_HA_RetainedCommandIgnoredAfterReconnect(t *testing.T) {
 	}
 	waitMQTT(t, engine, "live OFF after the reconnect", func() bool { return calls() == "1" })
 }
+
+// Contract: a climate's off/heat and preset left retained on the broker run nothing (a retained
+// "off" would stop the heating at every reconnect); the same message live runs.
+func TestContract_HA_RetainedClimateCommandIgnored(t *testing.T) {
+	engine := NewLuaEngine()
+	defer engine.Close()
+	if _, err := engine.Execute(retainedSetup + `
+		RemoteThermostat.SEND_SPACING_MS = 0 -- what is sent, not when
+		expose(TH, "climate", { name = "Termostat" })
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+	defer mustExec(t, engine, `VT:stop()`)
+
+	// A Grenton thermostat: a command sends an execute to the CLU.
+	for _, c := range []struct{ topic, payload string }{
+		{"vclu/exposed/vclu/climate/clu1_the1/mode/set", "off"},
+		{"vclu/exposed/vclu/climate/clu1_the1/mode/set", "heat"},
+		{"vclu/exposed/vclu/climate/clu1_the1/preset_mode/set", "away"},
+		{"vclu/exposed/vclu/climate/clu1_the1/preset_mode/set", "boost"},
+	} {
+		got := mustExec(t, engine, fmt.Sprintf(`(function()
+			_calls = {}
+			local n = deliver(%q, %q, 0, true)
+			local retained = #_calls
+			deliver(%q, %q, 0, false)
+			return n .. "|" .. retained .. "|" .. tostring(#_calls > 0)
+		end)()`, c.topic, c.payload, c.topic, c.payload))
+		if got != "1|0|true" {
+			t.Errorf("%s %s: handlers|retained CLU calls|live ran = %s, want 1|0|true", c.topic, c.payload, got)
+		}
+	}
+
+	// A VirtualThermostat: a retained off leaves it heating, a retained preset leaves its mode.
+	got := mustExec(t, engine, `(function()
+		local mode, preset = "vclu/exposed/vclu/climate/clu1_vt1/mode/set", "vclu/exposed/vclu/climate/clu1_vt1/preset_mode/set"
+		deliver(mode, "off", 0, true)
+		deliver(preset, "away", 0, true)
+		local retained = VT:getState() .. "/" .. VT:getMode()
+		deliver(preset, "away", 0, false)
+		deliver(mode, "off", 0, false)
+		return retained .. "|" .. VT:getState() .. "/" .. VT:getMode()
+	end)()`)
+	if got != "1/0|0/1" {
+		t.Errorf("VirtualThermostat state/mode after retained|live = %s, want 1/0|0/1", got)
+	}
+}
