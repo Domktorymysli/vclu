@@ -16,6 +16,11 @@ local TypeMap = require("TypeMap") -- central type mapping
 -- A pulse switch (expose option pulse = ms): a gate, an intercom's door release
 local PULSE_MIN_MS, PULSE_MAX_MS = 100, 60000
 local climateRange -- defined after capabilities
+-- A thermostat's modes as Home Assistant presets (0 set point is HA's "none"), and back
+local CLIMATE_PRESETS = { [0] = "none", [1] = "away", [2] = "schedule", [3] = "boost" }
+local CLIMATE_MODE_OF = { none = 0, away = 1, schedule = 2 }
+-- the boost preset's HeatUp when the expose option boost gives none
+local BOOST_DELTA, BOOST_MINUTES = 2, 60
 
 -- Counts changes of what is exposed and how; dashboards reuse their rooms until it moves.
 -- The cloud client is told too: it only marks its device list dirty and sends it later, so
@@ -592,6 +597,65 @@ function ExposedHandle:_setTarget(value)
     return ok
 end
 
+-- Whether a climate handle takes a mode or a preset: exposed, writable, a climate
+local function climateWritable(handle)
+    return handle._exposed and not handle.options.readonly and handle.type == "climate"
+        and type(handle.object) == "table"
+end
+
+--- Switches a climate on or off: "off" calls stop(), its mode when on ("heat" or "cool",
+-- ExposedObjects.climateMode) calls start(). Refused when read-only or without start/stop.
+-- @api public
+-- @param mode string off, heat or cool
+-- @return boolean Success, and a string saying why when false
+function ExposedHandle:setClimateMode(mode)
+    if not climateWritable(self) then return false, "not a writable climate" end
+    local o = self.object
+    if type(o.start) ~= "function" or type(o.stop) ~= "function" then return false, "mode not settable" end
+    local fn
+    if mode == "off" then
+        fn = o.stop
+    elseif mode == select(2, ExposedObjects.climateMode(o)) then
+        fn = o.start
+    else
+        return false, "invalid mode"
+    end
+    if not pcall(fn, o) then return false, "mode not set" end
+    self._lastChanged = os.time()
+    return true
+end
+
+--- Switches a climate to a preset (ExposedObjects.climatePresets): "none" is setMode(0),
+-- "away" setMode(1), "schedule" setMode(2), "boost" heatUp with the expose option boost
+-- (default 2 °C for 60 minutes). Refused when read-only or not one of its presets.
+-- @api public
+-- @param preset string none, away, schedule or boost
+-- @return boolean Success, and a string saying why when false
+function ExposedHandle:setClimatePreset(preset)
+    if not climateWritable(self) then return false, "not a writable climate" end
+    local presets = ExposedObjects.climatePresets(self)
+    if not presets then return false, "preset not settable" end
+    local o, ok = self.object, nil
+    if preset == "none" then
+        ok = pcall(o.setMode, o, 0)
+    else
+        local known = false
+        for i, p in ipairs(presets) do
+            if p == preset then known = true end
+        end
+        if not known then return false, "invalid preset" end
+        if preset == "boost" then
+            local b = type(self.options.boost) == "table" and self.options.boost or {}
+            ok = pcall(o.heatUp, o, b.delta or BOOST_DELTA, b.minutes or BOOST_MINUTES)
+        else
+            ok = pcall(o.setMode, o, CLIMATE_MODE_OF[preset])
+        end
+    end
+    if not ok then return false, "preset not set" end
+    self._lastChanged = os.time()
+    return true
+end
+
 -- ==========================================================================
 -- Capabilities definitions
 -- ==========================================================================
@@ -623,7 +687,7 @@ local capabilities = {
     -- New types
     lock = { read = true, write = true, binary = true },
     fan = { read = true, write = true, speed = true, range = {0, 100} },
-    -- a thermostat (getValue, getTarget, setSetpoint): only by expose(), never by exposeRegistry()
+    -- a thermostat (getValue, getTarget, setSetpoint): only by expose(); exposeRegistry() takes a CLU's one when switched on (see explicitOnly)
     climate = { read = true, write = true, temperature = true, range = {5, 35}, explicitOnly = true },
     garage_door = { read = true, write = true, binary = true },
 }
@@ -699,6 +763,26 @@ checkOptions = function(objType, opts)
     end
     if opts.dashboard ~= nil and type(opts.dashboard) ~= "boolean" then
         error("ExposedObjects:expose() - dashboard must be true or false", 3)
+    end
+    if opts.boost ~= nil and opts.boost ~= false then
+        if objType ~= "climate" then
+            error("ExposedObjects:expose() - boost is for a climate, not '" .. tostring(objType) .. "'", 3)
+        end
+        local b = opts.boost
+        if type(b) ~= "table" then
+            error("ExposedObjects:expose() - boost must be false or { delta = °C, minutes = n }", 3)
+        end
+        for k in pairs(b) do
+            if k ~= "delta" and k ~= "minutes" then
+                error("ExposedObjects:expose() - boost: unknown key '" .. tostring(k) .. "' (delta, minutes)", 3)
+            end
+        end
+        if b.delta ~= nil and (type(b.delta) ~= "number" or b.delta <= 0 or b.delta > 15) then
+            error("ExposedObjects:expose() - boost.delta must be above 0 and at most 15 °C", 3)
+        end
+        if b.minutes ~= nil and (type(b.minutes) ~= "number" or b.minutes < 1 or b.minutes % 1 ~= 0) then
+            error("ExposedObjects:expose() - boost.minutes must be a whole number above 0", 3)
+        end
     end
     if opts.pulse ~= nil and opts.pulse ~= false then
         if objType ~= "switch" then
@@ -1488,6 +1572,36 @@ function ExposedObjects.climateMode(obj)
     return state == 0 and "off" or active, active
 end
 
+--- Home Assistant's preset for a thermostat's mode (getMode): 0 set point is "none", 1 holiday
+-- "away", 2 auto (schedule) "schedule", 3 heat-up "boost".
+-- @param mode number|nil The mode
+-- @return string|nil The preset, nil for an unknown mode
+function ExposedObjects.climatePreset(mode)
+    return CLIMATE_PRESETS[tonumber(mode) or -1]
+end
+
+--- The presets a climate switches to besides "none": the modes in its MODES that setMode
+-- takes, and "boost" when it has heatUp and the expose option boost is not false. Nil when
+-- it cannot go back to the set point (setMode(0)), so it has no presets.
+-- @param handle ExposedHandle
+-- @return table|nil Presets in order away, schedule, boost
+function ExposedObjects.climatePresets(handle)
+    local o = handle and handle.object
+    if type(o) ~= "table" or type(o.getMode) ~= "function" or type(o.setMode) ~= "function"
+        or type(o.MODES) ~= "table" then
+        return nil
+    end
+    local has = {}
+    for i, m in ipairs(o.MODES) do has[m] = true end
+    if not has[0] then return nil end
+    local list = {}
+    if has[1] then list[#list + 1] = "away" end
+    if has[2] then list[#list + 1] = "schedule" end
+    if type(o.heatUp) == "function" and handle.options.boost ~= false then list[#list + 1] = "boost" end
+    if #list == 0 then return nil end
+    return list
+end
+
 -- A thermostat for HomeKit (JSON): the target's range and step, the mode, the current
 -- temperature and the target, null while unknown; available false while its CLU does not answer. In set point mode (getMode() 0) the target is the set point, known right after a
 -- write; in holiday or auto mode it is getTarget().
@@ -1753,9 +1867,16 @@ local function registryType(obj)
     return TypeMap.getExposeType(obj._type or "switch", "switch")
 end
 
+-- grenton.exposeThermostats in .vclu.json (the Grenton page): exposeRegistry() takes CLU thermostats
+local goExposeThermostats = __go_expose_thermostats
+
 -- Exposed by expose() only, never by exposeRegistry(): a type (climate) or an object that
--- says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms)
+-- says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms). A CLU's
+-- thermostat (_exposeWhenOn) is taken when the owner switched that on; a virtual one never is.
 local function explicitOnly(obj)
+    if obj._exposeWhenOn == true and type(goExposeThermostats) == "function" and goExposeThermostats() == true then
+        return false
+    end
     return obj._explicitOnly == true or (capabilities[registryType(obj)] or {}).explicitOnly == true
 end
 

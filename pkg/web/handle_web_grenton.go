@@ -37,19 +37,20 @@ func (s *Server) handleGrenton(c *gin.Context) {
 	}
 
 	data := gin.H{
-		"title":           "Grenton",
-		"currentPage":     "grenton",
-		"configured":      s.isConfigured,
-		"supportsModules": s.supportsModules,
-		"isStandalone":    isStandalone,
-		"grentonEnabled":  grentonEnabled,
-		"moduleCount":     moduleCount,
-		"ioObjectCount":   ioObjectCount,
-		"activeTab":       activeTab,
-		"lang":            trans["lang"],
-		"t":               trans["t"],
-		"mgT":             prefixed(trans["t"], "mygrenton."),
-		"syncT":           prefixed(trans["t"], "sync."),
+		"title":             "Grenton",
+		"currentPage":       "grenton",
+		"configured":        s.isConfigured,
+		"supportsModules":   s.supportsModules,
+		"isStandalone":      isStandalone,
+		"grentonEnabled":    grentonEnabled,
+		"exposeThermostats": masterConfig.GrentonExposeThermostats(),
+		"moduleCount":       moduleCount,
+		"ioObjectCount":     ioObjectCount,
+		"activeTab":         activeTab,
+		"lang":              trans["lang"],
+		"t":                 trans["t"],
+		"mgT":               prefixed(trans["t"], "mygrenton."),
+		"syncT":             prefixed(trans["t"], "sync."),
 	}
 
 	// Device info
@@ -151,14 +152,14 @@ func (s *Server) handleAPIGrentonStatus(c *gin.Context) {
 	})
 }
 
-// handleAPIGrentonSave saves the Grenton enabled toggle
+// handleAPIGrentonSave saves the switches of the Grenton page: each one only when it is sent
 //
-//	@Summary		Enable or disable Grenton integration
-//	@Description	Persists the Grenton enabled flag to .vclu.json. A restart is required for the change to take effect.
+//	@Summary		Save the Grenton page's switches
+//	@Description	Persists the Grenton enabled flag and whether the CLUs' thermostats are exposed without expose() (Home Assistant, HomeKit, Matter) to .vclu.json; a field left out keeps its value. A restart is required for the change to take effect.
 //	@Tags			grenton
 //	@Accept			json
 //	@Produce		json
-//	@Param			toggle	body		object	true	"Toggle: {enabled bool}"
+//	@Param			toggle	body		object	true	"Switches: {enabled bool, exposeThermostats bool}, at least one"
 //	@Success		200		{object}	web.APISaveResult
 //	@Failure		400		{object}	web.APIError
 //	@Failure		500		{object}	web.APIError
@@ -166,15 +167,24 @@ func (s *Server) handleAPIGrentonStatus(c *gin.Context) {
 //	@Router			/api/grenton/save [post]
 func (s *Server) handleAPIGrentonSave(c *gin.Context) {
 	var req struct {
-		Enabled bool `json:"enabled"`
+		Enabled           *bool `json:"enabled"`
+		ExposeThermostats *bool `json:"exposeThermostats"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := c.ShouldBindJSON(&req); err != nil || (req.Enabled == nil && req.ExposeThermostats == nil) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 		return
 	}
 
 	if err := config.UpdateMasterConfig(s.serverDir, func(mc *config.VCLUConfig) error {
-		mc.GrentonEnabled = &req.Enabled
+		if req.Enabled != nil {
+			mc.GrentonEnabled = req.Enabled
+		}
+		if req.ExposeThermostats != nil {
+			if mc.Grenton == nil {
+				mc.Grenton = &config.VCLUGrentonConfig{}
+			}
+			mc.Grenton.ExposeThermostats = *req.ExposeThermostats
+		}
 		return nil
 	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
