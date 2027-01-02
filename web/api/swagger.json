@@ -1334,7 +1334,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Persists the Grenton enabled flag to .vclu.json. A restart is required for the change to take effect.",
+                "description": "Persists the Grenton enabled flag and whether the CLUs' thermostats are exposed without expose() (Home Assistant, HomeKit, Matter) to .vclu.json; a field left out keeps its value. A restart is required for the change to take effect.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1344,10 +1344,10 @@
                 "tags": [
                     "grenton"
                 ],
-                "summary": "Enable or disable Grenton integration",
+                "summary": "Save the Grenton page's switches",
                 "parameters": [
                     {
-                        "description": "Toggle: {enabled bool}",
+                        "description": "Switches: {enabled bool, exposeThermostats bool}, at least one",
                         "name": "toggle",
                         "in": "body",
                         "required": true,
