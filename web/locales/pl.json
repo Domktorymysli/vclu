@@ -889,7 +889,7 @@
     "colorTemp": "Temperatura barwy",
     "brightness": "Jasność",
     "mode": "Tryb",
-    "modeNames": {"manual": "Ręczny", "holiday": "Urlop", "off": "Wył."},
+    "modeNames": {"manual": "Ręczny", "holiday": "Urlop", "schedule": "Harmonogram", "off": "Wył."},
     "energyNames": {"pv": "Fotowoltaika", "grid": "Sieć", "battery": "Bateria", "home": "Dom"},
     "energyImport": "pobór",
     "energyExport": "oddawanie",

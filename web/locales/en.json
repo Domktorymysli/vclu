@@ -889,7 +889,7 @@
     "colorTemp": "Colour temperature",
     "brightness": "Brightness",
     "mode": "Mode",
-    "modeNames": {"manual": "Manual", "holiday": "Holiday", "off": "Off"},
+    "modeNames": {"manual": "Manual", "holiday": "Holiday", "schedule": "Schedule", "off": "Off"},
     "energyNames": {"pv": "Solar", "grid": "Grid", "battery": "Battery", "home": "Home"},
     "energyImport": "import",
     "energyExport": "export",

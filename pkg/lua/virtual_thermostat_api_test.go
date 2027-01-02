@@ -7,7 +7,7 @@ func TestVirtualThermostat_OnlyPublicAPI(t *testing.T) {
 	engine := NewLuaEngine()
 	t.Cleanup(engine.Close)
 	got := mustExec(t, engine, `(function()
-		local public = { __index = true, new = true, set = true, CHANGE_EVENTS = true, getValue = true,
+		local public = { __index = true, new = true, set = true, CHANGE_EVENTS = true, MODES = true, getValue = true,
 			getTarget = true, getSetpoint = true, setSetpoint = true, getState = true, getMode = true,
 			setMode = true, start = true, stop = true, getFault = true, getDirection = true }
 		local extra = {}
