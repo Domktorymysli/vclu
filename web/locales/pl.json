@@ -889,7 +889,7 @@
     "colorTemp": "Temperatura barwy",
     "brightness": "Jasność",
     "mode": "Tryb",
-    "modeNames": {"manual": "Ręczny", "holiday": "Urlop", "off": "Wył."},
+    "modeNames": {"manual": "Ręczny", "holiday": "Urlop", "schedule": "Harmonogram", "off": "Wył."},
     "energyNames": {"pv": "Fotowoltaika", "grid": "Sieć", "battery": "Bateria", "home": "Dom"},
     "energyImport": "pobór",
     "energyExport": "oddawanie",
@@ -899,6 +899,7 @@
     "send": "Wyślij",
     "addItem": "Dodaj",
     "deleteItem": "Usuń",
+    "editItem": "Edytuj",
     "eschNext": "następne:",
     "eschTomorrow": "jutro",
     "eschStopped": "zatrzymany",
@@ -1107,6 +1108,8 @@
     "qr_alt": "Kod QR z danymi połączenia"
   },
   "mygrenton": {
+    "expose_thermostats": "Udostępniaj termostaty CLU",
+    "expose_thermostats_hint": "Termostaty z Object Managera pojawią się w Home Assistant, Apple Home i Matter, z możliwością sterowania ogrzewaniem. Pojedynczy termostat ukryjesz albo ustawisz tylko do odczytu na stronie Kontrola dostępu. Bez tego pokazuje je tylko expose() w module.",
     "tab": "Dashboardy",
     "title": "Dashboardy z interfejsu myGrenton",
     "intro": "Strony interfejsu myGrenton zaprojektowanego w Object Managerze. Zaznacz strony, a vclu zapisze je jako dashboardy w modules/dashboards/imported/. Od tej chwili to Twoje pliki: możesz je zmieniać, a zmienionych vclu już nie nadpisze.",

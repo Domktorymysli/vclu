@@ -485,16 +485,22 @@ local function thermostatFns(o, readonly)
         setTarget = not readonly and function(v) o:setSetpoint(v) end or nil }
 end
 
--- The modes an object switches itself (VirtualThermostat): set point and holiday by setMode, "off"
--- by stop when it has start/stop; nil without setMode (a RemoteThermostat only reports its mode)
+-- The modes an object switches itself (VirtualThermostat, RemoteThermostat): those in its MODES
+-- (without MODES set point and holiday) by setMode, "off" by stop when it has start/stop; nil
+-- without setMode. Holiday and schedule set their own target: no +/-.
 local function objectModes(o)
     if o._type ~= 'THERMOSTAT' or type(o.setMode) ~= 'function' or type(o.getMode) ~= 'function' then return nil end
-    local list = {
-        { value = 0, name = 'manual', icon = 'hand-index' },
-        { value = 1, name = 'holiday', icon = 'airplane', readonly = true },
+    local known = {
+        [0] = { value = 0, name = 'manual', icon = 'hand-index' },
+        [1] = { value = 1, name = 'holiday', icon = 'airplane', readonly = true },
+        [2] = { value = 2, name = 'schedule', icon = 'calendar-week', readonly = true },
     }
+    local list = {}
+    for i, m in ipairs(type(o.MODES) == 'table' and o.MODES or { 0, 1 }) do
+        if known[m] then list[#list + 1] = known[m] end
+    end
     local canStop = type(o.start) == 'function' and type(o.stop) == 'function' and type(o.getState) == 'function'
-    if canStop then list[3] = { value = 'off', name = 'off', icon = 'power' } end
+    if canStop then list[#list + 1] = { value = 'off', name = 'off', icon = 'power' } end
     local function get()
         if canStop and o:getState() == 0 then return 'off' end
         return o:getMode()
@@ -1555,12 +1561,15 @@ end
 -- ==========================================================================
 
 local TextW = {}
+-- In a function of its own, as the scheduler below: the chunk is at Lua's limit of registers
+;(function()
 TextW.INPUT_KEYS = { placeholder = true, button = true, maxLength = true, disabled = true, visible = true, span = true,
     remote = true }
-TextW.LIST_KEYS = { onToggle = true, onDelete = true, onAdd = true, placeholder = true, empty = true, icon = true,
+TextW.LIST_KEYS = { onToggle = true, onDelete = true, onAdd = true, onEdit = true, placeholder = true, empty = true, icon = true,
     maxItems = true, maxLength = true, disabled = true, visible = true, span = true, remote = true }
 TextW.TEXT_MAX = 1000
 TextW.LIST_MAX_ITEMS = 1000
+end)()
 
 -- The event scheduler widget: the rules of a CLU's EventScheduler (RemoteEventScheduler). In a
 -- function of its own: the chunk is at Lua's limit of constants and registers.
@@ -1722,7 +1731,7 @@ local function listWidget(id, label, getItems, opts)
     if opts == nil then opts = {} end
     if type(opts) ~= 'table' then error(where .. ': opts must be a table', 3) end
     local max = TextW.textOpts(where, opts, TextW.LIST_KEYS)
-    for _, k in ipairs({ 'onToggle', 'onDelete', 'onAdd' }) do
+    for _, k in ipairs({ 'onToggle', 'onDelete', 'onAdd', 'onEdit' }) do
         if opts[k] ~= nil and type(opts[k]) ~= 'function' then error(where .. ': opts.' .. k .. ' must be a function', 3) end
     end
     if opts.empty ~= nil and type(opts.empty) ~= 'string' then error(where .. ': opts.empty must be a string', 3) end
@@ -1737,6 +1746,8 @@ local function listWidget(id, label, getItems, opts)
         maxItems = n or 100, maxLength = max, opts = opts }
 end
 
+-- The list's reading and actions, in a function of their own too (registers)
+;(function()
 -- getItems() checked: {list = items as given, shown = what the page gets, total} or {error}
 function TextW.listRead(w)
     local where = 'section:list("' .. tostring(w.id) .. '")'
@@ -1787,9 +1798,9 @@ function TextW.textValue(w, value)
     return s
 end
 
--- onSubmit/onAdd: false or nil with a message refuses (the message under the field), a string is a toast
-function TextW.submitText(fn, text)
-    local ok, ret, msg = pcall(fn, text)
+-- onSubmit/onAdd/onEdit: false or nil with a message refuses (the message under the field), a string is a toast
+function TextW.submitText(fn, ...)
+    local ok, ret, msg = pcall(fn, ...)
     if not ok then return { error = __dash_error_text(ret), field = true } end
     if ret == false or (ret == nil and msg ~= nil) then
         return { error = msg ~= nil and tostring(msg) or 'Not accepted', field = true }
@@ -1798,6 +1809,58 @@ function TextW.submitText(fn, text)
     if type(ret) == 'string' then result.message = ret end
     return result
 end
+
+-- A list's action: add, or toggle/delete/edit of an item getItems() gives now; the answer as a table
+function TextW.listAction(widget, action, value)
+    local result
+    if action == 'add' then
+        if type(widget.opts.onAdd) ~= 'function' then return { error = 'No onAdd function' } end
+        local text, why = TextW.textValue(widget, value)
+        if not text then return { error = why, field = true } end
+        result = TextW.submitText(widget.opts.onAdd, text)
+    elseif action == 'toggle' or action == 'delete' or action == 'edit' then
+        local name = action == 'toggle' and 'onToggle' or action == 'delete' and 'onDelete' or 'onEdit'
+        local fn = widget.opts[name]
+        if type(fn) ~= 'function' then return { error = 'No ' .. name .. ' function' } end
+        local key = type(value) == 'table' and value.id
+        if type(key) == 'number' then key = tostring(key) end
+        if type(key) ~= 'string' then return { error = 'Value must be {id}' } end
+        local done = type(value) == 'table' and value.done
+        if action == 'toggle' and type(done) ~= 'boolean' then return { error = 'Value must be {id, done}' } end
+        local text, why
+        if action == 'edit' then
+            if type(value.text) ~= 'string' then return { error = 'Value must be {id, text}' } end
+            text, why = TextW.textValue(widget, value.text)
+            if not text then return { error = why, field = true } end
+        end
+        -- the id must be one getItems() gives now; the callback gets it as getItems gave it
+        local items = TextW.listRead(widget)
+        if items.error then return { error = items.error } end
+        local itemId
+        for _, it in ipairs(items.list) do
+            if tostring(it.id) == key then itemId = it.id; break end
+        end
+        if itemId == nil then return { error = 'Unknown item' } end
+        if action == 'edit' then
+            result = TextW.submitText(fn, itemId, text)
+        else
+            local ok, ret
+            if action == 'toggle' then ok, ret = pcall(fn, itemId, done) else ok, ret = pcall(fn, itemId) end
+            if not ok then return { error = tostring(ret) } end
+            result = { success = true }
+            if type(ret) == 'string' then result.message = ret end
+        end
+    else
+        return { error = 'Invalid action for list' }
+    end
+    -- the list as it is now, so the page shows the change without waiting for a poll
+    if result.success then
+        local st = TextW.listState(widget)
+        result.items, result.total = st.items, st.total
+    end
+    return result
+end
+end)()
 
 -- ==========================================================================
 -- Energy flow: PV, grid, battery and home with the power between them
@@ -2486,10 +2549,11 @@ end
 --   setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a
 --   new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the
 --   target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max.
---   Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another
---   mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with
+--   Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another
+--   mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat
+--   manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with
 --   fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one.
---   In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+--   In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 -- @param opts table Optional: {min=5, max=35, step=0.5, unit="°C", readonly=bool or function()->bool (true: no buttons and no mode switch; a function locks them while it returns true), modes={ {value=number|string, label=string, icon=string?, readonly=bool? (no + and - in this mode)}, ... } or {[value]=label} (ordered by value) or false (no switch for an object), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 -- @api public
 function SectionHandle:thermostat(id, label, icon, fns, opts)
@@ -2534,12 +2598,13 @@ function SectionHandle:input(id, label, icon, onSubmit, opts)
 end
 
 --- Add an editable list: items from getItems(), a checkbox with onToggle, a delete button with onDelete,
--- a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives;
+-- a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit.
+-- Items keep the order getItems gives;
 -- done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param getItems function Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
--- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+-- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 -- @api public
 function SectionHandle:list(id, label, getItems, opts)
     if self._builder._sections[self._sectionIndex]._isHeader then
@@ -2881,14 +2946,16 @@ end
 -- @api public
 function DashboardBuilder:auth(s)
     self._auth = s
+    self._authSet = true
     return self
 end
 
---- Set the PIN code for pin-authenticated dashboards.
--- @param s string PIN code (used when auth="pin")
+--- Set the PIN code: without :auth(...) the panel asks for it too (auth "pin"); :auth("public") keeps the panel open and the PIN only for remote{pin = true}.
+-- @param s string PIN code
 -- @api public
 function DashboardBuilder:pin(s)
     self._pin = s
+    if s ~= nil and not self._authSet then self._auth = 'pin' end -- a PIN given is asked for in the panel too
     return self
 end
 
@@ -3690,12 +3757,13 @@ function DashboardBuilder:input(id, label, icon, onSubmit, opts)
 end
 
 --- Add an editable list to the current section: items from getItems(), a checkbox with onToggle, a delete button with onDelete,
--- a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives;
+-- a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit.
+-- Items keep the order getItems gives;
 -- done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 -- @param id string Unique widget identifier
 -- @param label string Display label
 -- @param getItems function Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
--- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+-- @param opts table Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 -- @api public
 function DashboardBuilder:list(id, label, getItems, opts)
     if not self._currentSection then
@@ -3742,10 +3810,11 @@ end
 --   setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a
 --   new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the
 --   target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max.
---   Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another
---   mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with
+--   Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another
+--   mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat
+--   manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with
 --   fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one.
---   In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+--   In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 -- @param opts table Optional: {min=5, max=35, step=0.5, unit="°C", readonly=bool or function()->bool (true: no buttons and no mode switch; a function locks them while it returns true), modes={ {value=number|string, label=string, icon=string?, readonly=bool? (no + and - in this mode)}, ... } or {[value]=label} (ordered by value) or false (no switch for an object), disabled=function()->bool, visible=function()->bool, span=n, size=string, color=string}
 -- @api public
 function DashboardBuilder:thermostat(id, label, icon, fns, opts)
@@ -3821,6 +3890,9 @@ end
 -- build(); level points a car dashboard's errors at the module's line
 ;(function()
 function DashboardBuilder:_build(level)
+    if self._remote and self._remote.pin and self._pin == nil then
+        error('dash:remote({ pin = true }) needs the PIN: add :pin("1234"), or the apps never get this dashboard', level)
+    end
     if self._car then
         if not self._remote then error('dash:car: a car dashboard is for the apps: call :remote()', level) end
         if self._remote.cloud == false then
@@ -4263,7 +4335,12 @@ local function resolveDashboard(id, bare)
     end
     -- Auto-build if the function didn't call build()
     if not _dashboards[id] or _dashboards[id]._isDynamic then
-        builder:build()
+        ok, err = pcall(builder.build, builder) -- a refused dashboard is this one's error, not every list's
+        if not ok then
+            _dashboards[id] = entry
+            Logger:getShared():warn("[DASHBOARD] Dynamic build error for '" .. id .. "': " .. tostring(err))
+            return nil
+        end
     end
     local result = _dashboards[id]
     -- Restore the dynamic sentinel so next call rebuilds again
@@ -5180,7 +5257,8 @@ function DashboardAPI.getDefinition(id, role)
                     for k, v in pairs(TextW.listState(w)) do widget[k] = v end
                 end
                 widget.placeholder, widget.empty, widget.maxLength = w.opts.placeholder, w.opts.empty or '—', w.maxLength
-                widget.capabilities = { toggle = w.opts.onToggle ~= nil, delete = w.opts.onDelete ~= nil, add = w.opts.onAdd ~= nil }
+                widget.capabilities = { toggle = w.opts.onToggle ~= nil, delete = w.opts.onDelete ~= nil, add = w.opts.onAdd ~= nil,
+                    edit = w.opts.onEdit ~= nil }
             end
 
             -- Gauge: value and target as a poll gives them, its range and how it is drawn
@@ -5694,45 +5772,7 @@ function DashboardAPI.executeAction(id, widgetId, action, value, ctx)
         return JSON.encode(TextW.submitText(widget.onSubmit, text))
 
     elseif widget.type == 'list' then
-        local result
-        if action == 'add' then
-            if type(widget.opts.onAdd) ~= 'function' then return JSON.encode({ error = 'No onAdd function' }) end
-            local text, why = TextW.textValue(widget, value)
-            if not text then return JSON.encode({ error = why, field = true }) end
-            result = TextW.submitText(widget.opts.onAdd, text)
-        elseif action == 'toggle' or action == 'delete' then
-            local fn = widget.opts[action == 'toggle' and 'onToggle' or 'onDelete']
-            if type(fn) ~= 'function' then
-                return JSON.encode({ error = 'No ' .. (action == 'toggle' and 'onToggle' or 'onDelete') .. ' function' })
-            end
-            local key = type(value) == 'table' and value.id
-            if type(key) == 'number' then key = tostring(key) end
-            if type(key) ~= 'string' then return JSON.encode({ error = 'Value must be {id}' }) end
-            local done = type(value) == 'table' and value.done
-            if action == 'toggle' and type(done) ~= 'boolean' then return JSON.encode({ error = 'Value must be {id, done}' }) end
-            -- the id must be one getItems() gives now; the callback gets it as getItems gave it
-            local items = TextW.listRead(widget)
-            if items.error then return JSON.encode({ error = items.error }) end
-            local itemId
-            for _, it in ipairs(items.list) do
-                if tostring(it.id) == key then itemId = it.id; break end
-            end
-            if itemId == nil then return JSON.encode({ error = 'Unknown item' }) end
-            local ok, ret
-            if action == 'toggle' then ok, ret = pcall(fn, itemId, done) else ok, ret = pcall(fn, itemId) end
-            if not ok then return JSON.encode({ error = tostring(ret) }) end
-            result = { success = true }
-            if type(ret) == 'string' then result.message = ret end
-        else
-            return JSON.encode({ error = 'Invalid action for list' })
-        end
-        -- the list as it is now, so the page shows the change without waiting for a poll
-        if result.success then
-            local st = TextW.listState(widget)
-            result.items, result.total = st.items, st.total
-        end
-        return JSON.encode(result)
-
+        return JSON.encode(TextW.listAction(widget, action, value))
     elseif widget.type == 'scene' then
         return JSON.encode(Draw._action(widget, action, value))
 

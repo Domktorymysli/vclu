@@ -784,7 +784,8 @@ func TestNotify_DroppedByTheRoute(t *testing.T) {
 }
 
 // Cloud.notify{ to = { ids } } on a page route of push and push:admins: the push keeps its list of
-// people, the admins still get theirs; with no to, push reaches the admins already (one push).
+// people, the admins still get theirs under an id of its own (<id>:admins); with no to, push
+// reaches the admins already (one push).
 func TestNotify_PageRoutePushesKeepTo(t *testing.T) {
 	rs := notify.NewRouteStore("", nil)
 	engine, sent := notifyEngine(t, rs)
@@ -799,7 +800,7 @@ func TestNotify_PageRoutePushesKeepTo(t *testing.T) {
 	if b, _ := json.Marshal(people); people["to"] != "users" || !strings.Contains(string(b), `"users":["cloud:7","cloud:12"]`) {
 		t.Errorf("push: %s", b)
 	}
-	if admins["to"] != "admins" || admins["users"] != nil || admins["id"] != people["id"] {
+	if admins["to"] != "admins" || admins["users"] != nil || admins["id"] != people["id"].(string)+":admins" {
 		t.Errorf("push:admins: %v", admins)
 	}
 	luaOK(t, engine, `assert(Cloud.notify{ title = "Wszyscy" })`)

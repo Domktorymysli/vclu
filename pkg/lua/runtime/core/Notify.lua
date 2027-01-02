@@ -300,11 +300,17 @@ function Notify._deliver(sender, n, plugin)
     seq.n = seq.n + 1
     local id = n.id or string.format('n%d-%d', math.floor(now()), seq.n)
     local took, err = false, nil
-    local msg
+    local msg, narrowed
+    for _, cid in ipairs(targets) do
+        if cid == 'push' then narrowed = true end
+    end
     for _, cid in ipairs(targets) do
         if PUSH[cid] then
             if not (cid == 'push:admins' and all) then -- push reaches the admins already
-                local pok, e = push(id, n, cid, sender)
+                -- one id per push: the admins' push beside a narrowed one gets its own
+                local pid = id
+                if cid == 'push:admins' and narrowed then pid = tostring(id):sub(1, 57) .. ':admins' end
+                local pok, e = push(pid, n, cid, sender)
                 took, err = took or pok, err or e
             end
         elseif channels[cid] then

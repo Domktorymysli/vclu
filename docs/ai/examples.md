@@ -731,7 +731,7 @@ alarm_status:setValue("ALARM!")
 
 ## Grenton objects without a proxy: call a script on the CLU
 
-vCLU generates proxies only for some Grenton classes (DOUT, DIN, DIMMER, LEDRGB, ROLLER, analog I/O, 1-Wire, panel sensors and buttons, thermostats, a Z-Wave CLU's presence sensors). A presence sensor (`PRE…`) is a `RemotePresenceSensor`, read only: `getValue()` 1 or 0, `isActive()`, exposed as `occupancy`. A thermostat (`THE…`) is a `RemoteThermostat`: `getValue()` is the temperature at its sensor, `getTarget()` the target in effect, `getSetpoint()`/`setSetpoint(v)` the set point by hand, `getState()`, `getMode()` (add it to Grenton → Sync for values). The Object Manager import, `exposeRegistry()` and `group:expose()` leave it out (`vclu_registry` lists it under `not_exposed`, with a line that exposes it); `expose(th, "climate", { name = "Salon", area = "Salon", min = 18, max = 24 })` shows it in Home Assistant and as a Thermostat in Apple Home with its temperature, target and off/heat, and a target set there goes to `setSetpoint` (`readonly = true`: shown only; the mode is shown, not set). For anything else (a thermostat's schedule, a module without a proxy) do not invent methods: write a script in Object Manager on the CLU and call it from vCLU. Each imported CLU is a global `CLU<serial>` (a `CLU_REMOTE`, from `imports/proxy_<serial>.lua`).
+vCLU generates proxies only for some Grenton classes (DOUT, DIN, DIMMER, LEDRGB, ROLLER, analog I/O, 1-Wire, panel sensors and buttons, thermostats, a Z-Wave CLU's presence sensors). A presence sensor (`PRE…`) is a `RemotePresenceSensor`, read only: `getValue()` 1 or 0, `isActive()`, exposed as `occupancy`. A thermostat (`THE…`) is a `RemoteThermostat`: `getValue()` is the temperature at its sensor, `getTarget()` the target in effect, `getSetpoint()`/`setSetpoint(v)` the set point by hand, `getState()`, `getMode()` (0 set point, 1 holiday, 2 auto from the CLU's schedule, 3 heat-up), `start()`/`stop()`, `setMode(0|1|2)`, `heatUp(°C, minutes)` (add it to Grenton → Sync for values). The Object Manager import, `exposeRegistry()` (unless the owner switched on "Expose CLU thermostats" on the Grenton page) and `group:expose()` leave it out (`vclu_registry` lists it under `not_exposed`, with a line that exposes it); `expose(th, "climate", { name = "Salon", area = "Salon", min = 18, max = 24 })` shows it in Home Assistant and as a Thermostat in Apple Home with its temperature, target and off/heat, and a target set there goes to `setSetpoint`. In Home Assistant off/heat calls `stop()`/`start()` and the presets switch the mode: none (set point), away (holiday), schedule (auto), boost (`heatUp`, `boost = { delta = 2, minutes = 60 }` by default, `boost = false` drops it); a target set while on holiday or schedule changes the set point, not the target in effect. Apple Home shows the mode only. `readonly = true`: shown only. For anything else (a thermostat's schedule, a module without a proxy) do not invent methods: write a script in Object Manager on the CLU and call it from vCLU. Each imported CLU is a global `CLU<serial>` (a `CLU_REMOTE`, from `imports/proxy_<serial>.lua`).
 
 ```lua
 --- An OM script on the CLU does the work (e.g. a thermostat's holiday mode)
@@ -856,6 +856,9 @@ Dashboard.new('home')
 
 `:remote()` puts a dashboard in the vclu app both through vclu cloud and on the home network.
 `{ lan = true }` keeps it to the home network: the cloud never gets its name, values or actions.
+`remote({ pin = true })` needs the dashboard's `:pin(...)`: without it the module does not load.
+`:pin(...)` alone asks for the PIN in the panel too; `:auth('public')` keeps the panel open and the
+PIN only for the apps.
 
 ```lua
 -- File: modules/dashboards/sejf.lua
@@ -1199,7 +1202,8 @@ local th = _:get("CLU220000592.THE0855")
 - **Mode switch:** a row of buttons under the target. A `VirtualThermostat` brings its own: Ręczny
   (0), Urlop (1, the holiday target, no `+`/`-`) and Wył. (`stop()`; choosing another mode starts it
   again). `opts.modes` relabels or narrows them, `modes = false` hides the switch. A
-  `RemoteThermostat` only shows its mode (no switch). `readonly` locks the switch too, and the
+  `RemoteThermostat` brings Ręczny (0), Urlop (1), Harmonogram (2, the CLU's AutoMode; no `+`/`-`)
+  and Wył., each sent with the CLU's own methods. `readonly` locks the switch too, and the
   action endpoint refuses a mode that is not listed, read-only or disabled. A stopped
   `VirtualThermostat` reports the mode `"off"` in the dashboard values. In its holiday mode `+`/`-`
   are hidden even with `readonly = false` on that mode: the holiday target is not the set point.
@@ -1523,6 +1527,10 @@ local st = persist('zakupy', { items = {}, next = 1 })
         for i, it in ipairs(items) do if it.id == id then table.remove(items, i); break end end
         st.items = items
       end,
+      onEdit = function(id, text)       -- a tap on the item's text edits it
+        for _, it in ipairs(st.items) do if it.id == id then it.label = text end end
+        st:save()
+      end,
       placeholder = 'Dodaj produkt…', empty = 'Nic do kupienia',
   })
   :input('notatka', 'Notatka dla domowników', 'chat-text', function(text)
@@ -1531,7 +1539,7 @@ local st = persist('zakupy', { items = {}, next = 1 })
   end, { placeholder = 'Napisz…', maxLength = 140 })
 ```
 
-- **Text** (onSubmit, onAdd): trimmed, control characters as spaces; empty text is not sent, text
+- **Text** (onSubmit, onAdd, onEdit): trimmed, control characters as spaces; empty text is not sent, text
   longer than `maxLength` (default 200, at most 1000, counted in characters) is refused by vclu.
   Return `false, 'message'` (or `nil, 'message'`) to refuse: the message shows under the field and
   the text stays; otherwise the field clears. An error in the function shows the same way.
@@ -1539,7 +1547,8 @@ local st = persist('zakupy', { items = {}, next = 1 })
   read on every poll and after each change; ids must be unique. Done items are struck through,
   in the order given. A bad item or an error is the tile's error.
 - **onToggle(id, done)** adds a checkbox, **onDelete(id)** a delete button, **onAdd(text)** a field
-  below the items; without them the list is read-only. The id the page sends must be one
+  below the items, **onEdit(id, text)** edits an item's text in place (a tap on it; Enter saves,
+  Esc cancels; returns as onAdd); without them the list is read-only. The id the page sends must be one
   `getItems()` gives at that moment (compared as text); the function gets it as `getItems` gave it.
 - opts: input `placeholder`, `button` (a text button; default a send icon), `maxLength`, `disabled`,
   `visible`, `span`; list `placeholder`, `empty` (default `—`), `icon` (default `list-check`),
@@ -2009,7 +2018,7 @@ other), and its actions go the same way, with the same `:roles()`, `remote = 're
   dashboard must be `:remote()`.
 
 A car dashboard may have a remote PIN, as any remote dashboard: `:remote({ pin = true })` with its
-own `:pin('1234')`. The apps ask for the PIN once, on the phone, and keep it there behind Face ID,
+own `:pin('1234')` (without it the module does not load). The apps ask for the PIN once, on the phone, and keep it there behind Face ID,
 Touch ID or the fingerprint; a tap in the car unlocks it with the phone's check and sends it with
 the action. It is never typed in the car, and the dashboards list carries only `pin: true`.
 

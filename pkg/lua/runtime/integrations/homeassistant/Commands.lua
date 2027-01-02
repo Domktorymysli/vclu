@@ -177,8 +177,9 @@ function HACommands.handleExposedMessage(topic, payload)
     local exposedType = handle.type
 
     -- target_temp/set is subscribed for a climate only; no other type takes it
-    if parsed.subpath == "target_temp" and exposedType ~= "climate" then
-        return false, "only a climate takes target_temp"
+    if (parsed.subpath == "target_temp" or parsed.subpath == "mode" or parsed.subpath == "preset_mode")
+        and exposedType ~= "climate" then
+        return false, "only a climate takes " .. parsed.subpath
     end
     if parsed.subpath == "tilt" and exposedType ~= "cover" then
         return false, "only a cover takes tilt"
@@ -264,9 +265,16 @@ function HACommands.handleExposedMessage(topic, payload)
             return true
         end
     elseif exposedType == "climate" then
-        -- only a target (setValue clamps it and calls setSetpoint); the mode is not set
+        -- off/heat: start/stop; a preset: setMode/heatUp (the handle refuses what it lacks)
+        if parsed.subpath == "mode" then
+            return handle:setClimateMode(payload)
+        end
+        if parsed.subpath == "preset_mode" then
+            return handle:setClimatePreset(payload)
+        end
+        -- a target: setValue clamps it and calls setSetpoint
         if parsed.subpath ~= "target_temp" then
-            return false, "climate takes only target_temp"
+            return false, "climate takes target_temp, mode or preset_mode"
         end
         if not tonumber(payload) then
             return false, "invalid temperature value"
@@ -310,6 +318,8 @@ function HACommands.setup(mqttInstance)
     local expPosition = HACommands.topicPrefix .. "/exposed/+/+/+/position/set"
     local expTilt = HACommands.topicPrefix .. "/exposed/+/+/+/tilt/set"
     local expTarget = HACommands.topicPrefix .. "/exposed/+/+/+/target_temp/set"
+    local expMode = HACommands.topicPrefix .. "/exposed/+/+/+/mode/set"
+    local expPreset = HACommands.topicPrefix .. "/exposed/+/+/+/preset_mode/set"
 
     if Logger then
         Logger:getShared():info("[HA] Subscribing to exposed command topics: %s", expPattern)
@@ -335,6 +345,11 @@ function HACommands.setup(mqttInstance)
     mqttInstance:subscribe(expTilt, onCommand)
 
     mqttInstance:subscribe(expTarget, onCommand)
+
+    -- a climate's off/heat and its preset (a retained "off" would stop the heating at every subscribe)
+    mqttInstance:subscribe(expMode, onCommand)
+
+    mqttInstance:subscribe(expPreset, onCommand)
 
     if Logger then
         Logger:getShared():info("[HA] Command handler setup complete")

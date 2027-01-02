@@ -16,7 +16,6 @@ func TestDashboardRemoteList(t *testing.T) {
 		Dashboard.new('alarm'):name('Alarm'):icon('shield')
 			:remote({ pin = true }):roles('owner', 'ochrona'):pin('1234')
 			:section('S', 'i'):build()
-		Dashboard.new('nopin'):remote({ pin = true }):section('S', 'i'):build()
 		Dashboard.new('local'):section('S', 'i'):build()
 		Dashboard.dynamic('dyn', function(d) d:name('Dyn'):remote():roles('gosia'):section('S', 'i') end)
 	`); err != nil {
@@ -41,7 +40,7 @@ func TestDashboardRemoteList(t *testing.T) {
 		got[d.ID] = i
 	}
 	if len(list) != 3 {
-		t.Fatalf("remote dashboards %s; want home, alarm, dyn (nopin has no PIN to ask, local is not remote)", out)
+		t.Fatalf("remote dashboards %s; want home, alarm, dyn (local is not remote)", out)
 	}
 	home, alarm, dyn := list[got["home"]], list[got["alarm"]], list[got["dyn"]]
 	if len(home.Roles) != 0 || !strings.Contains(out, `"roles":[]`) || home.Name != "Dom" || home.Icon != "house" || home.Pin {

@@ -889,7 +889,7 @@
     "colorTemp": "Colour temperature",
     "brightness": "Brightness",
     "mode": "Mode",
-    "modeNames": {"manual": "Manual", "holiday": "Holiday", "off": "Off"},
+    "modeNames": {"manual": "Manual", "holiday": "Holiday", "schedule": "Schedule", "off": "Off"},
     "energyNames": {"pv": "Solar", "grid": "Grid", "battery": "Battery", "home": "Home"},
     "energyImport": "import",
     "energyExport": "export",
@@ -899,6 +899,7 @@
     "send": "Send",
     "addItem": "Add",
     "deleteItem": "Delete",
+    "editItem": "Edit",
     "eschNext": "next:",
     "eschTomorrow": "tomorrow",
     "eschStopped": "stopped",
@@ -1107,6 +1108,8 @@
     "qr_alt": "QR code with the connection details"
   },
   "mygrenton": {
+    "expose_thermostats": "Expose CLU thermostats",
+    "expose_thermostats_hint": "Thermostats from Object Manager appear in Home Assistant, Apple Home and Matter, where they control the heating. Hide one or make it read-only on the Access page. When off, only expose() in a module shows one.",
     "tab": "Dashboards",
     "title": "Dashboards from the myGrenton interface",
     "intro": "The pages of the myGrenton interface designed in Object Manager. Pick pages and vclu writes them as dashboards in modules/dashboards/imported/. From then on they are your files: change them as you like; vclu does not replace a file you changed.",

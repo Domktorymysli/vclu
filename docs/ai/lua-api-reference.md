@@ -16,7 +16,7 @@ Only public API is listed — internal/private functions are omitted.
 - [objects.VirtualThermostat](#objectsvirtualthermostat) (12 functions)
 - [objects.VirtualPresence](#objectsvirtualpresence) (8 functions)
 - [objects.VirtualClick](#objectsvirtualclick) (3 functions)
-- [ExposedObjects](#exposedobjects) (29 functions)
+- [ExposedObjects](#exposedobjects) (31 functions)
 - [core.Registry](#coreregistry) (10 functions)
 - [core.Metrics](#coremetrics) (1 functions)
 - [core.Calendar](#corecalendar) (48 functions)
@@ -28,11 +28,12 @@ Only public API is listed — internal/private functions are omitted.
 - [GPIO_DOUT](#gpio_dout) (1 functions)
 - [GPIO_DIN](#gpio_din) (1 functions)
 - [integrations.mqtt.MqttClient](#integrationsmqttmqttclient) (30 functions)
+- [MatterDevices](#matterdevices) (11 functions)
 - [PluginAPI](#pluginapi) (4 functions)
 - [Wire](#wire) (13 functions)
 - [core.Bind](#corebind) (1 functions)
 - [core.Cloud](#corecloud) (9 functions)
-- [core.Matter](#corematter) (4 functions)
+- [core.Matter](#corematter) (5 functions)
 - [core.Notifications](#corenotifications) (1 functions)
 - [core.Notify](#corenotify) (11 functions)
 - [grenton.CLU_REMOTE](#grentonclu_remote) (5 functions)
@@ -941,7 +942,7 @@ Get last changed timestamp (epoch seconds)
 
 ### `ExposedHandle:isAvailable() → boolean`
 
-Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals, polls or firmware checks in a row and a minute without an answer), true again on its next answer; true for an object on no CLU. StateBus "availability_changed" {clu, available} tells when it changes.
+Whether vCLU hears from the object's CLU: false once the CLU stops answering (3 renewals, polls or firmware checks in a row and a minute without an answer), true again on its next answer; true for an object on no CLU. A Matter device's object: false while it does not answer. StateBus "availability_changed" {clu, available} tells when it changes.
 
 **Returns:** boolean
 
@@ -958,6 +959,22 @@ Set value on object
 - `value` (any) — Value to set
 
 **Returns:** boolean Success, false if handle is inactive or readonly
+
+### `ExposedHandle:setClimateMode(mode) → boolean Success, and a string saying why when false`
+
+Switches a climate on or off: "off" calls stop(), its mode when on ("heat" or "cool", ExposedObjects.climateMode) calls start(). Refused when read-only or without start/stop.
+
+- `mode` (string) — off, heat or cool
+
+**Returns:** boolean Success, and a string saying why when false
+
+### `ExposedHandle:setClimatePreset(preset) → boolean Success, and a string saying why when false`
+
+Switches a climate to a preset (ExposedObjects.climatePresets): "none" is setMode(0), "away" setMode(1), "schedule" setMode(2), "boost" heatUp with the expose option boost (default 2 °C for 60 minutes). Refused when read-only or not one of its presets.
+
+- `preset` (string) — none, away, schedule or boost
+
+**Returns:** boolean Success, and a string saying why when false
 
 ### `ExposedObjects:get(path) → ExposedHandle or nil when nothing is exposed at that path`
 
@@ -1544,7 +1561,7 @@ Add a colour temperature slider (warm to cool white) to this section. The slider
 
 ### `SectionHandle:thermostat(id, label, icon, fns, opts)`
 
-Add a thermostat: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+Add a thermostat: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
@@ -1573,12 +1590,12 @@ Add a text field with a send button: onSubmit(text) gets the trimmed text (empty
 
 ### `SectionHandle:list(id, label, getItems, opts)`
 
-Add an editable list: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
+Add an editable list: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit. Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `getItems` (function) — Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
-- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 
 ### `SectionHandle:scene(id, label, draw, opts)`
 
@@ -1726,9 +1743,9 @@ Set the authentication mode ("public", "pin").
 
 ### `DashboardBuilder:pin(s)`
 
-Set the PIN code for pin-authenticated dashboards.
+Set the PIN code: without :auth(...) the panel asks for it too (auth "pin"); :auth("public") keeps the panel open and the PIN only for remote{pin = true}.
 
-- `s` (string) — PIN code (used when auth="pin")
+- `s` (string) — PIN code
 
 ### `DashboardBuilder:poll(n)`
 
@@ -2046,12 +2063,12 @@ Add to the current section a text field with a send button: onSubmit(text) gets 
 
 ### `DashboardBuilder:list(id, label, getItems, opts)`
 
-Add an editable list to the current section: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit). Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
+Add an editable list to the current section: items from getItems(), a checkbox with onToggle, a delete button with onDelete, a text field below with onAdd (as section:input's onSubmit), the item's text edited in place with onEdit. Items keep the order getItems gives; done ones are struck through. An item id the page sends is checked against getItems() before a callback runs.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
 - `getItems` (function) — Returns the items: function() -> { {id=string|number, label=string, done=bool?, note=string?}, ... }
-- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
+- `opts` (table) — Optional: {onToggle=function(itemId, done), onDelete=function(itemId), onAdd=function(text) -> nil | string | false, message, onEdit=function(itemId, text) -> as onAdd (a tap on the item's text edits it), placeholder=string, empty=string (no items, default "—"), icon=string (default "list-check"), maxItems=1-1000 (shown, default 100), maxLength=1-1000 (onAdd's and onEdit's text, default 200), disabled=function()->bool, visible=function()->bool, span=n}
 
 ### `DashboardBuilder:colorTemp(id, label, fns, opts)`
 
@@ -2064,7 +2081,7 @@ Add a colour temperature slider (warm to cool white) to the current section. The
 
 ### `DashboardBuilder:thermostat(id, label, icon, fns, opts)`
 
-Add a thermostat to the current section: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A VirtualThermostat gets manual (0), holiday (1) and "off" (stop; another mode starts it again) by itself; a RemoteThermostat only shows its mode. A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday) there are no + and -. opts.readonly locks the switch too.
+Add a thermostat to the current section: current temperature, target and +/- for the target. Shows the current temperature and the target ("--" until reported); + and - change the target by step and setTarget is called once, 1 s after the last tap; the chosen value shows until the thermostat reports a new target, at most 90 s. Without setTarget (or opts.readonly) there are no buttons; with getMode the target is set only in manual mode (0), as lib/panel does. The action endpoint refuses a set outside min..max. Modes: a switch under the target. A thermostat object gets the modes in its MODES and "off" (stop; another mode starts it again) by itself: a VirtualThermostat manual (0) and holiday (1), a RemoteThermostat manual, holiday and schedule (2, the CLU's AutoMode). A table of functions gets one with fns.getMode, fns.setMode and opts.modes; getMode gives one of the values, setMode(value) gets the chosen one. In a mode marked readonly (holiday, schedule) there are no + and -. opts.readonly locks the switch too.
 
 - `id` (string) — Unique widget identifier
 - `label` (string) — Display label
@@ -2882,6 +2899,54 @@ Publish state update for object
 
 ---
 
+## MatterDevices
+
+### `MatterSwitch:switchOn()`
+
+Switches on (shown at once; the device confirms).
+
+### `MatterSwitch:switchOff()`
+
+Switches off.
+
+### `MatterSwitch:setValue(v)`
+
+1 on, anything else off.
+
+### `MatterSwitch:toggle()`
+
+Toggles.
+
+### `MatterDimmer:setValue(v)`
+
+Brightness 0..1; 0 switches off.
+
+### `MatterDimmer:setBrightness(percent)`
+
+Brightness in percent.
+
+### `MatterDimmer:switchOn()`
+
+Switches on at the device's last brightness.
+
+### `MatterDimmer:switchOff()`
+
+Switches off.
+
+### `MatterDimmer:toggle()`
+
+Toggles.
+
+### `MatterDimmer:setHueSaturation(hue, saturation)`
+
+Colour as hue (0..360) and saturation (0..1); a light without colour refuses it.
+
+### `MatterDimmer:setColorTemperature(kelvin)`
+
+White colour temperature in kelvin; a light without colour refuses it.
+
+---
+
 ## PluginAPI
 
 ### `Plugin:dashboard(id) → table DashboardBuilder (in a module: the access chain)`
@@ -3162,6 +3227,18 @@ Turns the bridge on with this name (shown in the ecosystems, at most 32 bytes) o
 The bridge's state: enabled, running, name, port, devices, fabrics, windowOpen, error, keptOff (code asks for the bridge, the Matter page keeps it off), sessions (the ecosystems' secure sessions), commands and failures (from the ecosystems since vclu started; failures are refused, failed or timed out) and lastCommand (unix seconds, nil before the first).
 
 **Returns:** table The state, with sessions, commands, failures and lastCommand
+
+### `Matter.device(id) → table|nil`
+
+A device paired on the Matter devices page (vclu as the controller): its first function (the plug, the light) for "gniazdko_salon", another of its functions for "gniazdko_salon.power". The object is the registry's matter.<id>: switchOn/switchOff/toggle/getValue/onChange like any switch, dimmer or sensor. nil when there is no such device.
+
+- `id` (string) — the device's id, shown on the Matter devices page
+
+**Returns:** table|nil
+
+```lua
+Matter.device("gniazdko_salon"):switchOn()
+```
 
 ### `Bridge:fabrics() → table`
 
