@@ -73,6 +73,12 @@
         .store-chips .btn { flex: none; white-space: nowrap; }
         .store-chips .count, .store-section-title .count { font-variant-numeric: tabular-nums; opacity: 0.7; margin-left: 0.25rem; }
         .store-section-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin: 0.5rem 0 0.75rem; }
+        .store-figure { margin: 0 0 1rem; text-align: center; }
+        .store-figure:last-child { margin-bottom: 0; }
+        .store-figure img { max-width: 100%; max-height: 75vh; border-radius: 1.25rem; }
+        #docContent .store-figure { margin: 1rem 0; }
+        #docContent .store-figure img { max-height: 26rem; border-radius: 0.75rem; }
+        .store-figure figcaption { margin-top: 0.5rem; font-size: 0.875rem; color: var(--text-muted); }
         .plugin-origin { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); font-weight: 500; }
     </style>
     <meta name="csrf-token" content="{{.csrfToken}}">
@@ -299,6 +305,19 @@
         </div>
     </div>
 
+    <!-- Store pictures of a plugin -->
+    <div class="modal fade" id="picturesModal" tabindex="-1" aria-labelledby="picturesTitle">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="picturesTitle"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="picturesBody"></div>
+            </div>
+        </div>
+    </div>
+
     <!-- Documentation Modal -->
     <div class="modal fade" id="docModal" tabindex="-1">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
@@ -467,6 +486,9 @@
             cat_tools: '{{index .t "plugins.store.cat_tools"}}',
             cat_other: '{{index .t "plugins.store.cat_other"}}',
             store_empty: '{{index .t "plugins.store.empty"}}',
+            store_pictures: '{{index .t "plugins.store.pictures"}}',
+            store_preview: '{{index .t "plugins.store.preview"}}',
+            store_pictures_failed: '{{index .t "plugins.store.pictures_failed"}}',
             no_plugins: '{{index .t "plugins.store.no_plugins"}}',
             source_title: '{{index .t "plugins.store.source_title"}}',
             writes_module: '{{index .t "plugins.store.writes_module"}}',

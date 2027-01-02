@@ -1363,7 +1363,10 @@
       "module_mark_title": "Plugin zapisuje moduł w modules/plugins/, który działa poza jego sandboxem",
       "uninstall_confirm": "Odinstalować plugin {0}?",
       "uninstall_module": "Jego moduł zostanie w modules/plugins/, wyłączony (linia require zakomentowana).",
-      "no_docs": "Ten plugin nie ma dokumentacji."
+      "no_docs": "Ten plugin nie ma dokumentacji.",
+      "pictures": "Pokaż zrzuty ekranu",
+      "preview": "Podgląd",
+      "pictures_failed": "Nie udało się pobrać zrzutów ekranu."
     }
   },
   "sync": {

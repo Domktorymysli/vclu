@@ -183,6 +183,7 @@ type Server struct {
 	homekitSyncMu    sync.Mutex
 	homekitSyncTimer *time.Timer // a pending bridge rebuild (scheduleHomeKitSync)
 	matter           MatterBridge
+	storePictures    storePictures
 	matterCtl        MatterController
 	matterRmMu       sync.Mutex
 	matterRm         map[string]*matterRemoval // removals running, by device id
@@ -1152,6 +1153,7 @@ func (s *Server) setupRoutes() {
 		api.POST("/plugins/repositories", s.handlePluginsAPIAddRepository)
 		api.DELETE("/plugins/repositories/:name", s.handlePluginsAPIRemoveRepository)
 		api.GET("/plugins/available", s.handlePluginsAPIAvailable)
+		api.GET("/plugin-pictures/:sha256", s.handlePluginPicture)
 		api.GET("/plugins/installed", s.handlePluginsAPIInstalled)
 		api.GET("/plugins/serial-ports", s.handlePluginsAPISerialPorts)
 		api.GET("/plugins/preview", s.handlePluginsAPIPreview)

@@ -114,6 +114,28 @@ PluginsManager.prototype._setupStore = function() {
             self._renderStore();
         });
     }
+    var list = this.elements.availableList;
+    if (!list) return;
+    list.addEventListener('click', function(e) {
+        var btn = e.target.closest('[data-pictures]');
+        if (btn) self.showPictures(btn.dataset.pictures, btn.dataset.repository);
+    });
+};
+
+/**
+ * The store pictures of a plugin, in full
+ */
+PluginsManager.prototype.showPictures = function(fullId, repository) {
+    var plugin = this.availablePlugins.filter(function(p) { return p.fullId === fullId && p.repository === repository; })[0];
+    var modal = document.getElementById('picturesModal');
+    if (!plugin || !modal) return;
+    document.getElementById('picturesTitle').textContent = plugin.name || fullId;
+    var body = document.getElementById('picturesBody');
+    body.textContent = '';
+    addPictures(body, null, plugin, function() {
+        if (!body.querySelector('figure')) body.textContent = pt('store_pictures_failed');
+    });
+    bootstrap.Modal.getOrCreateInstance(modal).show();
 };
 
 /**
@@ -307,6 +329,12 @@ PluginsManager.prototype._renderPluginCard = function(plugin, options) {
         linkBtns += '<button class="btn btn-sm btn-outline-info me-1" ' +
                    'onclick="pluginsManager.openDocs(\'' + VCLU.esc(id) + '\', \'' + VCLU.esc(repository) + '\')" ' +
                    'title="Documentation"><i class="bi bi-book"></i></button>';
+        if ((plugin.screenshots || []).length) {
+            linkBtns += '<button type="button" class="btn btn-sm btn-outline-info me-1" ' +
+                       'data-pictures="' + VCLU.esc(fullId) + '" data-repository="' + VCLU.esc(repository) + '" ' +
+                       'title="' + VCLU.esc(pt('store_pictures')) + '">' +
+                       '<i class="bi bi-images me-1"></i>' + VCLU.esc(pt('store_preview')) + '</button>';
+        }
     }
     // Repo link
     if (repoUrl) {
@@ -1010,6 +1038,31 @@ function categoryName(c) {
     return c === 'all' ? pt('store_all') : pt('cat_' + c);
 }
 
+function pictureUrl(p) {
+    return '/api/plugin-pictures/' + encodeURIComponent(p.sha256);
+}
+
+// The screenshots of a plugin put into el before a node (null: at the end); one that cannot be
+// read is taken out, then failed() runs
+function addPictures(el, before, plugin, failed) {
+    (plugin.screenshots || []).forEach(function(p) {
+        var caption = localText(p.caption);
+        var figure = document.createElement('figure');
+        figure.className = 'store-figure';
+        var img = document.createElement('img');
+        img.alt = caption || plugin.name || '';
+        img.onerror = function() { figure.remove(); if (failed) failed(); };
+        img.src = pictureUrl(p);
+        figure.appendChild(img);
+        if (caption) {
+            var text = document.createElement('figcaption');
+            text.textContent = caption;
+            figure.appendChild(text);
+        }
+        el.insertBefore(figure, before);
+    });
+}
+
 // A text of plugin.json: a string or {pl, en}, in the panel's language
 function localText(t) {
     if (!t) return '';
@@ -1560,7 +1613,13 @@ PluginsManager.prototype.showDoc = function(pluginId, docIndex) {
                 self.elements.docError.textContent = data.error;
                 self.elements.docError.style.display = 'block';
             } else {
-                showDocHTML(self.elements.docContent, marked.parse(data.content || ''));
+                var content = self.elements.docContent;
+                showDocHTML(content, marked.parse(data.content || ''));
+                // the first document and each README (a translation) show the screenshots after the introduction
+                var listed = (docIndex === 0 || /^readme/i.test(doc.file)) && self.availablePlugins.filter(function(p) {
+                    return (p.fullId === pluginId || p.id === pluginId) && p.repository === plugin.repository;
+                })[0];
+                if (listed) addPictures(content, content.querySelector(':scope > h2'), listed);
                 self.elements.docContent.style.display = 'block';
             }
         })

@@ -32,15 +32,17 @@ type PluginRegistryResponse struct {
 
 // PluginMetadata represents a plugin in the registry
 type PluginMetadata struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Description string   `json:"description"`
-	Author      string   `json:"author"`
-	Path        string   `json:"path"`
-	Tags        []string `json:"tags"`
-	Category    string   `json:"category"` // one of plugins.Categories or "other"
-	GitTag      string   `json:"tag,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Version     string           `json:"version"`
+	Description string           `json:"description"`
+	Author      string           `json:"author"`
+	Path        string           `json:"path"`
+	Tags        []string         `json:"tags"`
+	Category    string           `json:"category"` // one of plugins.Categories or "other"
+	GitTag      string           `json:"tag,omitempty"`
+	Pictures    plugins.Pictures `json:"-"`
+	Ref         string           `json:"-"` // the index's commit, where Pictures are read from
 }
 
 // handlePlugins shows the plugins management page
@@ -188,6 +190,7 @@ func (s *Server) handlePluginsAPIRemoveRepository(c *gin.Context) {
 func (s *Server) handlePluginsAPIAvailable(c *gin.Context) {
 	masterConfig, _ := config.ReadMasterConfig(s.serverDir)
 	found, errors := availablePlugins(c.Request.Context(), masterConfig, s.serverDir)
+	s.storePictures.remember(found)
 
 	var allPlugins []gin.H
 	for _, a := range found {
@@ -210,6 +213,7 @@ func (s *Server) handlePluginsAPIAvailable(c *gin.Context) {
 			"installedVersion": a.InstalledVersion,
 			"updateAvailable":  a.UpdateAvailable,
 			"sourceMoved":      a.SourceMoved,
+			"screenshots":      p.Pictures,
 		})
 	}
 
@@ -1217,6 +1221,8 @@ func fetchRegistryFromRepoCtx(ctx context.Context, repo config.PluginRepository)
 			Tags:        p.Categories,
 			Category:    p.Category.Name(),
 			GitTag:      p.GitTag,
+			Pictures:    p.Pictures,
+			Ref:         index.Ref,
 		})
 	}
 	return registry, nil
