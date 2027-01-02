@@ -14,10 +14,12 @@ func TestClimateReadonlySetValue(t *testing.T) {
 	}
 	got := mustExec(t, engine, `(function()
 		local h = expose(TH, "climate", { name = "Salon", readonly = true })
-		return tostring(h:setValue(24)) .. "|" .. #_calls
+		local m = h:setClimateMode("off")
+		local p = h:setClimatePreset("away")
+		return tostring(h:setValue(24)) .. tostring(m) .. tostring(p) .. "|" .. #_calls
 	end)()`)
-	if got != "false|0" {
-		t.Errorf("setValue on a read-only climate = %s, want false|0", got)
+	if got != "falsefalsefalse|0" {
+		t.Errorf("setValue/setClimateMode/setClimatePreset on a read-only climate = %s, want falsefalsefalse|0", got)
 	}
 }
 
@@ -36,8 +38,11 @@ func TestHAClimateReadonly(t *testing.T) {
 			mustExec(t, engine, c.setup)
 
 			d := climateDiscovery(t, engine)
-			if _, ok := d["temperature_command_topic"]; ok {
-				t.Errorf("read-only climate announces temperature_command_topic: %v", d)
+			for _, k := range []string{"temperature_command_topic", "mode_command_topic", "preset_mode_command_topic",
+				"preset_mode_state_topic", "preset_modes"} {
+				if _, ok := d[k]; ok {
+					t.Errorf("read-only climate announces %s: %v", k, d)
+				}
 			}
 			if _, ok := d["temperature_state_topic"]; !ok {
 				t.Errorf("read-only climate lacks temperature_state_topic: %v", d)
@@ -51,6 +56,25 @@ func TestHAClimateReadonly(t *testing.T) {
 			end)()`)
 			if want := "false:" + c.err + "|0|21|21"; got != want {
 				t.Errorf("command on a read-only climate: ok:err|CLU calls|set point|target = %s, want %s", got, want)
+			}
+
+			// no preset is published: discovery did not announce one
+			if n := mustExec(t, engine, `return _count(BASE .. "/preset_mode")`); n != "0" {
+				t.Errorf("read-only climate published preset_mode %s times", n)
+			}
+
+			// off/heat and a preset are refused too, nothing reaches the CLU
+			got = mustExec(t, engine, `(function()
+				local out = {}
+				for _, cmd in ipairs({ { "mode", "off" }, { "preset_mode", "away" }, { "preset_mode", "none" } }) do
+					local ok, err = HACommands.handleExposedMessage(BASE .. "/" .. cmd[1] .. "/set", cmd[2])
+					table.insert(out, tostring(ok) .. ":" .. tostring(err))
+				end
+				return table.concat(out, ",") .. "|" .. #_calls .. "|" .. tostring(TH:getState()) .. "/" .. tostring(TH:getMode())
+			end)()`)
+			e := "false:" + c.err
+			if want := e + "," + e + "," + e + "|0|1/0"; got != want {
+				t.Errorf("mode/preset on a read-only climate = %s, want %s", got, want)
 			}
 		})
 	}

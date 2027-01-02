@@ -183,7 +183,9 @@ What such an object keeps aside from its value changes with an event listed in `
 `Thermostat` (class 18, a CLU's own object `THE…`, `object_thermostat_v2.xml`): features
 3 PointValue (set by hand, settable with set 3), 6 State (1 active), 8 Mode (0 PointValue,
 1 holiday, 2 auto from the schedule, 3 heat-up), 10 Min, 11 Max, 12 TargetTemp (in effect,
-with the mode), 14 CurrentTemp; execute 0 Start, 1 Stop. `RemoteThermostat` subscribes to
+with the mode), 14 CurrentTemp; execute 0 Start, 1 Stop, 4 HeatUp(°C 0-15, minutes),
+5/6 HolidayModeStart/Stop, 7/8 AutoModeStart/Stop, the same in v1 (`object_thermostat_v1.xml`);
+set 8 SetMode is v2 only, so `setMode` goes by the execute methods. `RemoteThermostat` subscribes to
 3, 6, 8, 12 and 14 (five subscription entries); its value is CurrentTemp. Thermostat v1
 (CLU firmware 197 and 1f5, FwType 3) has no feature 14.
 Which version a CLU runs and whether its thermostats are subscribed or polled is one table,
@@ -230,20 +232,50 @@ Kept only on a CLU Z-Wave (FwType 3 HwType 0x13, or 4/0), as no other CLU has th
 
 ### A thermostat in Home Assistant (`climate`, #61)
 An object is a thermostat when it has `getValue` (temperature), `getTarget` and `setSetpoint`;
-`getState` and `CHANGE_EVENTS` are optional. Decisions, kept by HomeKit (#62) too: both take the
-mode from `ExposedObjects.climateMode`, the range from the expose options:
+`getState`, `CHANGE_EVENTS`, `start`/`stop`, `getMode` with `setMode` and `MODES` (the modes
+`setMode` takes), and `heatUp(delta, minutes)` are optional. Decisions, kept by HomeKit (#62) too:
+both take the mode from `ExposedObjects.climateMode`, the range from the expose options:
 - `exposeRegistry()` and `group:expose()` without a type leave climates out (`explicitOnly` in
-  the capabilities): only `expose(th)` shows one, writable unless `readonly`. Exposing subscribes nothing new and sends nothing to the
+  the capabilities): only `expose(th)` shows one, writable unless `readonly`. It is heating, so an
+  update must not hand it to every integration: `grenton.exposeThermostats` (the Grenton page, off by
+  default, `__go_expose_thermostats`) lets `exposeRegistry()` take a CLU's one (`_exposeWhenOn`), as
+  writable as a switch; never a `VirtualThermostat`, never `group:expose()`. Exposing subscribes nothing new and sends nothing to the
   CLU (`TestHAClimateExposeSubscribesNothingNew`); subscribing a thermostat can reset an old CLU (#67).
-- `hvac_mode` is shown, not set: `off` when `getState()` is 0, otherwise `cool` when the optional
-  `getDirection()` says so (VirtualThermostat), else `heat` (ControlDirection, feature 7, is not subscribed). No mode command topic; Grenton's Mode (holiday, auto) is not a preset yet.
+- `hvac_mode`: `off` when `getState()` is 0, otherwise `cool` when the optional
+  `getDirection()` says so (VirtualThermostat), else `heat` (ControlDirection, feature 7, is not
+  subscribed). HA sets it (`mode/set`, announced with `start`/`stop`): `off` calls `stop()`, the
+  mode when on `start()`. HomeKit still only shows it.
+- Mode as an HA preset (`ExposedObjects.climatePreset`/`climatePresets`): 0 set point is HA's
+  `none`, 1 holiday `away`, 2 auto `schedule`, 3 heat-up `boost`. Presets are announced when the
+  object has `setMode` and 0 in `MODES` (it can go back); `boost` with `heatUp`, unless the expose
+  option `boost = false` (`boost = { delta, minutes }`, default 2 °C for 60 min). A preset is
+  published only when it is announced: a heat-up with `boost = false` publishes none. A preset does
+  not start a stopped thermostat (HA has `hvac_mode` for that; the dashboard's switch does).
+- `RemoteThermostat`'s `start`/`stop`/`setMode`/`heatUp` show the new state and mode at once, as
+  `setSetpoint` shows the set point; the CLU's next report or renewal answer has the last word.
+  To set point: HolidayModeStop and AutoModeStop; to auto: HolidayModeStop and AutoModeStart (holiday
+  may outrank auto on the CLU). The CLU has no stop for a heat-up, and neither the other modes nor
+  Stop/Start end it (seen on a CLU 05.17.06): from mode 3, `setMode` first sends HeatUp(0 °C, 1 min)
+  (`HEAT_UP_END`), which replaces it and ends it a minute later (seen there too).
+  Their commands go one per `SEND_SPACING_MS` (per CLU queue in `_send`), also those of different
+  thermostats: a CLU drops a burst, and one HA scene switches a whole house
+  (`TestRemoteThermostatWholeHouseIsSpaced`). A newer command of the same kind (state, mode)
+  replaces the thermostat's waiting ones, never a waiting heat-up end. A set point goes at once.
+  Verified on one CLU (05.17.06, Thermostat v2); v1 is not.
+- Matter's SystemMode calls `start`/`stop` of any climate that has them (`mt.active` in
+  `pkg/matter/lua/command.lua`), so it switches a Grenton thermostat off too; read-only refuses it.
+- A read-only climate (expose option or access level) announces no command topic and refuses every
+  command on the handle (`setValue`, `setClimateMode`, `setClimatePreset`) and in `HACommands`.
+- `mode/set` and `preset_mode/set` go through `onCommand` in `HACommands.setup`, as every `/set`:
+  a retained one runs nothing (#416), or a retained `off` would stop the heating at every subscribe.
+  A new command topic subscribes with `onCommand` too (`TestContract_HA_RetainedClimateCommandIgnored`).
 - The target shown is `getTarget()` as the CLU reports it, never the value just sent: in holiday
   or auto mode a set point does not change the target. A target from HA is clamped to `min`/`max`
   of the expose options (default 5..35).
 - A renewal answer older than a set point can carry the old PointValue and TargetTemp
   (`applyRenewAnswer` skips only objects that published their value). HA keeps showing the
   reported target, so at worst the old one comes back until the next report or renewal (TTL/2).
-Contract: `ha_exposed_climate_test.go`, `ha_climate_readonly_test.go`.
+Contract: `ha_exposed_climate_test.go`, `ha_climate_modes_test.go`, `ha_climate_readonly_test.go`.
 
 ### `onChange` is not a reading
 `onChange` fires on a change only, and a Remote object's first report (old value nil) fires

@@ -412,6 +412,17 @@ local function publishClimate(handle)
     if current then mqtt:publish(base .. "/current_temp", current, 0, true) end
     if target then mqtt:publish(base .. "/target_temp", target, 0, true) end
     if mode then mqtt:publish(base .. "/mode", mode, 0, true) end
+    -- the preset, when discovery announced presets (writable, it has them) and the mode is one
+    -- of them ("none" is the set point)
+    local presets = not isReadonly(handle.path, handle.options) and ExposedObjects.climatePresets(handle)
+    local preset = presets and ExposedObjects.climatePreset(callOpt(obj, "getMode"))
+    if preset then
+        local listed = preset == "none"
+        for i, p in ipairs(presets) do
+            if p == preset then listed = true end
+        end
+        if listed then mqtt:publish(base .. "/preset_mode", preset, 0, true) end
+    end
 end
 
 -- Handle state change for ExposedObject
@@ -786,7 +797,7 @@ local function onObjectExposed(data)
     end
 
     -- Climate (a thermostat): only the topics publishClimate fills and HACommands takes;
-    -- the mode is shown (climateMode), not set
+    -- off/heat set by start/stop, the presets by setMode/heatUp, each when the object has them
     if exposedType == "climate" then
         local baseTopic = climateBase(path)
         local range = ExposedObjects:getCapabilities("climate").range
@@ -802,11 +813,21 @@ local function onObjectExposed(data)
         if type(obj) == "table" and type(obj.getTarget) == "function" then
             discoveryPayload.temperature_state_topic = baseTopic .. "/target_temp"
         end
-        if not isReadonly(path, options) and type(obj) == "table" and type(obj.setSetpoint) == "function" then
+        local writable = not isReadonly(path, options) and type(obj) == "table"
+        if writable and type(obj.setSetpoint) == "function" then
             discoveryPayload.temperature_command_topic = baseTopic .. "/target_temp/set"
         end
         discoveryPayload.modes = {"off", select(2, ExposedObjects.climateMode(obj))}
         discoveryPayload.mode_state_topic = baseTopic .. "/mode"
+        if writable and type(obj.start) == "function" and type(obj.stop) == "function" then
+            discoveryPayload.mode_command_topic = baseTopic .. "/mode/set"
+        end
+        local presets = writable and ExposedObjects.climatePresets(handle)
+        if presets then
+            discoveryPayload.preset_modes = presets
+            discoveryPayload.preset_mode_state_topic = baseTopic .. "/preset_mode"
+            discoveryPayload.preset_mode_command_topic = baseTopic .. "/preset_mode/set"
+        end
         -- the target and the mode change apart from the value: publish on CHANGE_EVENTS too
         if type(obj) == "table" and obj.onEvent and not obj._haClimateHook then
             obj._haClimateHook = true

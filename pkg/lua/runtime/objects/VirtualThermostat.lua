@@ -16,6 +16,8 @@ VirtualThermostat.__index = VirtualThermostat
 
 -- Events besides OnChange that change what the object shows (a panel redraws on them)
 VirtualThermostat.CHANGE_EVENTS = {"OnSettingsChange"}
+-- Modes setMode takes: 0 set point, 1 holiday
+VirtualThermostat.MODES = {0, 1}
 
 -- Internals stay local: the class holds only the public API
 local MODE_SETPOINT, MODE_HOLIDAY = 0, 1
