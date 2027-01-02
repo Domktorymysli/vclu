@@ -186,7 +186,7 @@ func (b *Broker) Start() error {
 		ID:      "tcp",
 		Address: tcpAddr,
 	})
-	if err := b.server.AddListener(tcp); err != nil {
+	if err := b.server.AddListener(stoppable{tcp, b.server}); err != nil {
 		return fmt.Errorf("failed to add TCP listener: %w", err)
 	}
 
@@ -197,7 +197,7 @@ func (b *Broker) Start() error {
 			ID:      "ws",
 			Address: wsAddr,
 		})
-		if err := b.server.AddListener(ws); err != nil {
+		if err := b.server.AddListener(stoppable{ws, b.server}); err != nil {
 			return fmt.Errorf("failed to add WebSocket listener: %w", err)
 		}
 		log.Printf("[MQTT Broker] WebSocket listener on port %d", b.config.WSPort)
@@ -232,6 +232,23 @@ func (b *Broker) Start() error {
 	log.Printf("[MQTT Broker] Started on port %d", b.config.Port)
 
 	return nil
+}
+
+// stoppable closes a listener's clients itself: mochi's own way (Clients.GetByListener) read-locks
+// the client list twice, so a client leaving in between blocks Close for ever (v2.7.9).
+type stoppable struct {
+	listeners.Listener
+	server *mqtt.Server
+}
+
+func (l stoppable) Close(listeners.CloseFn) {
+	l.Listener.Close(func(id string) {
+		for _, c := range l.server.Clients.GetAll() {
+			if c.Net.Listener == id && !c.Closed() {
+				_ = l.server.DisconnectClient(c, packets.ErrServerShuttingDown)
+			}
+		}
+	})
 }
 
 // Stop stops the MQTT broker
