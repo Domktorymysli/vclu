@@ -399,6 +399,10 @@ object is registered, and add a test that sends the command. Contract: `pkg/lua/
 `pkg/lua/ha_*readonly_test.go`.
 
 ### Discovery again after a reconnect (#434)
+The republish goes out `REPUBLISH_BATCH` (25) objects every `REPUBLISH_BATCH_MS` (100): a thousand
+configs at once, while HA was busy with its own resubscribe, kept it from answering its broker, so
+it reconnected, said `online` again and got the next burst (a loop seen on a real house). A
+request while one runs joins it; a drop stops it and the next connect asks again.
 `hookReconnect` in `StatePublisher.lua` hooks the default client once per Lua state: a connect
 after a drop, or a non-retained `online` on `homeassistant/status`, publishes the exposed objects
 once after 1-5 s, at most once per `REPUBLISH_INTERVAL_MS`, without `reconcile` (that is the
