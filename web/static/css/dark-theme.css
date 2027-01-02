@@ -1179,6 +1179,13 @@ html, body {
 .pw-table td { position: relative; }
 .pw-table td:has(.is-invalid) { z-index: 2; }
 .pw-table select { min-width: 9.5rem; }
+/* fields keep a readable width; the table scrolls sideways with the Add column pinned */
+.pw-table input.form-control { min-width: 8rem; }
+.pw-table input[type="number"] { min-width: 4.5rem; }
+.pw-table input[inputmode="decimal"] { min-width: 8.5rem; }
+.pw-table thead th { font-size: 0.78rem; font-weight: 600; line-height: 1.2; vertical-align: bottom; min-width: 4.5rem; max-width: 10rem; }
+.pw-table th:first-child, .pw-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bs-modal-bg, var(--bs-body-bg)); }
+[data-bs-theme="dark"] .pw-table th:first-child, [data-bs-theme="dark"] .pw-table td:first-child { background: #1B2430; }
 .pw-table .invalid-tooltip { max-width: none; font-size: 0.75rem; padding: 0.15rem 0.45rem; margin-top: 0.15rem; white-space: nowrap; z-index: 3; }
 .pw-footer { border-top: 1px solid var(--bs-border-color); }
 /* dashboards step: one block per dashboard the plugin declares */
