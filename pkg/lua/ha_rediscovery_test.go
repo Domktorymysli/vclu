@@ -597,3 +597,23 @@ func TestHARediscovery_FailingObjectDoesNotBlockTheNext(t *testing.T) {
 		mustLua(t, engine, `return #__link.logs .. "|" .. #_errors .. "|" .. tostring((_errors[1] or ""):find("t:bad not republished", 1, true) ~= nil)`, "1|1|true")
 	}
 }
+
+// With the engine's timers used up (-1) a republish under way sends the rest at once, and one that
+// could not start does not stand in the way of the next.
+func TestHARediscovery_NoTimersLeft(t *testing.T) {
+	engine := newRediscoveryEngine(t)
+	mustExec(t, engine, `HAStatePublisher.REPUBLISH_BATCH = 1; _real = HAStatePublisher.timer`)
+	count := `return tostring(_configs("` + shownTopic + `"))`
+	before := mustExec(t, engine, count)
+
+	mustExec(t, engine, `HAStatePublisher.timer = function() return -1 end`)
+	reconnect(t, engine)
+	mustLua(t, engine, count, before)
+
+	mustExec(t, engine, `HAStatePublisher.timer = _real`)
+	reconnect(t, engine)
+	mustLua(t, engine, `return tostring(#_timers)`, "1")
+	mustExec(t, engine, `HAStatePublisher.timer = function() return -1 end`)
+	mustLua(t, engine, `_fire()`, "1")
+	mustLua(t, engine, `return tostring(_configs("`+shownTopic+`") - `+before+`) .. "/" .. tostring(HAStatePublisher._republish.pending)`, "1/false")
+}

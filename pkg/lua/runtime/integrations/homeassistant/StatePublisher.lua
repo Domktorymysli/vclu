@@ -1099,7 +1099,7 @@ local function scheduleRepublish(reason)
         local wait = st.lastAt + HAStatePublisher.REPUBLISH_INTERVAL_MS - HAStatePublisher.clock()
         if wait > delay then delay = wait end
     end
-    HAStatePublisher.timer(delay, function()
+    local id = HAStatePublisher.timer(delay, function()
         local function live()
             local mqtt = HAStatePublisher.mqttInstance
             return HAStatePublisher.enabled and mqtt and mqtt:isConnected() and mqtt
@@ -1138,7 +1138,8 @@ local function scheduleRepublish(reason)
             end
             i = last + 1
             if i <= #paths then
-                HAStatePublisher.timer(HAStatePublisher.REPUBLISH_BATCH_MS, batch)
+                local id = HAStatePublisher.timer(HAStatePublisher.REPUBLISH_BATCH_MS, batch)
+                if id and id < 0 then return batch() end -- no timers left: the rest at once
                 return
             end
             st.pending = false
@@ -1148,6 +1149,7 @@ local function scheduleRepublish(reason)
         end
         batch()
     end)
+    if id and id < 0 then st.pending = false end -- no timers left: the next request tries again
 end
 
 -- Reconnects and HA's birth message, hooked once per client in this Lua state.
