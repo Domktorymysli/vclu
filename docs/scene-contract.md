@@ -48,8 +48,8 @@ Vocabulary version 1. The JSON below is what `pkg/scene` validates.
   both; a client that skips them gets the action refused. vclu writes `{"confirm": true}` for
   every action of a scene with `remote = { confirm = true }` to a viewer through the cloud; `hold`
   and per-action settings are not sent yet (#228).
-- **Widgets from plugins and modules** (`plugin:widget`, placed with `section:widget`) come as
-  ordinary scenes, `"type": "scene"`: a client draws them with nothing more.
+- **Widgets from plugins and modules** (`plugin:widget`, placed with `section:widget`, or by the
+  plugin on its own dashboard with `:widget`) come as ordinary scenes, `"type": "scene"`: a client draws them with nothing more.
 - **Unknown version:** a scene whose `draw` is higher than the client knows shows the placeholder
   tile with a request to update the app (section 12).
 

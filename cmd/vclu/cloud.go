@@ -174,10 +174,11 @@ func cloudStates(engine *lua.LuaEngine) func(paths, roles []string) []proto.Stat
 	}
 }
 
-// cloudDashboards lists the dashboards marked :remote() in Lua, for the cloud's tiles.
+// cloudDashboards lists the dashboards marked :remote() in Lua that the cloud may offer (not those
+// with lan = true), for the cloud's tiles.
 func cloudDashboards(engine *lua.LuaEngine) func() []proto.DashboardInfo {
 	return func() []proto.DashboardInfo {
-		out, err := engine.Execute("Dashboard.API.remoteList()")
+		out, err := engine.Execute(`Dashboard.API.remoteList("cloud")`)
 		var list []proto.DashboardInfo
 		if err == nil {
 			err = json.Unmarshal([]byte(out), &list)

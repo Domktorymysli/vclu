@@ -1,6 +1,19 @@
-// The Matter page: save the bridge, open the pairing window, remove an ecosystem. The page is
-// rendered by the server; after a change it reloads. The objects' table is access.js.
+// The Matter page's bridge tab: save the bridge, open the pairing window, remove an ecosystem. The
+// page is rendered by the server; after a change it reloads. The objects' table is access.js.
 (function () {
+    // the open tab stays in the address (?tab=), so a reload and the language links keep it
+    document.querySelectorAll('.nav-segmented [data-bs-toggle="tab"]').forEach(function (tab) {
+        tab.addEventListener('shown.bs.tab', function () {
+            var id = tab.id.replace('tab-', '');
+            var url = new URL(window.location);
+            url.searchParams.set('tab', id);
+            history.replaceState(null, '', url);
+            document.querySelectorAll('.dropdown-item[href^="?tab="]').forEach(function (a) {
+                a.setAttribute('href', a.getAttribute('href').replace(/tab=[a-z]+/, 'tab=' + id));
+            });
+        });
+    });
+
     var t = {};
     try { t = JSON.parse(document.getElementById('matterI18n').textContent) || {}; } catch (e) { /* defaults */ }
     function tr(k) { return t['matter.' + k] || k; }

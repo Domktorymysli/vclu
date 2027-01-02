@@ -33,13 +33,17 @@ func (run *sandboxRun) registerRuntime(L *lua.LState) {
 		return 1
 	}))
 
-	// grenton.gateAlarm.allowDisarm of .vclu.json, read on every load as a production reload does
-	allow := false
+	// grenton.gateAlarm.allowDisarm and exposeThermostats of .vclu.json, read on every load as a production reload does
+	allow, thermostats := false, false
 	if mc, err := config.ReadMasterConfig(run.se.serverDir); err == nil {
-		allow = mc.GateAlarmAllowDisarm()
+		allow, thermostats = mc.GateAlarmAllowDisarm(), mc.GrentonExposeThermostats()
 	}
 	L.SetGlobal("__go_gate_alarm_allow_disarm", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LBool(allow))
+		return 1
+	}))
+	L.SetGlobal("__go_expose_thermostats", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LBool(thermostats))
 		return 1
 	}))
 }
@@ -51,6 +55,11 @@ const pluginOnly = "plugin-only: the sandbox loads no plugins, PluginSandbox:cre
 // sandboxExcluded are production __go_* functions the sandbox leaves out on purpose.
 // TestSandboxGoFunctionsMatchProduction fails on any other production function it lacks.
 var sandboxExcluded = map[string]string{
+	"__go_notify_plan": "the routes and mutes the user set on the Powiadomienia page stay out of a draft: its " +
+		"Notify follows the code's route or the default and reports the channels (__sandbox_notify), sending nothing",
+	"__go_notify_registry": "tells the panel production's channels and code routes; a draft's must not show there",
+	"__go_notify_count": "counts notifications for the Powiadomienia page: a draft's are never sent and must not " +
+		"show in production's counters",
 	"__go_clu_caller":             pluginOnly,
 	"__go_core_frame":             pluginOnly,
 	"__go_http_set_internet":      pluginOnly,
@@ -98,7 +107,14 @@ var sandboxExcluded = map[string]string{
 	"__go_satel_get_output":    satelState,
 	"__go_satel_get_temp":      satelState,
 	"__go_satel_poll_event":    satelState,
+
+	// the matter.* objects come from the live snapshot (describe); commands are blocked stubs
+	"__go_matterctl_devices": matterState,
+	"__go_matterctl_poll":    matterState,
 }
+
+const matterState = "Matter devices paired by vclu: the sandbox rebuilds matter.* objects from the live snapshot " +
+	"(MatterDevices.fromDescriptor); no subscription runs, and __go_matterctl_cmd is a blocked stub (matter.command)"
 
 const satelState = "Satel panel state: the sandbox rebuilds satel.* objects from the live snapshot; " +
 	"Satel.isAvailable() stays false as without a panel (its commands are blocked stubs)"

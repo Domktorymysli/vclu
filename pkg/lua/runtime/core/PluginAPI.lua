@@ -474,7 +474,9 @@ end
 --- A dashboard of the plugin's own: the builder of Dashboard.new (name, icon, auth, poll,
 -- section, widgets, build). Its id is <shortId>_<id> ("-" as "_"), at /d/<that id>; auth is
 -- "session" unless set. Widgets reaching the house by name (area, floor, room, covers, calendar,
--- schedule, chart, bars) are not available. Removed when the plugin stops.
+-- schedule, chart, bars) are not available, nor scene: :widget(name, id, label, options, opts) places
+-- the plugin's own plugin:widget (by its name; no object options, no "user" actions, no opts.actions;
+-- plugin:has("dashboard:widget")). Removed when the plugin stops.
 -- In a module, Plugin.getPlugin(id):dashboard(id) is the same chain for who opens a dashboard
 -- the plugin declares in plugin.json "dashboards": name, icon, auth ("session", "pin", "public",
 -- "off": not served, not listed), pin, remote and roles, as on Dashboard.new; each call applies at
@@ -483,6 +485,7 @@ end
 -- @param id string Lower-case letters, digits and _ (in a module: the id in plugin.json "dashboards")
 -- @return table DashboardBuilder (in a module: the access chain)
 -- @usage plugin:dashboard("lista"):name("Zakupy"):section("Lista", "cart"):button("clear", "Wyczyść", "trash", function() items = {} end):build()
+-- @usage plugin:dashboard("dzis"):section("Dziś", "check2-square"):input("nowe", "Co trzeba zrobić?", "plus-lg", add):widget("lista", "lista", "Dziś", { rows = 6 }):build()
 -- @usage Plugin.getPlugin("@vclu/zakupy"):dashboard("lista"):name("Zakupy"):auth("public"):remote({ pin = false }):roles("domownicy")
 -- @api public
 function Plugin:dashboard(id)
@@ -510,7 +513,8 @@ end
 -- the moment (nil before a home object's first report: given.name is true for every option the user
 -- gave, so draw keeps the part it needs) and an "object" option a home object read-only: the
 -- plugin changes only its own objects; an action marked "user" is one the user maps in opts.actions
--- to act on the house. Removed when the plugin stops.
+-- to act on the house. The plugin places it on its own dashboard too: plugin:dashboard(id) ... :widget(name, ...).
+-- Removed when the plugin stops.
 -- @param name string Lower-case letters, digits and _; the type is "<shortId>.<name>"
 -- @param spec table { options = { name = { type = "number"|"numbers"|"string"|"color"|"bool"|"list"|"value"|"object", required, default, count } }, draw = function(s, o, given), values = function(o), actions = { name = function(o, value) | "user" }, strings = { en = { ["Polish"] = "English" } } }
 -- @return string The type's full name, "<plugin id>.<name>"
@@ -518,6 +522,39 @@ end
 -- @api public
 function Plugin:widget(name, spec)
     return sandboxAPI(self, "widget").widget(name, spec)
+end
+
+-- ============================================
+-- Notifications: notify and notifyChannel permissions
+-- ============================================
+
+--- A notification (permission notify). Its sender is the plugin ("plugin:<id>"): where it goes is
+-- the user's route for it on the Powiadomienia page, a push to the admins by default; the plugin
+-- names no channel or person. The user may mute it. Limited to 2 a minute and 10 an hour.
+-- plugin.json declares "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
+-- @param opts table { title, body, priority = "normal"|"high", tag (a newer one with it replaces
+--   the older in the app), open (a dashboard of plugin.json "dashboards") }
+-- @return string|nil The notification's id; nil and why when no channel took it
+-- @usage plugin:notify({ title = "Zmywarka", body = "Skończyła", tag = "dishwasher" })
+-- @api public
+function Plugin:notify(opts)
+    return sandboxAPI(self, "notify").notify(opts)
+end
+
+--- A channel notifications can go through (permission notifyChannel), id "<plugin id>:<name>":
+-- the user routes senders to it on the Powiadomienia page. Where it delivers (a chat id, an
+-- address) is the plugin's own config: one recipient more is one channel more. send(msg) gets only
+-- what is routed to it, msg = { id, title, body, priority, tag, link, from } (link: the dashboard's
+-- path, "/d/<id>", or nil, also for a LAN-only one; from: the sender's id), and returns true when delivered, or false and
+-- why; an error or anything but true (nil too) is tried once more. At most 4 channels a plugin. plugin.json declares
+-- "requires": {"vclu": ">=1.17.0"}: an older vclu refuses the permission.
+-- @param name string Lower-case letters, digits and _
+-- @param spec table { label = "Telegram: rodzina", send = function(msg) end }
+-- @return string The channel's id
+-- @usage plugin:notifyChannel("rodzina", { label = "Telegram: rodzina", send = function(msg) local ok, err = sendMessage(config.chat, msg.title .. "\n" .. (msg.body or "")); return ok == true, err end })
+-- @api public
+function Plugin:notifyChannel(name, spec)
+    return sandboxAPI(self, "notifyChannel").notifyChannel(name, spec)
 end
 
 -- ============================================
@@ -630,7 +667,8 @@ function Plugin:httpRequest(opts, callback)
 end
 
 --- What this vclu offers a plugin: a method ("websocket"), a permission it knows
--- ("permission:udp", "permission:lan.ports") or a form field type ("form:host"); never errors
+-- ("permission:udp", "permission:lan.ports"), a form field type ("form:host") or a dashboard
+-- feature ("widget:bars", "dashboard:widget": its own widgets on its own dashboard); never errors
 -- @param name string
 -- @return boolean
 function Plugin:has(name)

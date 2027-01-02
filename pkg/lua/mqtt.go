@@ -172,11 +172,8 @@ func (mm *MQTTManager) Connect(instanceID, url string, port int, clientID, usern
 		if mm.metrics != nil {
 			mm.metrics.SetMQTTConnected(true)
 		}
-		// Notify Lua about (re)connection — enables subscription recovery
-		select {
-		case mm.events <- &mqttEvent{Type: "connect_result", InstanceID: instanceID, Error: ""}:
-		default:
-		}
+		// Notify Lua about (re)connection — enables subscription recovery; never dropped (paho runs this in its own goroutine)
+		mm.events <- &mqttEvent{Type: "connect_result", InstanceID: instanceID, Error: ""}
 	})
 
 	opts.SetConnectionLostHandler(func(c mqtt.Client, err error) {
@@ -615,13 +612,9 @@ func (mm *MQTTManager) Reconnect(instanceID, host string, port int, clientID, us
 		if mm.metrics != nil {
 			mm.metrics.SetMQTTConnected(true)
 		}
-		// Notify Lua about (re)connection — enables subscription recovery
-		select {
-		case mm.events <- &mqttEvent{Type: "connect_result", InstanceID: instanceID, Error: ""}:
-		default:
-		}
-		// Publish online status
 		c.Publish("vclu/status", 0, true, "online")
+		// Notify Lua about (re)connection — enables subscription recovery; never dropped (paho runs this in its own goroutine)
+		mm.events <- &mqttEvent{Type: "connect_result", InstanceID: instanceID, Error: ""}
 	})
 
 	opts.SetConnectionLostHandler(func(c mqtt.Client, err error) {

@@ -727,6 +727,12 @@ func (s *Server) handlePluginsAPIUninstall(c *gin.Context) {
 			log.Printf("[PLUGINS] %s: unloading: %v", pluginID, err)
 		}
 	}
+	// its notification routes too: a plugin installed later under this id starts with none
+	if s.notifyRoutes != nil {
+		if err := s.notifyRoutes.ForgetPlugin(pluginID); err != nil {
+			log.Printf("[PLUGINS] %s: forgetting notification routes: %v", pluginID, err)
+		}
+	}
 	if err := plugins.DeletePluginSecrets(s.serverDir, pluginID); err != nil {
 		log.Printf("[PLUGINS] %s: forgetting secrets: %v", pluginID, err)
 	}

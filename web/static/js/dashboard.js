@@ -1060,13 +1060,24 @@
         }
     }
 
+    // A link opens only http(s), tel:, mailto: or a path of the panel (here: a path in this tab),
+    // in a new tab without opener; anything else (javascript:, data:, ...) never
+    function openLink(url, here) {
+        var s = url == null ? '' : String(url), u = null;
+        if (s === '') return;
+        try { u = new URL(s, location.href); } catch (e) { return; }
+        if (!/^(https?|tel|mailto):$/.test(u.protocol)) return;
+        if (here && u.origin === location.origin) location.href = u.href;
+        else window.open(u.href, '_blank', 'noopener');
+    }
+
     function renderLink(el, w) {
         var ext = document.createElement('span');
         ext.className = 'dash-link-ext';
         ext.innerHTML = '<i class="bi bi-box-arrow-up-right"></i>';
         el.querySelector('.dash-tile-head').appendChild(ext);
         el.addEventListener('click', function() {
-            window.open(w.url, '_blank');
+            openLink(w.url);
         });
     }
 
@@ -3724,9 +3735,12 @@
         });
     }
 
-    // Redrawn only when the items changed; after an error the last items stay
+    // Redrawn only when the items changed; after an error the last items stay. Not while an item
+    // is edited: the newest items wait for the edit to end
     function updateList(el, w, d) {
         if (!Array.isArray(d.items)) return;
+        el._listLast = d;
+        if (el._listEditing) return;
         var key = JSON.stringify(d.items);
         if (el._listKey === key) return;
         el._listKey = key;
@@ -3748,8 +3762,16 @@
                 body.appendChild(box);
             }
             var text = calEl('span', 'dash-list-text');
-            text.appendChild(calEl('span', 'dash-list-label', it.label));
+            var label = calEl('span', 'dash-list-label', it.label);
+            text.appendChild(label);
             if (it.note) text.appendChild(calEl('span', 'dash-list-note', it.note));
+            if (caps.edit) {
+                label.classList.add('editable');
+                label.addEventListener('click', function(e) {
+                    e.preventDefault(); // inside the checkbox's label: not a toggle
+                    editListItem(el, w, id, text, it.label);
+                });
+            }
             body.appendChild(text);
             li.appendChild(body);
             if (caps['delete']) {
@@ -3757,7 +3779,10 @@
                 del.type = 'button';
                 del.setAttribute('aria-label', T.deleteItem + ': ' + it.label);
                 del.appendChild(calEl('i', 'bi bi-x-lg'));
+                // the field keeps focus on the press, so its blur does not redraw the button away
+                del.addEventListener('pointerdown', function(e) { if (el._listEditing) e.preventDefault(); });
                 del.addEventListener('click', function() {
+                    if (el._listEndEdit) el._listEndEdit();
                     li.classList.add('removing');
                     listAction(el, w, 'delete', { id: id });
                 });
@@ -3766,6 +3791,66 @@
             ul.appendChild(li);
         });
         el.querySelector('.dash-list-empty').hidden = d.items.length > 0;
+    }
+
+    // The item's text as a field: Enter saves {id, text}, Esc or leaving it cancels; a refusal
+    // shows under the field and the field stays
+    function editListItem(el, w, id, text, current) {
+        if (el._listEditing) return;
+        el._listEditing = true;
+        var input = calEl('input', 'dash-text-input dash-list-edit');
+        input.type = 'text';
+        input.value = current;
+        input.maxLength = w.maxLength || 200;
+        input.autocomplete = 'off';
+        input.enterKeyHint = 'done';
+        input.setAttribute('aria-label', T.editItem + ': ' + current);
+        var err = calEl('div', 'dash-text-error');
+        err.setAttribute('role', 'alert');
+        err.hidden = true;
+        var saved = Array.prototype.slice.call(text.childNodes);
+        text.textContent = '';
+        text.classList.add('editing');
+        text.appendChild(input);
+        text.appendChild(err);
+        var sending = false;
+        el._listEndEdit = function() { end(); };
+        function end() {
+            if (!el._listEditing) return;
+            el._listEditing = false;
+            el._listEndEdit = null;
+            el._listKey = null;
+            if (el._listLast) updateList(el, w, el._listLast);
+            if (input.isConnected) { // nothing new to draw: the item as it was
+                text.classList.remove('editing');
+                text.textContent = '';
+                saved.forEach(function(n) { text.appendChild(n); });
+            }
+        }
+        input.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); });
+        input.addEventListener('input', function() { err.hidden = true; });
+        input.addEventListener('blur', function() { if (!sending) end(); });
+        input.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') { e.preventDefault(); end(); return; }
+            if (e.key !== 'Enter' || e.isComposing) return;
+            e.preventDefault();
+            var v = input.value.trim();
+            if (sending) return;
+            if (!v || v === current) { end(); return; }
+            sending = true;
+            listAction(el, w, 'edit', { id: id, text: v }, function(error) {
+                sending = false;
+                if (error) {
+                    err.textContent = error;
+                    err.hidden = false;
+                    input.focus();
+                    return;
+                }
+                end();
+            });
+        });
+        input.focus();
+        input.select();
     }
 
     // ---- Event scheduler: a CLU's rules (minute, hour, days 0 Mon .. 6 Sun) ----
@@ -4907,10 +4992,7 @@
         el.appendChild(icon);
         el.appendChild(calEl('span', 'dash-header-value'));
         if (w.link) {
-            bindHeaderTap(el, 'link', '', function() {
-                if (w.link.charAt(0) === '/') location.href = w.link;
-                else window.open(w.link, '_blank', 'noopener');
-            });
+            bindHeaderTap(el, 'link', '', function() { openLink(w.link, true); });
         }
         if (w.disabled) {
             el.classList.add('disabled');
@@ -4984,7 +5066,7 @@
 
         var tap = null;
         if (w.type === 'link') {
-            tap = function() { window.open(w.url, '_blank'); };
+            tap = function() { openLink(w.url); };
         } else if (w.type === 'toggle') {
             tap = function() {
                 var on = !el._data.value;
@@ -5039,8 +5121,7 @@
         var run = function() {
             if (el.classList.contains('disabled')) return;
             if (!w.link) openRoom(w.id, el);
-            else if (!ext) location.href = w.link;
-            else window.open(w.link, '_blank', 'noopener');
+            else openLink(w.link, !ext);
         };
         el.addEventListener('click', run);
         el.addEventListener('keydown', function(e) {

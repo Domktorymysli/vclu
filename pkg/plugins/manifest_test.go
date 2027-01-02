@@ -259,7 +259,7 @@ func TestPermissionNamesAndInstall(t *testing.T) {
 	if got := strings.Join(p.Names(), ","); got != "lan,udp,tcp,clu,tftp,serial" {
 		t.Errorf("names %q", got)
 	}
-	if got := strings.Join(AllPermissions.Names(), ","); got != "internet,lan,udp,tcp,mqtt,modbus,clu,tftp,serial" {
+	if got := strings.Join(AllPermissions.Names(), ","); got != "internet,lan,udp,tcp,mqtt,modbus,notify,notifyChannel,clu,tftp,serial" {
 		t.Errorf("all %q", got)
 	}
 	g := AllPermissions.Only([]string{"lan", "clu", "tftp", "serial", "bogus"}).Grants()

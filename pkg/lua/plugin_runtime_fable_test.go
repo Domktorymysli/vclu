@@ -197,6 +197,9 @@ func TestFableBlockingGoCallIsCharged(t *testing.T) {
 // test: a gsub whose Lua callback does the work is charged once, not as a sample and as a
 // Go call both: a plugin within its budget stays within it.
 func TestFableTimedCallNotChargedTwice(t *testing.T) {
+	if raceEnabled {
+		t.Skip("about 0.2 s of Lua against a 0.3 s wall-clock budget: the race detector slows it past")
+	}
 	engine := budgetEngine(t, "@t/tw")
 	if _, e := runPlugin(t, engine, "@t/tw", `
 		local p = Plugin:new("tw")

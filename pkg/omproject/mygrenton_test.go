@@ -345,3 +345,27 @@ func TestReadInterfaceValueDouble(t *testing.T) {
 		t.Errorf("the empty half: widgets %v, left out %q", pg.Widgets, pg.LeftOut)
 	}
 }
+
+// A contact sensor whose click action is unset in myGrenton (no CLU) gets no button
+// and is not left out; a click action with a CLU that is no CLU ID still is.
+func TestReadInterfaceContactSensorEmptyAction(t *testing.T) {
+	value := `{"callType":"ATTRIBUTE","cluId":"CLU221000002","objectName":"DOU0001","index":"0"}`
+	page := `{"id":"if-1","label":"Home","pages":[{"id":1,"label":"Yard","widgets":[
+		{"id":1,"type":"CONTACT_SENSOR","label":"Gate","object":{"value":` + value + `,"clickAction":{"callType":"","cluId":"","objectName":"","index":""}}},
+		{"id":2,"type":"CONTACT_SENSOR","label":"Garage","object":{"value":` + value + `,"clickAction":{"callType":"METHOD","cluId":"xyz","objectName":"DOU0001","index":"0"}}}]}]}`
+	p, err := Read(projectZip(t, map[string]string{"system.xml": twoCLUs, "properties.xml": properties, "nodes/1/data.json": page}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg := p.Interfaces[0].Pages[0]
+	w := byID(pg.Widgets)
+	if a, ok := w["w1"]; !ok || a.Kind != dashspec.Status {
+		t.Errorf("the sensor: %+v", pg.Widgets)
+	}
+	if _, ok := w["w1_click"]; ok {
+		t.Error("an unset click action made a button")
+	}
+	if len(pg.LeftOut) != 1 || !strings.Contains(pg.LeftOut[0], "Garage") || !strings.Contains(pg.LeftOut[0], "is no CLU ID") {
+		t.Errorf("left out %q", pg.LeftOut)
+	}
+}

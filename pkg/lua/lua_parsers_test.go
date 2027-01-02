@@ -559,10 +559,10 @@ func TestDatetimeNow(t *testing.T) {
 		t.Fatalf("Failed to get now: %v", err)
 	}
 
-	// Should have reasonable year
+	// Should have this year (or the one it was at now(), on New Year's Eve)
 	result, _ := engine.Execute("tostring(now.year)")
-	if result != "2024" && result != "2025" && result != "2026" {
-		t.Errorf("Expected reasonable year, got '%s'", result)
+	if year := time.Now().Year(); result != strconv.Itoa(year) && result != strconv.Itoa(year-1) {
+		t.Errorf("Expected year %d, got '%s'", year, result)
 	}
 
 	// Should have timestamp

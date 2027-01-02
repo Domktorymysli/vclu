@@ -101,11 +101,13 @@ func TestBridgeOnRealLua(t *testing.T) {
 	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "50" {
 		t.Fatalf("brightness %s, want 50", v)
 	}
-	if err := n.MoveToLevel(ctx, dim, 254, dm.NonNull[uint16](0), false); err != nil {
+	// not 254: the on above may show 100 % for a moment (mt.on, then mt.level), and a level
+	// Matter shows already is no command
+	if err := n.MoveToLevel(ctx, dim, 203, dm.NonNull[uint16](0), false); err != nil {
 		t.Fatal(err)
 	}
-	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "100" {
-		t.Fatalf("brightness %s, want 100", v)
+	if v := luaRun(t, e, `return tostring(kinkiet:getBrightness())`); v != "80" {
+		t.Fatalf("brightness %s, want 80", v)
 	}
 	if err := n.Off(ctx, dim); err != nil {
 		t.Fatal(err)
@@ -326,6 +328,62 @@ func TestNewTypesOnRealLua(t *testing.T) {
 	if s.endpointOf("CLU212345678.ROL0001") != cover || s.endpointOf("CLU212345678.THE0001") != therm ||
 		s.endpointOf("CLU212345678.DOU0010") != fan || s.endpointOf("scene.wieczor") != scene {
 		t.Fatal("an endpoint moved at the restart")
+	}
+}
+
+// Off and Heat from Matter stop and start a Grenton thermostat on the CLU; a read-only one
+// goes back to Heat and sends nothing.
+func TestGrentonThermostatModeOnRealLua(t *testing.T) {
+	if testing.Short() {
+		t.Skip("commissions over loopback")
+	}
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		SENT = {}
+		RemoteThermostat.SEND_SPACING_MS = 0
+		local clu = { executeNoReply = function(self, n, s) SENT[#SENT + 1] = s end }
+		local function th(id, opts)
+			local o = RemoteThermostat:new(clu, id, id)
+			o:fromFeature(6, 1); o:fromFeature(8, 0); o:fromFeature(3, 21); o:fromFeature(12, 21)
+			o._lastState = 20.5
+			opts.name, opts.path = id, "CLU212345678." .. id
+			expose(o, "climate", opts)
+		end
+		th("THE0001", {})
+		th("THE0002", { readonly = true })
+	`)
+	s := New(Options{Dir: enabledDir(t), Lua: e, Listen: netip.MustParseAddrPort("[::1]:0"), NoMDNS: true})
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: s.NotifyState, Status: s.LuaStatus,
+		Fabrics: s.LuaFabrics})
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	n := commission(t, s, newController(t, storage.NewMemory()))
+	ctx := ctx10(t)
+	set := func(id string, mode uint64) error {
+		return client.WriteAttribute(ctx, n, s.endpointOf("CLU212345678."+id), tc.ID,
+			uint32(tc.AttributeSystemMode), client.UintValue(mode), 0)
+	}
+	sent := func() string { return luaRun(t, e, `return table.concat(SENT, ";")`) }
+
+	if err := set("THE0001", uint64(tc.SystemModeOff)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "Stop on the CLU", func() bool { return sent() == "THE0001:execute(1)" })
+	if err := set("THE0001", uint64(tc.SystemModeHeat)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "Start on the CLU", func() bool { return sent() == "THE0001:execute(1);THE0001:execute(0)" })
+	// as with its set point: the write is answered, the mode comes back
+	_ = set("THE0002", uint64(tc.SystemModeOff))
+	eventually(t, "Heat back on the read-only one", func() bool {
+		return readU8(t, ctx, n, s.endpointOf("CLU212345678.THE0002"), tc.ID, uint32(tc.AttributeSystemMode)) ==
+			dm.NonNull(uint8(tc.SystemModeHeat))
+	})
+	if got := sent(); got != "THE0001:execute(1);THE0001:execute(0)" {
+		t.Errorf("a refused Off reached the CLU: %s", got)
 	}
 }
 
@@ -557,9 +615,8 @@ func TestColorCoolingLightSensorOnRealLua(t *testing.T) {
 	if got := luaRun(t, e, `return #SENT .. " " .. tostring(LED:getValue())`); got != "0 0" {
 		t.Fatalf("a colour while off reached the CLU or lit the light: %s", got)
 	}
-	if h := hue(); h != 42 {
-		t.Fatalf("Matter shows hue %d while off, want the asked 42", h)
-	}
+	// the Off's state may still be on its way: the asked hue follows it
+	eventually(t, "the asked hue 42 while off", func() bool { return hue() == 42 })
 	if err := n.On(ctx, led); err != nil {
 		t.Fatal(err)
 	}
@@ -634,5 +691,37 @@ func TestColorCoolingLightSensorOnRealLua(t *testing.T) {
 	}
 	if s.endpointOf(pLED) != led || s.endpointOf(pAC) != ac || s.endpointOf(pLux) != lux || s.endpointOf(pRO) != ro {
 		t.Fatal("an endpoint moved at the restart")
+	}
+}
+
+// A command's whole state is queued on the Lua loop (__go_matter_state), in order with the
+// changes made in vclu after it: queued by Go after the run, it could hide a later change
+// (a TH:start() right after Off from Matter left Matter showing Off).
+func TestCommandStateQueuedOnLuaLoop(t *testing.T) {
+	e := lua.NewLuaEngine()
+	t.Cleanup(e.Close)
+	luaRun(t, e, `
+		local clu = { executeNoReply = function() end }
+		LED = RemoteRGBLight:new(clu, "LED0001", "tasma")
+		LED:updateState(0)
+		expose(LED, "light", { name = "Taśma", path = "CLU212345678.LED0001" })
+	`)
+	s := New(Options{Dir: t.TempDir(), Lua: e})
+	var mu sync.Mutex
+	var queued []string
+	e.SetMatter(lua.MatterBridge{Notify: s.NotifyStateChange, State: func(_, st string) {
+		mu.Lock()
+		queued = append(queued, st)
+		mu.Unlock()
+	}})
+	// a colour asked while off changes nothing in vclu: only the command reports it
+	if err := s.command("CLU212345678.LED0001", "mt.color(h, 0, 0, 255)"); err != nil {
+		t.Fatal(err)
+	}
+	luaRun(t, e, `LED:updateState(0.5)`)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queued) < 2 || !strings.Contains(queued[0], `"b":255`) || !strings.Contains(queued[len(queued)-1], `"value":0.5`) {
+		t.Fatalf("states queued from Lua: %q, want the asked colour, then the change at the wall", queued)
 	}
 }

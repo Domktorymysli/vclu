@@ -333,7 +333,7 @@ func TestPluginsAPIPreviewReadsTheManifest(t *testing.T) {
 	if got := join(out["internet"]); got != "api.example.com" {
 		t.Errorf("internet %q", got)
 	}
-	if got := join(out["all"]); got != "internet,lan,udp,tcp,mqtt,modbus,clu,tftp,serial" {
+	if got := join(out["all"]); got != "internet,lan,udp,tcp,mqtt,modbus,notify,notifyChannel,clu,tftp,serial" {
 		t.Errorf("all %q", got)
 	}
 	if code, _ := preview("rs", "nope"); code != http.StatusNotFound {

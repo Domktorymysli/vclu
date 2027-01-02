@@ -19,6 +19,11 @@ HAStatePublisher.REPUBLISH_MIN_MS = 1000
 HAStatePublisher.REPUBLISH_MAX_MS = 5000
 -- at most one republish per this interval; a request inside it waits for its end
 HAStatePublisher.REPUBLISH_INTERVAL_MS = 60000
+-- a republish goes out this many objects at a time, this far apart: a thousand discovery
+-- configs at once kept HA (busy with its own resubscribe) from answering its broker, so it
+-- reconnected, said online again and got the next burst
+HAStatePublisher.REPUBLISH_BATCH = 25
+HAStatePublisher.REPUBLISH_BATCH_MS = 100
 -- only a connect event this soon after setup can be the one setup published on
 HAStatePublisher.SKIP_CONNECT_MS = 5000
 HAStatePublisher._republish = { pending = false, skipConnect = false, setupAt = 0, lastAt = nil, hooked = nil }
@@ -407,6 +412,17 @@ local function publishClimate(handle)
     if current then mqtt:publish(base .. "/current_temp", current, 0, true) end
     if target then mqtt:publish(base .. "/target_temp", target, 0, true) end
     if mode then mqtt:publish(base .. "/mode", mode, 0, true) end
+    -- the preset, when discovery announced presets (writable, it has them) and the mode is one
+    -- of them ("none" is the set point)
+    local presets = not isReadonly(handle.path, handle.options) and ExposedObjects.climatePresets(handle)
+    local preset = presets and ExposedObjects.climatePreset(callOpt(obj, "getMode"))
+    if preset then
+        local listed = preset == "none"
+        for i, p in ipairs(presets) do
+            if p == preset then listed = true end
+        end
+        if listed then mqtt:publish(base .. "/preset_mode", preset, 0, true) end
+    end
 end
 
 -- Handle state change for ExposedObject
@@ -535,10 +551,10 @@ function HAStatePublisher.republishCluAvailability()
     if not HAStatePublisher.enabled or not HAStatePublisher.mqttInstance or not ExposedObjects then return end
     local seen = {}
     for _, h in pairs(ExposedObjects:list()) do
-        local clu = h:_clu()
-        if clu and not seen[clu] and h.options.mqtt ~= false then
-            seen[clu] = true
-            publishCluAvailability(clu:_serial(), h:isAvailable())
+        local link = h:_linkId()
+        if link and not seen[link] and h.options.mqtt ~= false then
+            seen[link] = true
+            publishCluAvailability(link, h:isAvailable())
         end
     end
 end
@@ -781,7 +797,7 @@ local function onObjectExposed(data)
     end
 
     -- Climate (a thermostat): only the topics publishClimate fills and HACommands takes;
-    -- the mode is shown (climateMode), not set
+    -- off/heat set by start/stop, the presets by setMode/heatUp, each when the object has them
     if exposedType == "climate" then
         local baseTopic = climateBase(path)
         local range = ExposedObjects:getCapabilities("climate").range
@@ -797,11 +813,21 @@ local function onObjectExposed(data)
         if type(obj) == "table" and type(obj.getTarget) == "function" then
             discoveryPayload.temperature_state_topic = baseTopic .. "/target_temp"
         end
-        if not isReadonly(path, options) and type(obj) == "table" and type(obj.setSetpoint) == "function" then
+        local writable = not isReadonly(path, options) and type(obj) == "table"
+        if writable and type(obj.setSetpoint) == "function" then
             discoveryPayload.temperature_command_topic = baseTopic .. "/target_temp/set"
         end
         discoveryPayload.modes = {"off", select(2, ExposedObjects.climateMode(obj))}
         discoveryPayload.mode_state_topic = baseTopic .. "/mode"
+        if writable and type(obj.start) == "function" and type(obj.stop) == "function" then
+            discoveryPayload.mode_command_topic = baseTopic .. "/mode/set"
+        end
+        local presets = writable and ExposedObjects.climatePresets(handle)
+        if presets then
+            discoveryPayload.preset_modes = presets
+            discoveryPayload.preset_mode_state_topic = baseTopic .. "/preset_mode"
+            discoveryPayload.preset_mode_command_topic = baseTopic .. "/preset_mode/set"
+        end
         -- the target and the mode change apart from the value: publish on CHANGE_EVENTS too
         if type(obj) == "table" and obj.onEvent and not obj._haClimateHook then
             obj._haClimateHook = true
@@ -846,9 +872,8 @@ local function onObjectExposed(data)
 
     -- An object on a CLU is available while vCLU runs and the CLU answers (published
     -- before the discovery: HA waits for every topic of the list)
-    local clu = handle and handle:_clu()
-    if clu then
-        local serial = clu:_serial()
+    local serial = handle and handle:_linkId()
+    if serial then
         if not HAStatePublisher._cluAnnounced[serial] then publishCluAvailability(serial, handle:isAvailable()) end
         discoveryPayload.availability_topic = nil
         discoveryPayload.payload_available = nil
@@ -1095,18 +1120,57 @@ local function scheduleRepublish(reason)
         local wait = st.lastAt + HAStatePublisher.REPUBLISH_INTERVAL_MS - HAStatePublisher.clock()
         if wait > delay then delay = wait end
     end
-    HAStatePublisher.timer(delay, function()
-        st.pending = false
-        local mqtt = HAStatePublisher.mqttInstance
+    local id = HAStatePublisher.timer(delay, function()
+        local function live()
+            local mqtt = HAStatePublisher.mqttInstance
+            return HAStatePublisher.enabled and mqtt and mqtt:isConnected() and mqtt
+        end
+        local mqtt = live()
         -- dropped again: the next connect asks once more
-        if not HAStatePublisher.enabled or not mqtt or not mqtt:isConnected() then return end
+        if not mqtt then st.pending = false; return end
         st.lastAt = HAStatePublisher.clock()
         mqtt:publish(HAStatePublisher.availabilityTopic, "online", 0, true)
-        local n = publishExposed()
-        if Logger then
-            Logger:getShared():info("[HA] republished discovery for %d objects %s", n, reason)
+        HAStatePublisher._cluAnnounced = {} -- the CLUs' availability again, with the discovery
+        local paths = {}
+        for path in pairs(ExposedObjects and ExposedObjects:list() or {}) do paths[#paths + 1] = path end
+        table.sort(paths)
+        -- the first batch at once, the rest REPUBLISH_BATCH_MS apart; a request meanwhile joins it
+        local i, n = 1, 0
+        local function batch()
+            if not live() then st.pending = false; return end
+            local list = ExposedObjects:list()
+            local last = math.min(#paths, i + HAStatePublisher.REPUBLISH_BATCH - 1)
+            for k = i, last do
+                local handle = list[paths[k]] -- unexposed meanwhile: left out
+                if handle then
+                    -- one failing object must not leave pending set: no republish would follow
+                    local ok, res = pcall(onObjectExposed, {
+                        path = paths[k],
+                        type = handle.type,
+                        name = handle.options.name,
+                        options = handle.options,
+                    })
+                    if ok and res then
+                        n = n + 1
+                    elseif not ok and Logger then
+                        Logger:getShared():error("[HA] discovery of %s not republished: %s", paths[k], tostring(res))
+                    end
+                end
+            end
+            i = last + 1
+            if i <= #paths then
+                local id = HAStatePublisher.timer(HAStatePublisher.REPUBLISH_BATCH_MS, batch)
+                if id and id < 0 then return batch() end -- no timers left: the rest at once
+                return
+            end
+            st.pending = false
+            if Logger then
+                Logger:getShared():info("[HA] republished discovery for %d objects %s", n, reason)
+            end
         end
+        batch()
     end)
+    if id and id < 0 then st.pending = false end -- no timers left: the next request tries again
 end
 
 -- Reconnects and HA's birth message, hooked once per client in this Lua state.

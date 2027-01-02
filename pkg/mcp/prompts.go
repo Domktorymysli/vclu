@@ -138,7 +138,7 @@ func (s *MCPServer) handleCreateScenePrompt(ctx context.Context, req mcplib.GetP
 	msg.WriteString("- [ ] Add description explaining what the scene does\n")
 	msg.WriteString("- [ ] Check if devices are not readonly\n")
 	msg.WriteString("- [ ] Consider adding a reverse scene (e.g., scene:normal)\n")
-	msg.WriteString("- [ ] Test in sandbox: vclu_draft_test\n")
+	msg.WriteString("- [ ] Test in sandbox: vclu_draft_test; promote only after it passes (if the test environment does not answer, ask the user before an untested promote)\n")
 
 	return &mcplib.GetPromptResult{
 		Description: fmt.Sprintf("Create scene: %s", name),

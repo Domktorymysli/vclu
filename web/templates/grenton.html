@@ -20,6 +20,7 @@
                 <button class="hamburger" id="hamburgerBtn"><i class="bi bi-list"></i></button>
                 <h1 class="page-title">Grenton</h1>
                 <div class="topbar-actions">
+                    {{template "help" .}}
                     <button class="theme-toggle" id="themeToggle" title="Toggle theme">
                         <i class="bi bi-moon-fill"></i>
                         <i class="bi bi-sun-fill"></i>
@@ -78,6 +79,14 @@
                                     Enable Grenton Integration
                                 </label>
                             </div>
+                            {{if not .isStandalone}}
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="exposeThermostats"
+                                       {{if .exposeThermostats}}checked{{end}}>
+                                <label class="form-check-label" for="exposeThermostats">{{index .t "mygrenton.expose_thermostats"}}</label>
+                                <div class="form-text">{{index .t "mygrenton.expose_thermostats_hint"}}</div>
+                            </div>
+                            {{end}}
                             {{if .isStandalone}}
                             <div class="alert alert-secondary mb-0">
                                 <i class="bi bi-info-circle"></i>
@@ -603,6 +612,21 @@
                 .catch(function(err) {
                     alert('Error saving: ' + err.message);
                     toggle.checked = !enabled;
+                });
+            });
+
+            var thermostats = document.getElementById('exposeThermostats');
+            if (thermostats) thermostats.addEventListener('change', function() {
+                var on = thermostats.checked;
+                fetch('/api/grenton/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+                    body: JSON.stringify({ exposeThermostats: on })
+                })
+                .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); banner.style.display = 'block'; })
+                .catch(function(err) {
+                    alert('Error saving: ' + err.message);
+                    thermostats.checked = !on;
                 });
             });
         })();

@@ -128,7 +128,7 @@ func TestSandboxCloudClock(t *testing.T) {
 // trace); the GATE Alarm disarm switch is read from .vclu.json; state changes get their id.
 func TestSandboxRuntimeFunctions(t *testing.T) {
 	se, ws, serverDir := newTestSandbox(t)
-	cfg := `{"grenton":{"gateAlarm":{"allowDisarm":true}}}`
+	cfg := `{"grenton":{"exposeThermostats":true,"gateAlarm":{"allowDisarm":true}}}`
 	if err := os.WriteFile(filepath.Join(serverDir, ".vclu.json"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -137,11 +137,12 @@ func TestSandboxRuntimeFunctions(t *testing.T) {
 		print('NOTIFY:' .. tostring(id) .. ' ' .. tostring(err))
 		print('SATEL:' .. tostring(Satel.armPartition(1, 0)))
 		print('DISARM:' .. tostring(RemoteGateAlarm.disarmAllowed()))
+		print('THERMOSTATS:' .. tostring(__go_expose_thermostats()))
 		print('ID:' .. tostring(__go_state_change_id()))
 		print('SEQ:' .. type(__go_callback_seq()))
 	`)
 	result := runDraftScenario(t, se, "modules/reszta.lua", SandboxScenario{})
-	for _, want := range []string{"NOTIFY:nil blocked: sandbox mode", "SATEL:false", "DISARM:true", "SEQ:number"} {
+	for _, want := range []string{"NOTIFY:nil blocked: sandbox mode", "SATEL:false", "DISARM:true", "THERMOSTATS:true", "SEQ:number"} {
 		if !hasLog(result, want) {
 			t.Errorf("no %q: %v", want, result.Logs)
 		}
@@ -149,7 +150,7 @@ func TestSandboxRuntimeFunctions(t *testing.T) {
 	if hasLog(result, "ID:nil") {
 		t.Errorf("no state change id: %v", result.Logs)
 	}
-	if len(blockedOf(result, "cloud.notify")) != 1 || len(blockedOf(result, "satel.arm")) != 1 {
+	if len(blockedOf(result, "notify")) != 1 || len(blockedOf(result, "satel.arm")) != 1 {
 		t.Errorf("blocked calls: %v", result.BlockedCalls)
 	}
 }

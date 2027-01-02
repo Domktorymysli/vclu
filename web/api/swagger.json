@@ -607,7 +607,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Restores a backup ZIP into the data directory. A safety backup (pre_restore_*.zip) of the current state is created first, then the archive is extracted and the Lua runtime is reloaded to pick up the restored files.",
+                "description": "Restores a backup ZIP into the data directory. A safety backup (pre_restore_*.zip) of the current state is created first, then the archive is extracted and the Lua runtime is reloaded to pick up the restored files. When the archive has the Matter bridge's or controller's directory, it replaces that directory: the bridge stops before and starts again after; the controller stops and comes back only with vclu's restart (restartRequired true).",
                 "consumes": [
                     "application/json"
                 ],
@@ -631,7 +631,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "success, restoredFrom, safetyBackup",
+                        "description": "success, restoredFrom, safetyBackup, restartRequired",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -856,7 +856,7 @@
         },
         "/api/clients/{id}": {
             "put": {
-                "description": "Sets the client's name, profiles, roles and expiry, all of them; its token stays. Needs a panel password and the panel's session.",
+                "description": "Sets the client's name, profiles, roles, expiry and Matter pairing, all of them (matterPairing left out turns it off); its token stays. Needs a panel password and the panel's session.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1334,7 +1334,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Persists the Grenton enabled flag to .vclu.json. A restart is required for the change to take effect.",
+                "description": "Persists the Grenton enabled flag and whether the CLUs' thermostats are exposed without expose() (Home Assistant, HomeKit, Matter) to .vclu.json; a field left out keeps its value. A restart is required for the change to take effect.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1344,10 +1344,10 @@
                 "tags": [
                     "grenton"
                 ],
-                "summary": "Enable or disable Grenton integration",
+                "summary": "Save the Grenton page's switches",
                 "parameters": [
                     {
-                        "description": "Toggle: {enabled bool}",
+                        "description": "Switches: {enabled bool, exposeThermostats bool}, at least one",
                         "name": "toggle",
                         "in": "body",
                         "required": true,
@@ -1834,6 +1834,316 @@
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Whether vclu can pair Matter devices and whether the caller may (the panel in a session; through the cloud or the LAN listener the home's owner and admins; an API client on the LAN listener allowed Matter pairing), the number of paired devices and every error code of a pairing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Matter devices: what this person may do",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.MatterCtlInfo"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/areas": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The areas exposed objects are in, sorted: what a pairing's area may name.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Areas of the house",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/commission": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Starts pairing a device that is in pairing mode on the network (a new one, or one shared from another app such as Apple Home or the maker's app). The body is one of two forms, never both: {payload, name, area} with its QR code text (MT:...) or its 11- or 21-digit manual code; or {passcode, address, port, vendorId, productId, name, area} with the setup passcode and the IP address where the device waits (a phone's hand-off; no %zone, vclu sends a link-local one out on its own LAN interface), port 5540 unless given, vendorId and productId optional (0 or left out when not known). Answers 202 with the job at once; follow it with GET /api/matter/controller/commission/{id}. area is a vclu area name (GET /api/matter/controller/areas). One pairing at a time, at most 10 an hour; the same device asked again while its pairing runs (the same payload, or the same passcode, address and port: a client that retries the same request) answers 202 with that job. The code and the passcode are never stored, logged or returned. Panel session, or through the cloud or the LAN listener the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Pair a Matter device",
+                "parameters": [
+                    {
+                        "description": "{payload, name, area} or {passcode, address, port?, vendorId?, productId?, name, area}",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/web.MatterCommissionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/controller.Job"
+                        }
+                    },
+                    "400": {
+                        "description": "code invalid_payload",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "code not_admin",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "409": {
+                        "description": "code busy",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "429": {
+                        "description": "code rate_limited",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/commission/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "status pending, commissioned or failed; error one of the codes of GET /api/matter/controller (timeout, attestation_failed, already_commissioned, fabric_full, unreachable, invalid_payload, busy, rate_limited, failed) or null; device once commissioned. Kept an hour.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "A pairing's state",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "job id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controller.Job"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/devices": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Each device vclu paired: id (the object matter.\u003cid\u003e), name, area, vendor, product, online, how many controllers it has (fabrics), its functions (objects) and their values, and webUrl (http://\u003cits LAN address\u003e/) when the device answers on port 80. Through the cloud or the LAN listener for the home's owner and admins, and an API client on the LAN listener allowed Matter pairing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Paired Matter devices",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/controller.DeviceStatus"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/matter/controller/devices/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Takes vclu off the device (the device stays in other apps it is in) and forgets it with its objects. A device that does not answer within 15 s is kept (503, code unreachable) unless force=1: then vclu only forgets it. The same removal asked again while it runs (a client that retries the same request) waits for it and gets its answer.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Remove a Matter device",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "device id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "forget a device that does not answer",
+                        "name": "force",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIOK"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "503": {
+                        "description": "code unreachable",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Sets the device's name and area (its objects follow at once); the id, and so the object path, stays.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "matter"
+                ],
+                "summary": "Rename a Matter device",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "device id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{name, area}",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controller.DeviceStatus"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
                         }
@@ -2909,6 +3219,247 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notify/mute": {
+            "post": {
+                "description": "Nobody gets the notifications of `sender` (\"general\", a module's :from() id, \"plugin:\u003cid\u003e\", \"calendar:\u003cid\u003e\", \"system:maxOn\") for `for` (\"1h\", \"8h\", \"24h\" or \"forever\"); they are counted as muted, high priority too. Kept with the routes. The panel's session only. Answers the routes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Mute a notification sender",
+                "parameters": [
+                    {
+                        "description": "What to mute",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "for": {
+                                    "type": "string"
+                                },
+                                "sender": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes the mute of `sender`. The panel's session only. Answers the routes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Unmute a notification sender",
+                "parameters": [
+                    {
+                        "description": "The sender",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "sender": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notify/routes": {
+            "get": {
+                "description": "Notify's channels (built-in push and push:admins, modules' and plugins' channels, and those routed to but not running) with their counters and last error, and the senders with their routes: in code (Notify.route), set on this page, and the one in effect (page, code or the default: a push to every member, a plugin's to the admins), their mutes and counters (in memory since countersSince). The panel's session only: an API key gets 403.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Notification routes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Replaces the page's routes: sender -\u003e its channels, each {channel, high} (high: high priority only). A sender left out follows the code's route again. The panel's session only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Save notification routes",
+                "parameters": [
+                    {
+                        "description": "The routes",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/notify.Routes"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.NotifyRoutesView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notify/test": {
+            "post": {
+                "description": "Sends one notification with `title` through `channel` at once, without a retry, and answers whether it went ({ok, error}); counted in the channel's counters, not a sender's. Once in 5 s per channel. The panel's session only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Test a notification channel",
+                "parameters": [
+                    {
+                        "description": "The channel and the test's title",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "channel": {
+                                    "type": "string"
+                                },
+                                "title": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "error": {
+                                    "type": "string"
+                                },
+                                "ok": {
+                                    "type": "boolean"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/web.APIError"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/web.APIError"
                         }
@@ -4055,7 +4606,7 @@
                         "ClientToken": []
                     }
                 ],
-                "description": "The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. They open only on the LAN listener (https://\u003cvclu\u003e:9443), at /d/\u003cid\u003e and /api/dashboard/\u003cid\u003e/..., with the same token; a dashboard naming no roles is not for clients.",
+                "description": "The remote dashboards (:remote():roles(...) in Lua) naming one of the client's roles, in the panel's order. A car dashboard (:car()) has car: true and its widgets in items ({id, name, icon, type, confirm, close, stop, readonly}; no state: ask its values); with pin: true its actions need the dashboard's PIN, as on any PIN dashboard. They open only on the LAN listener (https://\u003cvclu\u003e:9443), at /d/\u003cid\u003e and /api/dashboard/\u003cid\u003e/..., with the same token; a dashboard naming no roles is not for clients, one with :remote({ lan = true }) has lan: true.",
                 "produces": [
                     "application/json"
                 ],
@@ -4442,6 +4993,118 @@
                 }
             }
         },
+        "controller.DeviceStatus": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "string"
+                },
+                "area": {
+                    "type": "string"
+                },
+                "fabrics": {
+                    "description": "controllers the device has (vclu among them), 0 unknown",
+                    "type": "integer"
+                },
+                "functions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/controller.Function"
+                    }
+                },
+                "id": {
+                    "description": "matter.\u003cid\u003e in the registry; never changes",
+                    "type": "string"
+                },
+                "lastSeen": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nodeId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "online": {
+                    "type": "boolean"
+                },
+                "productId": {
+                    "type": "integer"
+                },
+                "productName": {
+                    "type": "string"
+                },
+                "serialNumber": {
+                    "type": "string"
+                },
+                "values": {
+                    "description": "by function key, null while unknown",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number"
+                    }
+                },
+                "vendorId": {
+                    "type": "integer"
+                },
+                "vendorName": {
+                    "type": "string"
+                },
+                "webUrl": {
+                    "description": "the device's own web page, when it serves one",
+                    "type": "string"
+                }
+            }
+        },
+        "controller.Function": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "description": "a dimmer with Color Control",
+                    "type": "boolean"
+                },
+                "endpoint": {
+                    "type": "integer"
+                },
+                "key": {
+                    "description": "Key names it within the device: \"\" for the device's first function, else its kind\n(\"power\"), with the endpoint when the kind repeats (\"temperature_3\").",
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.Job": {
+            "type": "object",
+            "properties": {
+                "device": {
+                    "description": "once commissioned",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/controller.DeviceStatus"
+                        }
+                    ]
+                },
+                "ended": {
+                    "type": "string"
+                },
+                "error": {
+                    "description": "a code of Codes, null unless failed",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "started": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "history.Entry": {
             "type": "object",
             "properties": {
@@ -4595,7 +5258,7 @@
                     "type": "integer"
                 },
                 "keptOff": {
-                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it was switched off on the panel.",
+                    "description": "KeptOff: Matter.bridge() in code asks for the bridge, but it is off: switched off on the\npanel, or never paired (the first start is the panel's).",
                     "type": "boolean"
                 },
                 "lastCommand": {
@@ -4640,6 +5303,37 @@
                 },
                 "unit": {
                     "type": "string"
+                }
+            }
+        },
+        "notify.ChannelCounts": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "lastError": {
+                    "type": "string"
+                },
+                "lastErrorAt": {
+                    "type": "string"
+                },
+                "lastSent": {
+                    "type": "string"
+                },
+                "sent": {
+                    "$ref": "#/definitions/notify.Count"
+                }
+            }
+        },
+        "notify.Count": {
+            "type": "object",
+            "properties": {
+                "day": {
+                    "type": "integer"
+                },
+                "week": {
+                    "type": "integer"
                 }
             }
         },
@@ -4719,6 +5413,59 @@
                 }
             }
         },
+        "notify.Route": {
+            "type": "object",
+            "properties": {
+                "channel": {
+                    "type": "string"
+                },
+                "high": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "notify.Routes": {
+            "type": "object",
+            "properties": {
+                "senders": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/notify.Route"
+                        }
+                    }
+                }
+            }
+        },
+        "notify.SenderCounts": {
+            "type": "object",
+            "properties": {
+                "dropped": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "failed": {
+                    "description": "per channel",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/notify.Count"
+                    }
+                },
+                "last": {
+                    "description": "the last one sent",
+                    "type": "string"
+                },
+                "limited": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "muted": {
+                    "$ref": "#/definitions/notify.Count"
+                },
+                "sent": {
+                    "$ref": "#/definitions/notify.Count"
+                }
+            }
+        },
         "notify.Settings": {
             "type": "object",
             "properties": {
@@ -4757,6 +5504,40 @@
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "proto.CarItem": {
+            "type": "object",
+            "properties": {
+                "close": {
+                    "description": "gate and cover: Open always, Close and Stop when set",
+                    "type": "boolean"
+                },
+                "confirm": {
+                    "description": "the app asks before acting",
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "description": "the widget's id, as in the dashboard's actions",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "readonly": {
+                    "description": "remote = 'readonly': shown, never acted on",
+                    "type": "boolean"
+                },
+                "stop": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "CarTypes",
                     "type": "string"
                 }
             }
@@ -5415,12 +6196,6 @@
         "time.Duration": {
             "type": "integer",
             "enum": [
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
                 -9223372036854775808,
                 9223372036854775807,
                 1,
@@ -5429,8 +6204,6 @@
                 1000000000,
                 60000000000,
                 3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -5439,12 +6212,6 @@
                 3600000000000
             ],
             "x-enum-varnames": [
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
                 "minDuration",
                 "maxDuration",
                 "Nanosecond",
@@ -5453,8 +6220,6 @@
                 "Second",
                 "Minute",
                 "Hour",
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
@@ -5555,6 +6320,10 @@
         "web.ClientDashboard": {
             "type": "object",
             "properties": {
+                "car": {
+                    "description": "Car: a car dashboard (:car()), Items its widgets for a car's screen, as in the cloud's list",
+                    "type": "boolean"
+                },
                 "icon": {
                     "type": "string",
                     "example": "door-open"
@@ -5562,6 +6331,16 @@
                 "id": {
                     "type": "string",
                     "example": "brama"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/proto.CarItem"
+                    }
+                },
+                "lan": {
+                    "description": "LAN: offered only on the LAN listener (:remote({ lan = true })), never through the cloud",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string",
@@ -5672,6 +6451,10 @@
                 "expiresAt": {
                     "type": "integer"
                 },
+                "matterPairing": {
+                    "description": "MatterPairing allows pairing Matter devices on the LAN listener; false when left out",
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -5754,6 +6537,10 @@
                 "id": {
                     "type": "string"
                 },
+                "matterPairing": {
+                    "description": "MatterPairing: it may pair, rename and remove Matter devices on the LAN listener",
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -5788,6 +6575,172 @@
                 },
                 "include_proxy": {
                     "type": "boolean"
+                }
+            }
+        },
+        "web.MatterCommissionRequest": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "fe80::1c2:3ff:fe04:506"
+                },
+                "area": {
+                    "type": "string",
+                    "example": "Salon"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Gniazdko salon"
+                },
+                "passcode": {
+                    "type": "integer",
+                    "example": 20202021
+                },
+                "payload": {
+                    "type": "string",
+                    "example": "MT:Y.K9042C00KA0648G00"
+                },
+                "port": {
+                    "type": "integer",
+                    "example": 5540
+                },
+                "productId": {
+                    "type": "integer",
+                    "example": 6245
+                },
+                "vendorId": {
+                    "type": "integer",
+                    "example": 5264
+                }
+            }
+        },
+        "web.MatterCtlInfo": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "commission": {
+                    "description": "this person may pair and remove",
+                    "type": "boolean"
+                },
+                "devices": {
+                    "type": "integer"
+                },
+                "errors": {
+                    "description": "the error codes a commissioning may end with",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "web.NotifyChannelView": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "$ref": "#/definitions/notify.ChannelCounts"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "module": {
+                    "description": "a module's channel: its file under modules/",
+                    "type": "string"
+                },
+                "owner": {
+                    "description": "OwnerModule, OwnerPlugin (OwnerBuiltin in Overview)",
+                    "type": "string"
+                },
+                "plugin": {
+                    "description": "a plugin's channel: the plugin's id",
+                    "type": "string"
+                },
+                "pluginName": {
+                    "description": "text or {pl, en}"
+                },
+                "running": {
+                    "description": "false: routed to, but not registered now (its plugin stopped)",
+                    "type": "boolean"
+                }
+            }
+        },
+        "web.NotifyRoutesView": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifyChannelView"
+                    }
+                },
+                "countersSince": {
+                    "description": "CountersSince: the counters are in memory and start again with vclu",
+                    "type": "string"
+                },
+                "senders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/web.NotifySenderView"
+                    }
+                }
+            }
+        },
+        "web.NotifySenderView": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "null: none in code",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notify.Route"
+                    }
+                },
+                "counts": {
+                    "$ref": "#/definitions/notify.SenderCounts"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "module, general, plugin, calendar, system",
+                    "type": "string"
+                },
+                "label": {
+                    "description": "a calendar's name",
+                    "type": "string"
+                },
+                "mutedUntil": {
+                    "type": "string"
+                },
+                "page": {
+                    "description": "null: none on the page",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notify.Route"
+                    }
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "pluginName": {},
+                "route": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notify.Route"
+                    }
+                },
+                "running": {
+                    "description": "Running: a plugin sender whose plugin runs with the permission",
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
                 }
             }
         },
@@ -5902,6 +6855,10 @@
                 },
                 "id": {
                     "type": "string"
+                },
+                "lan": {
+                    "description": "only on the LAN listener (:remote({ lan = true }))",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string"

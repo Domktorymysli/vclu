@@ -960,12 +960,14 @@ var PERMISSION_LABELS = {
     tcp: pt('label_tcp'),
     mqtt: pt('label_mqtt'),
     modbus: pt('label_modbus'),
+    notify: pt('label_notify'),
+    notifyChannel: pt('label_notifyChannel'),
     clu: pt('label_clu'),
     tftp: pt('label_tftp'),
     serial: pt('label_serial')
 };
 
-var ALL_PERMISSIONS = ['internet', 'lan', 'udp', 'tcp', 'mqtt', 'modbus', 'clu', 'tftp', 'serial'];
+var ALL_PERMISSIONS = ['internet', 'lan', 'udp', 'tcp', 'mqtt', 'modbus', 'notify', 'notifyChannel', 'clu', 'tftp', 'serial'];
 
 // Allowed only by the user, never on install
 var PERMISSION_WARNINGS = {
@@ -1018,7 +1020,7 @@ function localText(t) {
 
 var PERMISSION_ICONS = {
     internet: 'bi-globe', lan: 'bi-house', udp: 'bi-broadcast', tcp: 'bi-terminal', mqtt: 'bi-chat-square-dots',
-    modbus: 'bi-diagram-3', clu: 'bi-cpu', tftp: 'bi-file-earmark-arrow-up', serial: 'bi-usb-plug'
+    modbus: 'bi-diagram-3', notify: 'bi-bell', notifyChannel: 'bi-send', clu: 'bi-cpu', tftp: 'bi-file-earmark-arrow-up', serial: 'bi-usb-plug'
 };
 
 // One badge style for the install dialog: new (primary), wide (warning), risky (danger)

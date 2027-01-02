@@ -98,7 +98,7 @@ end)
 -- File: modules/kalendarz/init.lua, the whole calendar in one place
 local dom = Calendar.new('dom'):name('Dom'):holidays('pl'):location(52.23, 21.01)
     :event('ogrod', { every = 'day', time = 'sunset-30m' })              -- garden lights before dark
-    :notify(function(e) Logger:getShared():info('%s', e.text) end)   -- or an object with :send(e)
+    :notify(function(e) Logger:getShared():info('%s', e.text) end)   -- or an object with :send(e), or true: through Notify
     :event('bio', { title = 'Bio', icon = 'trash', every = 'tu', weeks = 2, from = '2026-10-27',
         time = '06:30', remind = '-12h' })
     :event('szkola', { title = 'Szkoła', every = 'workday', time = '08:00', duration = '6h',
@@ -330,6 +330,50 @@ still go to HA, MQTT and `watch`; `lastChange()` returns nil.
 expose(debugCounter, "number", { name = "Licznik debug", readonly = true, history = false })
 ```
 
+## Notifications: senders, channels, routes
+
+A sender says what (`Notify.send`, `:from('alarm')`), a channel knows where, a route joins them.
+Never name a channel or a person in the sender's code: change the route instead. With no route a
+sender sends a push to every member in the app (a plugin's to the admins). A route set on the
+Powiadomienia page wins over the one in code.
+
+```lua
+-- modules/powiadomienia.lua: the channels and the routes of the house, in one place
+local http = HTTP:new('ntfy')
+
+-- a channel knows its recipient: one recipient more is one channel more
+Notify.channel('ntfy_jan', {
+    label = 'ntfy: Jan',
+    send = function(msg)                 -- msg = { id, title, body, priority, tag, link, from }
+        local r = http:post('https://ntfy.sh/dom-jan', msg.title .. '\n' .. (msg.body or ''))
+        if r.status ~= 200 then return false, 'ntfy answered ' .. tostring(r.status) end   -- tried once more after 10 s
+        return true
+    end,
+})
+
+-- '@vclu/telegram:rodzina' is a plugin's channel ("<plugin id>:<name>"); { ..., high = true }: high priority only
+Notify.route('alarm', { 'push', '@vclu/telegram:rodzina', { 'ntfy_jan', high = true } })
+Notify.route('system:maxOn', { 'push:admins', 'ntfy_jan' })      -- vclu's own sender
+Notify.route('calendar:smieci', { '@vclu/telegram:rodzina' })       -- reminders of Calendar.new('smieci'):notify(true)
+
+-- modules/alarm.lua: the sender says only what happened
+_:get('CLU212345678.DIN0001'):onChange(function(v)
+    if v == 1 then
+        Notify.new('Ruch w salonie'):from('alarm'):priority('high'):open('alarm'):send()
+    end
+end)
+Notify.send('Pralka', 'Skończyła')       -- the sender 'general'
+```
+
+A channel's `send` returns `true` when it delivered; `nil` (no `return`) counts as a failure and is
+tried once more, as `false`. A title over 200 bytes or a body over 2000 is cut (a warning in the
+log), `Cloud.notify`'s too; a plugin's longer one is an error. A calendar with `:notify(true)` is on
+the Powiadomienia page under its `:name()` from the start.
+
+`vclu_draft_test` sends nothing: each notification is a `notify` entry in `blocked_calls` with
+the channels it would go to (by the code's route or the default). `vclu_runtime_schema` has the
+live channels, senders and routes in effect under `notify`.
+
 ## Output switched off after a set time: maxOn
 
 A pump, valve, heater or contactor that must not run for long: `:maxOn(seconds)` on its expose
@@ -349,7 +393,7 @@ What happens when:
 | It is switched on with a button on the CLU | Seen through the subscription: `:maxOn` subscribes the object, also with Sync off on the Grenton page (only the guarded outputs then). |
 | vCLU restarts | The start is kept (wall clock). Once the CLU sends the first value (no report within 10 s: the output is read once): still on and within the limit, it goes on to the old deadline; past it, off at once; on with no start kept, a new window. A start the clock cannot vouch for (set before the clock was right, or the clock went back) opens a new window. No value for a minute while a window is open: an error and a notification. |
 | vCLU reloads (promote, edit) | Nothing is switched off, unlike `VirtualThermostat`: a running pump would stop on every promote. The new state goes on with the kept start. |
-| The off does not happen (CLU offline) | The output is checked 5 s after the off (a Grenton output is read back). Still on or no answer: tried again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off; from the second failure on, an error in the log and one notification (vclu cloud). Someone switching it on meanwhile (not the CLU's own report) opens a new window. |
+| The off does not happen (CLU offline) | The output is checked 5 s after the off (a Grenton output is read back). Still on or no answer: tried again after 10 s, 20 s, 40 s ... up to every 5 min, until it is off; from the second failure on, an error in the log and one notification (Notify, sender `system:maxOn`, high priority: the device's name and area, "Pompa (Kotłownia) nie wyłącza się po 30 min. vclu próbuje dalej."), however many retries, and one more once it is off. Someone switching it on meanwhile (not the CLU's own report) opens a new window. |
 | Many outputs on one CLU reach the limit together | Their offs and read-backs go out one by one, `batchDelay` (Grenton page, 30-100 ms) apart: a CLU drops a burst of packets. Other CLUs and virtual objects are not held up. |
 | vCLU is down at the deadline | Nothing switches it off until vCLU is back; then it goes off at once. The CLU itself does not end it. |
 
@@ -544,7 +588,7 @@ Use them instead of hand-building tables.
 | `VirtualPresence` | DIN | `getValue`, `isActive`, `onSwitchOn`, `onSwitchOff`, `getReason`, `getRemaining`, `getDuration`, `trigger(sec)`, `setOverride(1/0/nil)`, `setHold`, `getHold` — see below |
 
 `VirtualThermostat:new(name, {source, output, hysteresis = 0.5, direction = "heat"|"cool", setpoint = 21, holiday = 16, min = 5, max = 35, staleAfter = 900, maxOn, lease, persist})`
-switches `output` (anything with `switchOn`/`switchOff`) by `source` (anything with `getValue`/`onChange`): on at target − hysteresis, off at target + hysteresis (cooling the other way), only on a crossing. No change from the source for `staleAfter` s switches the output off (`getFault() == "stale"`, logged once); `maxOn` s on in one go stops it until a setting changes. Before a reload or a stop vCLU switches every thermostat's output off, and a new one (also after a restart) starts with it off and waits for a reading that arrives after it. `lease` (s, at least 30; a Grenton DOUT or dimmer only, anything else is an error) switches the output on for that long and renews it every quarter while it should be on, so the CLU switches it off by itself when vCLU stops answering; a renewal of an output that is on is not a change (no history entry, no event), while one switched off in Grenton (a button) goes on again with the next renewal. `persist` keeps the set point, mode and state. It is a thermostat for `expose()` (Home Assistant climate, an Apple Home Thermostat), `lib/panel` (`menu:add`, `menu:thermostat`) and `section:thermostat`; which sensors to average or a schedule belong in a module:
+switches `output` (anything with `switchOn`/`switchOff`) by `source` (anything with `getValue`/`onChange`): on at target − hysteresis, off at target + hysteresis (cooling the other way), only on a crossing. No change from the source for `staleAfter` s (for a Grenton source: no report from its CLU, which repeats the value in every subscription renewal) switches the output off (`getFault() == "stale"`, logged once); `maxOn` s on in one go stops it until a setting changes. Before a reload or a stop vCLU switches every thermostat's output off, and a new one (also after a restart) starts with it off and waits for a reading that arrives after it. `lease` (s, at least 30; a Grenton DOUT or dimmer only, anything else is an error) switches the output on for that long and renews it every quarter while it should be on, so the CLU switches it off by itself when vCLU stops answering; a renewal of an output that is on is not a change (no history entry, no event), while one switched off in Grenton (a button) goes on again with the next renewal. `persist` keeps the set point, mode and state. It is a thermostat for `expose()` (Home Assistant climate, an Apple Home Thermostat), `lib/panel` (`menu:add`, `menu:thermostat`) and `section:thermostat`; which sensors to average or a schedule belong in a module:
 
 ```lua
 -- an electric heater on a Grenton relay
@@ -579,7 +623,7 @@ What happens when:
 
 | Event | What the thermostat does |
 |---|---|
-| The source stops reporting | No change of its value for `staleAfter` (900 s) switches the output off, `getFault()` is `"stale"`; a sensor stuck on one value counts as no change. The next change takes it back. |
+| The source stops reporting | No change of its value for `staleAfter` (900 s) switches the output off, `getFault()` is `"stale"`; a sensor stuck on one value counts as no change. A Grenton source counts its CLU's reports instead, the same value too (the CLU repeats it in every subscription renewal, about every 30 s): a stable temperature is not stale, a CLU offline or a subscription lost for `staleAfter` is. The next change (or report) takes it back. |
 | The source reports nonsense (85 °C, -40 °C) | Not handled: any finite number is a reading. 85 °C switches heating off, -40 °C on, and it stays on while the readings keep changing; only `maxOn`, if set, stops it. Text that is not a number and NaN are ignored (no reading, so stale in the end); numeric text such as `"85"` is a reading. Filter a sensor you do not trust in a module. |
 | The output's command is lost | Without `lease` not handled: a command goes once, on a crossing, and the output is not read back, so a lost on leaves it off and a lost off leaves it on until the thermostat switches the other way; `stop()`, `maxOn`, stale and a reload take it as off and do not send the off again. With `lease`: a lost on is sent again by the next renewal (at most a quarter of `lease` later), a lost off ends when the last renewal's time runs out (at most `lease`). |
 | vCLU reloads | The output is switched off before the reload; the new thermostat starts off and waits for a fresh reading. |
@@ -687,7 +731,7 @@ alarm_status:setValue("ALARM!")
 
 ## Grenton objects without a proxy: call a script on the CLU
 
-vCLU generates proxies only for some Grenton classes (DOUT, DIN, DIMMER, LEDRGB, ROLLER, analog I/O, 1-Wire, panel sensors and buttons, thermostats, a Z-Wave CLU's presence sensors). A presence sensor (`PRE…`) is a `RemotePresenceSensor`, read only: `getValue()` 1 or 0, `isActive()`, exposed as `occupancy`. A thermostat (`THE…`) is a `RemoteThermostat`: `getValue()` is the temperature at its sensor, `getTarget()` the target in effect, `getSetpoint()`/`setSetpoint(v)` the set point by hand, `getState()`, `getMode()` (add it to Grenton → Sync for values). The Object Manager import, `exposeRegistry()` and `group:expose()` leave it out (`vclu_registry` lists it under `not_exposed`, with a line that exposes it); `expose(th, "climate", { name = "Salon", area = "Salon", min = 18, max = 24 })` shows it in Home Assistant and as a Thermostat in Apple Home with its temperature, target and off/heat, and a target set there goes to `setSetpoint` (`readonly = true`: shown only; the mode is shown, not set). For anything else (a thermostat's schedule, a module without a proxy) do not invent methods: write a script in Object Manager on the CLU and call it from vCLU. Each imported CLU is a global `CLU<serial>` (a `CLU_REMOTE`, from `imports/proxy_<serial>.lua`).
+vCLU generates proxies only for some Grenton classes (DOUT, DIN, DIMMER, LEDRGB, ROLLER, analog I/O, 1-Wire, panel sensors and buttons, thermostats, a Z-Wave CLU's presence sensors). A presence sensor (`PRE…`) is a `RemotePresenceSensor`, read only: `getValue()` 1 or 0, `isActive()`, exposed as `occupancy`. A thermostat (`THE…`) is a `RemoteThermostat`: `getValue()` is the temperature at its sensor, `getTarget()` the target in effect, `getSetpoint()`/`setSetpoint(v)` the set point by hand, `getState()`, `getMode()` (0 set point, 1 holiday, 2 auto from the CLU's schedule, 3 heat-up), `start()`/`stop()`, `setMode(0|1|2)`, `heatUp(°C, minutes)` (add it to Grenton → Sync for values). The Object Manager import, `exposeRegistry()` (unless the owner switched on "Expose CLU thermostats" on the Grenton page) and `group:expose()` leave it out (`vclu_registry` lists it under `not_exposed`, with a line that exposes it); `expose(th, "climate", { name = "Salon", area = "Salon", min = 18, max = 24 })` shows it in Home Assistant and as a Thermostat in Apple Home with its temperature, target and off/heat, and a target set there goes to `setSetpoint`. In Home Assistant off/heat calls `stop()`/`start()` and the presets switch the mode: none (set point), away (holiday), schedule (auto), boost (`heatUp`, `boost = { delta = 2, minutes = 60 }` by default, `boost = false` drops it); a target set while on holiday or schedule changes the set point, not the target in effect. Apple Home shows the mode only. `readonly = true`: shown only. For anything else (a thermostat's schedule, a module without a proxy) do not invent methods: write a script in Object Manager on the CLU and call it from vCLU. Each imported CLU is a global `CLU<serial>` (a `CLU_REMOTE`, from `imports/proxy_<serial>.lua`).
 
 ```lua
 --- An OM script on the CLU does the work (e.g. a thermostat's holiday mode)
@@ -807,6 +851,31 @@ Dashboard.new('home')
 -- { visible = function() return true end }   -- the whole section, header included
 -- :section(...):part('third')  -- side by side on a wide screen (see "A wall tablet" below)
 ```
+
+### In the app only at home (:remote({ lan = true }))
+
+`:remote()` puts a dashboard in the vclu app both through vclu cloud and on the home network.
+`{ lan = true }` keeps it to the home network: the cloud never gets its name, values or actions.
+`remote({ pin = true })` needs the dashboard's `:pin(...)`: without it the module does not load.
+`:pin(...)` alone asks for the PIN in the panel too; `:auth('public')` keeps the panel open and the
+PIN only for the apps.
+
+```lua
+-- File: modules/dashboards/sejf.lua
+local W = Wire
+Dashboard.new('sejf'):name('Sejf'):remote({ lan = true, pin = true }):pin('4321')
+    :section('Sejf', 'safe')
+    :toggle('zamek', 'Zamek', 'lock', W.isOn(W.value('CLU212345678.DOU0001')),
+        W.onOff(W.set('CLU212345678.DOU0001', 0, 1), W.set('CLU212345678.DOU0001', 0, 0)))
+    :build()
+```
+
+- Only `{ lan = true }` is supported for now: `cloud = ...`, `lan = false` or another value is an
+  error at the module's line.
+- `pin`, `poll`, `:roles()` and widgets' `remote` apply as with `:remote()`.
+- A LAN-only dashboard is left out of the cloud's list, a request for it through the cloud is a
+  404, and `Cloud.notify{ open = 'sejf' }` goes without `open`. The app lists it from vclu on the
+  home network.
 
 ### A wall tablet: sections side by side, the header in a side column
 
@@ -1133,7 +1202,8 @@ local th = _:get("CLU220000592.THE0855")
 - **Mode switch:** a row of buttons under the target. A `VirtualThermostat` brings its own: Ręczny
   (0), Urlop (1, the holiday target, no `+`/`-`) and Wył. (`stop()`; choosing another mode starts it
   again). `opts.modes` relabels or narrows them, `modes = false` hides the switch. A
-  `RemoteThermostat` only shows its mode (no switch). `readonly` locks the switch too, and the
+  `RemoteThermostat` brings Ręczny (0), Urlop (1), Harmonogram (2, the CLU's AutoMode; no `+`/`-`)
+  and Wył., each sent with the CLU's own methods. `readonly` locks the switch too, and the
   action endpoint refuses a mode that is not listed, read-only or disabled. A stopped
   `VirtualThermostat` reports the mode `"off"` in the dashboard values. In its holiday mode `+`/`-`
   are hidden even with `readonly = false` on that mode: the holiday target is not the set point.
@@ -1318,6 +1388,24 @@ Dashboard.new('dom')
   as its largest copy within that. Per member 60 pictures and 30 MB an hour, per home 300,
   150 MB and 4 at once; above that the app gets 429 for the rest of the hour.
 
+A theme that follows the home (day and night, a mode switch) is a function returning the table.
+vclu calls it each time the page or its definition is served, so opening or refreshing the page
+shows the new wallpaper, with no Lua reload; an open page keeps its look until it is refreshed.
+An error or a value that is not a table opens the page without a theme (one log line).
+Everyone who opens the dashboard sees what the theme shows, remote viewers too, so do not colour it
+by a state they should not know. The home-screen manifest, read without login, takes the
+function's background only for a public dashboard.
+
+```lua
+local DAY = { background = '#F2F5F8', wallpaper = 'media:dzien' }
+local NIGHT = { background = '#10141A', wallpaper = 'media:noc' }
+
+Dashboard.new('panel')
+  :theme(function()
+    return _:value("CLU212345678.DOU0001") == 1 and NIGHT or DAY
+  end)
+```
+
 ### Weather forecast
 
 `:forecast(id, label, src, opts)` shows the next days (weekday, icon, max/min, rain in mm and its
@@ -1439,6 +1527,10 @@ local st = persist('zakupy', { items = {}, next = 1 })
         for i, it in ipairs(items) do if it.id == id then table.remove(items, i); break end end
         st.items = items
       end,
+      onEdit = function(id, text)       -- a tap on the item's text edits it
+        for _, it in ipairs(st.items) do if it.id == id then it.label = text end end
+        st:save()
+      end,
       placeholder = 'Dodaj produkt…', empty = 'Nic do kupienia',
   })
   :input('notatka', 'Notatka dla domowników', 'chat-text', function(text)
@@ -1447,7 +1539,7 @@ local st = persist('zakupy', { items = {}, next = 1 })
   end, { placeholder = 'Napisz…', maxLength = 140 })
 ```
 
-- **Text** (onSubmit, onAdd): trimmed, control characters as spaces; empty text is not sent, text
+- **Text** (onSubmit, onAdd, onEdit): trimmed, control characters as spaces; empty text is not sent, text
   longer than `maxLength` (default 200, at most 1000, counted in characters) is refused by vclu.
   Return `false, 'message'` (or `nil, 'message'`) to refuse: the message shows under the field and
   the text stays; otherwise the field clears. An error in the function shows the same way.
@@ -1455,7 +1547,8 @@ local st = persist('zakupy', { items = {}, next = 1 })
   read on every poll and after each change; ids must be unique. Done items are struck through,
   in the order given. A bad item or an error is the tile's error.
 - **onToggle(id, done)** adds a checkbox, **onDelete(id)** a delete button, **onAdd(text)** a field
-  below the items; without them the list is read-only. The id the page sends must be one
+  below the items, **onEdit(id, text)** edits an item's text in place (a tap on it; Enter saves,
+  Esc cancels; returns as onAdd); without them the list is read-only. The id the page sends must be one
   `getItems()` gives at that moment (compared as text); the function gets it as `getItems` gave it.
 - opts: input `placeholder`, `button` (a text button; default a send icon), `maxLength`, `disabled`,
   `visible`, `span`; list `placeholder`, `empty` (default `—`), `icon` (default `list-check`),
@@ -1664,7 +1757,7 @@ local lamp = _:get('CLU212345678.DOU0012')
   nodes) do not stop the module: the tile shows the error with the line of the node, the log has
   it once, the rest of the dashboard works.
 - opts: `values`, `actions`, `icon` (a client too old for scenes shows the label on a plain tile with it),
-  `visible`, `span`, `size`, `remote`. Not in plugins' dashboards: a plugin defines a widget type instead (below).
+  `visible`, `span`, `size`, `remote`. Not in plugins' dashboards: a plugin defines a widget type instead and places it with `:widget` (below).
 
 ### A widget from a plugin or a module (section:widget)
 
@@ -1736,6 +1829,31 @@ plugin:widget('aquarium', {
   be nil in `o`; `given.name` is true for every option the user gave. Draw by `given`, read by `o`.
 - The plugin's draw, values and actions run on its own time budget; an error shows on the tile with
   the plugin's line and goes to its log once.
+
+A plugin that is an app places its own widget on its own dashboard, so it works right after it is
+installed, without a module (`plugin:has("dashboard:widget")` says whether this vclu can):
+
+```lua
+local jobs = {}
+plugin:widget('lista', {
+    options = { rows = { type = 'number', default = 5 } },
+    draw = function(s, o) s:size(300, 40 * o.rows) --[[ ... ]] end,
+    values = function(o) return { n = #jobs } end,
+    actions = { done = function(o, i) table.remove(jobs, i) end },  -- the plugin's own data
+})
+plugin:dashboard('dzis'):icon('check2-square'):poll(2)
+  :section('Dziś', 'check2-square')
+    :input('nowe', 'Co trzeba zrobić?', 'plus-lg', function(text) jobs[#jobs + 1] = text end)
+    :widget('lista', 'lista', 'Dziś', { rows = 6 })
+  :build()
+```
+
+- Only the plugin's own types, by name (`'lista'`) or full name (`'@vclu/zadania.lista'`): another
+  plugin's or a module's type stops the plugin at its line.
+- Nothing that reaches the house: no `object` option, a `value` option is a constant or the
+  plugin's function, no `opts.actions`, no type with a `"user"` action. `:scene` is not available.
+- Who opens the dashboard stays yours (`Plugin.getPlugin(id):dashboard(id)`, the wizard);
+  `readonly`, `confirm`, the PIN and roles apply to the widget's actions as on your dashboards.
 
 ### Select widget (dropdown)
 
@@ -1916,6 +2034,70 @@ Dashboard.new('wjazd')
       end,
       hold = 1000,
   })
+  :build()
+```
+
+### Car dashboard (:car())
+
+A dashboard marked `:car()` is also shown on the car's screen by the vclu apps: a grid of up to
+6 large buttons. It stays an ordinary dashboard (listed, opened and tried from the panel as any
+other), and its actions go the same way, with the same `:roles()`, `remote = 'readonly'` and
+`remote = { confirm = true }`. vclu checks it when the module loads, with the error at your line:
+
+- at most 6 widgets, in one section (no header, floor or area);
+- only `toggle`, `button`, `gate` and `cover` (a scene runs from a button); a cover needs `open`;
+- no `hold` (a car only taps): a gate needs `hold = false`; no `visible` (the car's grid is fixed);
+- no `remote = false` widget and no `:remote({ lan = true })` (a car is away from home); the
+  dashboard must be `:remote()`.
+
+A car dashboard may have a remote PIN, as any remote dashboard: `:remote({ pin = true })` with its
+own `:pin('1234')` (without it the module does not load). The apps ask for the PIN once, on the phone, and keep it there behind Face ID,
+Touch ID or the fingerprint; a tap in the car unlocks it with the phone's check and sends it with
+the action. It is never typed in the car, and the dashboards list carries only `pin: true`.
+
+A label over 12 characters is cut in the car: a warning in the log, not an error.
+
+```lua
+-- File: modules/dashboards/auto.lua
+local brama = _:get("CLU212345678.DOU0012")
+local garaz = _:get("CLU212345678.DOU0013")
+local ganek = _:get("CLU212345678.DOU0001")
+
+Dashboard.new('auto_tytus')
+  :name('Auto Tytusa')
+  :icon('car-front')
+  :car()                 -- for the car screen; checked when the module loads
+  :remote()
+  :roles('owner')
+  :section('Auto')
+    :button('gate_in', 'Brama', 'door-open', function() brama:switchOn(1000) end,
+        { remote = { confirm = true } })   -- the car asks first
+    :gate('garage', 'Garaż', { open = function() garaz:switchOn(1000) end,
+        close = function() garaz:switchOn(1000) end, hold = false })
+    :toggle('porch', 'Światło', 'lightbulb',
+        function() return ganek:getValue() == 1 end,
+        function(on) if on then ganek:switchOn() else ganek:switchOff() end end)
+    :button('leaving', 'Wychodzę', 'box-arrow-right', function() wychodze() end)   -- your scene's function
+  :build()
+```
+
+The apps get the car dashboards in the list of dashboards (`car` and `items`: id, name, icon,
+type, `confirm`, `close`, `stop`, `readonly`), through the cloud and on the LAN
+(`GET /api/v1/dashboards`); states come from the dashboard's values as on any dashboard.
+
+```lua
+-- File: modules/dashboards/auto_brama.lua: the gate keeps its PIN in the car
+local brama = _:get("CLU212345678.DOU0012")
+
+Dashboard.new('auto_brama')
+  :name('Brama')
+  :icon('door-open')
+  :car()
+  :remote({ pin = true })   -- the apps send the PIN kept on the phone
+  :pin('1234')
+  :roles('owner')
+  :section('Brama')
+    :button('gate_in', 'Brama', 'door-open', function() brama:switchOn(1000) end)
   :build()
 ```
 
