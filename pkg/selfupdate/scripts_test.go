@@ -590,11 +590,11 @@ func TestUpdateShAsksAboutAnotherRepo(t *testing.T) {
 func answerPrompt(fifo, answer string) {
 	if r, err := os.Open(fifo); err == nil {
 		_, _ = io.ReadAll(r)
-		r.Close()
+		_ = r.Close()
 	}
 	if w, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
 		_, _ = io.WriteString(w, answer)
-		w.Close()
+		_ = w.Close()
 	}
 }
 
