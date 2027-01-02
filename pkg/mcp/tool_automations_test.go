@@ -259,3 +259,21 @@ func TestAutomationToolsPerBot(t *testing.T) {
 		t.Error("switch off: vclu_automations answered")
 	}
 }
+
+// A taken phrase is refused; the automation that has it is named only to a bot that sees it.
+func TestAutomationToolsPhraseTaken(t *testing.T) {
+	srv := newAutomationServer(t)
+	code := `local lampa = device("CLU1->DOU0001") phrase({"zapal kanapa"}, function() set(lampa, 1) end)`
+	if out := callTool(t, srv.handleAutomationPut, map[string]any{"id": "kanapa", "code": code}); out["enabled"] != true {
+		t.Fatalf("put: %v", out)
+	}
+	mine := callTool(t, srv.handleAutomationPut, map[string]any{"id": "sofa", "code": code})
+	if text, _ := mine["error"].(string); mine["saved"] != false || !strings.Contains(text, "automation kanapa already") {
+		t.Errorf("one it sees: %v", mine)
+	}
+	other := context.WithValue(context.Background(), botKey, &config.MCPBot{ID: "inny"})
+	r, _ := srv.handleAutomationPut(other, makeCallRequest(map[string]any{"id": "sofa", "code": code}))
+	if text := extractText(t, r); !strings.Contains(text, "already waits for the phrase") || strings.Contains(text, "automation kanapa") {
+		t.Errorf("one it does not see: %s", text)
+	}
+}

@@ -188,7 +188,8 @@ type Server struct {
 	matterRm         map[string]*matterRemoval // removals running, by device id
 	onAccessChange   func()
 	automations      *automation.Engine
-	automationViewer func(actor, path string) bool // see SetAutomationViewer
+	automationViewer func(actor, path string) bool   // see SetAutomationViewer
+	automationLevel  func(actor, path string) string // see SetAutomationLevel
 	mcpServer        *mcppkg.MCPServer
 	logStream        *logstream.LogStream
 	metrics          *stats.AppMetrics

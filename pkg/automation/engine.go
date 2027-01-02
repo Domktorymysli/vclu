@@ -50,7 +50,7 @@ type Options struct {
 // Event is a change made to an automation by someone.
 type Event struct {
 	ID     string `json:"id"`
-	Action string `json:"action"` // created, changed, enabled, disabled, deleted, restored; paused, resumed, enabled, disabled (ID "")
+	Action string `json:"action"` // created, changed, enabled, disabled, deleted, restored, ran (by a phrase); paused, resumed, enabled, disabled (ID "")
 	Actor  string `json:"actor"`
 	Text   string `json:"text,omitempty"`
 }
@@ -79,6 +79,7 @@ type Engine struct {
 	paused  *Pause                // all automations paused; only the engine goroutine touches it
 	shown   atomic.Pointer[Pause] // a copy of paused for Paused, which never waits
 	off     atomic.Bool           // the home's switch is off: none is loaded
+	clash   map[string]string     // enabled ones that share a phrase, so do not run: id → it; only the engine goroutine
 
 	saving  sync.Mutex // one put at a time from reading the old one to its version
 	simsMu  sync.Mutex
@@ -284,6 +285,7 @@ func (e *Engine) loadAll() {
 		log.Printf("automations: %v", err)
 		return
 	}
+	e.clash = clashes(list, e.opts.Now())
 	for _, en := range list {
 		e.startEntry(en)
 	}
@@ -306,6 +308,8 @@ func (e *Engine) startEntry(en Entry) {
 	case en.Ends.At > 0 && !e.opts.Now().Before(time.Unix(en.Ends.At, 0)):
 		e.core.code[en.ID] = en.Code
 		e.core.setStatus(en.ID, StatusMissed, "its time passed while vclu was off")
+	case e.clash[en.ID] != "":
+		e.core.setStatus(en.ID, StatusError, clashReason(e.clash[en.ID]))
 	case e.paused != nil:
 		e.core.setStatus(en.ID, StatusPaused, e.paused.reason())
 	default:
@@ -630,6 +634,9 @@ func (e *Engine) put(spec Spec, actor string, enable, dryRun bool, steps []SimSt
 	if old, err := e.store.Get(spec.ID); err == nil && !own {
 		spec.Author = old.Author
 	}
+	if err := e.phrasesFree(spec.ID, spec.Code); err != nil {
+		return nil, err
+	}
 	sim, err := e.Simulate(spec, steps)
 	if err != nil || dryRun {
 		return sim, err
@@ -666,11 +673,14 @@ func (e *Engine) put(spec Spec, actor string, enable, dryRun bool, steps []SimSt
 	} else {
 		return sim, err
 	}
-	if !own {
-		err = e.store.Save(m)
-	} else {
-		err = e.store.SaveIf(m, e.own(m, actor, isNew, maxStanding))
-	}
+	err = e.store.SaveIf(m, func(old *Entry) error {
+		if own {
+			if err := e.own(m, actor, isNew, maxStanding)(old); err != nil {
+				return err
+			}
+		}
+		return e.phrasesFree(m.ID, m.Code)
+	})
 	if err != nil {
 		return sim, err
 	}
@@ -714,6 +724,7 @@ func onOff(on bool) string {
 func (e *Engine) restart(id string) {
 	e.do(func() {
 		e.core.remove(id)
+		e.syncClashes(id)
 		en, err := e.store.Get(id)
 		if err != nil {
 			e.core.forget(id)
@@ -746,6 +757,11 @@ func (e *Engine) setEnabled(id string, on bool, actor string, own bool) error {
 		}
 		if en.Enabled == on && !en.Changed && (!on || en.Ended.IsZero()) {
 			return false, nil
+		}
+		if on {
+			if err := e.phrasesFree(id, en.Code); err != nil {
+				return false, err
+			}
 		}
 		en.Enabled, text = on, en.Text
 		if on { // a one-off that ended runs again
@@ -837,7 +853,7 @@ func (e *Engine) delete(id, actor string, own bool) error {
 	if err != nil {
 		return err
 	}
-	e.do(func() { e.core.forget(id) })
+	e.do(func() { e.core.forget(id); e.syncClashes(id) })
 	e.emit(id, "deleted", actor, en.Text)
 	return nil
 }
@@ -878,6 +894,7 @@ type Summary struct {
 	LastRun     *Run       `json:"last_run,omitempty"`
 	Updated     time.Time  `json:"updated"`
 	Triggers    []string   `json:"triggers,omitempty"`
+	Phrases     []string   `json:"phrases,omitempty"` // as the author wrote them, loaded or not
 }
 
 // Detail adds the code and the run log.
@@ -932,6 +949,7 @@ func (e *Engine) summary(en Entry) Summary {
 		s.Reason = en.Problem
 	}
 	s.Devices, _ = Devices(en.Code)
+	s.Phrases = Phrases(en.Code)
 	if l := e.core.runLogs[en.ID]; len(l) > 0 {
 		last := l[len(l)-1]
 		s.LastRun = &last
@@ -955,6 +973,11 @@ func (a *automation) triggers() []string {
 	var out []string
 	for _, s := range a.subs {
 		out = append(out, "change of "+s.h.name)
+	}
+	for _, p := range a.phrases {
+		for _, t := range p.texts {
+			out = append(out, "phrase "+t)
+		}
 	}
 	for _, t := range a.timers {
 		if t.kind != timerAfter {

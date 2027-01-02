@@ -96,7 +96,7 @@ type Options struct {
 	// message (section 8) after welcome and after DashboardsChanged.
 	Dashboards func() []proto.DashboardInfo
 	// Automations says whether sandboxed automations run (pkg/automation): the tunnel then
-	// serves proto.PathAutomations and hello offers CapAutomations. Asked at each hello.
+	// serves proto.PathAutomations and hello offers CapAutomations and CapAutomationPhrases. Asked at each hello.
 	Automations func() bool
 	// Members is given each members list from the cloud, in order (section
 	// 6a). With Tunnel serving proto.PathLocalToken it offers local tokens
@@ -892,7 +892,7 @@ func (c *Client) caps() []string {
 		caps = append(caps, proto.CapAppActions)
 	}
 	if c.opts.Tunnel != nil && c.opts.Automations != nil && c.opts.Automations() {
-		caps = append(caps, proto.CapAutomations)
+		caps = append(caps, proto.CapAutomations, proto.CapAutomationPhrases)
 	}
 	return caps
 }

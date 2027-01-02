@@ -8,6 +8,8 @@ package proto
 
 const (
 	CapAutomations = "automations"
+	// CapAutomationPhrases: vCLU serves PathAutomationPhrase; only together with CapAutomations.
+	CapAutomationPhrases = "automation_phrases"
 
 	// PathAutomations: GET lists (AutomationList), POST puts (AutomationPut →
 	// AutomationPutResult); PathAutomations+"/<id>": GET (Automation with Code and Runs),
@@ -15,6 +17,10 @@ const (
 	// ([]AutomationVersion without Code, newest first); "/<id>/versions/<n>": GET (with Code).
 	// Errors are AutomationError.
 	PathAutomations = "/_cloud/automations"
+
+	// PathAutomationPhrase: POST AutomationPhrase → AutomationPhraseResult, 200 also when nothing
+	// matches. Apart from PathAutomations, where "phrase" is a valid id.
+	PathAutomationPhrase = "/_cloud/automation-phrase"
 )
 
 // Kinds of automation.
@@ -68,6 +74,7 @@ type Automation struct {
 	NotifyOnRun bool               `json:"notify_on_run"`    // push to the author after each run that did something
 	Devices     []AutomationDevice `json:"devices"`
 	Triggers    []string           `json:"triggers,omitempty"` // "change of Lodówka", "at 23:00", "every 5m"
+	Phrases     []string           `json:"phrases,omitempty"`  // as the author wrote them
 	Next        int64              `json:"next,omitempty"`     // its next timer, unix seconds
 	LastRun     *AutomationRun     `json:"last_run,omitempty"`
 	Created     int64              `json:"created"`
@@ -169,7 +176,23 @@ type AutomationPatch struct {
 	NotifyOnRun *bool `json:"notify_on_run,omitempty"`
 }
 
-// AutomationError is vCLU's error answer on PathAutomations, with the HTTP status.
+// AutomationPhrase asks vCLU to run the automation waiting for Text, as the person. The whole
+// text has to match, but for letter case, punctuation and spaces.
+type AutomationPhrase struct {
+	Text string `json:"text"`
+}
+
+// AutomationPhraseResult is the answer. Matched is false also when the person may not use every
+// device of the automation: it does not tell that the phrase exists.
+type AutomationPhraseResult struct {
+	Matched bool           `json:"matched"`
+	Reason  string         `json:"reason,omitempty"` // "paused": matched, nothing ran
+	ID      string         `json:"id,omitempty"`
+	Name    string         `json:"name,omitempty"` // the automation's Text
+	Run     *AutomationRun `json:"run,omitempty"`  // effects and error
+}
+
+// AutomationError is vCLU's error answer on PathAutomations and PathAutomationPhrase, with the HTTP status.
 type AutomationError struct {
 	Error   string `json:"error"`   // one of the codes below
 	Message string `json:"message"` // for the log, English
@@ -185,5 +208,7 @@ const (
 	AutomationErrLimit      = "limit"     // 409: 50 automations in the home, or 10 standing of this person
 	AutomationErrBlocked    = "blocked"   // 422: the code names a device automations may never touch
 	AutomationErrOff        = "off"       // 503: automations are switched off in vCLU's configuration
-	AutomationErrBusy       = "busy"      // 503: vCLU did not answer in time: try again in a moment
+	// 409 on put (also with DryRun) and on enabling: an enabled automation has the phrase
+	AutomationErrPhraseTaken = "phrase_taken"
+	AutomationErrBusy        = "busy" // 503: vCLU did not answer in time: try again in a moment
 )

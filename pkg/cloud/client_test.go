@@ -823,3 +823,19 @@ func TestEncryptedOnly(t *testing.T) {
 		}
 	}
 }
+
+// hello offers phrases only together with automations, which need the home's switch on.
+func TestCapsAutomationPhrases(t *testing.T) {
+	on := true
+	c := &Client{opts: Options{Tunnel: http.NotFoundHandler(), Automations: func() bool { return on }}}
+	for _, on = range []bool{true, false} {
+		caps := c.caps()
+		if a, p := slices.Contains(caps, proto.CapAutomations), slices.Contains(caps, proto.CapAutomationPhrases); a != on || p != on {
+			t.Errorf("automations on %v: caps %v", on, caps)
+		}
+	}
+	c.opts.Automations = nil
+	if caps := c.caps(); slices.Contains(caps, proto.CapAutomationPhrases) {
+		t.Errorf("without automations: caps %v", caps)
+	}
+}

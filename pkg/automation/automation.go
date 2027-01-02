@@ -104,13 +104,15 @@ type timer struct {
 
 // automation is one loaded automation; only the engine goroutine touches it.
 type automation struct {
-	spec    Spec
-	core    *core
-	sb      *sandbox
-	byPath  map[string]*handle
-	subs    []sub
-	timers  map[int]*timer
-	loading bool
+	spec     Spec
+	core     *core
+	sb       *sandbox
+	byPath   map[string]*handle
+	subs     []sub
+	phrases  []phraseTrigger
+	declared []string // the phrases in its code
+	timers   map[int]*timer
+	loading  bool
 
 	// one run
 	intents []Intent
@@ -134,17 +136,17 @@ type automation struct {
 // load builds the sandbox and runs the top level, which declares devices and registers
 // triggers. infos come from the host: devices it does not know are missing.
 func (c *core) load(spec Spec, infos map[string]DeviceInfo) (*automation, error) {
-	proto, paths, err := compile(spec.Code, spec.ID)
+	proto, decl, err := compile(spec.Code, spec.ID)
 	if err != nil {
 		return nil, err
 	}
 	a := &automation{
 		spec: spec, core: c, sb: newSandbox(),
 		byPath: map[string]*handle{}, timers: map[int]*timer{},
-		before: map[string]Value{}, lastSet: map[string]Value{},
+		before: map[string]Value{}, lastSet: map[string]Value{}, declared: decl.phrases,
 	}
 	var missing []string
-	for _, path := range paths {
+	for _, path := range decl.devices {
 		info, ok := infos[path]
 		if !ok {
 			missing = append(missing, path)
@@ -177,11 +179,11 @@ func (c *core) load(spec Spec, infos map[string]DeviceInfo) (*automation, error)
 	err = a.call(a.sb.L.NewFunctionFromProto(proto))
 	a.loading = false
 	a.levels = nil
-	if err == nil && len(a.subs) == 0 && len(a.timers) == 0 {
-		err = fmt.Errorf("the automation waits for nothing: use on(), at(), every() or after()")
+	if err == nil && len(a.subs) == 0 && len(a.phrases) == 0 && len(a.timers) == 0 {
+		err = fmt.Errorf("the automation waits for nothing: use on(), at(), every(), phrase() or after()")
 	}
 	if err == nil && len(a.intents) > 0 {
-		err = fmt.Errorf("set, execute and notify belong inside on(), at(), every() or after()")
+		err = fmt.Errorf("set, execute and notify belong inside on(), at(), every(), phrase() or after()")
 	}
 	if err != nil {
 		a.stop()
@@ -235,7 +237,7 @@ func (a *automation) stop() {
 		a.core.unschedule(t)
 	}
 	a.timers = map[int]*timer{}
-	a.subs = nil
+	a.subs, a.phrases = nil, nil
 	a.sb.close()
 }
 
@@ -259,6 +261,9 @@ func (a *automation) roots() []lua.LValue {
 	for _, s := range a.subs {
 		roots = append(roots, s.fn)
 	}
+	for _, p := range a.phrases {
+		roots = append(roots, p.fn)
+	}
 	for _, t := range a.timers {
 		roots = append(roots, t.fn)
 	}
@@ -277,7 +282,7 @@ func (a *automation) handleArg(L *lua.LState, n int) *handle {
 
 func (a *automation) intent(L *lua.LState, in Intent) {
 	if a.loading {
-		L.RaiseError("set, execute and notify belong inside on(), at(), every() or after()")
+		L.RaiseError("set, execute and notify belong inside on(), at(), every(), phrase() or after()")
 	}
 	if len(a.intents) >= maxIntentsPerRun {
 		L.RaiseError("at most %d actions per run", maxIntentsPerRun)
@@ -332,6 +337,7 @@ func (a *automation) registerAPI() {
 		a.subs = append(a.subs, sub{h: h, fn: fn})
 		return 0
 	})
+	a.registerPhrase()
 	s.set("get", func(L *lua.LState) int {
 		L.Push(toLua(L, a.value(a.handleArg(L, 1))))
 		return 1

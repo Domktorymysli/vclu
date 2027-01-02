@@ -89,7 +89,7 @@ func (s *Server) editorAutomation(c *gin.Context, method, p, content string) {
 		}
 		sim, err := s.automations.SaveCode(id, content, actor)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			c.JSON(http.StatusBadRequest, gin.H{"error": panelErr(err)})
 			return
 		}
 		d, _ := s.automations.Get(id)
@@ -101,6 +101,15 @@ func (s *Server) editorAutomation(c *gin.Context, method, p, content string) {
 		}
 		c.JSON(http.StatusOK, gin.H{"success": true})
 	}
+}
+
+// panelErr is err for the panel, which sees every automation: a taken phrase says by which.
+func panelErr(err error) string {
+	var taken *automation.PhraseTakenError
+	if errors.As(err, &taken) {
+		return taken.Named()
+	}
+	return err.Error()
 }
 
 // --- The Automations page ---
@@ -192,7 +201,7 @@ func (s *Server) handleAPIAutomationToggle(c *gin.Context) {
 		if errors.Is(err, automation.ErrNotFound) {
 			code = http.StatusNotFound
 		}
-		c.JSON(code, gin.H{"error": err.Error()})
+		c.JSON(code, gin.H{"error": panelErr(err)})
 		return
 	}
 	d, _ := s.automations.Get(c.Param("id"))

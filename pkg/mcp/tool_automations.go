@@ -20,7 +20,8 @@ func (s *MCPServer) SetAutomations(e *automation.Engine) {
 const automationAPI = "Code is Lua 5.1 in a sandbox: no os/io/require/pcall, no while/repeat/goto. " +
 	`Declare devices at the top: local lamp = device("CLU212345678.DOU0001") (a path in quotes, as vclu_devices gives it). ` +
 	"Triggers, only at the top level: on(dev, function(value, old) end), " +
-	`at("22:00" | "sunset+30m", fn), every(seconds >= 5, fn). In callbacks: get(dev), set(dev, value), ` +
+	`at("22:00" | "sunset+30m", fn), every(seconds >= 5, fn), phrase({"good night", "goodnight"}, fn) (someone says exactly ` +
+	`one of these to the app; list the word forms, at most 10 of 3-80 characters; a phrase belongs to one automation in the home). In callbacks: get(dev), set(dev, value), ` +
 	"execute(dev, method, ...), restore(dev) (back to the value before this automation changed it, unless someone " +
 	"changed it since), notify(text), after(seconds, fn) -> id, cancel(id), between(from, to), isDay(), isNight(). " +
 	"Strings: len, sub, upper, lower, find (plain), rep, format (%s %d %f %.Nf); table: insert, remove, concat; math basics."
@@ -111,6 +112,16 @@ func (s *MCPServer) automationVisible(ctx context.Context, a automation.Summary)
 	return true
 }
 
+// automationErrText is err for the bot: a taken phrase names the automation that has it only
+// when the bot sees that one.
+func (s *MCPServer) automationErrText(ctx context.Context, err error) string {
+	var taken *automation.PhraseTakenError
+	if errors.As(err, &taken) && s.automationVisible(ctx, taken.By) {
+		return taken.Named()
+	}
+	return err.Error()
+}
+
 func (s *MCPServer) handleAutomations(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	if res := s.automationsReady(ctx); res != nil {
 		return res, nil
@@ -164,7 +175,7 @@ func (s *MCPServer) handleAutomationPut(ctx context.Context, req mcplib.CallTool
 	on := err == nil && !dry && enable && sim != nil && sim.Error == ""
 	out := map[string]any{"id": spec.ID, "simulation": sim, "saved": err == nil && !dry, "enabled": on}
 	if err != nil {
-		out["error"] = err.Error()
+		out["error"] = s.automationErrText(ctx, err)
 	}
 	if !dry {
 		s.addAudit(ctx, "vclu_automation_put", "automations/"+spec.ID+".lua", nil, "runtime", err == nil, fmt.Sprint(out["error"]))
@@ -251,7 +262,7 @@ func (s *MCPServer) handleAutomationSet(ctx context.Context, req mcplib.CallTool
 	err := s.automations.SetEnabledOwn(id, on, botActor(ctx))
 	s.addAudit(ctx, "vclu_automation_set", "automations/"+id+".lua", nil, "runtime", err == nil, fmt.Sprintf("enabled=%v", on))
 	if err != nil {
-		return toolError(err.Error()), nil
+		return toolError(s.automationErrText(ctx, err)), nil
 	}
 	d, _ := s.automations.Get(id)
 	return toolJSON(d.Summary)
