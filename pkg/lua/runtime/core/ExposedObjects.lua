@@ -687,7 +687,7 @@ local capabilities = {
     -- New types
     lock = { read = true, write = true, binary = true },
     fan = { read = true, write = true, speed = true, range = {0, 100} },
-    -- a thermostat (getValue, getTarget, setSetpoint): only by expose(), never by exposeRegistry()
+    -- a thermostat (getValue, getTarget, setSetpoint): only by expose(); exposeRegistry() takes a CLU's one when switched on (see explicitOnly)
     climate = { read = true, write = true, temperature = true, range = {5, 35}, explicitOnly = true },
     garage_door = { read = true, write = true, binary = true },
 }
@@ -1867,9 +1867,16 @@ local function registryType(obj)
     return TypeMap.getExposeType(obj._type or "switch", "switch")
 end
 
+-- grenton.exposeThermostats in .vclu.json (the Grenton page): exposeRegistry() takes CLU thermostats
+local goExposeThermostats = __go_expose_thermostats
+
 -- Exposed by expose() only, never by exposeRegistry(): a type (climate) or an object that
--- says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms)
+-- says so (_explicitOnly: a GATE Alarm's zone or section, which arms and disarms). A CLU's
+-- thermostat (_exposeWhenOn) is taken when the owner switched that on; a virtual one never is.
 local function explicitOnly(obj)
+    if obj._exposeWhenOn == true and type(goExposeThermostats) == "function" and goExposeThermostats() == true then
+        return false
+    end
     return obj._explicitOnly == true or (capabilities[registryType(obj)] or {}).explicitOnly == true
 end
 

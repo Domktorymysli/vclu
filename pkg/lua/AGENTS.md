@@ -236,7 +236,10 @@ An object is a thermostat when it has `getValue` (temperature), `getTarget` and 
 `setMode` takes), and `heatUp(delta, minutes)` are optional. Decisions, kept by HomeKit (#62) too:
 both take the mode from `ExposedObjects.climateMode`, the range from the expose options:
 - `exposeRegistry()` and `group:expose()` without a type leave climates out (`explicitOnly` in
-  the capabilities): only `expose(th)` shows one, writable unless `readonly`. Exposing subscribes nothing new and sends nothing to the
+  the capabilities): only `expose(th)` shows one, writable unless `readonly`. It is heating, so an
+  update must not hand it to every integration: `grenton.exposeThermostats` (the Grenton page, off by
+  default, `__go_expose_thermostats`) lets `exposeRegistry()` take a CLU's one (`_exposeWhenOn`), as
+  writable as a switch; never a `VirtualThermostat`, never `group:expose()`. Exposing subscribes nothing new and sends nothing to the
   CLU (`TestHAClimateExposeSubscribesNothingNew`); subscribing a thermostat can reset an old CLU (#67).
 - `hvac_mode`: `off` when `getState()` is 0, otherwise `cool` when the optional
   `getDirection()` says so (VirtualThermostat), else `heat` (ControlDirection, feature 7, is not
