@@ -22,7 +22,12 @@ while [[ $# -gt 0 ]]; do
   case $1 in
     --version)
       if [ -z "${2:-}" ]; then echo "Error: --version needs a value, e.g. --version v1.3.0"; exit 1; fi
-      VERSION="v${2#v}"; shift 2 ;;
+      VERSION="v${2#v}"
+      # it goes into the download URLs: a path here would lead to another repository
+      if ! [[ "$VERSION" =~ ^v[0-9][0-9A-Za-z.-]*$ ]]; then
+        echo "Error: --version needs a version, e.g. --version v1.3.0"; exit 1
+      fi
+      shift 2 ;;
     --repo)
       # GitHub owner/name only: it goes into the download URLs
       if ! [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] || [[ "${2:-}" == */.* ]]; then

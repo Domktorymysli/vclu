@@ -598,6 +598,18 @@ func answerPrompt(fifo, answer string) {
 	}
 }
 
+// update.sh --version takes only a version: a path would download from another repository unasked.
+func TestUpdateShRefusesABadVersion(t *testing.T) {
+	f := newFakeSystem(t, false)
+	for _, v := range []string{"v1/../../../../../evil/vclu/releases/download/v1", "latest", "v1.13.0?x", "v1 2", "v"} {
+		out, err := f.run(filepath.Join(deployDir(t), "update.sh"), "--version", v)
+		if err == nil || !strings.Contains(out, "--version needs a version") || f.callLog() != "" {
+			t.Errorf("--version %q: %v\n%s\n%s", v, err, out, f.callLog())
+		}
+	}
+	f.unchanged()
+}
+
 // update.sh --repo takes only owner/name: anything else goes nowhere and changes nothing.
 func TestUpdateShRefusesABadRepo(t *testing.T) {
 	f := newFakeSystem(t, false)
