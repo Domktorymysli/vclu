@@ -38,8 +38,8 @@ var (
 	reIOObject = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*OBJECT:new\s*\(\s*(\d+)\s*,\s*(mm_\d+)\s*,\s*(\d+)(?:\s*,\s*"[^"]*")?\s*\)`)
 
 	// Peripheral object: THE0855 = OBJECT:new(18, "THE0855")
-	// The CLU's own objects (no module, no index). Thermostats (THE…) and event schedulers
-	// are kept, neither auto-exposed: a thermostat is a climate, exposed only by expose().
+	// The CLU's own objects (no module, no index). Thermostats (THE…), event schedulers and
+	// schedulers are kept, none auto-exposed: a thermostat is a climate, exposed only by expose().
 	// A CLU Z-Wave's presence sensors are kept too; the rest are named in one warning.
 	rePeripheryObject = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*OBJECT:new\s*\(\s*(\d+)\s*,\s*"[^"]*"\s*\)`)
 
@@ -198,7 +198,7 @@ func Parse(content string) (*ParsedOM, error) {
 				presence = append(presence, obj) // kept once the header says it is a CLU Z-Wave
 				continue
 			}
-			if !strings.HasPrefix(matches[1], "THE") && class != ClassEventScheduler {
+			if !strings.HasPrefix(matches[1], "THE") && class != ClassEventScheduler && class != ClassScheduler {
 				leftOut[class] = append(leftOut[class], matches[1])
 				continue
 			}

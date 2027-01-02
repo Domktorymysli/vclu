@@ -117,7 +117,12 @@ function CLU_REMOTE:executeAsync(script, done)
         if not err then self:_answered() end
         if done then done(result, err) end
     end
-    __go_send_command_async(targetIP, script, id)
+    -- false: not sent (no sender), done is never called
+    if __go_send_command_async(targetIP, script, id) == false then
+        CLU_REMOTE._pending[id] = nil
+        return false
+    end
+    return true
 end
 
 function __vclu_command_reply(id, result, err)

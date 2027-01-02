@@ -135,6 +135,9 @@ const classROLLER = 24
 // classEventScheduler is the class of a CLU's event scheduler in om.lua.
 const classEventScheduler = 43
 
+// classScheduler is the class of a CLU's week scheduler in om.lua.
+const classScheduler = 16
+
 // peripheralClasses are the om.lua classes of OM's peripheral types, from
 // Object Manager's device interfaces (object_*.xml).
 var peripheralClasses = map[string]int{

@@ -65,6 +65,8 @@ type gPart struct {
 	SetValueAction json.RawMessage `json:"setValueAction"`
 	// EVENT_SCHEDULER's object: its rule list names the scheduler
 	RuleList json.RawMessage `json:"ruleList"`
+	// SCHEDULER's object: its plan (feature 0) names the scheduler
+	Data json.RawMessage `json:"data"`
 }
 
 // gWidget is a widget as the interface writes it; parts by their keys.
@@ -82,6 +84,7 @@ type gWidget struct {
 
 	Text                  json.RawMessage `json:"text"`
 	Value                 json.RawMessage `json:"value"`
+	State                 json.RawMessage `json:"state"`
 	ButtonBistable        *gPart          `json:"buttonBistable"`
 	ButtonMonostable      *gPart          `json:"buttonMonostable"`
 	ButtonMonostableFirst *gPart          `json:"buttonMonostableFirst"`
@@ -401,7 +404,7 @@ func (t *translation) widget(g gWidget, n int) {
 			t.leave("mode and schedule are not shown")
 		}
 	case "SCHEDULER":
-		t.leave("schedulers have no vclu widget yet")
+		t.scheduler(g, n, label)
 	case "EVENT_SCHEDULER":
 		t.eventScheduler(g, n, label)
 	case "DIMMER_V2":
@@ -444,6 +447,41 @@ func (t *translation) eventScheduler(g gWidget, n int, label string) {
 		label = r.Object
 	}
 	t.add(dashspec.Widget{Kind: dashspec.EventScheduler, ID: t.id(g, n, ""), Label: label, Read: r})
+}
+
+// scheduler binds the week tile to the CLU's scheduler its call names: the plan, the state or
+// the value of the object, wherever myGrenton keeps it; the tile reads and writes the object.
+func (t *translation) scheduler(g gWidget, n int, label string) {
+	o := orEmpty(g.Object)
+	var raw json.RawMessage
+	key := ""
+	for _, c := range []struct {
+		raw json.RawMessage
+		key string
+	}{{o.Data, "data"}, {o.State, "state"}, {o.Value, "value"}, {g.State, "state"}, {g.Value, "value"}} {
+		if len(c.raw) > 0 && string(c.raw) != "null" {
+			raw, key = c.raw, c.key
+			break
+		}
+	}
+	if raw == nil {
+		t.leave("no scheduler object")
+		return
+	}
+	r := t.read(raw, key)
+	if r == nil {
+		return
+	}
+	if r.Object == "" || !t.p.isClass(r.CLU, r.Object, classScheduler) {
+		t.leave(fmt.Sprintf("%s: %s.%s is not a scheduler", key, r.CLU, r.Object))
+		return
+	}
+	if label == "" {
+		label = r.Object
+	}
+	zero := 0
+	t.add(dashspec.Widget{Kind: dashspec.Scheduler, ID: t.id(g, n, ""), Label: label,
+		Read: &dashspec.Read{CLU: r.CLU, Object: r.Object, Feature: &zero}})
 }
 
 // onOff is a bistable button: a toggle when it can switch both ways, else a status, with a

@@ -1371,6 +1371,27 @@
         bar.appendChild(head);
         var tools = calEl('div', 'dash-cal-tools');
         bar.appendChild(tools);
+        // a CLU's scheduler says whether it runs: "Stopped" when off, a switch for who may edit
+        var stopped = calEl('span', 'dash-sched-stopped', T.schedStopped);
+        stopped.hidden = true;
+        var run = eschSwitch('dash-esch-sw', T.schedRunning, false, function(on) {
+            el.classList.toggle('dash-sched-off', !on);
+            stopped.hidden = on;
+            executeAction(w.id, on ? 'start' : 'stop', undefined, null, false, false, function(res, stale) {
+                if (!stale && res.error) VCLU.showToast(res.status === 403 ? T.eschReadOnlyRefused : res.error, 'danger');
+            });
+        });
+        run.hidden = true;
+        head.appendChild(stopped);
+        head.appendChild(run);
+        function drawRun(v) {
+            if (!v || v.running == null) return;
+            var ro = !!v.readonly || !!v.disabled || !(st.data && st.data.editable);
+            run.hidden = ro;
+            run.setAttribute('aria-checked', v.running ? 'true' : 'false');
+            stopped.hidden = v.running !== false;
+            el.classList.toggle('dash-sched-off', v.running === false);
+        }
         var selBox = calEl('div', 'dash-sched-selbox');
         var palette = calEl('div', 'dash-sched-palette');
         var grid = calEl('div', 'dash-sched-grid');
@@ -1415,7 +1436,7 @@
         function drawTools() {
             tools.innerHTML = '';
             var d = st.data;
-            if (!d || !d.editable) return;
+            if (!d || !d.editable || st.saving) return;
             if (!st.edit) {
                 tools.appendChild(button('dash-cal-today', T.schedEdit, startEdit));
                 return;
@@ -1722,6 +1743,8 @@
                 });
                 foot.appendChild(fx);
             }
+            if (d.omitted && d.omitted.length) foot.appendChild(calEl('div', 'dash-sched-note', T.schedOmitted.replace('{values}', function() { return d.omitted.join(', '); })));
+            if (st.saving) foot.appendChild(calEl('div', 'dash-sched-note', T.schedSaving));
             if (d.edited && d.by) foot.appendChild(calEl('div', 'dash-sched-note', fill(T.schedSavedBy, whoWhen(d.by, d.byName, d.at, true))));
             if (!d.editable) foot.appendChild(calEl('div', 'dash-sched-note', T.schedViewOnly));
         }
@@ -1758,7 +1781,14 @@
                 return resp.json().catch(function() { return {}; }).then(function(data) { return { status: resp.status, data: data }; });
             }).then(function(r) {
                 st.busy = false;
-                if (r.status === 200 && r.data.success) {
+                if (r.status === 200 && r.data.success && r.data.value && r.data.value.write != null) {
+                    // a CLU's scheduler writes in the background: show the edit until the outcome comes
+                    st.data.week = value.week;
+                    st.edit = null;
+                    st.sel = null;
+                    st.saving = { id: r.data.value.write, timer: setTimeout(function() { savedAs({ ok: false, why: 'timeout' }); }, 60000) };
+                    draw();
+                } else if (r.status === 200 && r.data.success) {
                     VCLU.showToast(T.schedSaved, 'success');
                     st.edit = null;
                     st.sel = null;
@@ -1779,6 +1809,16 @@
             });
         }
 
+        // the outcome of a CLU scheduler's write: saved, or why it was not
+        function savedAs(out) {
+            if (!st.saving) return;
+            clearTimeout(st.saving.timer);
+            st.saving = null;
+            if (out.ok) VCLU.showToast(T.schedSaved, 'success');
+            else VCLU.showToast(out.why === 'changed' ? T.schedChangedOnClu : out.why === 'not written' ? T.schedNotWritten : T.schedNoAnswer, 'warning');
+            load();
+        }
+
         function load() {
             var my = ++st.seq;
             fetch('/api/dashboard/' + dashId + '/schedule?widget=' + encodeURIComponent(w.id)).then(function(resp) {
@@ -1795,6 +1835,7 @@
                 }
                 el.classList.remove('has-error');
                 st.data = data;
+                drawRun(st.last || data);
                 if (!st.edit) draw();
             }).catch(function() {
                 if (my === st.seq) el.classList.add('has-error');
@@ -1827,7 +1868,15 @@
             refresh: load,
             // another save (a second tab, the app) shows here, unless this one is being edited
             values: function(v) {
-                if (v && st.data && v.version != null && v.version !== st.data.version && !st.edit) load();
+                if (v) { st.last = v; drawRun(v); }
+                if (st.saving) {
+                    if (v && v.write && v.write.id === st.saving.id && v.write.ok != null) savedAs(v.write);
+                    return;
+                }
+                // also before a first week (a CLU's plan still being read): once per version
+                if (!v || v.version == null || st.edit || v.version === st.seen) return;
+                st.seen = v.version;
+                if (!st.data || v.version !== st.data.version) load();
             }
         };
         load();

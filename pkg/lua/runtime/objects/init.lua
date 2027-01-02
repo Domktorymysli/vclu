@@ -18,6 +18,7 @@ require("RemoteThermometer")
 require("RemoteValueSensor")
 require("RemoteThermostat")
 require("RemoteEventScheduler")
+require("RemoteScheduler")
 require("RemotePresenceSensor")
 require("RemotePanel")
 require("RemotePanelButton")
@@ -52,6 +53,7 @@ return {
     RemoteValueSensor = RemoteValueSensor,
     RemoteThermostat = RemoteThermostat,
     RemoteEventScheduler = RemoteEventScheduler,
+    RemoteScheduler = RemoteScheduler,
     RemotePresenceSensor = RemotePresenceSensor,
     RemotePanel = RemotePanel,
     RemotePanelButton = RemotePanelButton,

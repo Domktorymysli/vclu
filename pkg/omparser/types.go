@@ -30,6 +30,8 @@ const (
 
 	// A CLU's EventScheduler: rules the CLU fires itself; registered, never exposed
 	ClassEventScheduler ObjectClass = 43
+	// A CLU's Scheduler: a week plan in 15-minute steps; registered, never exposed
+	ClassScheduler ObjectClass = 16
 
 	// A Z-Wave CLU's PresenceSensor (PresenceDetected@idx2, idx0 is its timeout)
 	ClassPresenceSensor ObjectClass = 40
@@ -119,6 +121,8 @@ func (c ObjectClass) String() string {
 		return "LED_CHANNEL"
 	case ClassEventScheduler:
 		return "EVENT_SCHEDULER"
+	case ClassScheduler:
+		return "SCHEDULER"
 	case ClassPresenceSensor:
 		return "PRESENCE_SENSOR"
 	case ClassGateSatelZone:
