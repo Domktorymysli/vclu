@@ -56,8 +56,8 @@ func heatingCooling(mode string) int {
 	return characteristic.TargetHeatingCoolingStateOff
 }
 
-// createExposedThermostat creates a Thermostat. The mode is shown, not set, as in Home
-// Assistant: off when stopped, else heat (or cool); a mode from the Home app is put back.
+// createExposedThermostat creates a Thermostat. The mode is shown, not set (Home Assistant
+// sets it): off when stopped, else heat (or cool); a mode from the Home app is put back.
 // Read-only: the target and the mode lose PairedWrite.
 func (s *Server) createExposedThermostat(info accessory.Info, obj ExposedObject, readonly bool) (*accessory.A, func(float64), func(ExposedClimate)) {
 	c := *obj.Climate

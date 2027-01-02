@@ -8,24 +8,42 @@ set -e
 #
 # Usage: curl -sSL https://raw.githubusercontent.com/Domktorymysli/vclu/main/deploy/update.sh | sudo bash
 #    or: ... | sudo bash -s -- --version v1.3.0
+#    or: ... | sudo bash -s -- --repo owner/vclu --version v1.3.0-fix.1   (a fork's GitHub releases)
 
 main() {
 REPO="Domktorymysli/vclu"
 SERVICE_FILE="${VCLU_TEST_ROOT:-}/etc/systemd/system/vclu.service" # the root: tests only
 VERSION=""
 FORCE=0
+YES=0
+TTY="${VCLU_TEST_ROOT:-/dev}/tty"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
     --version)
       if [ -z "${2:-}" ]; then echo "Error: --version needs a value, e.g. --version v1.3.0"; exit 1; fi
-      VERSION="v${2#v}"; shift 2 ;;
+      VERSION="v${2#v}"
+      # it goes into the download URLs: a path here would lead to another repository
+      if ! [[ "$VERSION" =~ ^v[0-9][0-9A-Za-z.-]*$ ]]; then
+        echo "Error: --version needs a version, e.g. --version v1.3.0"; exit 1
+      fi
+      shift 2 ;;
+    --repo)
+      # GitHub owner/name only: it goes into the download URLs
+      if ! [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] || [[ "${2:-}" == */.* ]]; then
+        echo "Error: --repo needs a GitHub repository as owner/name, e.g. --repo Domktorymysli/vclu"; exit 1
+      fi
+      REPO="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
+    --yes) YES=1; shift ;;
     --help)
       echo "Usage: curl -sSL https://raw.githubusercontent.com/${REPO}/main/deploy/update.sh | sudo bash -s -- [OPTIONS]"
       echo ""
       echo "Options:"
       echo "  --version VERSION    Update to a specific version (default: latest)"
+      echo "  --repo OWNER/NAME    Take the release from this GitHub repository, such as a fork"
+      echo "                       with its own builds (default: ${REPO}); asks first"
+      echo "  --yes                Do not ask about another repository (scripts without a terminal)"
       echo "  --force              Reinstall even if this version is installed, and even if"
       echo "                       the service file was edited (install.sh rewrites it)"
       exit 0
@@ -37,6 +55,22 @@ done
 if [ "$(id -u)" -ne 0 ]; then
   echo "Error: This script must be run as root (use sudo)"
   exit 1
+fi
+
+# Another repository's program runs in the house with every key vclu has, and its checksums.txt
+# is its own: the person at the terminal confirms it, stdin being this script (curl | bash)
+if [ "$(echo "$REPO" | tr '[:upper:]' '[:lower:]')" != "domktorymysli/vclu" ]; then
+  echo "WARNING: github.com/$REPO is not the official vCLU repository."
+  echo "Its program will control this house and read its passwords and keys. The checksum only"
+  echo "shows that the download is complete, not who built it. Go on only if you trust ${REPO%%/*}."
+  if [ "$YES" -eq 0 ]; then
+    ANSWER=""
+    if { printf 'Install from %s? Type yes: ' "$REPO" >"$TTY" && read -r ANSWER <"$TTY"; } 2>/dev/null; then :; fi
+    if [ "$ANSWER" != "yes" ]; then
+      echo "Nothing was changed. Without a terminal add --yes."
+      exit 1
+    fi
+  fi
 fi
 
 # tar and gzip unpack the release and pack the backup: check before anything changes
@@ -103,6 +137,7 @@ echo "Virtual CLU Updater"
 echo "==================="
 echo "  Installed: ${CURRENT:-unknown}"
 echo "  New:       $VERSION"
+[ "$REPO" = "Domktorymysli/vclu" ] || echo "  From:      github.com/$REPO"
 echo "  Install:   $INSTALL_DIR"
 echo "  Data:      $DATA_DIR"
 echo "  Web port:  $WEB_PORT"
