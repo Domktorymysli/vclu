@@ -618,6 +618,10 @@ func (s *MCPServer) handleRuntimeSchema(ctx context.Context, _ mcplib.CallToolRe
 				"methods":     []string{"switchOn()", "switchOff()", "toggle()", "getValue()", "setValue(v)", "onChange(cb)"},
 				"note":        "Software-only switch (no hardware)",
 			},
+			"CLU<serial> (a Grenton CLU)": map[string]any{
+				"methods": []string{"executeNoReply(0, script)", "executeAsync(script, function(reply, err) end)", "getAsync(name, function(value, err) end)"},
+				"note":    "Runs a script on the CLU. Do not write execute(0, script), get(name) or set(name, v) in modules: they stop the whole house until the CLU answers, up to 5 s",
+			},
 			"VirtualDimmer (DIMMER)": map[string]any{
 				"constructor": "VirtualDimmer:new(name, {initial=0, persist=true|'key'})",
 				"methods":     []string{"switchOn()", "switchOff()", "toggle()", "getBrightness()", "setBrightness(pct)", "getValue()", "setValue(v)", "onChange(cb)"},

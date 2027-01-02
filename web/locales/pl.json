@@ -1177,7 +1177,8 @@
       "failed": "Moduł {module} nie załadował się"
     },
     "log": {
-      "error": "Błąd w logu: {source}"
+      "error": "Błąd w logu: {source}",
+      "error_plain": "Błąd w logu"
     },
     "login": {
       "failed": "Nieudane logowanie do panelu z adresu {ip}"

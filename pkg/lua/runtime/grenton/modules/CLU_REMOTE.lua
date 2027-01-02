@@ -58,6 +58,11 @@ local function warnReturn(id, script)
     end
 end
 
+--- Runs a script on the CLU and waits for the answer: the whole house waits too, up to 5 s when the CLU is slow or silent. In modules use executeNoReply (no answer needed) or executeAsync (answer in a callback).
+-- @api public
+-- @param method number Ignored; 0
+-- @param script string Lua run on the CLU, without return, e.g. "SetThermostat(21)"
+-- @return string The answer, or nil and an error
 function CLU_REMOTE:execute(method, script)
     if PluginSandbox then PluginSandbox.checkCluRequest() end
     local targetIP = numericIPToString(self.address)
@@ -69,9 +74,16 @@ function CLU_REMOTE:execute(method, script)
         return nil, "command sender not configured"
     end
 
+    local t0 = os.clock()
     local result, err = __go_send_command(targetIP, script)
     if err then
-        Logger:getShared():error("CLU_REMOTE:execute failed: " .. tostring(err))
+        -- the raw error goes back to the caller; the log says it in words
+        if tostring(err):find("timeout", 1, true) then
+            Logger:getShared():error("[CLU] %s (%s) did not answer within %.0f s; check its power and network, or the command sent (logged above)",
+                self:_serial(), targetIP, os.clock() - t0)
+        else
+            Logger:getShared():error("[CLU] %s (%s): command failed: %s", self:_serial(), targetIP, tostring(err))
+        end
         return nil, err
     end
     if result ~= nil then self:_answered() end
@@ -79,9 +91,10 @@ function CLU_REMOTE:execute(method, script)
     return result
 end
 
--- Fire-and-forget: sends command without waiting for response.
--- Used by set/execute on Remote* objects (switchOn, toggle, etc.)
--- where the response is not needed — state comes back via subscriptions.
+--- Runs a script on the CLU without waiting: for commands whose answer is not needed. A command the CLU did not take is not reported.
+-- @api public
+-- @param method number Ignored; 0
+-- @param script string Lua run on the CLU, without return, e.g. "SetThermostat(21)"
 function CLU_REMOTE:executeNoReply(method, script)
     if PluginSandbox then PluginSandbox.checkCluRequest() end
     local targetIP = numericIPToString(self.address)
@@ -98,9 +111,10 @@ CLU_REMOTE._nextId = 0
 -- Per Lua state: an answer to a request sent before a reload must not match a new request
 CLU_REMOTE._idPrefix = string.format("%d.%d.", os.time(), math.floor(os.clock() * 1000000))
 
--- Sends a command without blocking the run loop; done(result, err) is called when the
--- answer comes (err set on a timeout). Without the async sender it falls back to
--- fire-and-forget and calls done("", nil) at once.
+--- Runs a script on the CLU without blocking: done(result, err) is called when the CLU answers, or with an error after 5 s. The script is the first argument (no 0 before it, unlike execute). In vclu_draft_test done gets "" at once.
+-- @api public
+-- @param script string Lua run on the CLU, without return, e.g. "THE0855:get(5)"
+-- @param done function Optional: called with the answer (string), or nil or "" and an error
 function CLU_REMOTE:executeAsync(script, done)
     if PluginSandbox then PluginSandbox.checkCluRequest() end
     local targetIP = numericIPToString(self.address)

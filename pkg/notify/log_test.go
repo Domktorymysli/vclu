@@ -42,7 +42,7 @@ func TestLogHook(t *testing.T) {
 		m.Params["source"] != "Modbus" || m.Title != "Error in the log: Modbus" || m.Link != "/debug" {
 		t.Errorf("modbus %+v", m)
 	}
-	if p := list[0]; p.Key != "log::plain error" || p.Detail != "plain error" {
+	if p := list[0]; p.Key != "log::plain error" || p.Detail != "plain error" || p.Title != "Error in the log" || p.Msg != MsgLogPlain {
 		t.Errorf("verbose %+v", p)
 	}
 }
@@ -151,6 +151,38 @@ func TestLogDuringDelivery(t *testing.T) {
 	l.Printf("[ERROR] [MQTT] broker down")
 	close(release)
 	if list, _, _ := s.List(); len(list) != 1 || list[0].Params["source"] != "MQTT" {
+		t.Errorf("entries %+v", list)
+	}
+}
+
+// Two CLUs that do not answer are two entries, one CLU's repeats are one.
+func TestLogKeyKeepsCLU(t *testing.T) {
+	s, _, _ := newTestStore(t, t.TempDir())
+	if err := s.SetSources(map[string]bool{SourceLog: true}); err != nil {
+		t.Fatal(err)
+	}
+	ls := logstream.NewLogStream(io.Discard, 100)
+	ls.AddHook(LogHook(s))
+	l := log.New(ls, "", log.Ldate|log.Ltime)
+	l.Printf("[ERROR] [CLU] CLU212345678 (192.168.0.5) did not answer within 5 s")
+	l.Printf("[ERROR] [CLU] CLU212345678 (192.168.0.5) did not answer within 6 s")
+	l.Printf("[ERROR] [CLU] CLU212345999 (192.168.0.6) did not answer within 5 s")
+	if list, _, _ := s.List(); len(list) != 2 || list[1].Count != 2 {
+		t.Errorf("entries %+v", list)
+	}
+}
+
+// An entry kept from before MsgLogPlain gets the new title with its next repeat.
+func TestLogPlainReplacesOldTitle(t *testing.T) {
+	s, _, _ := newTestStore(t, t.TempDir())
+	if err := s.SetSources(map[string]bool{SourceLog: true}); err != nil {
+		t.Fatal(err)
+	}
+	s.Add(Entry{Kind: KindEvent, Source: SourceLog, Level: LevelError, Key: "log::plain error", Msg: MsgLog, Params: map[string]string{"source": ""}})
+	ls := logstream.NewLogStream(io.Discard, 100)
+	ls.AddHook(LogHook(s))
+	log.New(ls, "", log.Ldate|log.Ltime).Printf("[ERROR] plain error")
+	if list, _, _ := s.List(); len(list) != 1 || list[0].Count != 2 || list[0].Msg != MsgLogPlain || list[0].Title != "Error in the log" {
 		t.Errorf("entries %+v", list)
 	}
 }

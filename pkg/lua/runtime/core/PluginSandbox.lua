@@ -1567,7 +1567,7 @@ function PluginSandbox:buildAPI(sandbox)
 
         local bus = EventBus and EventBus:getShared() or nil
         if bus then
-            bus:on(eventName, wrappedCallback)
+            bus:on(eventName, wrappedCallback, "plugin " .. pluginId)
             table.insert(sandbox.eventSubscriptions, {
                 name = eventName,
                 callback = wrappedCallback

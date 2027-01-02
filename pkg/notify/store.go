@@ -241,6 +241,7 @@ func (s *Store) Add(e Entry) {
 		if old := s.find(e.Key, false); old != nil {
 			old.Count++
 			old.Last = now
+			old.Title, old.Msg = e.Title, e.Msg
 			old.Body, old.Detail, old.Params, old.Level = e.Body, e.Detail, e.Params, e.Level
 			if old.Count == 10 || old.Count == 100 {
 				out = append(out, Delivery{Entry: copyEntry(old)})

@@ -10,6 +10,7 @@
 EventBus = {}
 EventBus.callbacks = {}
 EventBus.callbackWarnAt = {}
+EventBus.sources = {}
 EventBus.timers = {}
 EventBus.nextTimerId = 1
 
@@ -18,12 +19,22 @@ local shared = nil
 -- Callbacks for one event name at which `on` warns; again at each doubling.
 local CALLBACK_WARN_THRESHOLD = 100
 
+-- Where a callback is written, "file:line", or the source given to on(); gopher-lua gives
+-- source, not short_src
+local function callbackSource(bus, callback)
+    if bus.sources[callback] then return bus.sources[callback] end
+    local info = debug and debug.getinfo and debug.getinfo(callback, "S")
+    if not info then return "unknown" end
+    return tostring(info.short_src or info.source or "?") .. ":" .. tostring(info.linedefined or "?")
+end
+
 --- Create a new EventBus instance
 -- @return EventBus A new EventBus object with empty callbacks and timers
 function EventBus:new()
     local o = {
         id = "EventBus",
         callbacks = {},
+        sources = {}, -- callback -> who it belongs to, for one wrapped by the core
         callbackWarnAt = {}, -- eventName -> count of the next pile-up warning
         timers = {},
         pendingTimers = {}, -- timers to be processed by Go
@@ -59,7 +70,8 @@ end
 -- Multiple callbacks can be registered for the same event.
 -- Supports two signatures:
 --   EventBus:on(module, name, callback) - module-based (original Grenton style)
---   EventBus:on(eventName, callback) - simple string-based (for sandbox/plugins)
+--   EventBus:on(eventName, callback, source) - simple string-based (for sandbox/plugins); source
+--   (optional) names the callback in the log instead of its file
 -- @param moduleOrEventName table|string Either a module object or an event name string
 -- @param nameOrCallback string|function Either the event name (if module) or the callback (if event name)
 -- @param callback function|nil The callback function (only if first arg is module)
@@ -75,6 +87,7 @@ function EventBus:on(moduleOrEventName, nameOrCallback, callback)
         -- String-based: on(eventName, callback)
         eventName = tostring(moduleOrEventName)
         callbackToAdd = nameOrCallback
+        if callback ~= nil and callbackToAdd ~= nil then self.sources[callbackToAdd] = tostring(callback) end
     end
 
     if (self.callbacks[eventName] == nil) then
@@ -112,11 +125,10 @@ function EventBus:fire(module, name)
         local elapsed = os.clock() - t0
 
         if not success then
-            Logger:getShared():error("EventBus:fire callback error: " .. tostring(err))
+            Logger:getShared():error("[EVENT] Callback for '%s' failed: %s", eventName, tostring(err))
         end
         if elapsed > 0.5 then
-            local info = debug and debug.getinfo and debug.getinfo(callback, "Sl")
-            local src = info and ((info.short_src or "?") .. ":" .. (info.linedefined or "?")) or "unknown"
+            local src = callbackSource(self, callback)
             if elapsed > 2.0 then
                 Logger:getShared():error("[EVENT] Slow callback for '%s' took %.1fs at %s", eventName, elapsed, src)
             else
@@ -143,11 +155,10 @@ function EventBus:emit(eventName, ...)
         local elapsed = os.clock() - t0
 
         if not success then
-            Logger:getShared():error("EventBus:emit callback error: " .. tostring(err))
+            Logger:getShared():error("[EVENT] Callback for '%s' failed: %s", eventName, tostring(err))
         end
         if elapsed > 0.5 then
-            local info = debug and debug.getinfo and debug.getinfo(callback, "Sl")
-            local src = info and ((info.short_src or "?") .. ":" .. (info.linedefined or "?")) or "unknown"
+            local src = callbackSource(self, callback)
             if elapsed > 2.0 then
                 Logger:getShared():error("[EVENT] Slow callback for '%s' took %.1fs at %s", eventName, elapsed, src)
             else
@@ -187,6 +198,7 @@ function EventBus:off(moduleOrEventName, nameOrCallback, callback)
     for i, cb in ipairs(self.callbacks[eventName]) do
         if cb == callbackToRemove then
             table.remove(self.callbacks[eventName], i)
+            self.sources[cb] = nil
             return true
         end
     end
